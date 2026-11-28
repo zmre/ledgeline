@@ -37,6 +37,9 @@ use super::tools::books::query_terms;
 use crate::AppState;
 use crate::redact::Redactor;
 
+mod input;
+pub(crate) use input::read_input;
+
 /// The most edits one proposal may carry. Larger changes are bulk edits (WP8).
 pub(crate) const MAX_EDITS: usize = 200;
 
@@ -366,6 +369,16 @@ fn parse_transaction(
                 .iter()
                 .filter_map(|a| a.cost.as_ref().map(|c| &c.amount)),
         ) {
+            if amount.commodity.0.is_empty() && !known.is_empty() {
+                return Err(format!(
+                    "the amount {} has no commodity; write it with one, e.g. \"{}\"",
+                    ledgeline_core::render_amount(amount),
+                    ledgeline_core::render_amount(&ledgeline_core::model::Amount {
+                        commodity: ledgeline_core::model::Commodity(known[0].to_string()),
+                        ..amount.clone()
+                    })
+                ));
+            }
             if !known.contains(&amount.commodity.0.as_str()) && !known.is_empty() {
                 return Err(format!(
                     "the books have no commodity \"{}\" (they use {})",
@@ -441,7 +454,7 @@ fn target<'j>(
         .ok_or_else(|| format!("there is no transaction #{index}"))?;
     if found.date != date.trim() || found.description.trim() != description.trim() {
         return Err(format!(
-            "transaction #{index} is \"{} {}\", not \"{} {}\"; find it again with find_entries",
+            "transaction #{index} is \"{} {}\", not \"{} {}\"; find it again with transactions",
             found.date,
             found.description,
             date.trim(),
@@ -458,6 +471,10 @@ pub(crate) struct Plan {
     batch: std::collections::BTreeMap<u32, Vec<EditOp>>,
     deletes: std::collections::BTreeSet<u32>,
     adds: Vec<Transaction>,
+    /// Which edit (0-based) changes or deletes each transaction, and which
+    /// adds each of `adds`: an error applying it names that edit.
+    origin: HashMap<u32, usize>,
+    add_origin: Vec<usize>,
 }
 
 impl Plan {
@@ -475,20 +492,24 @@ impl Plan {
         self.batch.len() + self.adds.len()
     }
 
-    fn claim(&self, index: u32) -> Result<(), String> {
-        if self.batch.contains_key(&index) || self.deletes.contains(&index) {
-            Err(format!(
-                "transaction #{index} is changed by two edits; combine them"
-            ))
-        } else {
-            Ok(())
+    /// Claim transaction `index` for edit `edit` (0-based): one edit each.
+    fn claim(&mut self, index: u32, edit: usize) -> Result<(), String> {
+        if let Some(&other) = self.origin.get(&index) {
+            return Err(format!(
+                "transaction #{index} is also changed by edit {}; combine them into one edit",
+                other + 1
+            ));
         }
+        self.origin.insert(index, edit);
+        Ok(())
     }
 }
 
 /// The written postings of `txn` (generated ones are not in the file), with
 /// their positions as the editor counts them.
-fn written(txn: &Transaction) -> impl Iterator<Item = (usize, &ledgeline_core::model::Posting)> {
+pub(crate) fn written(
+    txn: &Transaction,
+) -> impl Iterator<Item = (usize, &ledgeline_core::model::Posting)> {
     txn.postings
         .iter()
         .filter(|p| p.generated.is_none())
@@ -616,8 +637,8 @@ fn running_values(
 fn expand_bulk(
     books: &Journal,
     ctx: &Ctx,
-    query: &str,
-    op: &BulkOp,
+    (query, op): (&str, &BulkOp),
+    edit: usize,
     plan: &mut Plan,
 ) -> Result<(), String> {
     let parsed = ledgeline_core::query::Query::parse(query);
@@ -650,7 +671,7 @@ fn expand_bulk(
                     })
                     .collect();
                 if !ops.is_empty() {
-                    plan.claim(txn.index.0)?;
+                    plan.claim(txn.index.0, edit)?;
                     plan.batch.insert(txn.index.0, ops);
                 }
             }
@@ -664,13 +685,13 @@ fn expand_bulk(
                     .transpose()?,
             };
             for txn in &matched {
-                plan.claim(txn.index.0)?;
+                plan.claim(txn.index.0, edit)?;
                 plan.batch.insert(txn.index.0, vec![op.clone()]);
             }
         }
         BulkOp::Delete => {
             for txn in &matched {
-                plan.claim(txn.index.0)?;
+                plan.claim(txn.index.0, edit)?;
                 plan.deletes.insert(txn.index.0);
             }
         }
@@ -704,7 +725,7 @@ fn expand_bulk(
                 let price = value
                     .div_int(units)
                     .map_err(|_| "a price overflowed".to_string())?;
-                plan.claim(txn.index.0)?;
+                plan.claim(txn.index.0, edit)?;
                 plan.deletes.insert(txn.index.0);
                 // The last revaluation of a day wins, as it would in hledger.
                 prices.insert(txn.date.clone(), styles.amount(value_commodity, price));
@@ -720,68 +741,143 @@ fn expand_bulk(
 }
 
 /// Expand `edits` against `books` into editor operations, checking each.
+/// Every edit is checked; the error lists each one that is wrong.
 pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, String> {
     let mut plan = Plan::default();
+    let mut problems: Vec<String> = Vec::new();
+    let total = edits.len();
+    let entry = |n: usize, error: String| format!("edit {} of {total}: {error}", n + 1);
     // Declarations first: later edits may use what they declare.
     for (n, edit) in edits.iter().enumerate() {
-        if let Some(text) =
-            directive(books, edit).map_err(|error| format!("edit {}: {error}", n + 1))?
-        {
-            plan.directives.push_str(&text);
-            plan.directives.push('\n');
+        match directive(books, edit) {
+            Ok(Some(text)) => {
+                plan.directives.push_str(&text);
+                plan.directives.push('\n');
+            }
+            Ok(None) => {}
+            Err(error) => problems.push(entry(n, error)),
         }
     }
     let ctx = Ctx::of(books, &plan.directives);
     for (n, edit) in edits.iter().enumerate() {
-        let entry = |error: String| format!("edit {}: {error}", n + 1);
-        match edit {
+        let result = match edit {
             EditInput::EditTransaction {
                 index,
                 date,
                 description,
                 ops,
-            } => {
-                let found = target(books, *index, date, description).map_err(entry)?;
+            } => target(books, *index, date, description).and_then(|found| {
                 if ops.is_empty() {
-                    return Err(entry("no ops".to_string()));
+                    return Err("no ops".to_string());
                 }
-                plan.claim(*index).map_err(entry)?;
                 let ops = ops
                     .iter()
-                    .map(|op| edit_op(&ctx, found, op))
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(entry)?;
+                    .enumerate()
+                    .map(|(at, op)| {
+                        edit_op(&ctx, found, op).map_err(|error| format!("op {}: {error}", at + 1))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                plan.claim(*index, n)?;
                 plan.batch.insert(*index, ops);
-            }
+                Ok(())
+            }),
             EditInput::DeleteTransaction {
                 index,
                 date,
                 description,
-            } => {
-                target(books, *index, date, description).map_err(entry)?;
-                plan.claim(*index).map_err(entry)?;
+            } => target(books, *index, date, description).and_then(|_| {
+                plan.claim(*index, n)?;
                 plan.deletes.insert(*index);
-            }
+                Ok(())
+            }),
             EditInput::AddTransaction {
                 date,
                 description,
                 postings,
                 comment,
-            } => {
-                plan.adds.push(
-                    parse_transaction(&ctx, date, description, comment.as_deref(), postings)
-                        .map_err(entry)?,
-                );
-            }
-            EditInput::Bulk { query, op } => {
-                expand_bulk(books, &ctx, query, op, &mut plan).map_err(entry)?
-            }
+            } => parse_transaction(&ctx, date, description, comment.as_deref(), postings).map(
+                |transaction| {
+                    plan.adds.push(transaction);
+                    plan.add_origin.push(n);
+                },
+            ),
+            EditInput::Bulk { query, op } => expand_bulk(books, &ctx, (query, op), n, &mut plan),
             EditInput::DeclareAccount { .. }
             | EditInput::DeclareCommodity { .. }
-            | EditInput::AddPrices { .. } => {}
+            | EditInput::AddPrices { .. } => Ok(()),
+        };
+        if let Err(error) = result {
+            problems.push(entry(n, error));
         }
     }
-    Ok(plan)
+    if problems.is_empty() {
+        Ok(plan)
+    } else {
+        Err(input::listed(problems))
+    }
+}
+
+/// What a person (or model) would call edit `n` of `edits`: its kind and
+/// the transaction it names.
+fn label(edits: &[&EditInput], n: usize, books: &Journal) -> String {
+    let named = |index: u32| {
+        books
+            .transactions
+            .iter()
+            .find(|t| t.index == Tindex(index))
+            .map(|t| format!(" #{index} {} \"{}\"", t.date, t.description))
+            .unwrap_or_default()
+    };
+    let what = match edits.get(n) {
+        Some(EditInput::EditTransaction { index, .. }) => {
+            format!("edit_transaction{}", named(*index))
+        }
+        Some(EditInput::DeleteTransaction { index, .. }) => {
+            format!("delete_transaction{}", named(*index))
+        }
+        Some(EditInput::AddTransaction {
+            date, description, ..
+        }) => format!("add_transaction {date} \"{description}\""),
+        Some(EditInput::Bulk { query, .. }) => format!("bulk \"{query}\""),
+        Some(EditInput::DeclareAccount { .. }) => "declare_account".to_string(),
+        Some(EditInput::DeclareCommodity { .. }) => "declare_commodity".to_string(),
+        Some(EditInput::AddPrices { .. }) => "add_prices".to_string(),
+        None => "an edit".to_string(),
+    };
+    format!("edit {} of {} ({what})", n + 1, edits.len())
+}
+
+/// `error` (from applying edit `n`) introduced by the edit's label.
+fn attributed(
+    edits: &[&EditInput],
+    n: usize,
+    books: &Journal,
+    error: impl std::fmt::Display,
+) -> String {
+    let others = if edits.len() > 1 {
+        " The other edits had no problems up to this one; change only this one."
+    } else {
+        ""
+    };
+    format!("{}: {error}.{others}", label(edits, n, books))
+}
+
+/// `error` applying the plan to transaction `index`, attributed to the edit
+/// that named it (a bulk edit's error also says which transaction).
+fn in_transaction(
+    plan: &Plan,
+    edits: &[&EditInput],
+    books: &Journal,
+    index: u32,
+    error: &dyn std::fmt::Display,
+) -> String {
+    match plan.origin.get(&index) {
+        Some(&n) if matches!(edits.get(n), Some(EditInput::Bulk { .. })) => {
+            attributed(edits, n, books, format!("transaction #{index}: {error}"))
+        }
+        Some(&n) => attributed(edits, n, books, error),
+        None => format!("transaction #{index}: {error}"),
+    }
 }
 
 /// Apply `edits` to `editor` (a clone when staging, the real one when
@@ -812,10 +908,26 @@ pub(crate) fn apply_edits(
             .collect::<Result<_, _>>()?;
         editor.apply_batch(&batch).map_err(|error| match error {
             ledgeline_core::EditError::BulkTransaction { index, source } => {
-                format!(
-                    "the edit of transaction #{}: {source}",
-                    batch.get(index).map_or(0, |(t, _, _)| t.0)
-                )
+                let index = batch.get(index).map_or(0, |(t, _, _)| t.0);
+                in_transaction(&plan, edits, &books, index, &source)
+            }
+            // A new imbalance is found journal-wide, by date: name the edit
+            // when only one of them changes a transaction on that date.
+            ledgeline_core::EditError::Unbalanced(ref imbalance) => {
+                let on_date: Vec<u32> = plan
+                    .batch
+                    .keys()
+                    .copied()
+                    .filter(|&index| {
+                        books.transactions.iter().any(|t| {
+                            t.index == Tindex(index) && Some(&t.date) == imbalance.date.as_ref()
+                        })
+                    })
+                    .collect();
+                match on_date.as_slice() {
+                    [index] => in_transaction(&plan, edits, &books, *index, &error),
+                    _ => error.to_string(),
+                }
             }
             other => other.to_string(),
         })?;
@@ -823,19 +935,18 @@ pub(crate) fn apply_edits(
     for index in plan.deletes.iter().rev() {
         editor
             .delete_transaction(Tindex(*index))
-            .map_err(|error| format!("deleting transaction #{index}: {error}"))?;
+            .map_err(|error| in_transaction(&plan, edits, &books, *index, &error))?;
     }
-    let mut adds = plan.adds.clone();
-    adds.sort_by(|a, b| a.date.cmp(&b.date));
-    for transaction in &adds {
+    let mut adds: Vec<(&Transaction, usize)> = plan
+        .adds
+        .iter()
+        .zip(plan.add_origin.iter().copied())
+        .collect();
+    adds.sort_by(|(a, _), (b, _)| a.date.cmp(&b.date));
+    for (transaction, n) in adds {
         editor
             .add_transaction(transaction, InsertPosition::DateOrdered)
-            .map_err(|error| {
-                format!(
-                    "adding \"{} {}\": {error}",
-                    transaction.date, transaction.description
-                )
-            })?;
+            .map_err(|error| attributed(edits, n, &books, error))?;
     }
     Ok(plan)
 }
@@ -1524,7 +1635,7 @@ mod tests {
         let journal = books();
         assert!(target(&journal, 1, "2026-03-14", "Apple").is_ok());
         let wrong = target(&journal, 1, "2026-03-14", "Amazon").expect_err("mismatch");
-        assert!(wrong.contains("find_entries"), "{wrong}");
+        assert!(wrong.contains("with transactions"), "{wrong}");
         assert!(target(&journal, 9, "2026-03-14", "Apple").is_err());
     }
 
@@ -1598,5 +1709,116 @@ mod tests {
             }],
         };
         assert!(apply_edits(&mut editor, &[&bad]).is_err());
+    }
+
+    /// An opening balance with many postings and an inferred equity leg, as
+    /// in the case that failed for a real user (invented numbers).
+    fn opening_books() -> String {
+        let mut text = String::from(
+            "commodity $1,000.00\n\n2025-01-01 Opening Balance\n    assets:home:cost  $194,028.97\n",
+        );
+        for n in 1..=21 {
+            text.push_str(&format!("    assets:bank:account{n}  ${n}00.00\n"));
+        }
+        text.push_str("    equity:opening\n\n2025-01-01 revalue home to market estimate\n    assets:home:unrealized  $5,971.03\n    equity:unrealized\n");
+        text
+    }
+
+    #[test]
+    fn a_posting_replaced_in_another_commodity_applies_and_the_equity_leg_is_inferred() {
+        // Proposal (b) from the user's session, shape for shape: it was
+        // refused as "did not round-trip" because the inferred equity leg's
+        // amount changed, which is what replacing a posting does.
+        let input: ProposalInput = read_input(serde_json::json!({
+            "edits": [
+                {"format": "1.00 HOUSE", "kind": "declare_commodity"},
+                {"date": "2025-01-01", "description": "Opening Balance", "index": 1, "kind": "edit_transaction",
+                 "ops": [{"op": "replace_postings", "postings": [0],
+                          "with": [{"account": "assets:home:cost", "amount": "194028.97 HOUSE"}]}]},
+                {"commodity": "HOUSE", "kind": "add_prices", "prices": [{"date": "2025-01-01", "price": "$1.00"}]},
+                {"date": "2025-01-01", "description": "revalue home to market estimate", "index": 2, "kind": "delete_transaction"}
+            ],
+            "invariants": [{"kind": "balance_unchanged", "query": ["assets:home:cost"], "valuation": "cost"}],
+            "rationale": "r", "title": "Convert home to priced commodity"
+        }))
+        .expect("reads");
+        let mut editor =
+            JournalEditor::from_text("/tmp/x.journal", &opening_books()).expect("editor");
+        let edits: Vec<&EditInput> = input.edits.iter().collect();
+        apply_edits(&mut editor, &edits).expect("applies");
+        let text = editor.text();
+        assert!(
+            text.contains("    assets:home:cost  194028.97 HOUSE\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("    equity:opening\n"),
+            "still inferred: {text}"
+        );
+        assert!(!text.contains("revalue"), "{text}");
+    }
+
+    #[test]
+    fn an_edit_that_fails_to_apply_is_named_with_its_number_and_target() {
+        let mut editor = JournalEditor::from_text("/tmp/x.journal", BOOKS).expect("editor");
+        let edits = [
+            EditInput::DeclareAccount {
+                account: "expenses:icloud".into(),
+                account_type: None,
+            },
+            EditInput::EditTransaction {
+                index: 1,
+                date: "2026-03-14".into(),
+                description: "Apple".into(),
+                ops: vec![OpInput::ReplacePostings {
+                    postings: vec![1],
+                    with: vec![posting("expenses:icloud", Some("$2.99"))],
+                }],
+            },
+        ];
+        let edits: Vec<&EditInput> = edits.iter().collect();
+        let error = apply_edits(&mut editor, &edits).expect_err("unbalanced");
+        assert_eq!(
+            error,
+            "edit 2 of 2 (edit_transaction #1 2026-03-14 \"Apple\"): the transaction does not \
+             balance (the one dated 2026-03-14): its postings sum to $-27.22 instead of zero. \
+             The other edits had no problems up to this one; change only this one."
+        );
+    }
+
+    #[test]
+    fn every_edit_that_does_not_expand_is_reported() {
+        let edits = [
+            EditInput::DeclareCommodity {
+                format: "1 HOUSE".into(),
+            },
+            EditInput::DeleteTransaction {
+                index: 9,
+                date: "2026-03-14".into(),
+                description: "Apple".into(),
+            },
+            EditInput::AddTransaction {
+                date: "2026-03-15".into(),
+                description: "x".into(),
+                postings: vec![posting("a", Some("100")), posting("b", None)],
+                comment: None,
+            },
+        ];
+        let edits: Vec<&EditInput> = edits.iter().collect();
+        let error = expand(&books(), &edits).expect_err("three problems");
+        let lines: Vec<&str> = error.lines().collect();
+        assert_eq!(lines.len(), 3, "{error}");
+        assert!(
+            lines[0].starts_with("- edit 1 of 3: \"1 HOUSE\" needs a decimal mark"),
+            "{error}"
+        );
+        assert!(
+            lines[1].starts_with("- edit 2 of 3: there is no transaction #9"),
+            "{error}"
+        );
+        assert_eq!(
+            lines[2],
+            "- edit 3 of 3: the amount 100 has no commodity; write it with one, e.g. \"$100\""
+        );
     }
 }

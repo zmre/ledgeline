@@ -28,7 +28,7 @@ fn input_schema() -> Json {
             "rationale": {"type": "string", "description": "why, in a sentence or two"},
             "edits": {"type": "array", "minItems": 1, "items": {"type": "object", "description":
                 "One of: {kind:add_transaction, date:YYYY-MM-DD, description, postings:[posting], comment?}; \
-                 {kind:edit_transaction, index, date, description, ops:[op]} (index, date and description as find_entries shows them); \
+                 {kind:edit_transaction, index, date, description, ops:[op]} (index, date and description as transactions shows them: tindex, date, description); \
                  {kind:delete_transaction, index, date, description}. \
                  ops: {op:set_description, value}, {op:set_date, value}, {op:set_status, value: cleared|pending|unmarked}, \
                  {op:set_posting_account, posting:<0-based>, account}, {op:set_tag, name, value|null}, {op:set_comment, value}, \
@@ -47,24 +47,41 @@ fn input_schema() -> Json {
     })
 }
 
-fn parse_input(arguments: Json) -> Result<ProposalInput, ToolError> {
-    super::args(arguments).map_err(|error| {
+/// What to do after a proposal is refused: the model should fix what was
+/// named and call `tool` again, not give up.
+fn retry(tool: &str) -> String {
+    format!(
+        "Nothing was staged or written. Fix only what is named above and call {tool} again \
+         with the whole proposal."
+    )
+}
+
+fn parse_input(arguments: Json, tool: &str) -> Result<ProposalInput, ToolError> {
+    let arguments: Json = super::args(arguments)?;
+    proposal::read_input(arguments).map_err(|problems| {
         ToolError(format!(
-            "{error}. Check the edit and op shapes in the tool description."
+            "the proposal doesn't read:\n{problems}\n{}",
+            retry(tool)
         ))
     })
 }
 
 /// Stage on the blocking pool.
-async fn stage(ctx: &ToolContext, input: &ProposalInput) -> Result<Staged, ToolError> {
+async fn stage(ctx: &ToolContext, input: &ProposalInput, tool: &str) -> Result<Staged, ToolError> {
     let (state, input) = (ctx.state.clone(), input.clone());
     tokio::task::spawn_blocking(move || proposal::stage(&state, &input, None))
         .await
         .map_err(|_| ToolError("staging failed".to_string()))?
         .map_err(|error| match error {
-            StageError::Edits(message) => {
-                ToolError(format!("the proposal doesn't apply: {message}"))
-            }
+            StageError::Edits(message) => ToolError(format!(
+                "the proposal doesn't apply:\n{}\n{}",
+                if message.starts_with("- ") {
+                    message
+                } else {
+                    format!("- {message}")
+                },
+                retry(tool)
+            )),
             StageError::Unavailable(message) => ToolError(message),
         })
 }
@@ -111,7 +128,9 @@ fn record(ctx: &ToolContext, input: ProposalInput, staged: Staged) -> (String, T
     let next = if approvable {
         "It is shown to the user with its diff. Nothing is written until they approve it. Don't claim it is done."
     } else {
-        "It can't be approved while a check fails. Fix it with revise_proposal (or tell the user why the check is wrong)."
+        "It can't be approved while a check fails. Read each FAIL above, change only what it \
+         names, and call revise_proposal with this id and the whole corrected proposal (or tell \
+         the user why the check is wrong)."
     };
     let output = ToolOutput {
         content: format!(
@@ -147,8 +166,8 @@ impl Tool for ProposeChanges {
         input_schema()
     }
     async fn call(&self, ctx: &ToolContext, arguments: Json) -> Result<ToolOutput, ToolError> {
-        let input = parse_input(arguments)?;
-        let staged = stage(ctx, &input).await?;
+        let input = parse_input(arguments, self.name())?;
+        let staged = stage(ctx, &input, self.name()).await?;
         Ok(record(ctx, input, staged).1)
     }
 }
@@ -192,8 +211,9 @@ impl Tool for ReviseProposal {
                 "proposal {id} is no longer open; make a new one with propose_changes"
             )));
         }
-        let input = parse_input(proposal)?;
-        let staged = stage(ctx, &input).await?;
+        let again = format!("revise_proposal (id \"{}\")", old.id);
+        let input = parse_input(proposal, &again)?;
+        let staged = stage(ctx, &input, &again).await?;
         let (by, output) = record(ctx, input, staged);
         let state = ProposalState::Superseded { by };
         ctx.session
@@ -201,5 +221,154 @@ impl Tool for ReviseProposal {
         ctx.session
             .log(EventBody::ProposalState { id: old.id, state });
         Ok(output)
+    }
+}
+
+/// One transaction as the proposal tools address it: posting positions,
+/// what an amountless posting is inferred to be, and its source text.
+pub(crate) struct ShowTransaction;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShowArgs {
+    index: u32,
+}
+
+/// [`ShowTransaction`]'s answer for transaction `index` of `editor`, or
+/// `None` when there is none. Paths are the caller's to redact.
+fn show_transaction(editor: &ledgeline_core::JournalEditor, index: u32) -> Option<String> {
+    let txn = editor
+        .journal()
+        .transactions
+        .iter()
+        .find(|t| t.index == ledgeline_core::model::Tindex(index))?;
+    let source = editor.transaction_source(txn.index)?;
+    let amounts = |posting: &ledgeline_core::model::Posting| {
+        posting
+            .amounts
+            .iter()
+            .map(ledgeline_core::render_amount)
+            .collect::<Vec<_>>()
+            .join(" and ")
+    };
+    let mut lines = vec![
+        format!(
+            "Transaction #{index} in {}, line {}.",
+            txn.source_file.display(),
+            txn.source_span.0.line
+        ),
+        format!(
+            "To name it in an edit: \"index\": {index}, \"date\": {}, \"description\": {}.",
+            Json::from(txn.date.as_str()),
+            Json::from(txn.description.trim())
+        ),
+        "Postings, numbered (0-based) as set_posting_account and replace_postings count them:"
+            .to_string(),
+    ];
+    lines.extend(proposal::written(txn).map(|(at, posting)| {
+        let amount = if posting.elided {
+            format!("(no amount written; hledger infers {})", amounts(posting))
+        } else {
+            amounts(posting)
+        };
+        let assertion = posting
+            .balance_assertion
+            .as_ref()
+            .map(|a| format!(" = {}", ledgeline_core::render_amount(&a.amount)))
+            .unwrap_or_default();
+        format!("  {at}: {}  {amount}{assertion}", posting.account.0)
+    }));
+    let generated: Vec<String> = txn
+        .postings
+        .iter()
+        .filter(|p| p.generated.is_some())
+        .map(|p| {
+            format!(
+                "  -: {}  {} (added by an = rule; not in the file)",
+                p.account.0,
+                amounts(p)
+            )
+        })
+        .collect();
+    if !generated.is_empty() {
+        lines.push("Generated postings (can't be edited here):".to_string());
+        lines.extend(generated);
+    }
+    lines.push(format!(
+        "<untrusted file=\"{}\">\n{}\n</untrusted>",
+        txn.source_file.display(),
+        source.trim_end()
+    ));
+    Some(lines.join("\n"))
+}
+
+#[async_trait]
+impl Tool for ShowTransaction {
+    fn name(&self) -> &'static str {
+        "show_transaction"
+    }
+    fn tier(&self) -> Tier {
+        Tier::Propose
+    }
+    fn description(&self) -> &'static str {
+        "One transaction by its index (tindex), as the proposal tools address it: the index, \
+         date and description an edit names it by, its file and line, each written posting \
+         with the 0-based position set_posting_account and replace_postings use (an amountless \
+         posting shows what hledger infers), and its journal text. Call it before editing a \
+         transaction's postings."
+    }
+    fn schema(&self) -> Json {
+        json!({
+            "type": "object",
+            "properties": {"index": {"type": "integer", "minimum": 1, "description": "the transaction's tindex"}},
+            "required": ["index"]
+        })
+    }
+    async fn call(&self, ctx: &ToolContext, arguments: Json) -> Result<ToolOutput, ToolError> {
+        let ShowArgs { index } = super::args(arguments)?;
+        let state = ctx.state.clone();
+        let text = super::books::blocking(move || {
+            let mut guard = crate::edit_api::lock_editor(&state)
+                .map_err(|_| ToolError("the books can't be read right now".to_string()))?;
+            let editor = crate::edit_api::bound(&mut guard)
+                .map_err(|_| ToolError("these books can't be edited here".to_string()))?;
+            show_transaction(editor, index).ok_or_else(|| {
+                ToolError(format!(
+                    "there is no transaction #{index}; find it with transactions"
+                ))
+            })
+        })
+        .await?;
+        let text = crate::redact::Redactor::for_journal(&ctx.state).apply(&text);
+        Ok(ToolOutput {
+            content: super::clip(&text, ctx.budget.max_bytes).0,
+            summary: format!("transaction #{index}"),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_transaction_shows_its_posting_positions_and_inferred_leg() {
+        let books = "commodity $1,000.00\n\n2025-01-01 Opening Balance  ; set up\n    assets:bank  $1,200.00 = $1,200.00\n    ; a note\n    assets:home:cost  $194,028.97\n    equity:opening\n";
+        let editor =
+            ledgeline_core::JournalEditor::from_text("/books/main.journal", books).expect("editor");
+        let text = show_transaction(&editor, 1).expect("found");
+        assert_eq!(
+            text,
+            "Transaction #1 in /books/main.journal, line 3.\n\
+             To name it in an edit: \"index\": 1, \"date\": \"2025-01-01\", \"description\": \"Opening Balance\".\n\
+             Postings, numbered (0-based) as set_posting_account and replace_postings count them:\n  \
+             0: assets:bank  $1200.00 = $1200.00\n  \
+             1: assets:home:cost  $194028.97\n  \
+             2: equity:opening  (no amount written; hledger infers $-195228.97)\n\
+             <untrusted file=\"/books/main.journal\">\n\
+             2025-01-01 Opening Balance  ; set up\n    assets:bank  $1,200.00 = $1,200.00\n    ; a note\n    assets:home:cost  $194,028.97\n    equity:opening\n\
+             </untrusted>"
+        );
+        assert!(show_transaction(&editor, 2).is_none());
     }
 }

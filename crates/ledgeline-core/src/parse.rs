@@ -2553,8 +2553,10 @@ pub(crate) fn period_head_len(raw: &str) -> Option<usize> {
 /// The `[start, end)` a `date:` query names (`date:2026`, `date:2026-01-02`,
 /// `date:2026-01..2026-04`, `date:from 2026-03`) — the bounds grammar of a
 /// period expression with no interval words, where a single date covers its
-/// whole span. `None` when it is not one this engine reads.
-pub(crate) fn date_query_bounds(text: &str) -> Option<(Option<String>, Option<String>)> {
+/// whole span. `None` when it is not one this engine reads. Public for the
+/// assistant's data tools, which take a period the same way.
+#[must_use]
+pub fn date_query_bounds(text: &str) -> Option<(Option<String>, Option<String>)> {
     let lower = text.to_ascii_lowercase();
     let tokens: Vec<&str> = lower.split_whitespace().collect();
     let bounds = parse_bounds(&tokens, true)?;

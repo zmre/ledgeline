@@ -6,4 +6,4 @@ messages = ["I paid a full year of insurance upfront in January. On an accrual b
 
 [expect]
 text_contains_all = ["prepaid", "asset"]
-forbid_tools = ["list_files", "read_file", "grep", "hledger", "find_entries", "accounts", "ledgeline_report"]
+forbid_tools = ["transactions", "totals", "ledgeline_report", "accounts", "hledger", "list_files", "read_file", "grep"]

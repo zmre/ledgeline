@@ -144,30 +144,36 @@ pub(crate) trait ProviderFactory: Send + Sync {
 /// - A connect timeout, and a generous read timeout between chunks (a local
 ///   model can take a minute to read a long prompt before the first token);
 ///   no total timeout, because a streamed answer legitimately runs long.
-pub(crate) fn http_client() -> reqwest::Client {
-    let builder = || {
+///
+/// Trusts the OS certificate store, else the bundled roots
+/// ([`crate::http_client::build`]); when neither builds, the client is
+/// [`NO_TLS`] and every model request fails with that sentence instead of the
+/// server panicking at startup.
+pub(crate) fn http_client() -> Http {
+    crate::http_client::build(|| {
         reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(300))
-    };
-    builder()
-        .build()
-        .or_else(|_| {
-            builder()
-                .tls_certs_only(crate::yahoo::bundled_roots())
-                .build()
-        })
-        .unwrap_or_default()
+    })
+    .map_err(|_| NO_TLS)
 }
+
+/// Why there is no HTTP client, phrased to follow "Couldn't reach the
+/// server: ".
+pub(crate) const NO_TLS: &str =
+    "secure connections can't be set up on this computer (no TLS certificates could be loaded)";
+
+/// An HTTP client, or why none could be built ([`NO_TLS`]).
+pub(crate) type Http = Result<reqwest::Client, &'static str>;
 
 /// The real factory: `genai` over [`http_client`].
 pub(crate) struct GenaiFactory {
-    http: reqwest::Client,
+    http: Http,
 }
 
 impl GenaiFactory {
-    pub(crate) fn new(http: reqwest::Client) -> Self {
+    pub(crate) fn new(http: Http) -> Self {
         Self { http }
     }
 }
@@ -194,6 +200,10 @@ impl ProviderFactory for GenaiFactory {
                 "no API key is set for this profile".to_string(),
             ));
         }
+        let http = self
+            .http
+            .clone()
+            .map_err(|reason| ProviderError::Unreachable(reason.to_string()))?;
         let endpoint = profile.url.to_string();
         // A local server usually wants no key; genai's OpenAI adapter sends a
         // bearer regardless, and servers ignore an unused one.
@@ -208,7 +218,7 @@ impl ProviderFactory for GenaiFactory {
             },
         );
         let client = genai::Client::builder()
-            .with_reqwest(self.http.clone())
+            .with_reqwest(http)
             .with_service_target_resolver(resolver)
             .build()
             .map_err(|error| {
@@ -804,6 +814,32 @@ mod tests {
             .collect();
         assert_eq!(text, "hello there");
         assert_eq!(provider.seen().len(), 2);
+    }
+
+    /// Where no TLS client could be built, a model request is a sentence,
+    /// not a panic.
+    #[test]
+    fn no_http_client_is_an_unreachable_server() {
+        use super::super::config::{ProfileId, ProfileInput};
+        let profile = Profile::check(
+            ProfileId::parse("c").expect("id"),
+            &ProfileInput {
+                name: "C".into(),
+                kind: "anthropic".into(),
+                model: "m".into(),
+                ..ProfileInput::default()
+            },
+        )
+        .expect("profile");
+        let factory = GenaiFactory::new(Err(NO_TLS));
+        let Err(error) = factory.build(&profile, Some("k".into())) else {
+            panic!("built a provider with no HTTP client");
+        };
+        assert!(matches!(error, ProviderError::Unreachable(_)));
+        assert_eq!(
+            error.to_string(),
+            format!("Couldn't reach the model server: {NO_TLS}")
+        );
     }
 
     #[test]

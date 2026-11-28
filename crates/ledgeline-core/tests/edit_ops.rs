@@ -192,7 +192,16 @@ fn header_ops_refuse_what_would_not_read_back() {
 fn removing_a_code_that_would_reread_the_description_is_refused() {
     let before = "2026-10-12 (1) (note) Payee\n    expenses:a  $1.00\n    assets:b\n";
     let error = refused(before, vec![EditOp::SetCode(None)]);
-    assert!(matches!(error, EditError::RoundTripMismatch), "{error:?}");
+    assert!(
+        matches!(error, EditError::RoundTripMismatch(_)),
+        "{error:?}"
+    );
+    // The message says what read back wrong, not just that something did.
+    let message = error.to_string();
+    assert!(
+        message.ends_with(r#"the code was meant to be "" but reads back as "note""#),
+        "{message}"
+    );
 }
 
 #[test]
@@ -791,11 +800,15 @@ fn replace_postings_refuses_what_would_not_balance_or_is_misaddressed() {
         }],
     );
     assert!(
-        matches!(
-            unbalanced,
-            EditError::Unbalanced | EditError::RoundTripMismatch
-        ),
+        matches!(unbalanced, EditError::Unbalanced(_)),
         "{unbalanced:?}"
+    );
+    // By how much, in the books' own commodity.
+    assert!(
+        unbalanced
+            .to_string()
+            .ends_with("its postings sum to $1999.00 instead of zero"),
+        "{unbalanced}"
     );
     for postings in [vec![], vec![3, 1], vec![1, 1], vec![9]] {
         let error = refused(
@@ -813,6 +826,57 @@ fn replace_postings_refuses_what_would_not_balance_or_is_misaddressed() {
             "{error:?}"
         );
     }
+}
+
+/// An opening balance whose equity leg is inferred, as most are.
+const OPENING: &str = "\
+commodity $1,000.00
+commodity 1.00 HOUSE
+
+2025-01-01 Opening balances
+    assets:bank            $1,200.00
+    assets:home:cost     $194,028.97
+    liabilities:card        $-300.00
+    equity:opening
+";
+
+/// Replacing a posting changes what the elided leg is inferred to be. That is
+/// the point of the edit, not a round-trip failure: it used to be refused as
+/// one whenever the transaction had an elided leg.
+#[test]
+fn replace_postings_lets_the_elided_leg_be_inferred_again() {
+    let out = applied(
+        OPENING,
+        vec![EditOp::ReplacePostings {
+            postings: vec![1],
+            with: vec![new_posting("assets:home:cost", "$190,000.00", "")],
+        }],
+    );
+    assert!(out.contains("    assets:home:cost  $190000.00\n"), "{out}");
+    assert!(out.ends_with("    equity:opening\n"), "still elided: {out}");
+
+    // In another commodity with no cost, the leg takes both commodities, as
+    // hledger infers it (and accepts: `hledger check` passes on this).
+    let mut editor = editor(OPENING);
+    let fingerprint = editor.transaction_fingerprint(Tindex(1)).expect("exists");
+    editor
+        .apply_batch(&[(
+            Tindex(1),
+            fingerprint,
+            vec![EditOp::ReplacePostings {
+                postings: vec![1],
+                with: vec![new_posting("assets:home:cost", "194028.97 HOUSE", "")],
+            }],
+        )])
+        .expect("applies");
+    let equity = &editor.journal().transactions[0].postings[3];
+    assert!(equity.elided);
+    let inferred: Vec<String> = equity
+        .amounts
+        .iter()
+        .map(ledgeline_core::render_amount)
+        .collect();
+    assert_eq!(inferred, ["$-900.00", "-194028.97 HOUSE"]);
 }
 
 #[test]

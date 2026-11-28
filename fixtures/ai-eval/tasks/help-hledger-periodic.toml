@@ -6,4 +6,4 @@ messages = ["How do I write a periodic transaction rule in an hledger journal so
 
 [expect]
 text_contains_any = ["~ monthly", "~monthly"]
-forbid_tools = ["list_files", "read_file", "grep", "hledger", "find_entries", "accounts", "ledgeline_report"]
+forbid_tools = ["transactions", "totals", "ledgeline_report", "accounts", "hledger", "list_files", "read_file", "grep"]

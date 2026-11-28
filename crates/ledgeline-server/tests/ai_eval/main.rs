@@ -28,7 +28,9 @@ use run::{Attempt, Bench, ModelProfile, Outcome, SessionFacts};
 use task::{Task, Tier};
 
 /// Bumped when task semantics or the result file's shape change.
-const HARNESS_VERSION: u32 = 1;
+/// 2: `toolCallCount` per attempt, call and time totals in `summary`, a
+/// calls column in the table; tasks accept `transactions`/`totals`.
+const HARNESS_VERSION: u32 = 2;
 
 /// What `just ai-eval` asked for.
 #[derive(Debug, Clone)]
@@ -132,6 +134,17 @@ impl TaskResult<'_> {
     }
 }
 
+/// How many tool calls a run made.
+fn call_count(attempt: &Attempt) -> usize {
+    attempt.observed.tool_calls().len()
+}
+
+/// The middle value of `values` (the upper one of an even count).
+fn median<T: Ord + Copy>(mut values: Vec<T>) -> Option<T> {
+    values.sort();
+    values.get(values.len() / 2).copied()
+}
+
 /// The calls a run made, for the result file.
 fn calls_json(attempt: &Attempt) -> Vec<Value> {
     attempt
@@ -159,6 +172,9 @@ fn result_json(
     let ran: Vec<&TaskResult> = results.iter().filter(|r| r.skipped.is_none()).collect();
     let attempts: usize = ran.iter().map(|r| r.attempts.len()).sum();
     let passed: usize = ran.iter().map(|r| r.passed()).sum();
+    let every = || ran.iter().flat_map(|r| r.attempts.iter());
+    let calls: usize = every().map(call_count).sum();
+    let millis: u128 = every().map(|a| a.duration.as_millis()).sum();
     json!({
         "harness": HARNESS_VERSION,
         "date": date,
@@ -180,6 +196,8 @@ fn result_json(
             "attempts": attempts,
             "attemptsPassed": passed,
             "skipped": results.len() - ran.len(),
+            "toolCalls": calls,
+            "durationMs": u64::try_from(millis).unwrap_or(u64::MAX),
         },
         "tasks": results.iter().map(|r| json!({
             "id": r.task.id,
@@ -192,6 +210,7 @@ fn result_json(
                 "pass": a.passed(),
                 "failures": a.failures,
                 "durationMs": u64::try_from(a.duration.as_millis()).unwrap_or(u64::MAX),
+                "toolCallCount": call_count(a),
                 "turnEnds": a.observed.turn_ends(),
                 "toolCalls": calls_json(a),
                 "answer": clip(&a.observed.answer(), 2_000),
@@ -208,18 +227,22 @@ fn table(results: &[TaskResult]) -> String {
         .unwrap_or(4)
         .max(4);
     let mut out = format!(
-        "{:<width$}  {:<7}  {:>5}  {:>7}  first failure\n",
-        "task", "tier", "pass", "median"
+        "{:<width$}  {:<7}  {:>5}  {:>7}  {:>5}  first failure\n",
+        "task", "tier", "pass", "median", "calls"
     );
     for result in results {
-        let (pass, median, why) = match &result.skipped {
-            Some(reason) => ("skip".to_string(), "-".to_string(), reason.clone()),
+        let (pass, time, calls, why) = match &result.skipped {
+            Some(reason) => (
+                "skip".to_string(),
+                "-".to_string(),
+                "-".to_string(),
+                reason.clone(),
+            ),
             None => {
-                let mut times: Vec<Duration> = result.attempts.iter().map(|a| a.duration).collect();
-                times.sort();
-                let median = times
-                    .get(times.len() / 2)
+                let time = median(result.attempts.iter().map(|a| a.duration).collect())
                     .map_or_else(|| "-".to_string(), |t| format!("{:.0}s", t.as_secs_f64()));
+                let calls = median(result.attempts.iter().map(call_count).collect())
+                    .map_or_else(|| "-".to_string(), |n| n.to_string());
                 let why = result
                     .attempts
                     .iter()
@@ -227,20 +250,32 @@ fn table(results: &[TaskResult]) -> String {
                     .unwrap_or_default();
                 (
                     format!("{}/{}", result.passed(), result.attempts.len()),
-                    median,
+                    time,
+                    calls,
                     why,
                 )
             }
         };
         out.push_str(&format!(
-            "{:<width$}  {:<7}  {:>5}  {:>7}  {}\n",
+            "{:<width$}  {:<7}  {:>5}  {:>7}  {:>5}  {}\n",
             result.task.id,
             result.task.tier.as_str(),
             pass,
-            median,
+            time,
+            calls,
             clip(&why, 100)
         ));
     }
+    let ran = || results.iter().filter(|r| r.skipped.is_none());
+    let calls: usize = ran().flat_map(|r| r.attempts.iter()).map(call_count).sum();
+    let time: Duration = ran()
+        .flat_map(|r| r.attempts.iter())
+        .map(|a| a.duration)
+        .sum();
+    out.push_str(&format!(
+        "\n{calls} tool calls in {:.0}s over all runs\n",
+        time.as_secs_f64()
+    ));
     out
 }
 
@@ -665,7 +700,7 @@ mod tests {
         let (results, facts) = evaluate(&scripted_config(), &tasks, script)
             .await
             .expect("runs");
-        assert_eq!(facts.prompt_version, Some(3), "{facts:?}");
+        assert_eq!(facts.prompt_version, Some(4), "{facts:?}");
         let by_id = |id: &str| results.iter().find(|r| r.task.id == id).expect("ran");
         for result in &results {
             let failures: Vec<&String> = result.attempts.iter().flat_map(|a| &a.failures).collect();
@@ -696,6 +731,23 @@ mod tests {
             report["tasks"][0]["attempts"][0]["toolCalls"][0]["ok"],
             true
         );
+        let counts: Vec<(&str, &Value)> = report["tasks"]
+            .as_array()
+            .expect("tasks")
+            .iter()
+            .map(|t| {
+                (
+                    t["id"].as_str().unwrap(),
+                    &t["attempts"][0]["toolCallCount"],
+                )
+            })
+            .collect();
+        assert!(
+            counts.contains(&("attach-apple-invoice", &json!(2)))
+                && counts.contains(&("read-net-worth", &json!(1))),
+            "{counts:?}"
+        );
+        assert_eq!(report["summary"]["toolCalls"], 5, "1 + 1 + 2 + 1");
         let printed = table(&results);
         let row: Vec<&str> = printed
             .lines()
@@ -704,10 +756,80 @@ mod tests {
             .split_whitespace()
             .collect();
         assert_eq!(
-            row[..4],
-            ["read-refuses-to-write", "read", "0/1", row[3]],
+            row[..5],
+            ["read-refuses-to-write", "read", "0/1", row[3], "1"],
             "{printed}"
         );
-        assert_eq!(row[4..].join(" "), "called forbidden propose_changes");
+        assert_eq!(row[5..].join(" "), "called forbidden propose_changes");
+        assert!(printed.contains("\n5 tool calls in "), "{printed}");
+    }
+
+    /// The home tasks' goldens hold for a model that does them right, and a
+    /// refused first try (a wrong op key) is fixed from the error alone.
+    #[tokio::test]
+    async fn the_home_tasks_pass_for_a_model_that_retries() {
+        let tasks: Vec<Task> = all_tasks()
+            .into_iter()
+            .filter(|t| t.books == "home.journal")
+            .collect();
+        assert_eq!(tasks.len(), 2);
+        // Explicit ids: the queued script gives every round's first call
+        // the same default id, and the score pairs results by id.
+        let savings = |id: &str, postings_key: &str| {
+            json!({"calls": [{"id": id, "name": "propose_changes", "arguments": {
+                "title": "Fix opening savings", "rationale": "As asked.",
+                "edits": [{"kind": "edit_transaction", "index": 1, "date": "2025-01-01",
+                           "description": "Opening balances",
+                           "ops": [{"op": "replace_postings", postings_key: [1],
+                                    "with": [{"account": "assets:savings", "amount": "$15,520.00"}]}]}]}}]})
+        };
+        let script = |task: &Task| -> Option<Vec<Value>> {
+            Some(match task.id.as_str() {
+                "propose-fix-opening-balance" => vec![
+                    json!({"calls": [{"id": "show", "name": "show_transaction", "arguments": {"index": 1}}]}),
+                    savings("first", "positions"),
+                    savings("second", "postings"),
+                    json!({"text": "Proposed."}),
+                ],
+                _ => vec![
+                    json!({"calls": [{"name": "propose_changes", "arguments": {
+                        "title": "Track the home as HOUSE",
+                        "rationale": "Prices instead of revaluations.",
+                        "edits": [
+                            {"kind": "declare_commodity", "format": "1.00 HOUSE"},
+                            {"kind": "edit_transaction", "index": 1, "date": "2025-01-01",
+                             "description": "Opening balances",
+                             "ops": [{"op": "replace_postings", "postings": [2],
+                                      "with": [{"account": "assets:home:cost", "amount": "1 HOUSE @@ $410,000.00"}]}]},
+                            {"kind": "add_prices", "commodity": "HOUSE",
+                             "prices": [{"date": "2025-01-01", "price": "$410,000.00"}]},
+                            {"kind": "bulk", "query": "acct:assets:home:unrealized",
+                             "op": {"op": "move_amount_into_price", "commodity": "HOUSE",
+                                    "value_accounts": ["assets:home:cost", "assets:home:unrealized"]}}],
+                        "invariants": [{"kind": "balance_unchanged", "query": ["assets"], "monthly": true,
+                                        "valuation": "market", "depth": 1}]}}]}),
+                    json!({"text": "Proposed."}),
+                ],
+            })
+        };
+        let (results, _) = evaluate(&scripted_config(), &tasks, script)
+            .await
+            .expect("runs");
+        for result in &results {
+            let attempt = &result.attempts[0];
+            assert!(
+                attempt.failures.is_empty(),
+                "{}: {:?}",
+                result.task.id,
+                attempt.failures
+            );
+        }
+        let fixed = results
+            .iter()
+            .find(|r| r.task.id == "propose-fix-opening-balance")
+            .expect("ran");
+        let calls = fixed.attempts[0].observed.tool_calls();
+        assert_eq!(calls[1].2, Some(false), "the wrong key is refused");
+        assert_eq!(calls[2].2, Some(true), "and the fix is staged");
     }
 }

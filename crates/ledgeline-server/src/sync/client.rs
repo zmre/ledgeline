@@ -201,21 +201,14 @@ impl SimpleFinClient {
     /// [`Self::new`] with a different timeout (tests).
     #[must_use]
     pub(crate) fn with_timeout(allow_loopback_http: bool, timeout: Duration) -> Self {
-        let builder = || {
+        let client = crate::http_client::build(|| {
             reqwest::Client::builder()
                 .user_agent(USER_AGENT)
                 .timeout(timeout)
                 .redirect(reqwest::redirect::Policy::none())
                 .https_only(!allow_loopback_http)
-        };
-        let client = builder()
-            .build()
-            .or_else(|_| {
-                builder()
-                    .tls_certs_only(crate::yahoo::bundled_roots())
-                    .build()
-            })
-            .unwrap_or_default();
+        })
+        .unwrap_or_default();
         Self { client }
     }
 }

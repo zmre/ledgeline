@@ -19,7 +19,7 @@ use serde::Serialize;
 use serde_json::{Value as Json, json};
 
 use super::config::{Endpoint, Profile, ProviderKind};
-use super::provider::Capabilities;
+use super::provider::{Capabilities, Http, NO_TLS};
 use reqwest::Url;
 
 /// The largest discovery answer read. A model list is a few KiB.
@@ -42,15 +42,16 @@ pub(crate) struct Discovery {
     pub(crate) message: Option<String>,
 }
 
-/// The discovery client: [`super::provider::http_client`]'s rules plus a
-/// short total timeout.
-pub(crate) fn client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(15))
-        .build()
-        .unwrap_or_default()
+/// The discovery client: [`super::provider::http_client`]'s rules (and its
+/// certificate fallback) plus a short total timeout.
+pub(crate) fn client() -> Http {
+    crate::http_client::build(|| {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(15))
+    })
+    .map_err(|_| NO_TLS)
 }
 
 async fn fetch_json(request: reqwest::RequestBuilder) -> Result<Json, String> {
@@ -90,18 +91,14 @@ const DISCOVERY_DEADLINE: Duration = Duration::from_secs(12);
 
 /// Check `profile`'s server. Never fails: a problem is reported in
 /// [`Discovery::message`].
-pub(crate) async fn discover(
-    http: &reqwest::Client,
-    profile: &Profile,
-    key: Option<&str>,
-) -> Discovery {
+pub(crate) async fn discover(http: &Http, profile: &Profile, key: Option<&str>) -> Discovery {
     discover_at(http, profile.kind, &profile.url, Some(&profile.model), key).await
 }
 
 /// Check an endpoint that may not be saved yet (`POST /api/ai/discover`).
 /// `model`, when given, is looked for among the server's models.
 pub(crate) async fn discover_endpoint(
-    http: &reqwest::Client,
+    http: &Http,
     endpoint: &Endpoint,
     model: Option<&str>,
     key: Option<&str>,
@@ -110,16 +107,21 @@ pub(crate) async fn discover_endpoint(
 }
 
 async fn discover_at(
-    http: &reqwest::Client,
+    http: &Http,
     kind: ProviderKind,
     url: &Url,
     model: Option<&str>,
     key: Option<&str>,
 ) -> Discovery {
     let ask = async {
-        match kind {
-            ProviderKind::OpenaiCompatible => openai_compatible(http, url, model, key).await,
-            ProviderKind::Ollama => ollama(http, url, model).await,
+        match (kind, http) {
+            (ProviderKind::OpenaiCompatible, Ok(http)) => {
+                openai_compatible(http, url, model, key).await
+            }
+            (ProviderKind::Ollama, Ok(http)) => ollama(http, url, model).await,
+            (ProviderKind::OpenaiCompatible | ProviderKind::Ollama, Err(reason)) => {
+                unreachable((*reason).to_string())
+            }
             _ => hosted(key),
         }
     };
@@ -504,5 +506,23 @@ mod tests {
             })
         );
         assert_eq!(parse_listed_model(&body, "absent"), None);
+    }
+
+    /// Where no TLS client could be built, discovering a server that would be
+    /// asked says so in a sentence; a hosted one (never asked) is unchanged.
+    #[tokio::test]
+    async fn no_http_client_is_reported_not_a_panic() {
+        let url = Url::parse("http://127.0.0.1:9/v1/").expect("url");
+        let http: Http = Err(NO_TLS);
+        for kind in [ProviderKind::OpenaiCompatible, ProviderKind::Ollama] {
+            let found = discover_at(&http, kind, &url, Some("m"), None).await;
+            assert!(found.checked && !found.reachable, "{kind:?}");
+            assert_eq!(
+                found.message.as_deref(),
+                Some(format!("Couldn't reach the server: {NO_TLS}.").as_str())
+            );
+        }
+        let hosted = discover_at(&http, ProviderKind::Anthropic, &url, Some("m"), Some("k")).await;
+        assert_eq!(hosted, super::hosted(Some("k")));
     }
 }

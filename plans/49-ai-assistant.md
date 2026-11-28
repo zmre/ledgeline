@@ -958,3 +958,150 @@ Not done: a full `just ai-eval` run per recommended model (the harness is built:
     keeps the user's and assistant's words; only if that isn't enough does it
     drop the oldest exchanges, and then the chat shows a notice (`trimmed`
     event). Found by Patrick in manual testing.
+22. **Structured data tools; raw files move to Propose** (`ai/tools/data.rs`).
+    Models wandered gathering data: for "groceries per month" gemma called
+    `accounts`, then `grep` (nothing), `hledger activity` twice, then
+    `register`. Two read-tier tools with structured arguments and no query
+    syntax replace `find_entries` (removed; recipes were unreleased, so no
+    alias):
+    - `transactions {account?, description?, period? | from?/to?, min?,
+      max?, tag?, sort?: newest|oldest|largest, limit?}`: filters the
+      in-memory journal (the one the views read, so the parser's exact
+      decimals and the `tindex` proposals cite). One row per posting of the
+      matched accounts (every posting when no account is named); the whole
+      match is kept as the dataset, `limit` (capped by the budget) only
+      bounds the preview. Description is a case-insensitive substring of the
+      whole description (payee included); tag is `name` or `name=value`
+      (name whole, value a substring, case-insensitive), over the posting's,
+      its transaction's and its account's and parents' declared tags, as
+      hledger 1.52 inherits them (verified); `min`/`max` compare magnitudes,
+      an amountless posting as zero.
+    - `totals {accounts?, period? | from?/to?, interval?:
+      none|monthly|quarterly|yearly, depth?, by?: account|payee|description,
+      description?, tag?, sort_by_amount?}`: `hledger balance` built as an
+      `HledgerArgs` and sent through `hledger_argv` (same checks) and the
+      `hledger` tool's runner and JSON reader (`run_hledger`, shared), so the
+      numbers are hledger's, signed as it shows them. The dataset's command
+      is the real hledger line, for the provenance footer.
+    - **Accounts** (both): a type word (asset(s), liability/liabilities,
+      equity, income/revenue(s), expense(s), cash) selects by
+      `resolve_account_type` (declared, then ancestors, then name, as
+      hledger); else a name or fragment, case-insensitive: the whole name,
+      else a run of whole segments, else a substring; first tier with a
+      match wins, reduced to the topmost matches, subaccounts included;
+      several unrelated matches are all used and listed. Nothing → an error
+      naming the five closest (edit distance). For hledger they become
+      anchored, regex-escaped `acct:^name$` / `acct:^name:` terms (hledger
+      ANDs `type:` terms with each other and with `acct:`, verified, so
+      types are resolved here, not passed as `type:`); a typed parent with a
+      subaccount of another type is matched exactly, not as a subtree.
+    - **Dates** (both): `period` is read here, never passed raw: hledger's
+      relative words (`today`, `yesterday`, `this`/`last`/`next`
+      `day|week|month|quarter|year`, spaces optional, weeks from Monday)
+      against local today, else the absolute forms of the parser's own
+      `date:` grammar (`ledgeline_core::parse::date_query_bounds`, now
+      public). `from`/`to` are `YYYY-MM-DD`; `to` is exclusive, hledger's
+      convention (the old `find_entries` said exclusive but passed the
+      journal filter's inclusive `to`). Period and from/to together are
+      refused. `totals` sends the resolved dates as `-p "from D to D2"`, so
+      both tools cover exactly the same days.
+    - Each answer leads with one line (also the chat's line for the call):
+      `transactions` — count, postings, first and last date, matched
+      accounts, the total of their postings per commodity (no total without
+      an account); `totals` — rows, grouping, interval, accounts, dates, the
+      grand total. The line is in the transcript, so its numbers pass
+      numbers-in-prose.
+    `list_files`, `read_file` and `grep` move to the propose tier: raw files
+    are for editing, and at read they invited wandering. `hledger` stays at
+    read but its description (and prompt v4) say to use it only when
+    `ledgeline_report`, `totals` and `transactions` don't fit. Recipes:
+    `SOURCE_TOOLS` is `transactions`, `totals`, `hledger`, `accounts`; a
+    recipe keeps the account words as written and re-resolves them per
+    run; missing accounts are the words that select nothing (a type no
+    account has included). Eval: tasks accept the new tools (help tasks
+    forbid them; read tasks' `tools_any` lists only read-tier data tools);
+    harness v2 records `toolCallCount` per attempt, call and time totals in
+    `summary`, and prints a calls column plus a totals line, for
+    before/after comparison. No task fails on call count.
+23. **Refused proposals say what to fix; the model retries** (from Patrick's
+    sessions with local models, and the gemma4:31b baseline, where
+    propose-bulk-rename needed 3–4 refusals and propose-recategorize never
+    staged).
+    - **Cause of "did not round-trip"** on a real opening-balance edit
+      (`replace_postings` of a $ posting with `194028.97 HOUSE`, the equity
+      leg amountless): our bug, not the model's. The surgical-edit check in
+      `edit.rs` (`Expected::check`) compared every untouched posting's
+      amounts exactly, including an elided leg's *inferred* amounts, which a
+      replacement changes by design. So any `replace_postings` that changed
+      the total on a transaction with an amountless posting was refused,
+      even in one commodity. Now an untouched leg that is elided before and
+      after may change its inferred amount when the entry replaced postings;
+      balance is still held by `check_no_new_imbalance`. In another
+      commodity without a cost the leg infers both commodities, which
+      hledger 1.52 accepts (`check` passes; verified), and the proposal's
+      own cost invariant then fails with the difference.
+    - **Specific core errors.** `EditError::RoundTripMismatch(Option<Box<Mismatch>>)`
+      names the posting (0-based) or header field, what the edit meant and
+      what read back; `EditError::Unbalanced(Imbalance)` gives each
+      commodity's residual (and the date when found journal-wide, or the
+      count of amountless postings). Messages keep their old prefix; the
+      server's status mapping is unchanged. The editor's 400 now reads e.g.
+      "the transaction does not balance: its postings sum to $-8.99 instead
+      of zero".
+    - **Lenient, never guessing** (`ai/proposal/input.rs`): `posting` for
+      `replace_postings`' `postings` and a lone number for the list;
+      `postings: [n]` for `set_posting_account`'s `posting` (one element
+      only); a whole-number amount or price becomes its decimal text; a
+      bulk `query` sent as a list of terms with no spaces becomes the query
+      they make. A fractional JSON number is refused (a float can't say
+      which decimal was written), with how to write it.
+    - **Actionable errors.** Every edit, op and invariant is checked and all
+      problems listed (at most 10), each as "edit 2 of 5, op 1
+      (replace_postings): <what>. It has keys … Expected: <example JSON>";
+      an unknown kind/op lists the valid ones; a missing tag whose value
+      sits under another key says `Did you mean "op": "rename_account" in
+      place of "type"?`. `expand` reports every edit that doesn't expand,
+      and an apply failure names its edit: "edit 2 of 5 (edit_transaction
+      #16 2025-01-01 "Opening Balance"): …. The other edits had no problems
+      up to this one; change only this one." A bare-number amount says it
+      has no commodity. Each refusal ends: fix only what is named and call
+      propose_changes (or revise_proposal with the id) again; a staged
+      proposal with a FAIL says the same for revise_proposal.
+    - **`show_transaction {index}`** (propose tier, `tools/propose.rs`):
+      the index/date/description an edit names it by, file and line, each
+      written posting with its 0-based position (an amountless one shows
+      what hledger infers; `=`-rule postings listed apart), and the journal
+      text, redacted like `read_file`. `transactions` rows have no position
+      and drop non-matching postings, so models were counting.
+    - Prompt (v4, already bumped this session): call show_transaction before
+      changing postings; after a refusal or failed check, fix only what is
+      named and try again up to three times before asking the user.
+    - Eval: `books/home.journal` (invented) with `propose-home-commodity`
+      (the §7.5 house case on an opening balance with an inferred equity
+      leg) and `propose-fix-opening-balance` (one posting amount); goldens
+      from `hledger --no-conf -f`. Harness test runs both through a scripted
+      model, one with a refused first try. Endpoint tests: the baseline's
+      bulk shapes (refused with the shape, then forgiven and staged) and
+      the home case end to end (show, stage with a failing cost invariant,
+      revise with `@@`, approvable). The queued scripted provider gives
+      every round's first call the same default id, so harness tests that
+      score a later round's result give explicit ids.
+    - Not fixed here: in the baseline, propose-recategorize ended both runs
+      with an empty answer after two `find_entries` calls. The session
+      accepts an empty final answer silently; a nudge ("you haven't
+      answered") would be the agent loop's.
+24. **No certificate store no longer panics the server** (CI, 2026-11-28).
+    `nix build .#tests` runs in a sandbox with no CA store, where reqwest
+    0.13's platform verifier fails to build. `ai::discover::client()` had
+    no fallback and ended in `unwrap_or_default()`, i.e. `Client::new()`,
+    which panics; `AiSession::default()` reaches it, so every test that
+    builds an `AppState` died (15 lib tests). Fix: `http_client::build` is
+    the one "OS store, else bundled `webpki-root-certs`" helper (prices,
+    bank sync and both assistant clients use it), and the assistant's
+    clients are now `Result`s: if even the bundled roots fail, discovery
+    reports "Couldn't reach the server: secure connections can't be set up
+    on this computer …" and a chat gets the same as `ProviderError::Unreachable`,
+    never a startup panic. Settings unchanged (no redirects, connect
+    timeout, discovery's 15 s total, chat's 300 s read timeout). The price
+    and sync clients keep their old last resort (`unwrap_or_default`) —
+    reachable only if the bundled roots themselves fail to build.

@@ -72,7 +72,7 @@ pub(crate) struct AiSession {
     /// Builds a model client for a profile: `genai` unless a test swaps it.
     factory: Arc<dyn ProviderFactory>,
     /// For [`discover`], with its short timeouts.
-    discovery_http: reqwest::Client,
+    discovery_http: provider::Http,
     /// In browser mode (the e2e harness) `ui-prefs.toml` is never touched,
     /// so `[ai]` is kept here for the life of the process instead.
     memory_global: Mutex<String>,

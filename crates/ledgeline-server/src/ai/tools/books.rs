@@ -1,16 +1,20 @@
-//! The read tier's tools (plan 49 §5.2): look at the books, change nothing.
+//! Tools that look at the books and change nothing (plan 49 §5.2).
 //!
-//! - Files are found by the same walk rules and projections discovery use
-//!   (below the main journal's folder, no dot-directories, no symlinks,
-//!   budgeted) and read through the vault. A path the walk didn't return is
-//!   refused, so `../` and absolute paths never resolve.
-//! - `grep` is the `regex` crate (linear time, size-limited), not a shell.
+//! - `list_files`, `read_file` and `grep` show the raw files. They are for
+//!   editing, so they sit at the propose tier (Change 22); the read tier
+//!   answers from the structured tools. Files are found by the same walk
+//!   rules and projections discovery use (below the main journal's folder,
+//!   no dot-directories, no symlinks, budgeted) and read through the vault.
+//!   A path the walk didn't return is refused, so `../` and absolute paths
+//!   never resolve. `grep` is the `regex` crate (linear time, size-limited),
+//!   not a shell.
 //! - `hledger` runs an allowlisted, read-only command through the
 //!   `hledger.rs` choke point: argv built by us from a structured object,
 //!   never a string, `--no-conf`, a timeout, and no flag the model can name.
-//! - Everything else calls the server's own routes in-process, so every
-//!   check the SPA gets applies here too (`ledgeline_report`'s curated
-//!   catalog of read-only routes is in [`super::reports`]).
+//!   `totals` ([`super::data`]) goes through the same checks.
+//! - `accounts` reads the parsed journal; `ledgeline_report` calls the
+//!   server's own routes in-process, so every check the SPA gets applies
+//!   (its curated catalog of read-only routes is in [`super::reports`]).
 //!
 //! Every tool's text goes through the path redactor before it reaches the
 //! model, and tabular results become datasets (exact amounts).
@@ -18,7 +22,6 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledgeline_core::Dec;
 use ledgeline_core::vault::VaultPath;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
@@ -26,7 +29,7 @@ use serde_json::{Value as Json, json};
 use super::{Tool, ToolContext, ToolError, ToolOutput, args, clip};
 use crate::AppState;
 use crate::ai::config::Tier;
-use crate::ai::datasets::{self, Cell, Column, Kind, Mixed, Origin, Styles, Table};
+use crate::ai::datasets::{self, Cell, Column, Kind, Origin, Styles, Table};
 use crate::location::JournalLocation;
 use crate::redact::Redactor;
 
@@ -101,7 +104,7 @@ fn read_text(location: &JournalLocation, path: &VaultPath) -> Result<String, Too
 }
 
 /// Run blocking work for a tool on the blocking pool.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, ToolError> + Send + 'static,
 ) -> Result<T, ToolError> {
     tokio::task::spawn_blocking(work)
@@ -111,20 +114,37 @@ async fn blocking<T: Send + 'static>(
 
 /// Keep `table` as a dataset and answer with its preview.
 fn dataset_output(ctx: &ToolContext, table: Table) -> ToolOutput {
+    dataset_output_led(ctx, table, None, ctx.budget.max_rows)
+}
+
+/// Keep `table` as a dataset and answer with `lead` (one summary line, also
+/// the chat's line for the call) and a preview of at most `max_rows` rows.
+pub(crate) fn dataset_output_led(
+    ctx: &ToolContext,
+    table: Table,
+    lead: Option<String>,
+    max_rows: usize,
+) -> ToolOutput {
     let styles = Styles::of(&ctx.state.snapshot().raw);
-    let summary = format!(
-        "{} rows from {}",
-        table.rows.len(),
-        table.command.clone().unwrap_or_else(|| table.title.clone())
-    );
+    let summary = lead.clone().unwrap_or_else(|| {
+        format!(
+            "{} rows from {}",
+            table.rows.len(),
+            table.command.clone().unwrap_or_else(|| table.title.clone())
+        )
+    });
     let dataset = ctx.session.datasets.add(table);
     ctx.session.log(crate::ai::session::EventBody::Dataset {
         id: dataset.id.0.clone(),
         title: dataset.title.clone(),
         rows: dataset.rows.len(),
     });
+    let preview = datasets::preview(&dataset, &styles, max_rows, ctx.budget.max_bytes);
     ToolOutput {
-        content: datasets::preview(&dataset, &styles, ctx.budget.max_rows, ctx.budget.max_bytes),
+        content: match lead {
+            Some(lead) => format!("{lead}\n\n{preview}"),
+            None => preview,
+        },
         summary,
     }
 }
@@ -141,7 +161,7 @@ impl Tool for ListFiles {
         "list_files"
     }
     fn tier(&self) -> Tier {
-        Tier::Read
+        Tier::Propose
     }
     fn description(&self) -> &'static str {
         "List the files in the books folder (journals, rules, CSVs, ledgeline.toml) with sizes, \
@@ -211,7 +231,7 @@ impl Tool for ReadFile {
         "read_file"
     }
     fn tier(&self) -> Tier {
-        Tier::Read
+        Tier::Propose
     }
     fn description(&self) -> &'static str {
         "Read lines of one file in the books folder (a path from list_files). Lines are numbered."
@@ -293,7 +313,7 @@ impl Tool for Grep {
         "grep"
     }
     fn tier(&self) -> Tier {
-        Tier::Read
+        Tier::Propose
     }
     fn description(&self) -> &'static str {
         "Search the books' files for a regular expression (Rust regex syntax). Returns \
@@ -402,30 +422,30 @@ const HLEDGER_COMMANDS: &[(&str, bool)] = &[
 
 /// Serialized (absent options skipped) as the canonical arguments a saved
 /// report keeps: `period` stays as written, so `thisyear` stays relative.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HledgerArgs {
-    command: String,
+    pub(crate) command: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    query: Vec<String>,
+    pub(crate) query: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    period: Option<String>,
+    pub(crate) period: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    interval: Option<String>,
+    pub(crate) interval: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    depth: Option<u32>,
+    pub(crate) depth: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    valuation: Option<String>,
+    pub(crate) valuation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pivot: Option<String>,
+    pub(crate) pivot: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    historical: Option<bool>,
+    pub(crate) historical: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    sort_by_amount: Option<bool>,
+    pub(crate) sort_by_amount: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    average: Option<bool>,
+    pub(crate) average: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    tree: Option<bool>,
+    pub(crate) tree: Option<bool>,
 }
 
 fn plain_word(text: &str, what: &str, allowed: impl Fn(char) -> bool) -> Result<String, ToolError> {
@@ -536,6 +556,47 @@ pub(crate) fn hledger_argv(
     Ok((command, json, argv))
 }
 
+/// Run `hledger <argv> -f <main> [-O json]` on the books: its standard
+/// output, or what it said on failure (paths redacted).
+pub(crate) async fn run_hledger(
+    ctx: &ToolContext,
+    argv: Vec<String>,
+    json: bool,
+) -> Result<String, ToolError> {
+    let state = ctx.state.clone();
+    let output = blocking(move || {
+        let location = books(&state)?;
+        let main = location
+            .local_path(location.main(), "running hledger")
+            .map_err(|_| {
+                ToolError("hledger can't run on this device; use the other tools".to_string())
+            })?;
+        let hledger = crate::import_api::resolve_hledger(state.app_dirs()).map_err(|_| {
+            ToolError("hledger isn't available here; use the other tools".to_string())
+        })?;
+        let mut full = argv;
+        full.push("-f".to_string());
+        full.push(main.to_string_lossy().into_owned());
+        if json {
+            full.push("-O".to_string());
+            full.push("json".to_string());
+        }
+        hledger
+            .invoke(&full)
+            .run()
+            .map_err(|error| ToolError(error.to_string()))
+    })
+    .await?;
+    if !output.success() {
+        let redactor = Redactor::for_journal(&ctx.state);
+        return Err(ToolError(format!(
+            "hledger said: {}",
+            clip(&redactor.apply(output.stderr_lossy().trim()), 2_000).0
+        )));
+    }
+    Ok(output.stdout_lossy().to_string())
+}
+
 pub(crate) struct HledgerTool;
 
 #[async_trait]
@@ -547,9 +608,11 @@ impl Tool for HledgerTool {
         Tier::Read
     }
     fn description(&self) -> &'static str {
-        "Run a read-only hledger report on the books. Tabular results are kept as a dataset \
-         (exact amounts) you can transform and show. Query terms are hledger queries such as \
-         expenses, desc:coffee, amt:>100, tag:project, not:transfer."
+        "Run a read-only hledger command on the books. Use it only when transactions, totals \
+         and ledgeline_report don't fit: cost or market valuation, running balances, print, \
+         prices, stats and other reports. Tabular results are kept as a dataset (exact \
+         amounts). Query terms are hledger queries such as expenses, desc:coffee, amt:>100, \
+         tag:project, not:transfer."
     }
     fn schema(&self) -> Json {
         json!({
@@ -575,38 +638,8 @@ impl Tool for HledgerTool {
         let (command, json, argv) = hledger_argv(&request)?;
         let origin = Origin::call(self.name(), &request);
         let shown = format!("hledger {}", argv.join(" "));
-        let state = ctx.state.clone();
-        let output = blocking(move || {
-            let location = books(&state)?;
-            let main = location
-                .local_path(location.main(), "running hledger")
-                .map_err(|_| {
-                    ToolError("hledger can't run on this device; use the other tools".to_string())
-                })?;
-            let hledger = crate::import_api::resolve_hledger(state.app_dirs()).map_err(|_| {
-                ToolError("hledger isn't available here; use the other tools".to_string())
-            })?;
-            let mut full = argv.clone();
-            full.push("-f".to_string());
-            full.push(main.to_string_lossy().into_owned());
-            if json {
-                full.push("-O".to_string());
-                full.push("json".to_string());
-            }
-            hledger
-                .invoke(&full)
-                .run()
-                .map_err(|error| ToolError(error.to_string()))
-        })
-        .await?;
+        let stdout = run_hledger(ctx, argv, json).await?;
         let redactor = Redactor::for_journal(&ctx.state);
-        if !output.success() {
-            return Err(ToolError(format!(
-                "hledger said: {}",
-                clip(&redactor.apply(output.stderr_lossy().trim()), 2_000).0
-            )));
-        }
-        let stdout = output.stdout_lossy();
         if json {
             let parsed: Json = serde_json::from_str(&stdout)
                 .map_err(|_| ToolError("hledger's answer could not be read".to_string()))?;
@@ -657,7 +690,7 @@ impl Tool for HledgerTool {
 }
 
 // ---------------------------------------------------------------------------
-// In-process routes: find_entries, accounts (ledgeline_report is in `reports`)
+// In-process routes and the parsed journal (ledgeline_report is in `reports`)
 // ---------------------------------------------------------------------------
 
 /// `GET uri` on the server's own router, as the SPA would.
@@ -701,169 +734,6 @@ pub(crate) fn query_escape(text: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
-}
-
-/// A wire `{m, p}` decimal.
-fn wire_dec(json: &Json) -> Option<Dec> {
-    let mantissa: i128 = json.get("m")?.as_str()?.parse().ok()?;
-    let places = u32::try_from(json.get("p")?.as_u64()?).ok()?;
-    Some(Dec::new(mantissa, places))
-}
-
-fn wire_amounts(json: &Json) -> Option<Mixed> {
-    json.as_array()?
-        .iter()
-        .try_fold(Mixed::default(), |sum, amount| {
-            let commodity = amount.get("commodity")?.as_str()?;
-            sum.add(&Mixed::single(commodity, wire_dec(amount.get("qty")?)?))
-        })
-}
-
-pub(crate) struct FindEntries;
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct FindArgs {
-    #[serde(default)]
-    pub(crate) query: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    from: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    to: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    limit: Option<usize>,
-}
-
-#[async_trait]
-impl Tool for FindEntries {
-    fn name(&self) -> &'static str {
-        "find_entries"
-    }
-    fn tier(&self) -> Tier {
-        Tier::Read
-    }
-    fn description(&self) -> &'static str {
-        "Find transactions with Ledgeline's journal search (the same query as the Journal \
-         tab: words match descriptions and accounts; acct:, desc:, amt:, tag: work). One row \
-         per posting, with the transaction's index for proposals. Kept as a dataset."
-    }
-    fn schema(&self) -> Json {
-        json!({
-            "type": "object",
-            "properties": {
-                "query": {"type": "string"},
-                "from": {"type": "string", "description": "YYYY-MM-DD, inclusive"},
-                "to": {"type": "string", "description": "YYYY-MM-DD, exclusive"},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 1000}
-            }
-        })
-    }
-    async fn call(&self, ctx: &ToolContext, arguments: Json) -> Result<ToolOutput, ToolError> {
-        let request: FindArgs = args(arguments)?;
-        let origin = Origin::call(self.name(), &request);
-        let FindArgs {
-            query,
-            from,
-            to,
-            limit,
-        } = request;
-        let limit = limit.unwrap_or(200).clamp(1, 1000);
-        let mut uri = format!("/api/journal/rows?limit={limit}&q={}", query_escape(&query));
-        for (key, value) in [("from", &from), ("to", &to)] {
-            if let Some(value) = value {
-                uri.push_str(&format!("&{key}={}", query_escape(value)));
-            }
-        }
-        let body = internal_get(&ctx.state, &uri).await?;
-        let total = body.get("total").and_then(Json::as_u64).unwrap_or(0);
-        let rows: Vec<Vec<Cell>> = body
-            .get("rows")
-            .and_then(Json::as_array)
-            .map(|rows| {
-                rows.iter()
-                    .flat_map(|row| {
-                        let index = row.get("index").and_then(Json::as_i64).unwrap_or(0);
-                        let date = row
-                            .get("date")
-                            .and_then(Json::as_str)
-                            .unwrap_or("")
-                            .to_string();
-                        let description = row
-                            .get("description")
-                            .and_then(Json::as_str)
-                            .unwrap_or("")
-                            .to_string();
-                        row.get("postings")
-                            .and_then(Json::as_array)
-                            .cloned()
-                            .unwrap_or_default()
-                            .into_iter()
-                            .map(move |posting| {
-                                vec![
-                                    Cell::Int(index),
-                                    Cell::Date(date.clone()),
-                                    Cell::Text(description.clone()),
-                                    Cell::Text(
-                                        posting
-                                            .get("account")
-                                            .and_then(Json::as_str)
-                                            .unwrap_or("")
-                                            .to_string(),
-                                    ),
-                                    posting
-                                        .get("amounts")
-                                        .and_then(wire_amounts)
-                                        .map_or(Cell::Empty, Cell::Amount),
-                                ]
-                            })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let title = if query.is_empty() {
-            "journal entries".to_string()
-        } else {
-            format!("entries matching \"{query}\"")
-        };
-        let mut output = dataset_output(
-            ctx,
-            Table {
-                title: title.clone(),
-                columns: vec![
-                    Column {
-                        name: "tindex".into(),
-                        kind: Kind::Int,
-                    },
-                    Column {
-                        name: "date".into(),
-                        kind: Kind::Date,
-                    },
-                    Column {
-                        name: "description".into(),
-                        kind: Kind::Text,
-                    },
-                    Column {
-                        name: "account".into(),
-                        kind: Kind::Account,
-                    },
-                    Column {
-                        name: "amount".into(),
-                        kind: Kind::Amount,
-                    },
-                ],
-                rows,
-                provenance: vec![format!("Journal search: {title}")],
-                command: None,
-                origin,
-            },
-        );
-        if total > limit as u64 {
-            output.content.push_str(&format!(
-                "\n({total} transactions matched; the first {limit} were kept.)\n"
-            ));
-        }
-        Ok(output)
-    }
 }
 
 pub(crate) struct Accounts;
@@ -1022,15 +892,6 @@ mod tests {
         for no in ["notes.md", "key.pem", "ui-prefs.toml", ".env", "x.sh"] {
             assert!(!readable(no), "{no}");
         }
-    }
-
-    #[test]
-    fn wire_amounts_are_exact() {
-        let amounts = json!([{"commodity": "$", "qty": {"m": "-12345", "p": 2}}, {"commodity": "$", "qty": {"m": "45", "p": 2}}]);
-        assert_eq!(
-            wire_amounts(&amounts),
-            Some(Mixed::single("$", Dec::new(-12_300, 2)))
-        );
     }
 
     #[test]

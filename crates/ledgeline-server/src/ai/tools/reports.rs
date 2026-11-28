@@ -506,7 +506,7 @@ pub(crate) const REPORTS: &[Report] = &[
         name: "projections",
         path: "/api/projections",
         doc: "The projection (what-if scenario) files in the books folder: names, labels, dates and \
-              which is the default. No amounts; read a scenario with read_file.",
+              which is the default. No amounts.",
         params: &[],
     },
     Report {

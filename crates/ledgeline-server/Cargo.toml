@@ -101,7 +101,7 @@ reqwest = { version = "0.13", default-features = false, features = [
     "rustls",
     "query",
 ] }
-# Fallback trust roots for `yahoo::http_client` when the OS has no certificate
+# Fallback trust roots for `http_client::build` (prices, sync, assistant) when the OS has no certificate
 # store reqwest's platform verifier can load. Already in the graph via
 # rustls-platform-verifier, so this adds no crate.
 webpki-root-certs = "1"

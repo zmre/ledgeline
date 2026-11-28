@@ -14,21 +14,23 @@ pub fn fixtures_dir() -> PathBuf {
 }
 
 /// Every tool the assistant offers, for checking task files.
-pub const KNOWN_TOOLS: [&str; 16] = [
+pub const KNOWN_TOOLS: [&str; 18] = [
     "search_docs",
     "read_doc",
     "hledger_usage",
     "check_invoice",
+    "transactions",
+    "totals",
+    "ledgeline_report",
+    "accounts",
+    "hledger",
     "list_files",
     "read_file",
     "grep",
-    "hledger",
-    "find_entries",
-    "accounts",
-    "ledgeline_report",
     "transform",
     "show_table",
     "show_chart",
+    "show_transaction",
     "propose_changes",
     "revise_proposal",
 ];

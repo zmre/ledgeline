@@ -576,6 +576,15 @@ pub(crate) fn from_hledger_json(
     }
 }
 
+/// The grand total of an `hledger balance` JSON answer: the last element of
+/// a plain balance report, or a periodic report's `prTotals` total.
+pub(crate) fn balance_total(json: &Json) -> Option<Mixed> {
+    match json.get("prTotals") {
+        Some(totals) => mixed(totals.get("prrTotal")?),
+        None => mixed(json.get(1)?),
+    }
+}
+
 /// One text column from hledger's plain line output (`accounts`, `payees`, …).
 pub(crate) fn from_lines(name: &str, text: &str) -> (Vec<Column>, Vec<Vec<Cell>>) {
     (

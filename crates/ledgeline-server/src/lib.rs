@@ -62,6 +62,7 @@ mod edit_api;
 mod error;
 mod export_cli;
 mod hledger;
+mod http_client;
 mod import_api;
 mod import_review;
 mod intraday;

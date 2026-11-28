@@ -14,6 +14,8 @@ users get). Not in CI: it needs a model. See the recipe in the justfile and
 - `attachments/` — eval-only attachments (the prompt-injection email);
   the shared ones are in `../ai-attachments/`.
 - `results/<model>-<date>.json` — recorded runs, checked in: prompt version,
-  Ledgeline version, per-task pass/fail with reasons, durations, tool calls.
+  Ledgeline version, per-task pass/fail with reasons, durations, tool calls
+  and their count (`toolCallCount`; totals in `summary`), so runs before
+  and after a change can be compared.
 
 Invented data only. Never point a task at real books.

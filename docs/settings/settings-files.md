@@ -253,14 +253,14 @@ view = { kind = "bar", x = "account", y = ["total"] }
 | `ledger` | The main journal of the books it was made on. Reports made on other books show an "Other books" badge |
 | `created` | When it was saved |
 | `title` | The title of the results tab a run opens. Safe to edit, like `name` |
-| `tool` | Where the source table comes from: `hledger`, `find_entries` or `accounts` |
+| `tool` | Where the source table comes from: `totals`, `transactions`, `hledger` or `accounts` |
 | `arguments` | That tool's request, as the assistant made it. A relative period such as `thisyear` stays relative |
 | `transforms` | The steps applied to the table since, in order. Optional |
 | `view` | `kind = "table"`, or a chart kind with its `x` column and `y` value columns |
 
 Change `name` and `title` by hand if you like. Ledgeline keeps your comments and edits when it rewrites the file. The other keys are best left as Ledgeline wrote them.
 
-Ledgeline treats the file as untrusted, since anything could have edited it. Before a report runs, Ledgeline checks it the same way it checks the assistant's own requests. It refuses an entry that has a key it doesn't know, uses any tool other than those three, has a step that doesn't parse, or has arguments the tool would refuse, such as an hledger command that isn't a read-only report. A refused entry stays in the list with the reason under it, and its **Run** button is off.
+Ledgeline treats the file as untrusted, since anything could have edited it. Before a report runs, Ledgeline checks it the same way it checks the assistant's own requests. It refuses an entry that has a key it doesn't know, uses any tool other than those four, has a step that doesn't parse, or has arguments the tool would refuse, such as an hledger command that isn't a read-only report. A refused entry stays in the list with the reason under it, and its **Run** button is off.
 
 ## The keys
 

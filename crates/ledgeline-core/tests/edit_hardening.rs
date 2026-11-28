@@ -396,7 +396,7 @@ fn an_over_precise_amount_is_refused_and_the_journal_is_untouched() {
     let result = editor.add_transaction(&txn_with(dollars(500, 65_535)), InsertPosition::Append);
 
     assert!(
-        matches!(result, Err(EditError::RoundTripMismatch)),
+        matches!(result, Err(EditError::RoundTripMismatch(_))),
         "expected the reparse guard to reject a clamped amount, got {result:?}"
     );
     assert_eq!(

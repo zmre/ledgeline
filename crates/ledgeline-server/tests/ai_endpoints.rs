@@ -717,7 +717,7 @@ async fn read_tools_answer_from_the_books_and_stay_inside_them() {
     let tree = Tree::scripted(&[
         json!({"calls": [
             {"name": "hledger", "arguments": {"command": "balance", "query": ["expenses"], "interval": "monthly"}},
-            {"name": "find_entries", "arguments": {"query": "grocer"}},
+            {"name": "transactions", "arguments": {"description": "grocer"}},
             {"name": "list_files", "arguments": {}},
             {"name": "read_file", "arguments": {"path": "../outside.journal"}},
             {"name": "read_file", "arguments": {"path": "main.journal", "from_line": 3, "to_line": 5}},
@@ -751,7 +751,7 @@ async fn read_tools_answer_from_the_books_and_stay_inside_them() {
         "no absolute path: {sent}"
     );
 
-    // find_entries: one row per posting, with the transaction index.
+    // transactions: one row per posting, with the transaction index.
     assert_eq!(results[1]["ok"], true, "{}", results[1]);
     assert!(results[1]["sent"].as_str().unwrap().contains("$80.25"));
 
@@ -838,9 +838,161 @@ async fn the_help_tier_cannot_read_the_books() {
 }
 
 #[tokio::test]
+async fn transactions_and_totals_answer_in_one_call_each() {
+    let tree = Tree::scripted(&[
+        json!({"calls": [
+            {"name": "totals", "arguments": {"accounts": ["food"], "period": "2026q1", "interval": "monthly"}},
+            {"name": "transactions", "arguments": {"account": "Food", "sort": "largest", "limit": 1}},
+            {"name": "transactions", "arguments": {"account": "fod"}},
+            {"name": "totals", "arguments": {"accounts": "expenses", "by": "payee", "sort_by_amount": true}},
+            {"name": "transactions", "arguments": {"account": "food", "period": "next fortnight"}},
+            {"name": "transactions", "arguments": {"query": "acct:food"}}
+        ]}),
+        json!({"text": "Food: $120.50 in January and $80.25 in February."}),
+    ]);
+    tree.books(BOOKS);
+    let mut read = local_profile();
+    read["profile"]["access"] = json!("read");
+    tree.send("PUT", "/api/ai/profiles/local", Some(read)).await;
+    let session = tree.open_session().await;
+    let events = tree.ask(&session, "food by month?").await;
+    let results = results(&events);
+    assert_eq!(results.len(), 6, "{events:#?}");
+
+    // totals: one hledger balance, exact, with a leading summary line.
+    assert_eq!(results[0]["ok"], true, "{}", results[0]);
+    let monthly = results[0]["sent"].as_str().unwrap();
+    assert!(
+        monthly.starts_with("2 rows by account, monthly; accounts expenses:food; 2026-01-01 to 2026-03-31; grand total $200.75."),
+        "{monthly}"
+    );
+    assert!(
+        monthly.contains("| expenses:food | $120.50 | $80.25 | 0 |"),
+        "{monthly}"
+    );
+
+    // transactions: the largest, with the matched account and its total.
+    let largest = results[1]["sent"].as_str().unwrap();
+    assert!(
+        largest.starts_with("2 transactions, 2 postings, 2026-01-05 to 2026-02-07; accounts expenses:food; total $200.75."),
+        "{largest}"
+    );
+    assert!(
+        largest.contains("| 1 | 2026-01-05 | Grocer | expenses:food | $120.50 |"),
+        "{largest}"
+    );
+    assert!(!largest.contains("$80.25 |"), "limit 1 shows one row");
+
+    // Nothing matches: the closest names, so the model can retry once.
+    assert_eq!(results[2]["ok"], false);
+    let near = results[2]["sent"].as_str().unwrap();
+    assert!(
+        near.contains("no account matches \"fod\"") && near.contains("expenses:food"),
+        "{near}"
+    );
+
+    // By payee, sorted: the type word picks the expense accounts.
+    let payees = results[3]["sent"].as_str().unwrap();
+    assert!(
+        payees.contains("by payee") && payees.contains("accounts expenses;"),
+        "{payees}"
+    );
+    assert!(payees.contains("| Grocer | $200.75 |"), "{payees}");
+
+    assert_eq!(results[4]["ok"], false, "an unreadable period is refused");
+    assert!(
+        results[4]["sent"]
+            .as_str()
+            .unwrap()
+            .contains("isn't one I can read")
+    );
+    assert_eq!(results[5]["ok"], false, "no query strings");
+
+    // Both are datasets; totals keeps the hledger command for provenance.
+    let datasets: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["type"] == "dataset")
+        .collect();
+    assert_eq!(datasets.len(), 3);
+    let (_, body) = tree
+        .send(
+            "GET",
+            &format!("/api/ai/sessions/{session}/datasets/d1"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        body["command"],
+        "hledger balance acct:^expenses:food$ acct:^expenses:food: -p from 2026-01-01 to 2026-04-01 -M"
+    );
+    let (_, body) = tree
+        .send(
+            "GET",
+            &format!("/api/ai/sessions/{session}/datasets/d2"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        body["rows"].as_array().unwrap().len(),
+        2,
+        "all rows kept: {body}"
+    );
+    assert_eq!(
+        body["rows"][0][4]["amounts"][0]["qty"],
+        json!({"m": "12050", "p": 2})
+    );
+    let unverified = events.iter().find(|event| event["type"] == "unverified");
+    assert!(
+        unverified.is_none_or(|event| event["numbers"] == json!([])),
+        "the summary lines count as seen: {unverified:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_read_tier_has_no_raw_files_and_help_has_no_data_tools() {
+    let tree = Tree::scripted(&[
+        json!({"calls": [
+            {"name": "grep", "arguments": {"pattern": "Grocer"}},
+            {"name": "read_file", "arguments": {"path": "main.journal"}},
+            {"name": "list_files", "arguments": {}},
+            {"name": "transactions", "arguments": {"account": "food"}}
+        ]}),
+        json!({"text": "ok"}),
+        json!({"calls": [
+            {"name": "transactions", "arguments": {"account": "food"}},
+            {"name": "totals", "arguments": {"accounts": ["food"]}}
+        ]}),
+        json!({"text": "help only"}),
+    ]);
+    tree.books(BOOKS);
+    let mut read = local_profile();
+    read["profile"]["access"] = json!("read");
+    tree.send("PUT", "/api/ai/profiles/local", Some(read)).await;
+    let session = tree.open_session().await;
+    let events = tree.ask(&session, "x").await;
+    let read_results = results(&events);
+    for (n, tool) in ["grep", "read_file", "list_files"].iter().enumerate() {
+        assert_eq!(read_results[n]["ok"], false, "{tool} is above read");
+    }
+    assert_eq!(read_results[3]["ok"], true, "{}", read_results[3]);
+
+    let mut help = local_profile();
+    help["profile"]["access"] = json!("help");
+    tree.send("PUT", "/api/ai/profiles/local", Some(help)).await;
+    let session = tree.open_session().await;
+    let events = tree.ask(&session, "y").await;
+    let help_results = results(&events);
+    assert_eq!(help_results.len(), 2, "{events:#?}");
+    assert!(
+        help_results.iter().all(|r| r["ok"] == false),
+        "{help_results:?}"
+    );
+}
+
+#[tokio::test]
 async fn datasets_transform_and_show_with_numbers_checked() {
     let tree = Tree::scripted(&[
-        json!({"calls": [{"name": "find_entries", "arguments": {"query": "expenses"}}]}),
+        json!({"calls": [{"name": "transactions", "arguments": {"account": "expenses"}}]}),
         json!({"calls": [{"name": "transform", "arguments": {"dataset": "d1", "steps": [
             {"op": "filter", "column": "account", "test": "starts_with", "value": "expenses"},
             {"op": "group_by", "by": ["account"], "aggregates": [{"column": "amount", "func": "sum"}]},
@@ -1212,7 +1364,7 @@ async fn bad_edits_go_back_to_the_model() {
         results[0]["sent"]
             .as_str()
             .unwrap()
-            .contains("find_entries"),
+            .contains("find it again with transactions"),
         "{}",
         results[0]
     );
@@ -1880,6 +2032,48 @@ async fn a_report_on_books_without_its_accounts_says_which() {
 }
 
 #[tokio::test]
+async fn a_saved_totals_report_reruns_and_names_missing_words() {
+    let tree = Tree::scripted(&[
+        json!({"calls": [{"name": "totals", "arguments": {"accounts": ["food"], "sort_by_amount": true}}]}),
+        json!({"text": "Here it is."}),
+    ]);
+    tree.books(BOOKS);
+    tree.send("PUT", "/api/ai/profiles/local", Some(local_profile()))
+        .await;
+    let session = tree.open_session().await;
+    tree.ask(&session, "food?").await;
+    let (status, saved) = tree
+        .send(
+            "POST",
+            "/api/ai/recipes",
+            Some(json!({"session": session, "dataset": "d1", "name": "Food",
+                        "view": {"kind": "table"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["steps"], json!(["Totals: food"]));
+    let file = tree.read(RECIPES).expect("saved");
+    assert!(file.contains("tool = \"totals\""), "{file}");
+    assert!(
+        file.contains("accounts = [\"food\"]"),
+        "the words, not the resolved names: {file}"
+    );
+
+    tree.books(&format!(
+        "{BOOKS}\n2026-03-01 Grocer\n    expenses:food         $50.00\n    assets:bank\n"
+    ));
+    let (status, ran) = tree.run_recipe(saved["id"].as_str().unwrap()).await;
+    assert_eq!(status, StatusCode::OK, "{ran}");
+    let rows = tree.ran_rows(&ran).await;
+    assert_eq!(rows["rows"][0][1]["display"], "$250.75", "{rows}");
+
+    tree.books(APPLE);
+    let (status, body) = tree.run_recipe(saved["id"].as_str().unwrap()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body.to_string().contains("\\\"food\\\""), "{body}");
+}
+
+#[tokio::test]
 async fn a_hand_edited_report_outside_the_allowlist_is_refused() {
     let tree = Tree::scripted(&[]);
     tree.books(BOOKS);
@@ -1945,5 +2139,137 @@ async fn a_hand_edited_report_outside_the_allowlist_is_refused() {
     assert!(
         body.to_string().contains("may not start with '-'"),
         "{body}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Refused proposals say what to fix, and the retry works (invented numbers).
+// ---------------------------------------------------------------------------
+
+const COFFEE: &str = "\
+commodity $1,000.00
+
+2026-01-09 Bean There
+    expenses:coffee             $6.75
+    liabilities:card
+";
+
+#[tokio::test]
+async fn a_refused_proposal_shows_the_shape_and_the_retry_is_staged() {
+    // The shapes a local model sent in a recorded eval run: `type` for the
+    // bulk op's `op` (refused, with the shape), then the query as a list of
+    // terms (forgiven).
+    let bulk = |op: Value| {
+        json!({"calls": [{"name": "propose_changes", "arguments": {
+            "title": "Rename coffee", "rationale": "asked",
+            "edits": [{"kind": "bulk", "query": ["expenses:coffee"], "op": op}]}}]})
+    };
+    let tree = Tree::scripted(&[
+        bulk(
+            json!({"type": "rename_account", "from": "expenses:coffee", "to": "expenses:dining:coffee"}),
+        ),
+        bulk(
+            json!({"op": "rename_account", "from": "expenses:coffee", "to": "expenses:dining:coffee"}),
+        ),
+        json!({"text": "done"}),
+    ]);
+    tree.books(COFFEE);
+    tree.send("PUT", "/api/ai/profiles/local", Some(local_profile()))
+        .await;
+    let session = tree.open_session().await;
+    let events = tree.ask(&session, "rename coffee").await;
+    let results = results(&events);
+    assert_eq!(results[0]["ok"], false);
+    let sent = results[0]["sent"].as_str().unwrap();
+    for part in [
+        "edit 1 of 1, op has no \"op\"",
+        "Did you mean \"op\": \"rename_account\" in place of \"type\"?",
+        "Expected: {\"op\": \"rename_account\"",
+        "call propose_changes again",
+    ] {
+        assert!(sent.contains(part), "missing {part:?} in {sent}");
+    }
+    assert_eq!(results[1]["ok"], true, "{}", results[1]);
+    assert_eq!(tree.proposal(&session, "p1").await["approvable"], true);
+}
+
+const OPENING: &str = "\
+commodity $1,000.00
+
+2025-01-01 Opening Balance
+    assets:bank                 $1,200.00
+    assets:home:cost          $194,028.97
+    liabilities:card             $-300.00
+    equity:opening
+
+2025-06-30 Revalue home to market estimate
+    assets:home:unrealized      $5,971.03
+    equity:unrealized
+";
+
+fn home_proposal(amount: &str) -> Value {
+    json!({
+        "title": "Convert home to priced commodity", "rationale": "prices, not revaluations",
+        "edits": [
+            {"kind": "declare_commodity", "format": "1.00 HOUSE"},
+            {"kind": "edit_transaction", "index": 1, "date": "2025-01-01", "description": "Opening Balance",
+             "ops": [{"op": "replace_postings", "postings": [1],
+                      "with": [{"account": "assets:home:cost", "amount": amount}]}]},
+            {"kind": "add_prices", "commodity": "HOUSE", "prices": [{"date": "2025-06-30", "price": "$1.03"}]},
+            {"kind": "delete_transaction", "index": 2, "date": "2025-06-30", "description": "Revalue home to market estimate"}
+        ],
+        "invariants": [{"kind": "balance_unchanged", "query": ["assets:home:cost"], "valuation": "cost"}]
+    })
+}
+
+#[tokio::test]
+async fn the_home_becomes_a_commodity_after_one_revision() {
+    // The case a real user hit: replacing a $ posting of an opening balance
+    // (equity leg inferred) with a HOUSE amount was refused as "did not
+    // round-trip". Now it stages; without a cost its own invariant fails
+    // and says how, and the revision with a cost is approvable.
+    let tree = Tree::scripted(&[
+        json!({"calls": [{"name": "show_transaction", "arguments": {"index": 1}}]}),
+        json!({"calls": [{"name": "propose_changes", "arguments": home_proposal("194028.97 HOUSE")}]}),
+        json!({"calls": [{"name": "revise_proposal", "arguments": {
+            "id": "p1", "proposal": home_proposal("194028.97 HOUSE @@ $194,028.97")}}]}),
+        json!({"text": "done"}),
+    ]);
+    tree.books(OPENING);
+    tree.send("PUT", "/api/ai/profiles/local", Some(local_profile()))
+        .await;
+    let session = tree.open_session().await;
+    let events = tree.ask(&session, "track the home as a commodity").await;
+    let results = results(&events);
+
+    let shown = results[0]["sent"].as_str().unwrap();
+    for part in [
+        "\"index\": 1, \"date\": \"2025-01-01\", \"description\": \"Opening Balance\"",
+        "  1: assets:home:cost  $194028.97",
+        "  3: equity:opening  (no amount written; hledger infers $-194928.97)",
+    ] {
+        assert!(shown.contains(part), "missing {part:?} in {shown}");
+    }
+    assert!(
+        !shown.contains(&*tree.dir.path().to_string_lossy()),
+        "no paths: {shown}"
+    );
+
+    assert_eq!(results[1]["ok"], true, "{}", results[1]);
+    let first = results[1]["sent"].as_str().unwrap();
+    assert!(
+        first.contains("FAIL: balance of assets:home:cost unchanged (cost value)")
+            && first.contains("call revise_proposal"),
+        "{first}"
+    );
+    assert_eq!(tree.proposal(&session, "p1").await["approvable"], false);
+
+    assert_eq!(results[2]["ok"], true, "{}", results[2]);
+    let revised = tree.proposal(&session, "p2").await;
+    assert_eq!(revised["approvable"], true, "{revised:#}");
+    let diff = revised["files"][0]["diff"].as_str().unwrap();
+    assert!(
+        diff.contains("+    assets:home:cost  194028.97 HOUSE @@ $194028.97"),
+        "{diff}"
     );
 }

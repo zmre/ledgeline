@@ -43,10 +43,11 @@
 //!
 //! # Missing accounts
 //!
-//! Before running, the accounts a recipe asks for (account query terms, the
-//! `accounts` prefix, filters on an `account` column) are matched against
-//! the open books; if any matches nothing, the run stops and says which,
-//! instead of showing an empty table.
+//! Before running, the accounts a recipe asks for (`transactions`' and
+//! `totals`' account words, resolved as those tools resolve them; account
+//! query terms; the `accounts` prefix; filters on an `account` column) are
+//! matched against the open books; if any matches nothing, the run stops and
+//! says which, instead of showing an empty table.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -73,11 +74,12 @@ const TABLE: &str = "report";
 pub(crate) const MAX_RECIPES: usize = 200;
 
 /// Tools a recipe may start from: read tier, and each makes a dataset.
-pub(crate) const SOURCE_TOOLS: &[&str] = &["hledger", "find_entries", "accounts"];
+pub(crate) const SOURCE_TOOLS: &[&str] = &["transactions", "totals", "hledger", "accounts"];
 /// Every tool a run may call.
 const REPLAY_TOOLS: &[&str] = &[
+    "transactions",
+    "totals",
     "hledger",
-    "find_entries",
     "accounts",
     "transform",
     "show_table",
@@ -213,7 +215,10 @@ impl Recipe {
         match self.tool.as_str() {
             "hledger" => tools::args::<tools::books::HledgerArgs>(arguments)
                 .and_then(|request| tools::books::hledger_argv(&request).map(|_| ())),
-            "find_entries" => tools::args::<tools::books::FindArgs>(arguments).map(|_| ()),
+            "transactions" => tools::args::<tools::data::TransactionsArgs>(arguments)
+                .and_then(|request| request.check(tools::data::today()).map(|_| ())),
+            "totals" => tools::args::<tools::data::TotalsArgs>(arguments)
+                .and_then(|request| request.check(tools::data::today()).map(|_| ())),
             "accounts" => tools::args::<tools::books::AccountsArgs>(arguments).map(|_| ()),
             _ => Ok(()),
         }
@@ -227,12 +232,12 @@ impl Recipe {
                 .ok()
                 .and_then(|request| tools::books::hledger_argv(&request).ok())
                 .map(|(_, _, argv)| format!("hledger {}", argv.join(" "))),
-            "find_entries" => Some(match self.arguments.get("query").and_then(Json::as_str) {
-                Some(query) if !query.trim().is_empty() => {
-                    format!("Journal search: entries matching \"{query}\"")
-                }
-                _ => "Journal search: journal entries".to_string(),
-            }),
+            "transactions" => tools::args::<tools::data::TransactionsArgs>(self.arguments.clone())
+                .ok()
+                .map(|request| format!("Transactions: {}", request.describe())),
+            "totals" => tools::args::<tools::data::TotalsArgs>(self.arguments.clone())
+                .ok()
+                .map(|request| format!("Totals: {}", request.describe())),
             "accounts" => Some("Chart of accounts".to_string()),
             _ => None,
         }
@@ -689,14 +694,6 @@ fn wanted(recipe: &Recipe) -> Vec<Wanted> {
                     .collect()
             })
             .unwrap_or_default(),
-        // Ledgeline's search: bare words also match descriptions, so only
-        // `acct:` terms are about accounts.
-        "find_entries" => text("query")
-            .unwrap_or("")
-            .split_whitespace()
-            .filter(|word| word.starts_with("acct:"))
-            .filter_map(account_term)
-            .collect(),
         "accounts" => text("prefix")
             .map(str::trim)
             .filter(|prefix| !prefix.is_empty())
@@ -723,41 +720,39 @@ fn wanted(recipe: &Recipe) -> Vec<Wanted> {
     wanted
 }
 
-/// Every account in `journal`, with each of its parents (a report at a
-/// depth shows `expenses` for `expenses:food`).
-fn account_names(journal: &ledgeline_core::model::Journal) -> BTreeSet<String> {
-    journal
-        .accounts
-        .iter()
-        .map(|decl| decl.name.0.as_str())
-        .chain(
-            journal
-                .transactions
-                .iter()
-                .flat_map(|t| t.postings.iter())
-                .map(|p| p.account.0.as_str()),
-        )
-        .flat_map(|name| {
-            name.match_indices(':')
-                .map(|(at, _)| name[..at].to_string())
-                .chain(std::iter::once(name.to_string()))
-                .collect::<Vec<_>>()
-        })
-        .collect()
+/// The account words a `transactions` or `totals` recipe names.
+fn account_words(recipe: &Recipe) -> Vec<String> {
+    let key = match recipe.tool.as_str() {
+        "transactions" => "account",
+        "totals" => "accounts",
+        _ => return Vec::new(),
+    };
+    match recipe.arguments.get(key) {
+        Some(Json::String(word)) => vec![word.clone()],
+        Some(Json::Array(words)) => words
+            .iter()
+            .filter_map(Json::as_str)
+            .map(str::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// The accounts `recipe` asks for that `journal` has nothing matching, as
-/// written in the recipe.
+/// written in the recipe. Every account in the books counts with each of
+/// its parents (a report at a depth shows `expenses` for `expenses:food`).
 pub(crate) fn missing_accounts(
     recipe: &Recipe,
     journal: &ledgeline_core::model::Journal,
 ) -> Vec<String> {
-    let names = account_names(journal);
-    let mut missing: Vec<String> = wanted(recipe)
-        .iter()
-        .filter(|want| !want.found(&names))
-        .map(|want| want.label().to_string())
-        .collect();
+    let names = tools::data::account_names(journal);
+    let mut missing = tools::data::unmatched(journal, &account_words(recipe));
+    missing.extend(
+        wanted(recipe)
+            .iter()
+            .filter(|want| !want.found(&names))
+            .map(|want| want.label().to_string()),
+    );
     missing.dedup();
     missing
 }
@@ -1021,6 +1016,28 @@ mod tests {
         let mut bad_id = recipe("accounts", json!({}), vec![], table());
         bad_id.id = "../../etc".into();
         assert!(bad_id.problem().is_some());
+        let old_search = recipe("find_entries", json!({"query": "x"}), vec![], table());
+        assert!(old_search.problem().is_some(), "find_entries is gone");
+        for bad in [
+            json!({"account": "food", "period": "whenever"}),
+            json!({"account": "food", "query": "acct:food"}),
+        ] {
+            let transactions = recipe("transactions", bad.clone(), vec![], table());
+            assert!(transactions.problem().is_some(), "{bad}");
+        }
+        let totals = recipe(
+            "totals",
+            json!({"accounts": ["groceries"], "period": "thisyear", "interval": "monthly"}),
+            vec![],
+            table(),
+        );
+        assert_eq!(totals.problem(), None);
+        assert_eq!(
+            totals.steps(),
+            vec!["Totals: groceries, thisyear, monthly".to_string()]
+        );
+        let bad_totals = recipe("totals", json!({"interval": "hourly"}), vec![], table());
+        assert!(bad_totals.problem().expect("refused").contains("hourly"));
 
         let unknown_key = "[[report]]\nid = \"r20261127T101500-ab12cd34\"\nname = \"x\"\nledger = \"l\"\ncreated = \"c\"\ntitle = \"t\"\ntool = \"accounts\"\narguments = {}\nview = { kind = \"table\" }\nexec = \"sh\"\n";
         assert!(matches!(
@@ -1050,12 +1067,23 @@ mod tests {
             vec!["travel".to_string(), "income".to_string()]
         );
         let search = recipe(
-            "find_entries",
-            json!({"query": "coffee acct:dining"}),
+            "transactions",
+            json!({"account": "dining", "description": "coffee"}),
             vec![],
             table(),
         );
         assert_eq!(missing_accounts(&search, &journal), vec!["dining"]);
+        let totals = recipe(
+            "totals",
+            json!({"accounts": ["food", "expenses", "income"], "period": "thisyear"}),
+            vec![],
+            table(),
+        );
+        assert_eq!(
+            missing_accounts(&totals, &journal),
+            vec!["income"],
+            "a type no account has is missing too"
+        );
         let prefix = recipe("accounts", json!({"prefix": "assets"}), vec![], table());
         assert!(missing_accounts(&prefix, &journal).is_empty());
     }

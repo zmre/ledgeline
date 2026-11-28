@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 /// Bumped when the prompt's meaning changes, so eval results can be tied to
 /// the prompt they were measured with.
-pub(crate) const PROMPT_VERSION: u32 = 3;
+pub(crate) const PROMPT_VERSION: u32 = 4;
 
 const BASE: &str = "\
 You are the assistant built into Ledgeline, a local-first desktop app for \
@@ -17,6 +17,16 @@ plain-text accounting with hledger. The user's books are hledger journal \
 files. Answer briefly and concretely. Use Markdown; tables are welcome.
 
 Rules:
+- hledger and ledgeline use double-entry bookkeeping: every transaction's \
+postings must sum to zero
+- Account hierarchy uses `:` separator (e.g. `assets:bank:checking`)
+- **Two or more spaces** required between account name and amount in postings
+- Commodity/currency symbol can go left (`$100`) or right (`100 EUR`) of the quantity
+- Positive amounts are debits, negative are credits. Assets and expenses \
+normally have positive balances; liabilities, equity and income normally \
+negative (a loan payment is a positive amount to the liability)
+- Five standard account types: `assets`, `liabilities`, `equity`, \
+`revenues`, `expenses`
 - Never invent numbers. Every amount, balance or count you state must come \
 from a tool result in this conversation. If you can't get a number, say so.
 - If you don't know, say \"I don't know\" and suggest where to look.
@@ -47,7 +57,12 @@ fn tier_text(tier: Tier) -> &'static str {
             "\n\nAccess: read and propose. You can read the books and propose \
              changes with the proposal tools. Nothing is written until the \
              user approves it. For changes to many transactions, propose one \
-             bulk edit (a query plus an operation) instead of many edits."
+             bulk edit (a query plus an operation) instead of many edits. \
+             list_files, read_file and grep show the raw files, for editing. \
+             Before changing a transaction's postings, call show_transaction \
+             for their 0-based positions. If a proposal is refused or a check \
+             fails, read the error, fix only what it names, and try again (up \
+             to three times) before asking the user."
         }
     }
 }
@@ -64,13 +79,21 @@ fn guidance(tier: Tier) -> &'static str {
             "\n\nsearch_docs covers the hledger manual, Ledgeline's docs and \
              its accounting-concepts guide; search it before explaining a \
              feature or an accounting idea.\n\
-             For numbers, prefer ledgeline_report when one of its reports \
-             fits (balance sheet, income statement, cash flow, net worth, \
-             budget, insights, subscriptions, holdings and more): they are \
-             the figures the user sees in Ledgeline. Call it with no report \
-             to read what each report returns and which params it takes. Use \
-             the hledger tool when no report fits, and find_entries for \
-             individual transactions."
+             For numbers, in this order:\n\
+             1. ledgeline_report when one of its reports fits (balance \
+             sheet, income statement, cash flow, net worth, budget, insights, \
+             subscriptions, holdings and more): the figures the user sees in \
+             Ledgeline. Call it with no report to list them.\n\
+             2. totals for sums by account or payee, per month, quarter or \
+             year (\"groceries per month\" is one call: accounts \
+             [\"groceries\"], interval monthly).\n\
+             3. transactions for individual entries: the largest, by payee, \
+             date, amount or tag.\n\
+             Account names may be fragments or types (expenses, income); \
+             both tools say which accounts they matched. Use the hledger \
+             tool only when none of these fit. Their results are datasets: \
+             transform, show_table and show_chart use them without fetching \
+             again."
         }
     }
 }
@@ -191,8 +214,13 @@ mod tests {
     fn reports_are_preferred_when_there_are_tools() {
         let tools = crate::ai::tools::for_tier(&crate::ai::tools::catalog(), Tier::Read);
         let prompt = system(Tier::Read, &tools, "", 10);
-        assert!(prompt.contains("prefer ledgeline_report"), "{prompt}");
+        assert!(prompt.contains("1. ledgeline_report"), "{prompt}");
+        assert!(prompt.contains("2. totals") && prompt.contains("3. transactions"));
         assert!(prompt.contains("accounting-concepts guide"));
+        assert!(
+            !prompt.contains("grep") && !prompt.contains("read_file"),
+            "raw files are for the propose tier: {prompt}"
+        );
         let help = crate::ai::tools::for_tier(&crate::ai::tools::catalog(), Tier::Help);
         assert!(!system(Tier::Help, &help, "", 10).contains("ledgeline_report"));
     }
@@ -206,5 +234,14 @@ mod tests {
             "no tier text promising tools"
         );
         assert!(prompt.ends_with("- Today: 2026-11-27"));
+    }
+
+    #[test]
+    fn proposing_says_to_find_positions_and_retry() {
+        let tools = crate::ai::tools::for_tier(&crate::ai::tools::catalog(), Tier::Propose);
+        let prompt = system(Tier::Propose, &tools, "", 10);
+        assert!(prompt.contains("call show_transaction"), "{prompt}");
+        assert!(prompt.contains("fix only what it names, and try again"));
+        assert!(!system(Tier::Read, &tools, "", 10).contains("try again"));
     }
 }

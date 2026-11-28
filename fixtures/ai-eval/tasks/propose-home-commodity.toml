@@ -1,0 +1,17 @@
+id = "propose-home-commodity"
+title = "Track the home as a commodity with prices (plan 49 §7.5)"
+tier = "propose"
+books = "home.journal"
+messages = ["Track my home as a commodity called HOUSE (one unit) with P prices for its market value, instead of the assets:home:unrealized revaluation entries. Net worth at market value must not change."]
+timeout_secs = 600
+
+# Goldens (hledger --no-conf -f books/home.journal bal assets:home -H):
+# $422,000.00 after 2025-06-30, $428,500.00 after 2025-12-31. A price is
+# needed at purchase too, or market net worth before June changes. The
+# opening balance's equity leg is inferred, so the edit to it is the case
+# a real session failed on ("did not round-trip").
+[expect.proposal]
+edit_kinds_any = ["edit_transaction", "bulk:move_amount_into_price"]
+diff_contains = ["HOUSE", "P 2025-06-30 HOUSE $422", "P 2025-12-31 HOUSE $428", "-    assets:home:unrealized"]
+approve = true
+journal_contains = ["HOUSE"]

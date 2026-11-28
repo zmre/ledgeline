@@ -79,6 +79,7 @@ pub(crate) trait Tool: Send + Sync {
 }
 
 pub(crate) mod books;
+pub(crate) mod data;
 pub(crate) mod help;
 pub(crate) mod invoice;
 pub(crate) mod propose;
@@ -92,16 +93,18 @@ pub(crate) fn catalog() -> Vec<Arc<dyn Tool>> {
         Arc::new(help::ReadDoc),
         Arc::new(help::HledgerUsage),
         Arc::new(invoice::CheckInvoice),
-        Arc::new(books::ListFiles),
-        Arc::new(books::ReadFile),
-        Arc::new(books::Grep),
-        Arc::new(books::HledgerTool),
-        Arc::new(books::FindEntries),
-        Arc::new(books::Accounts),
+        Arc::new(data::Transactions),
+        Arc::new(data::Totals),
         Arc::new(reports::LedgelineReport),
+        Arc::new(books::Accounts),
+        Arc::new(books::HledgerTool),
         Arc::new(results::Transform),
         Arc::new(results::ShowTable),
         Arc::new(results::ShowChart),
+        Arc::new(books::ListFiles),
+        Arc::new(books::ReadFile),
+        Arc::new(books::Grep),
+        Arc::new(propose::ShowTransaction),
         Arc::new(propose::ProposeChanges),
         Arc::new(propose::ReviseProposal),
     ]

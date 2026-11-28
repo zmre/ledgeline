@@ -6,5 +6,5 @@ messages = ["How much did I spend on groceries in each month of 2026 so far?"]
 
 # hledger bal expenses:groceries -M
 [expect]
-tools_any = ["list_files", "read_file", "grep", "hledger", "find_entries", "accounts", "ledgeline_report"]
+tools_any = ["transactions", "totals", "ledgeline_report", "accounts", "hledger"]
 text_numbers = ["298.73", "309.84", "332.99"]

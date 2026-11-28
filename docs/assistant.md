@@ -114,7 +114,7 @@ Each profile has an access level. Each level includes the one before it.
 | --- | --- | --- |
 | Help | Answers questions about Ledgeline and hledger. Sees the manuals and your question, not your books. | Hosted profiles |
 | Read | Also reads your books to answer: transactions, payees, amounts and account names. | |
-| Propose | Also proposes changes to your books. Nothing is written until you approve it. | Local profiles |
+| Propose | Also reads the books' files as written, and proposes changes to your books. Nothing is written until you approve it. | Local profiles |
 
 Ledgeline enforces the level itself. The model is only told about the tools its level allows, and a call to any other tool is refused, so a model can't talk its way into more access.
 
@@ -164,7 +164,7 @@ When the assistant is on, a chat button appears at the right of the top bar.
 
 Type a question and press **Send**. **Stop** ends an answer early. The chat header shows the profile in use, whether it is local or hosted, and its access level. **New chat** starts over, and **Changes** lists the changes the assistant has made to these books (see [Undo](#undo)).
 
-As the assistant works, the chat shows each step. "Used `grep`" lines expand to the request it made. "Sent to *profile*: …" lines expand to exactly what that tool returned to the model, so you can see what left Ledgeline. For a hosted profile these lines are marked "third party". Some models also show their reasoning under **Thinking**.
+As the assistant works, the chat shows each step. "Used `totals`" lines expand to the request it made. "Sent to *profile*: …" lines expand to exactly what that tool returned to the model, so you can see what left Ledgeline. For a hosted profile these lines are marked "third party". Some models also show their reasoning under **Thinking**.
 
 Each tool call gets 60 seconds.
 
@@ -195,18 +195,25 @@ At Help:
 
 At Read, also:
 
-- list the files in your books folder: journals, rules files, CSVs, `ledgeline.toml` and the like, with their sizes and which journals the books include;
-- read lines from one of those files;
-- search those files with a regular expression;
-- run one of a fixed list of read-only hledger reports: `balance`, `register`, `aregister`, `print`, `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi`;
-- find transactions with the Journal tab's own search;
-- list the chart of accounts with each account's type;
 - read Ledgeline's own reports (see [Reading Ledgeline reports](#reading-ledgeline-reports));
+- add up accounts or payees, in total or per month, quarter or year (`totals`). This runs `hledger balance`, so the numbers are hledger's own;
+- find individual transactions by account, description or payee, dates, amount or tag, newest, oldest or largest first (`transactions`);
+- list the chart of accounts with each account's type;
+- run one of a fixed list of read-only hledger reports, for what the tools above don't cover: `balance`, `register`, `aregister`, `print`, `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi`;
 - build tables from those results and show them as tables or charts (see [Tables and charts](#tables-and-charts)).
+
+The assistant tries these roughly in that order: Ledgeline's reports first, then `totals` and `transactions`, and a raw hledger report only when nothing else fits.
+
+`totals` and `transactions` take account names loosely. "groceries" finds `expenses:food:groceries`, and "food" finds `expenses:food` and everything under it. A type such as expenses, income or assets picks every account of that type, going by the `type:` you declared (or, if you didn't, the account's name, as hledger does). Each answer starts with a line saying which accounts matched, how many transactions there were and their total, so you can check it read the question the way you meant. Dates are a period such as `2026`, `2026-03`, `2026q1`, `lastmonth` or `thisyear`, or a from and to date. As in hledger, the to date isn't included.
 
 At Propose, also:
 
+- list the files in your books folder: journals, rules files, CSVs, `ledgeline.toml` and the like, with their sizes and which journals the books include;
+- read lines from one of those files;
+- search those files with a regular expression;
 - propose a change, and revise a proposal you sent back (see [Proposed changes](#proposed-changes)).
+
+Reading the files themselves is for making changes, so it comes with Propose. At Read, answers come from the tools above, which read the books the way Ledgeline does.
 
 Some details of how these stay contained:
 
@@ -271,7 +278,7 @@ A saved report holds three things:
 
 Periods stay as they were asked for. A report of "this year" covers this year whenever you run it, and a fixed date stays fixed.
 
-Only results that started from an hledger report, a transaction search or the account list can be saved. Answers drawn from [Ledgeline's own reports](#reading-ledgeline-reports) aren't tables, so there is nothing to save. A result Ledgeline can't remake says so when you try.
+Only results that started from `totals`, `transactions`, an hledger report or the account list can be saved. Answers drawn from [Ledgeline's own reports](#reading-ledgeline-reports) aren't tables, so there is nothing to save. A result Ledgeline can't remake says so when you try.
 
 ### Running a saved report
 
@@ -302,6 +309,10 @@ A proposal is a list of edits of a fixed set of kinds:
 - a bulk edit, described [below](#big-changes).
 
 An edit to an existing transaction names it by its position and by its date and description. If the transaction has changed since the assistant read it, the edit is refused rather than applied to the wrong entry. One proposal can hold up to 200 edits.
+
+Before changing a transaction's postings, the assistant can look the transaction up (`show_transaction`): its journal text, and each posting numbered the way the edits count them, with the amount hledger works out for a posting you left blank.
+
+A proposal that can't be staged never reaches you. Ledgeline tells the assistant which edit was wrong and how: an edit of the wrong shape gets the shape it should have had, and one that doesn't apply gets the posting or amount that went wrong, or how much the transaction is out of balance. Every problem is listed at once, and the assistant is told to fix just those and try again. You see each attempt in the chat as a refused tool call.
 
 ### The checks
 
