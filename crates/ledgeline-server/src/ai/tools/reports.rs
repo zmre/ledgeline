@@ -777,6 +777,55 @@ impl Report {
 
 pub(crate) struct LedgelineReport;
 
+/// `value` with every exact decimal (`{mantissa, places}` or `{m, p}`, the
+/// API's wire form) written as its decimal text: `{"mantissa": 2142004,
+/// "places": 2}` becomes `"21420.04"`. Two models out of four read the
+/// mantissa as the amount and reported a net worth 100 times too big; text
+/// leaves nothing to work out.
+fn decimals(value: Json) -> Json {
+    match value {
+        Json::Object(object) => {
+            let pair = |m: &str, p: &str| -> Option<String> {
+                if object.len() != 2 {
+                    return None;
+                }
+                let mantissa = match object.get(m)? {
+                    Json::String(text) => text.parse::<i128>().ok()?,
+                    Json::Number(number) => i128::from(number.as_i64()?),
+                    _ => return None,
+                };
+                let places = u32::try_from(object.get(p)?.as_u64()?).ok()?;
+                Some(decimal_text(mantissa, places))
+            };
+            match pair("mantissa", "places").or_else(|| pair("m", "p")) {
+                Some(text) => Json::String(text),
+                None => Json::Object(
+                    object
+                        .into_iter()
+                        .map(|(key, item)| (key, decimals(item)))
+                        .collect(),
+                ),
+            }
+        }
+        Json::Array(items) => Json::Array(items.into_iter().map(decimals).collect()),
+        other => other,
+    }
+}
+
+/// `mantissa / 10^places` as exact text: `(-5, 2)` is `-0.05`.
+fn decimal_text(mantissa: i128, places: u32) -> String {
+    let digits = mantissa.unsigned_abs().to_string();
+    let places = places as usize;
+    let digits = format!("{digits:0>width$}", width = places + 1);
+    let (whole, fraction) = digits.split_at(digits.len() - places);
+    let sign = if mantissa < 0 { "-" } else { "" };
+    if fraction.is_empty() {
+        format!("{sign}{whole}")
+    } else {
+        format!("{sign}{whole}.{fraction}")
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReportArgs {
@@ -804,8 +853,8 @@ impl Tool for LedgelineReport {
          recognition_needs, settlements, payees, tags, journal_summary, journal_chart, \
          running_balance, cash_balances, diagnostics, review_queue. Call with no report to \
          read every report's docs and params, or with docs: true for one. Params are an \
-         object; unknown params are refused. Amounts are exact decimals: {mantissa, places} \
-         or {m, p} means mantissa / 10^places."
+         object; unknown params are refused. Amounts are exact decimal strings, e.g. \
+         \"21420.04\"."
     }
     fn schema(&self) -> Json {
         json!({
@@ -847,7 +896,7 @@ impl Tool for LedgelineReport {
             });
         }
         let uri = report.uri(&params.unwrap_or_default())?;
-        let body = internal_get(&ctx.state, &uri).await?;
+        let body = decimals(internal_get(&ctx.state, &uri).await?);
         let text = Redactor::for_journal(&ctx.state).apply(&body.to_string());
         let room = ctx.budget.max_bytes.saturating_sub(80);
         Ok(ToolOutput {
@@ -867,6 +916,23 @@ mod tests {
 
     fn params(value: Json) -> Map<String, Json> {
         value.as_object().cloned().expect("object")
+    }
+
+    #[test]
+    fn exact_decimals_reach_the_model_as_text() {
+        let body = json!({
+            "netWorth": {"mantissa": 2142004, "places": 2},
+            "rows": [{"amount": {"m": "-5", "p": 2}}, {"amount": {"m": "1200", "p": 0}}],
+            "other": {"mantissa": 1, "places": 2, "label": "kept as is"},
+        });
+        assert_eq!(
+            decimals(body),
+            json!({
+                "netWorth": "21420.04",
+                "rows": [{"amount": "-0.05"}, {"amount": "1200"}],
+                "other": {"mantissa": 1, "places": 2, "label": "kept as is"},
+            })
+        );
     }
 
     #[test]

@@ -1173,3 +1173,12 @@ Not done: a full `just ai-eval` run per recommended model (the harness is built:
     gemma4 31B 24/24, inkling2 mini 22/24 (prompt v5), qwen3.6 35B-A3B
     17/24 (v6; copied $21,420.04 as $2,142,004.00, and twice announced a
     next step and ended the turn without calling it).
+28. **Report amounts as decimal text** (2026-11-28). qwen3.6 35B-A3B and
+    qwen3.8 27B both answered net worth as $2,142,004.00 (true: $21,420.04)
+    with every breakdown figure ×100: `ledgeline_report` passed the API's
+    `{mantissa, places}` through and told the model to divide. Two models
+    of four didn't. `decimals()` now rewrites every `{mantissa, places}` /
+    `{m, p}` pair in a report to its exact decimal string before it is sent.
+    qwen3.8 27B Q8 (harness v4, first with tokens): 18/24, 0 refused, ~7
+    completion tokens/s on Strix Halo; timed out on attach-amazon-email
+    and propose-home-commodity.
