@@ -394,6 +394,11 @@ async fn real_model() {
     // A hosted model only when asked for by name: probe the server's own
     // classification before any books are sent.
     let probe = Bench::new(&tasks[0], None).expect("a scratch tree");
+    // A wrong model name fails every attempt in a second; say so once.
+    probe
+        .check_model(&config.profile)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
     let saved = probe
         .configure(&config.profile, Tier::Help)
         .await
@@ -634,6 +639,34 @@ mod tests {
         assert_eq!(
             score(&Expect::default(), &observed),
             ["a turn ended with error: model server refused"]
+        );
+    }
+
+    #[test]
+    fn a_missing_model_is_named_with_the_ones_there_are() {
+        let found = |model_found: Value| json!({"checked": true, "reachable": true, "models": ["inkling2-mini-ud-iq4xs", "qwen38-27b-q8"], "modelFound": model_found});
+        assert_eq!(
+            run::model_check("inkling2", &found(json!(false))),
+            Err("the server has no model \"inkling2\"; it has: inkling2-mini-ud-iq4xs, qwen38-27b-q8".to_string())
+        );
+        assert_eq!(
+            run::model_check("qwen38-27b-q8", &found(json!(true))),
+            Ok(())
+        );
+        // Unknown (a hosted kind isn't asked): run anyway.
+        assert_eq!(
+            run::model_check(
+                "m",
+                &json!({"checked": false, "reachable": false, "modelFound": null})
+            ),
+            Ok(())
+        );
+        let down =
+            json!({"checked": true, "reachable": false, "message": "Couldn't reach the server."});
+        assert!(
+            run::model_check("m", &down)
+                .unwrap_err()
+                .contains("isn't reachable")
         );
     }
 

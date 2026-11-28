@@ -160,6 +160,22 @@ impl Bench {
         Ok(saved["profiles"][0].clone())
     }
 
+    /// Ask the server, through Ledgeline's own discovery route, whether it
+    /// serves `profile.model`. `Err` when it is unreachable or doesn't have
+    /// the model (naming the ones it has); `Ok` when it has it or can't say
+    /// (hosted kinds aren't asked).
+    pub async fn check_model(&self, profile: &ModelProfile) -> Result<(), String> {
+        let mut body = json!({"kind": profile.kind, "model": profile.model});
+        if let Some(url) = &profile.url {
+            body["url"] = json!(url);
+        }
+        if let Some(key) = &profile.key {
+            body["key"] = json!(key);
+        }
+        let found = self.ok("POST", "/api/ai/discover", Some(body)).await?;
+        model_check(&profile.model, &found)
+    }
+
     async fn attach(&self, session: &str, path: &str) -> Result<String, String> {
         let file = Task::attachment_path(path);
         let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -343,4 +359,31 @@ impl Bench {
             observed.journal_after = std::fs::read_to_string(self.dir.path().join(&self.main)).ok();
         }
     }
+}
+
+/// [`Bench::check_model`]'s verdict on a discovery answer.
+pub fn model_check(model: &str, found: &Value) -> Result<(), String> {
+    if found["checked"] == true && found["reachable"] != true {
+        return Err(format!(
+            "the model server isn't reachable: {}",
+            found["message"].as_str().unwrap_or("no answer")
+        ));
+    }
+    if found["modelFound"] == false {
+        let models: Vec<&str> = found["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        return Err(format!(
+            "the server has no model \"{model}\"; it has: {}",
+            if models.is_empty() {
+                "(none listed)".to_string()
+            } else {
+                models.join(", ")
+            }
+        ));
+    }
+    Ok(())
 }
