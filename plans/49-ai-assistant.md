@@ -1161,3 +1161,15 @@ Not done: a full `just ai-eval` run per recommended model (the harness is built:
     - The propose tier text says the reference exists and to search only
       for what the schemas don't show.
     - Model results are published in `docs/assistant-models.md`.
+27. **Recording model results** (2026-11-28, harness v4). Each model
+    request logs a `usage` event (server-reported tokens, request ms; not
+    shown in the chat). Results add `promptTokens`, `completionTokens`,
+    `modelMs` and `stepLimits` per attempt and in the summary (with
+    completion tokens per second), `toolRounds` from the saved profile,
+    and a free-text `--machine` note. The server address is no longer
+    written, and is scrubbed from any error text a result quotes: result
+    files are committed (`fixtures/ai-eval/results`), and a tailnet host
+    name is private. `docs/assistant-models.md` carries the comparison:
+    gemma4 31B 24/24, inkling2 mini 22/24 (prompt v5), qwen3.6 35B-A3B
+    17/24 (v6; copied $21,420.04 as $2,142,004.00, and twice announced a
+    next step and ended the turn without calling it).

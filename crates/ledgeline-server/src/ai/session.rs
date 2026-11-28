@@ -152,6 +152,14 @@ pub(crate) enum EventBody {
     EmptyReply {
         retried: bool,
     },
+    /// One model request finished: the tokens the server reported (when it
+    /// does) and how long the request took, start to end of its stream.
+    /// Not shown in the chat; the eval reads it.
+    Usage {
+        prompt_tokens: Option<u32>,
+        completion_tokens: Option<u32>,
+        ms: u64,
+    },
     /// Something went wrong; shown in the chat.
     Error {
         message: String,

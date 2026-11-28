@@ -22,8 +22,11 @@ Invented data only. Never point a task at real books.
 
 ## Publishing results
 
-When a model has been run on the whole task set, add its column to
-[`docs/assistant-models.md`](../../docs/assistant-models.md): pass counts,
-typical calls and refused calls per task, the server it ran on, and the
-prompt version. Results from different prompt versions go in separate
-tables.
+When a model has been run on the whole task set, copy its result file
+here and add a column to both tables in
+[`docs/assistant-models.md`](../../docs/assistant-models.md). Pass
+`--machine "<machine>; <server and version>"` so the file says what ran it
+(the server's address is never written). The summary takes the context
+window, passes, average time and calls per task, refused calls, empty
+replies and step limits from the file; size and quantization are
+by hand. Say which prompt version each column ran on.

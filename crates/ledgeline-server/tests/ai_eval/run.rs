@@ -48,6 +48,8 @@ pub struct SessionFacts {
     pub prompt_version: Option<u64>,
     pub capabilities: Value,
     pub network: Option<String>,
+    /// The profile's tool rounds per message.
+    pub tool_rounds: Option<u64>,
 }
 
 /// A scratch tree with the task's books and an app state over it.
@@ -251,6 +253,7 @@ impl Bench {
             prompt_version: opened["promptVersion"].as_u64(),
             capabilities: opened["capabilities"].clone(),
             network: saved["network"].as_str().map(str::to_string),
+            tool_rounds: saved["maxToolRounds"].as_u64(),
         };
         if task.needs_vision && facts.capabilities["vision"] != true {
             return Ok(Outcome::Skipped("the model has no vision".to_string()));

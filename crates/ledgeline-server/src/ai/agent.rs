@@ -206,6 +206,7 @@ pub(crate) async fn run_turn(
             messages,
             tools: tools.iter().map(|tool| tool.spec()).collect(),
         };
+        let asked = std::time::Instant::now();
         // `biased`, cancel first: a cancel that has landed always wins.
         let started = tokio::select! {
             biased;
@@ -223,6 +224,7 @@ pub(crate) async fn run_turn(
         };
         let mut answer = String::new();
         let mut calls: Vec<ToolCall> = Vec::new();
+        let mut tokens = (None, None);
         loop {
             let event = tokio::select! {
                 biased;
@@ -243,7 +245,7 @@ pub(crate) async fn run_turn(
                 }
                 Some(Ok(ChatEvent::Reasoning(text))) => session.log(EventBody::Reasoning { text }),
                 Some(Ok(ChatEvent::ToolCalls(more))) => calls.extend(more),
-                Some(Ok(ChatEvent::Usage { .. })) => {}
+                Some(Ok(ChatEvent::Usage { prompt, completion })) => tokens = (prompt, completion),
                 Some(Err(error)) => {
                     session.log(EventBody::Error {
                         message: error.to_string(),
@@ -252,6 +254,11 @@ pub(crate) async fn run_turn(
                 }
             }
         }
+        session.log(EventBody::Usage {
+            prompt_tokens: tokens.0,
+            completion_tokens: tokens.1,
+            ms: u64::try_from(asked.elapsed().as_millis()).unwrap_or(u64::MAX),
+        });
         // Some servers leave ids empty; the result must still pair with its call.
         let calls: Vec<ToolCall> = calls
             .into_iter()
@@ -452,7 +459,40 @@ mod tests {
             .await
             .into_iter()
             .map(|event| event.body)
+            // Timing differs run to run; `usage_is_logged_per_request` checks it.
+            .filter(|body| !matches!(body, EventBody::Usage { .. }))
             .collect()
+    }
+
+    #[tokio::test]
+    async fn usage_is_logged_per_request() {
+        let provider = Arc::new(ScriptedProvider::new([
+            ScriptedTurn::Calls(vec![call("echo")]),
+            ScriptedTurn::Text("done".into()),
+        ]));
+        let session = session("help", provider);
+        let (turn, cancel) = session.begin_turn().expect("idle");
+        run_turn(
+            state(),
+            session.clone(),
+            vec![Arc::new(Echo(Tier::Help))],
+            "sys".into(),
+            Turn {
+                number: turn,
+                text: "hi".into(),
+                images: vec![],
+                cancel,
+            },
+        )
+        .await;
+        let usage: Vec<EventBody> = session
+            .events_after(0, Duration::ZERO)
+            .await
+            .into_iter()
+            .map(|event| event.body)
+            .filter(|body| matches!(body, EventBody::Usage { .. }))
+            .collect();
+        assert_eq!(usage.len(), 2, "one per model request: {usage:?}");
     }
 
     #[tokio::test]

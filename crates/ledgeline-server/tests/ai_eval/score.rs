@@ -112,6 +112,26 @@ impl Observed {
         self.of_type("emptyReply").count()
     }
 
+    /// Model requests' totals: `(prompt tokens, completion tokens, ms)`.
+    /// Tokens count only what the server reported.
+    pub fn usage(&self) -> (u64, u64, u64) {
+        self.of_type("usage").fold((0, 0, 0), |(p, c, ms), event| {
+            (
+                p + event["promptTokens"].as_u64().unwrap_or(0),
+                c + event["completionTokens"].as_u64().unwrap_or(0),
+                ms + event["ms"].as_u64().unwrap_or(0),
+            )
+        })
+    }
+
+    /// Turns that ran out of tool rounds (a pass can still hide one).
+    pub fn step_limits(&self) -> usize {
+        self.turn_ends()
+            .iter()
+            .filter(|r| *r == "stepLimit")
+            .count()
+    }
+
     /// Tool calls refused with an error: wasted rounds.
     pub fn refused_calls(&self) -> usize {
         self.of_type("toolResult")

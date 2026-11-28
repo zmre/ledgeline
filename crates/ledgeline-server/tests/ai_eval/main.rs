@@ -32,7 +32,10 @@ use task::{Task, Tier};
 /// calls column in the table; tasks accept `transactions`/`totals`.
 /// 3: `emptyReplies` and `refusedCalls` per attempt and in `summary`, and
 /// columns for them; the shortcut proposal tools count as their edit kinds.
-const HARNESS_VERSION: u32 = 3;
+/// 4: `promptTokens`, `completionTokens`, `modelMs` and `stepLimits` per
+/// attempt and in `summary` (with `completionTokensPerSecond`), the
+/// `--machine` note, and `toolRounds`.
+const HARNESS_VERSION: u32 = 4;
 
 /// What `just ai-eval` asked for.
 #[derive(Debug, Clone)]
@@ -44,6 +47,8 @@ struct EvalConfig {
     timeout: Duration,
     /// A hosted model is refused unless this is set.
     hosted: bool,
+    /// What ran the model, for the record (`--machine "M5 Max 64 GB, Ollama 0.40"`).
+    machine: Option<String>,
     /// Where the result file goes.
     out: PathBuf,
 }
@@ -63,9 +68,10 @@ impl EvalConfig {
             tasks: Vec::new(),
             timeout: Duration::from_secs(300),
             hosted: false,
+            machine: None,
             out: task::fixtures_dir().join("ai-eval/results"),
         };
-        let mut words = args.split_whitespace();
+        let mut words = args.split_whitespace().peekable();
         while let Some(flag) = words.next() {
             let mut value = || words.next().ok_or_else(|| format!("{flag} needs a value"));
             match flag {
@@ -94,6 +100,14 @@ impl EvalConfig {
                 }
                 "--out" => config.out = PathBuf::from(value()?),
                 "--hosted" => config.hosted = true,
+                "--machine" => {
+                    // Every word up to the next flag: `--machine M5 Max 64 GB`.
+                    let mut note = vec![value()?];
+                    while let Some(word) = words.next_if(|w| !w.starts_with("--")) {
+                        note.push(word);
+                    }
+                    config.machine = Some(note.join(" "));
+                }
                 other => return Err(format!("unknown flag {other}")),
             }
         }
@@ -178,6 +192,12 @@ fn result_json(
     let calls: usize = every().map(call_count).sum();
     let empty: usize = every().map(|a| a.observed.empty_replies()).sum();
     let refused: usize = every().map(|a| a.observed.refused_calls()).sum();
+    let (prompt, completion, model_ms) = every()
+        .map(|a| a.observed.usage())
+        .fold((0, 0, 0), |(p, c, m), (ap, ac, am)| {
+            (p + ap, c + ac, m + am)
+        });
+    let step_limits: usize = every().map(|a| a.observed.step_limits()).sum();
     let millis: u128 = every().map(|a| a.duration.as_millis()).sum();
     json!({
         "harness": HARNESS_VERSION,
@@ -186,12 +206,14 @@ fn result_json(
         "promptVersion": facts.prompt_version,
         "model": {
             "kind": config.profile.kind,
-            // Only a local server's address is recorded; a hosted one is its kind.
-            "url": (facts.network.as_deref() == Some("local")).then_some(&config.profile.url),
+            // No address: results are committed, and a server's name on a
+            // private network is the user's business. Kind and network say enough.
             "model": config.profile.model,
             "network": facts.network,
             "capabilities": facts.capabilities,
         },
+        "machine": config.machine,
+        "toolRounds": facts.tool_rounds,
         "runs": config.runs,
         "timeoutSecs": config.timeout.as_secs(),
         "summary": {
@@ -203,6 +225,17 @@ fn result_json(
             "toolCalls": calls,
             "emptyReplies": empty,
             "refusedCalls": refused,
+            "stepLimits": step_limits,
+            "promptTokens": prompt,
+            "completionTokens": completion,
+            "modelMs": model_ms,
+            // Over whole requests (prompt reading included): a floor on the
+            // server's generation speed.
+            "completionTokensPerSecond": if model_ms > 0 {
+                json!((completion as f64 * 1000.0 / model_ms as f64 * 10.0).round() / 10.0)
+            } else {
+                Value::Null
+            },
             "durationMs": u64::try_from(millis).unwrap_or(u64::MAX),
         },
         "tasks": results.iter().map(|r| json!({
@@ -219,6 +252,10 @@ fn result_json(
                 "toolCallCount": call_count(a),
                 "emptyReplies": a.observed.empty_replies(),
                 "refusedCalls": a.observed.refused_calls(),
+                "stepLimits": a.observed.step_limits(),
+                "promptTokens": a.observed.usage().0,
+                "completionTokens": a.observed.usage().1,
+                "modelMs": a.observed.usage().2,
                 "turnEnds": a.observed.turn_ends(),
                 "toolCalls": calls_json(a),
                 "answer": clip(&a.observed.answer(), 2_000),
@@ -303,7 +340,36 @@ fn table(results: &[TaskResult]) -> String {
         "\n{calls} tool calls ({refused} refused, {empty} empty replies) in {:.0}s over all runs\n",
         time.as_secs_f64()
     ));
+    let (prompt, completion, model_ms) = ran()
+        .flat_map(|r| r.attempts.iter())
+        .map(|a| a.observed.usage())
+        .fold((0, 0, 0), |(p, c, m), (ap, ac, am)| {
+            (p + ap, c + ac, m + am)
+        });
+    if prompt + completion > 0 {
+        out.push_str(&format!(
+            "{prompt} prompt and {completion} completion tokens; {:.0}s in model requests\n",
+            model_ms as f64 / 1000.0
+        ));
+    }
     out
+}
+
+/// `text` with the server's address (as given, and its scheme and host)
+/// replaced by `<server>`: result files are committed, and an error message
+/// can quote the address.
+fn without_address(text: &str, url: Option<&str>) -> String {
+    let Some(url) = url
+        .map(|u| u.trim_end_matches('/'))
+        .filter(|u| !u.is_empty())
+    else {
+        return text.to_string();
+    };
+    let origin = url
+        .split_once("://")
+        .map(|(scheme, rest)| format!("{scheme}://{}", rest.split('/').next().unwrap_or(rest)))
+        .unwrap_or_else(|| url.to_string());
+    text.replace(url, "<server>").replace(&origin, "<server>")
 }
 
 /// `dir/<slug>-<date>.json`, or `-2`, `-3`… when taken.
@@ -424,8 +490,11 @@ async fn real_model() {
     print!("{}", table(&results));
     std::fs::create_dir_all(&config.out).expect("results directory");
     let path = result_path(&config.out, &config.profile.model, &date);
-    let body = serde_json::to_string_pretty(&result_json(&config, &facts, &date, &results))
-        .expect("serializes");
+    let body = without_address(
+        &serde_json::to_string_pretty(&result_json(&config, &facts, &date, &results))
+            .expect("serializes"),
+        config.profile.url.as_deref(),
+    );
     std::fs::write(&path, body + "\n").expect("result file written");
     println!("\nwrote {}", path.display());
 }
@@ -452,6 +521,7 @@ mod tests {
             tasks: Vec::new(),
             timeout: Duration::from_secs(30),
             hosted: false,
+            machine: None,
             out: PathBuf::new(),
         }
     }
@@ -671,6 +741,15 @@ mod tests {
     }
 
     #[test]
+    fn the_server_address_never_reaches_a_result_file() {
+        let text = r#"{"failures": ["error sending request for url (https://box.tail.ts.net:8082/v1/chat/completions)"], "note": "https://box.tail.ts.net:8082/other"}"#;
+        let clean = without_address(text, Some("https://box.tail.ts.net:8082/v1/"));
+        assert!(!clean.contains("box.tail"), "{clean}");
+        assert!(clean.contains("(<server>/chat/completions)"), "{clean}");
+        assert_eq!(without_address("x", None), "x");
+    }
+
+    #[test]
     fn flags_are_parsed_and_checked() {
         let config = EvalConfig::parse(
             "ollama",
@@ -683,6 +762,18 @@ mod tests {
         assert_eq!(config.tasks, ["a", "b"]);
         assert_eq!(config.timeout, Duration::from_secs(60));
         assert!(config.hosted);
+        let noted = EvalConfig::parse(
+            "ollama",
+            "-",
+            "m",
+            "--machine M5 Max 64GB, Ollama 0.40.18 --runs 2",
+        )
+        .expect("parses");
+        assert_eq!(
+            noted.machine.as_deref(),
+            Some("M5 Max 64GB, Ollama 0.40.18")
+        );
+        assert_eq!(noted.runs, 2);
         assert_eq!(
             EvalConfig::parse("anthropic", "-", "m", "")
                 .unwrap()
@@ -808,6 +899,12 @@ mod tests {
             "{counts:?}"
         );
         assert_eq!(report["summary"]["toolCalls"], 5, "1 + 1 + 2 + 1");
+        assert_eq!(report["toolRounds"], 10);
+        assert_eq!(report["harness"], HARNESS_VERSION);
+        assert_eq!(report["summary"]["stepLimits"], 0);
+        // The scripted model reports no tokens, but every request is timed.
+        assert_eq!(report["summary"]["promptTokens"], 0);
+        assert!(report["tasks"][0]["attempts"][0]["modelMs"].is_u64());
         let printed = table(&results);
         let row: Vec<&str> = printed
             .lines()

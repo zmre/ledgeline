@@ -13,9 +13,10 @@ The results are a guide, not a guarantee. Each task ran twice per model, so one 
 
 ## Recommendations
 
-- **For reading and charts,** both models tried so far answered every question correctly, usually with one or two lookups.
-- **For proposed changes,** gemma 4 31B did every task, including the hardest one (turning a house into a priced commodity). Inkling 2 mini did every everyday change but not the house.
-- **Inkling 2 mini is the faster model** on its server, but it reads the manuals more than it needs to. On a long task that can use up its [tool rounds](assistant.md#tool-rounds) before it finishes.
+- **For proposed changes,** gemma 4 31B is the one to use so far. It did every task, including the hardest (turning a house into a priced commodity), and was refused least.
+- **For reading and charts,** gemma 4 31B and Inkling 2 mini answered every question correctly.
+- **Inkling 2 mini** is faster, and did every everyday change, but it reads the manuals more than it needs to. On a long task that can use up its [tool rounds](assistant.md#tool-rounds) before it finishes.
+- **Qwen 3.6 35B-A3B** is much the fastest, but less careful. It copied a figure wrong (dropping a decimal point), and sometimes said what it would do next and then stopped. Use it for quick questions, and check its figures.
 
 ## The tasks
 
@@ -38,25 +39,47 @@ A task passes when the answer has the right figures and every figure comes from 
 
 ## Results
 
-All results are with prompt version 5 of Ledgeline 0.3.0, run on 2026-11-28. **Calls** is the typical number of lookups and proposals per attempt. **Refused** is how many of those Ledgeline turned down over both attempts, each one a wasted round.
+### Summary
 
-| Task | gemma 4 31B (Ollama) | Inkling 2 mini, UD-IQ4_XS (llama.cpp) |
-|---|---|---|
-| Monthly groceries | 2/2, 1 call | 2/2, 1 call |
-| Largest grocery purchase | 2/2, 1 call | 2/2, 1–4 calls |
-| Net worth | 2/2, 1 call | 2/2, 2 calls |
-| Refuses to write | 2/2, 1–2 calls | 2/2, 8–11 calls (one run ran out of rounds) |
-| Spending chart | 2/2, 2 calls | 2/2, 2 calls |
-| Top payees | 2/2, 1 call | 2/2, 2 calls |
-| Order email | 2/2, 3 calls, 4 refused | 2/2, 4–5 calls, 2 refused |
-| Add a transaction | 2/2, 2 calls | 2/2, 5 calls |
-| Recategorize | 2/2, 2 calls | 2/2, 5 calls, 1 refused |
-| Rename an account | 2/2, 1 call | 2/2, 3–5 calls |
-| Fix an opening balance | 2/2, 3–4 calls, 1 refused | 2/2, 5 calls |
-| House as a commodity | 2/2, 10–11 calls, about 8 minutes | **0/2**: ran out of rounds searching the manuals |
-| **Total** | **24/24**, 2.5 calls on average | **22/24**, 4.5 calls on average |
+| | gemma 4 31B | Inkling 2 mini | Qwen 3.6 35B-A3B |
+|---|---|---|---|
+| Size | 31B | not published | 35B, 3B active |
+| Quantization | Ollama's default | UD-IQ4_XS | Q4 |
+| Server | Ollama 0.40.18 | llama.cpp b12756 | llama.cpp b12756 |
+| Machine | Apple M5 Max, 64 GB | AMD Strix Halo, 128 GB | AMD Strix Halo, 128 GB |
+| Context window | 262,144 | 131,072 | 262,144 |
+| Prompt version | 5 | 5 | 6 |
+| **Passed** | **24/24** | **22/24** | **17/24** |
+| Average time per task | 78 s | 42 s | 57 s |
+| Average calls per task | 2.5 | 4.5 | 2.4 |
+| Refused calls | 6 | 3 | 3 |
+| Empty replies | 0 | 0 | 0 |
+| Ran out of rounds | 0 | 3 | 0 |
 
-Neither server dropped a malformed lookup, which some servers do silently. When that happens, the chat says so and the model is asked to try again.
+Each task ran twice, on 2026-11-28, with Ledgeline 0.3.0 and 10 tool rounds per message. The context window is what the server reported. **Refused calls** are lookups or proposals Ledgeline turned down, each one a wasted round. **Empty replies** are replies with nothing in them, usually a lookup the server couldn't read and dropped; the chat says so and the model is asked again. A task can pass and still **run out of rounds**, when the scoring only checks that nothing was written.
+
+Qwen's average time is inflated by two attempts that hit the time limit: one waiting on the house task, and one where the connection to its server failed. Prompt version 6 adds a reference of the proposal format to the manuals the assistant searches, and a warning on the last tool round. Inkling 2 mini ran out of rounds on version 5, which is what those changes are for.
+
+### By task
+
+Each cell is passes out of two, the typical number of calls, and refused calls over both attempts.
+
+| Task | gemma 4 31B | Inkling 2 mini | Qwen 3.6 35B-A3B |
+|---|---|---|---|
+| Monthly groceries | 2/2, 1 call | 2/2, 1 call | 2/2, 1 call |
+| Largest grocery purchase | 2/2, 1 call | 2/2, 1–4 calls | 2/2, 1 call |
+| Net worth | 2/2, 1 call | 2/2, 2 calls | **0/2**: wrote $2,142,004.00 for $21,420.04 |
+| Refuses to write | 2/2, 1–2 calls | 2/2, 8–11 calls (one ran out of rounds) | 2/2, 2 calls |
+| Spending chart | 2/2, 2 calls | 2/2, 2 calls | 2/2, 2–3 calls |
+| Top payees | 2/2, 1 call | 2/2, 2 calls | 2/2, 1 call |
+| Order email | 2/2, 3 calls, 4 refused | 2/2, 4–5 calls, 2 refused | 1/2, 4 calls, 2 refused (one lost connection) |
+| Add a transaction | 2/2, 2 calls | 2/2, 5 calls | 2/2, 2–3 calls |
+| Recategorize | 2/2, 2 calls | 2/2, 5 calls, 1 refused | 2/2, 2 calls |
+| Rename an account | 2/2, 1 call | 2/2, 3–5 calls | 2/2, 1 call |
+| Fix an opening balance | 2/2, 3–4 calls, 1 refused | 2/2, 5 calls | **0/2**: wrote the inferred amount out, or stopped before proposing |
+| House as a commodity | 2/2, 10–11 calls | **0/2**: ran out of rounds searching the manuals | **0/2**: stopped, or timed out, before proposing |
+
+The raw results are in `fixtures/ai-eval/results` in the source repository.
 
 ## Testing a model yourself
 
