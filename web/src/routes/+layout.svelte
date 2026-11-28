@@ -1,9 +1,13 @@
 <script lang="ts">
     import "../app.css";
+    import {untrack} from "svelte";
     import {afterNavigate, goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import {accrual} from "#lib/accrual/store.svelte.js";
+    import {assistantChat} from "#lib/assistant/chatStore.svelte.js";
+    import {assistantStatus} from "#lib/assistant/statusStore.svelte.js";
+    import AssistantPanel from "#lib/assistant/ui/AssistantPanel.svelte";
     import ProblemsBadge from "#lib/checks/ProblemsBadge.svelte";
     import ProblemsDrawer from "#lib/checks/ProblemsDrawer.svelte";
     import {syncStore} from "#lib/sync/syncStore.svelte.js";
@@ -11,6 +15,7 @@
     import ServerSetupModal from "#lib/components/ServerSetupModal.svelte";
     import {rulesStore} from "#lib/imports/rulesStore.svelte.js";
     import ChordIndicator from "#ui/keys/ChordIndicator.svelte";
+    import {formatKeys} from "#ui/keys/chord.js";
     import KeyHelp from "#ui/keys/KeyHelp.svelte";
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
     import {LEDGELINE_KEY_GROUPS} from "#lib/keys/groups.js";
@@ -63,6 +68,25 @@
     // dedupes on (server, reconnect), so this is a prefetch and not a second
     // directory walk.
     onServerReady((url) => void rulesStore.ensureIndex(url, settings.serverNonce));
+
+    // The assistant (plan 49): whether it exists at all comes from the engine,
+    // once per connection (Settings re-reads it after every change). Off means
+    // absent (A1): no header button, no shortcut, no panel. Turned off while
+    // open, the panel closes and the chat is dropped.
+    onServerReady((url) => void assistantStatus.connect(url));
+    const ASSISTANT_KEY = formatKeys("mod+j")
+        .map((t) => t.text)
+        .join(" ");
+    const onAssistant = $derived(page.url.pathname === resolve("/assistant"));
+    const assistantPanelShown = $derived(assistantStatus.enabled && assistantChat.panelOpen && !onAssistant);
+    $effect(() => {
+        // `untrack`: shutting down reads and clears the chat, which must not re-trigger this.
+        if (assistantStatus.status !== null && !assistantStatus.enabled) untrack(() => assistantChat.shutDown());
+    });
+    // The full view has the chat already: an open panel would be a second copy.
+    $effect(() => {
+        if (onAssistant) assistantChat.closePanel();
+    });
 
     // The app's global keymap. `<svelte:window onkeydown>` below is the only
     // key listener in the app that is always attached; everything else registers
@@ -335,6 +359,33 @@
                             <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
                         </svg>
                     </a>
+                    {#if assistantStatus.enabled}
+                        <button
+                            type="button"
+                            class="btn btn-circle btn-ghost btn-xs {assistantPanelShown || onAssistant ? 'btn-active' : ''}"
+                            title="Assistant ({ASSISTANT_KEY})"
+                            aria-label="Assistant"
+                            aria-pressed={assistantPanelShown}
+                            onclick={() => (onAssistant ? assistantChat.requestFocus() : assistantChat.togglePanel())}
+                            data-testid="assistant-button"
+                        >
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                class="h-4 w-4"
+                                aria-hidden="true"
+                            >
+                                <path
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 0 1-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8Z"
+                                />
+                            </svg>
+                        </button>
+                    {/if}
                     {#if !native}<SyncStatusDot />{/if}
                     <ProblemsBadge />
                     {#if conn !== "none"}
@@ -383,7 +434,8 @@
             </header>
 
             <!-- 100rem: 25% wider than Tailwind's max-w-7xl (80rem), for the calendar and wide tables on big screens. -->
-            <main class="mx-auto w-full max-w-[100rem] grow p-4">
+            <!-- An open assistant panel sits beside the page on a wide window, over it on a narrow one. -->
+            <main class="mx-auto w-full max-w-[100rem] grow p-4 {assistantPanelShown ? 'xl:pr-[29rem]' : ''}">
                 {#if (settings.serverUrl === null || settings.uiPrefsReady) && !nativeBlocked}
                     {@render children()}
                 {/if}
@@ -392,6 +444,10 @@
     </div>
     <ProblemsDrawer />
 </div>
+
+{#if assistantPanelShown}
+    <AssistantPanel chat={assistantChat} profile={assistantStatus.profile} profiles={assistantStatus.profiles} top={headerHeight} />
+{/if}
 
 <KeyHelp />
 <ChordIndicator />

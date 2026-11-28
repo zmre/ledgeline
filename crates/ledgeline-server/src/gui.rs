@@ -151,7 +151,10 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
         }
         None => (no_journal_state()?.with_app_dirs(app_dirs), None),
     };
-    let state = state.with_desktop(host).with_feed_fake_from_env();
+    let state = state
+        .with_desktop(host)
+        .with_feed_fake_from_env()
+        .with_ai_fake_from_env();
     perf::stamp("journal_loaded");
 
     let runtime = tokio::runtime::Builder::new_multi_thread()

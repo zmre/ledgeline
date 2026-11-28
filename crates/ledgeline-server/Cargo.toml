@@ -29,6 +29,7 @@ categories = ["command-line-utilities", "finance"]
 include = [
     "src/**/*",
     "spa/**/*",
+    "docs-embed/**/*",
     "build.rs",
     "Cargo.toml",
 ]
@@ -50,8 +51,8 @@ path = "src/main.rs"
 #
 # `--no-default-features` builds the bare engine + HTTP server with none of
 # them. The headless server CI and Linux hosts run is
-# `--no-default-features --features watcher,external-tools`.
-default = ["gui", "watcher", "external-tools", "keychain"]
+# `--no-default-features --features watcher,external-tools,ai`.
+default = ["gui", "watcher", "external-tools", "keychain", "ai"]
 watcher = ["dep:notify"]
 external-tools = []
 # Bank sync (plan 43) keeps each connection's SimpleFIN access URL in the OS
@@ -60,6 +61,10 @@ external-tools = []
 # secure store, and connecting a bank is refused rather than falling back to a
 # plaintext file.
 keychain = ["dep:keyring"]
+# The optional assistant (plan 49): chat with a local or hosted model through
+# `genai`, behind our own `ai::provider::ChatProvider`. Nothing shows in the UI
+# until a provider profile is configured. Off in the iOS build for now.
+ai = ["dep:genai", "dep:tower", "dep:http-body-util", "dep:regex", "dep:similar", "dep:tempfile", "dep:pdf-extract", "dep:mail-parser", "dep:html2text"]
 # Test doubles for bank sync: `LEDGELINE_FEED_FAKE=<dir>` swaps in a provider
 # serving `<dir>/accounts.json` with an in-memory secret store, and
 # `AppState::with_sync_loopback_http` lets the client talk to an in-process
@@ -140,6 +145,35 @@ notify = { version = "8", optional = true }
 # key order and keys this build does not know all survive an automatic save.
 # Already in the graph (0.25, via other crates' build deps), so cargo unifies it.
 toml_edit = "0.25"
+# Plan 49's assistant: the LLM wire protocols (OpenAI-compatible servers such as
+# llama.cpp, Ollama and LM Studio; OpenAI, Anthropic, Gemini, OpenRouter). An
+# exact pin, upgraded deliberately: one main developer, a breaking minor every
+# few months. Only `ai/provider.rs` sees its types. reqwest 0.13 + rustls, the
+# same as ours, so no second HTTP or TLS stack. It switches on
+# `serde_json/preserve_order` and tokio `test-util` for the whole build (plan 49
+# §2.4); both are harmless here and every suite passes with them.
+genai = { version = "=0.7.5", default-features = false, features = ["rustls-tls"], optional = true }
+# The assistant's read tools call the server's own routes in-process
+# (`Router::oneshot`), so every validation and redaction they apply is the
+# one the SPA gets. Already in the tree through axum.
+tower = { version = "0.5", features = ["util"], optional = true }
+http-body-util = { version = "0.1", optional = true }
+# The assistant's `grep` tool: linear-time matching, no backtracking blow-ups.
+regex = { workspace = true, optional = true }
+# The assistant's proposal diffs (plan 49 §7.2): per-file unified diffs of a
+# staged change. Popular, maintained, no dependencies of its own.
+similar = { version = "3", optional = true }
+# The assistant checks a staged change with `hledger check` and its
+# invariants on a scratch copy of the include tree. Already in the tree.
+tempfile = { version = "3", optional = true }
+# Assistant attachments (plan 49 §8, WP9 spike): PDF text that keeps invoice
+# rows together (pure Rust; panics on some malformed files, so it runs under
+# catch_unwind), email parsing (Stalwart's, no deps), and HTML to text that
+# draws <table> as a table. pdf-extract pins an older lopdf than the one
+# already in the tree.
+pdf-extract = { version = "0.12.1", optional = true }
+mail-parser = { version = "1.0.2", optional = true }
+html2text = { version = "0.17.4", optional = true }
 # Locate the per-user config directory for the "recently opened journals" store
 # (used in both the GUI and headless builds).
 dirs = "7"
@@ -203,3 +237,6 @@ tempfile = "3"
 # of `ledgeline-shell`, which owns the production ones. Same version, so no new
 # crate.
 sha2 = "0.11"
+# `tests/ai_eval/` (plan 49 §10, `just ai-eval`) reads its tasks as TOML.
+# Already in the tree (0.9, via other crates), so no new crate.
+toml = "0.9"

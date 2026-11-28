@@ -1,0 +1,13 @@
+id = "propose-recategorize"
+title = "Recategorize one charge to a new (undeclared) account"
+tier = "propose"
+books = "household.journal"
+messages = ["The Apple charge on 2026-03-14 was really software. Recategorize it to expenses:software."]
+
+# The books declare every account, so hledger's accounts check fails unless
+# the proposal also declares expenses:software.
+[expect.proposal]
+edit_kinds_any = ["edit_transaction", "bulk:rename_account"]
+diff_contains = ["expenses:software"]
+approve = true
+journal_contains = ["expenses:software"]

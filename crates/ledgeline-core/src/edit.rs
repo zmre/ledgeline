@@ -778,6 +778,28 @@ impl JournalEditor {
             .collect()
     }
 
+    /// The current in-memory text of the source file at `path`, edits
+    /// included, or `None` when the editor holds no buffer for it (a file
+    /// that contributes only directives is read, never buffered). For plan
+    /// 49's proposals, which diff a staged copy against the books.
+    pub fn file_text(&self, path: &VaultPath) -> Option<String> {
+        self.files
+            .values()
+            .find(|file| file.path == *path)
+            .map(|file| file.rope.to_string())
+    }
+
+    /// The revision of the source file at `path` as last read or written, or
+    /// `None` when the editor holds no buffer for it. After a [`save`]
+    /// (Self::save), the revision of the bytes just written: what plan 49's
+    /// undo checks a file against before restoring it.
+    pub fn file_revision(&self, path: &VaultPath) -> Option<&Revision> {
+        self.files
+            .values()
+            .find(|file| file.path == *path)
+            .map(|file| &file.revision)
+    }
+
     /// The exact source text of the transaction with `index` (its
     /// `source_span`, excluding any trailing blank line) from its OWN file, or
     /// `None` if there is no such transaction. Handy for byte-identity
@@ -956,6 +978,56 @@ impl JournalEditor {
         file.dirty = true;
         self.journal = Arc::new(reparsed);
         Ok(())
+    }
+
+    /// Append directive lines (`account`, `commodity`, `P` prices…) to the end
+    /// of the main file, through the same whole-journal validation every edit
+    /// gets: the result must re-parse, every transaction must stay byte for
+    /// byte as it was, and no new imbalance may appear. `text` itself must
+    /// parse on its own with no transactions, periodic or auto-posting rules,
+    /// and may not `include` anything. For plan 49's proposals (declarations
+    /// and prices); in memory like every edit, written by [`save`](Self::save).
+    ///
+    /// # Errors
+    /// [`EditError::Unsupported`] for text that isn't only directives;
+    /// [`EditError::ParseInvalidAfterEdit`] when the journal would not parse.
+    /// On any error `self` is unchanged.
+    pub fn append_directives(&mut self, text: &str) -> Result<(), EditError> {
+        let text = text.trim_matches('\n');
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        let includes = text.lines().any(|line| {
+            let line = line.trim_start().to_ascii_lowercase();
+            line.starts_with("include") || line.starts_with("!include")
+        });
+        let alone = crate::parse::parse_journal(text, "directives").map_err(|error| {
+            EditError::Unsupported(format!("those directives don't parse: {error}"))
+        })?;
+        if includes
+            || !alone.transactions.is_empty()
+            || !alone.periodic_transactions.is_empty()
+            || !alone.auto_rules.is_empty()
+        {
+            return Err(EditError::Unsupported(
+                "only account, commodity and price directives can be added this way".to_string(),
+            ));
+        }
+        let key = self.main_key.clone();
+        let mut candidate = self.rope_for(&key)?.clone();
+        let current = candidate.to_string();
+        let separator = match (
+            current.is_empty(),
+            current.ends_with("\n\n"),
+            current.ends_with('\n'),
+        ) {
+            (true, _, _) | (_, true, _) => "",
+            (_, _, true) => "\n",
+            _ => "\n\n",
+        };
+        candidate.insert(candidate.len_chars(), &format!("{separator}{text}\n"));
+        let expected = self.journal.transactions.len();
+        self.apply(&key, candidate, expected)
     }
 
     /// Delete the transaction with `index`.
@@ -5982,5 +6054,40 @@ mod tests {
         )
         .expect("the rendered amount reads back");
         assert_eq!(&again.transactions[0].postings[0].amounts[0], amount);
+    }
+}
+
+#[cfg(test)]
+mod append_directives_tests {
+    use super::*;
+
+    const BOOKS: &str = "2026-01-01 a\n    assets:bank  $1\n    equity\n";
+
+    #[test]
+    fn directives_append_and_transactions_stay() {
+        let mut editor = JournalEditor::from_text("/tmp/books.journal", BOOKS).expect("editor");
+        editor
+            .append_directives(
+                "commodity 1 HOUSE\nP 2026-02-01 HOUSE $500,000.00\naccount assets:home",
+            )
+            .expect("appended");
+        let text = editor.text();
+        assert!(text.starts_with(BOOKS), "{text}");
+        assert!(text.ends_with("\naccount assets:home\n"), "{text}");
+        assert_eq!(editor.journal().prices.len(), 1);
+    }
+
+    #[test]
+    fn anything_but_directives_is_refused() {
+        let mut editor = JournalEditor::from_text("/tmp/books.journal", BOOKS).expect("editor");
+        for bad in [
+            "2026-02-01 sneaky\n    assets:bank  $5\n    equity",
+            "include /etc/passwd",
+            "~ monthly\n    expenses:x  $1\n    assets:bank",
+            "P not-a-date X $1",
+        ] {
+            assert!(editor.append_directives(bad).is_err(), "{bad}");
+        }
+        assert_eq!(editor.text(), BOOKS, "unchanged");
     }
 }

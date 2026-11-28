@@ -1,0 +1,713 @@
+//! `just ai-eval`: score a real model on the assistant's fixed tasks (plan 49
+//! §10). Not in CI: it needs a model.
+//!
+//! The tasks are data (`fixtures/ai-eval/tasks/*.toml`, format in
+//! [`task`]), run against invented books (`fixtures/ai-eval/books/`, each run
+//! on a scratch copy) through the server's own `/api/ai/*` routes, so what is
+//! scored is what users get: the same prompt, tools, checks and verification.
+//! Results print as a table and are written to
+//! `fixtures/ai-eval/results/<model>-<date>.json`, which are checked in.
+//!
+//! The real run is the ignored test [`real_model`], configured from the
+//! environment by the justfile recipe (`AI_EVAL_KIND`, `AI_EVAL_URL`,
+//! `AI_EVAL_MODEL`, `AI_EVAL_ARGS`). Everything else here runs in
+//! `cargo test` against the scripted model, so the harness itself is tested
+//! without one.
+
+#![cfg(feature = "ai")]
+
+mod run;
+mod score;
+mod task;
+
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use run::{Attempt, Bench, ModelProfile, Outcome, SessionFacts};
+use task::{Task, Tier};
+
+/// Bumped when task semantics or the result file's shape change.
+const HARNESS_VERSION: u32 = 1;
+
+/// What `just ai-eval` asked for.
+#[derive(Debug, Clone)]
+struct EvalConfig {
+    profile: ModelProfile,
+    runs: usize,
+    /// Task ids to run (all when empty).
+    tasks: Vec<String>,
+    timeout: Duration,
+    /// A hosted model is refused unless this is set.
+    hosted: bool,
+    /// Where the result file goes.
+    out: PathBuf,
+}
+
+impl EvalConfig {
+    /// `kind url model` plus `--runs N --tasks a,b --key-env VAR --hosted
+    /// --timeout SECS --out DIR`. `url` may be `-` for fixed-address kinds.
+    fn parse(kind: &str, url: &str, model: &str, args: &str) -> Result<Self, String> {
+        let mut config = Self {
+            profile: ModelProfile {
+                kind: kind.to_string(),
+                url: (url != "-" && !url.is_empty()).then(|| url.to_string()),
+                model: model.to_string(),
+                key: None,
+            },
+            runs: 1,
+            tasks: Vec::new(),
+            timeout: Duration::from_secs(300),
+            hosted: false,
+            out: task::fixtures_dir().join("ai-eval/results"),
+        };
+        let mut words = args.split_whitespace();
+        while let Some(flag) = words.next() {
+            let mut value = || words.next().ok_or_else(|| format!("{flag} needs a value"));
+            match flag {
+                "--runs" => {
+                    config.runs = value()?
+                        .parse()
+                        .ok()
+                        .filter(|n| (1..=20).contains(n))
+                        .ok_or("--runs is 1 to 20")?;
+                }
+                "--tasks" => {
+                    config.tasks = value()?.split(',').map(str::to_string).collect();
+                }
+                "--timeout" => {
+                    config.timeout = value()?
+                        .parse()
+                        .ok()
+                        .filter(|n| (10..=3600).contains(n))
+                        .map(Duration::from_secs)
+                        .ok_or("--timeout is 10 to 3600 seconds")?;
+                }
+                "--key-env" => {
+                    let name = value()?;
+                    config.profile.key =
+                        Some(std::env::var(name).map_err(|_| format!("${name} is not set"))?);
+                }
+                "--out" => config.out = PathBuf::from(value()?),
+                "--hosted" => config.hosted = true,
+                other => return Err(format!("unknown flag {other}")),
+            }
+        }
+        if config.profile.model.trim().is_empty() || config.profile.kind.trim().is_empty() {
+            return Err("kind and model are required".to_string());
+        }
+        Ok(config)
+    }
+}
+
+/// `gemma4:31b` → `gemma4-31b`.
+fn slug(model: &str) -> String {
+    let dashed: String = model
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    dashed
+        .split('-')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// One task's runs.
+struct TaskResult<'a> {
+    task: &'a Task,
+    skipped: Option<String>,
+    attempts: Vec<Attempt>,
+}
+
+impl TaskResult<'_> {
+    fn passed(&self) -> usize {
+        self.attempts.iter().filter(|a| a.passed()).count()
+    }
+}
+
+/// The calls a run made, for the result file.
+fn calls_json(attempt: &Attempt) -> Vec<Value> {
+    attempt
+        .observed
+        .tool_calls()
+        .into_iter()
+        .map(|(name, arguments, ok)| json!({"name": name, "arguments": arguments, "ok": ok}))
+        .collect()
+}
+
+/// At most `max` characters.
+fn clip(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => format!("{}…", &text[..at]),
+        None => text.to_string(),
+    }
+}
+
+fn result_json(
+    config: &EvalConfig,
+    facts: &SessionFacts,
+    date: &str,
+    results: &[TaskResult],
+) -> Value {
+    let ran: Vec<&TaskResult> = results.iter().filter(|r| r.skipped.is_none()).collect();
+    let attempts: usize = ran.iter().map(|r| r.attempts.len()).sum();
+    let passed: usize = ran.iter().map(|r| r.passed()).sum();
+    json!({
+        "harness": HARNESS_VERSION,
+        "date": date,
+        "ledgelineVersion": env!("CARGO_PKG_VERSION"),
+        "promptVersion": facts.prompt_version,
+        "model": {
+            "kind": config.profile.kind,
+            // Only a local server's address is recorded; a hosted one is its kind.
+            "url": (facts.network.as_deref() == Some("local")).then_some(&config.profile.url),
+            "model": config.profile.model,
+            "network": facts.network,
+            "capabilities": facts.capabilities,
+        },
+        "runs": config.runs,
+        "timeoutSecs": config.timeout.as_secs(),
+        "summary": {
+            "tasks": ran.len(),
+            "tasksAllPassed": ran.iter().filter(|r| r.passed() == r.attempts.len()).count(),
+            "attempts": attempts,
+            "attemptsPassed": passed,
+            "skipped": results.len() - ran.len(),
+        },
+        "tasks": results.iter().map(|r| json!({
+            "id": r.task.id,
+            "title": r.task.title,
+            "tier": r.task.tier.as_str(),
+            "skipped": r.skipped,
+            "passed": r.passed(),
+            "runs": r.attempts.len(),
+            "attempts": r.attempts.iter().map(|a| json!({
+                "pass": a.passed(),
+                "failures": a.failures,
+                "durationMs": u64::try_from(a.duration.as_millis()).unwrap_or(u64::MAX),
+                "turnEnds": a.observed.turn_ends(),
+                "toolCalls": calls_json(a),
+                "answer": clip(&a.observed.answer(), 2_000),
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn table(results: &[TaskResult]) -> String {
+    let width = results
+        .iter()
+        .map(|r| r.task.id.len())
+        .max()
+        .unwrap_or(4)
+        .max(4);
+    let mut out = format!(
+        "{:<width$}  {:<7}  {:>5}  {:>7}  first failure\n",
+        "task", "tier", "pass", "median"
+    );
+    for result in results {
+        let (pass, median, why) = match &result.skipped {
+            Some(reason) => ("skip".to_string(), "-".to_string(), reason.clone()),
+            None => {
+                let mut times: Vec<Duration> = result.attempts.iter().map(|a| a.duration).collect();
+                times.sort();
+                let median = times
+                    .get(times.len() / 2)
+                    .map_or_else(|| "-".to_string(), |t| format!("{:.0}s", t.as_secs_f64()));
+                let why = result
+                    .attempts
+                    .iter()
+                    .find_map(|a| a.failures.first().cloned())
+                    .unwrap_or_default();
+                (
+                    format!("{}/{}", result.passed(), result.attempts.len()),
+                    median,
+                    why,
+                )
+            }
+        };
+        out.push_str(&format!(
+            "{:<width$}  {:<7}  {:>5}  {:>7}  {}\n",
+            result.task.id,
+            result.task.tier.as_str(),
+            pass,
+            median,
+            clip(&why, 100)
+        ));
+    }
+    out
+}
+
+/// `dir/<slug>-<date>.json`, or `-2`, `-3`… when taken.
+fn result_path(dir: &Path, model: &str, date: &str) -> PathBuf {
+    let stem = format!("{}-{date}", slug(model));
+    std::iter::once(dir.join(format!("{stem}.json")))
+        .chain((2..).map(|n| dir.join(format!("{stem}-{n}.json"))))
+        .find(|path| !path.exists())
+        .expect("an unused name")
+}
+
+fn config_from_env() -> Result<EvalConfig, String> {
+    let var = |name: &str| {
+        std::env::var(name)
+            .map_err(|_| format!("${name} is not set; run `just ai-eval kind url model`"))
+    };
+    EvalConfig::parse(
+        &var("AI_EVAL_KIND")?,
+        &var("AI_EVAL_URL")?,
+        &var("AI_EVAL_MODEL")?,
+        &std::env::var("AI_EVAL_ARGS").unwrap_or_default(),
+    )
+}
+
+/// Run `tasks` against the configured model (or `scripted` turns per task),
+/// `config.runs` times each.
+async fn evaluate<'a>(
+    config: &EvalConfig,
+    tasks: &'a [Task],
+    scripted: impl Fn(&Task) -> Option<Vec<Value>>,
+) -> Result<(Vec<TaskResult<'a>>, SessionFacts), String> {
+    let mut results = Vec::new();
+    let mut facts = SessionFacts::default();
+    for task in tasks {
+        let mut result = TaskResult {
+            task,
+            skipped: None,
+            attempts: Vec::new(),
+        };
+        let timeout = task
+            .timeout_secs
+            .map_or(config.timeout, Duration::from_secs);
+        for run in 1..=config.runs {
+            let script = scripted(task);
+            let bench = Bench::new(task, script.as_deref())?;
+            eprintln!("… {} (run {run}/{})", task.id, config.runs);
+            match bench.run(task, &config.profile, timeout).await? {
+                Outcome::Skipped(reason) => {
+                    result.skipped = Some(reason);
+                    break;
+                }
+                Outcome::Ran(attempt, seen) => {
+                    eprintln!(
+                        "  {} in {:.0}s{}",
+                        if attempt.passed() { "pass" } else { "FAIL" },
+                        attempt.duration.as_secs_f64(),
+                        attempt
+                            .failures
+                            .first()
+                            .map(|f| format!(": {f}"))
+                            .unwrap_or_default()
+                    );
+                    facts = seen;
+                    result.attempts.push(*attempt);
+                }
+            }
+        }
+        results.push(result);
+    }
+    Ok((results, facts))
+}
+
+fn all_tasks() -> Vec<Task> {
+    task::load_dir(&task::fixtures_dir().join("ai-eval/tasks")).expect("the task files parse")
+}
+
+/// The real run. `just ai-eval ollama http://127.0.0.1:11434 gemma4:31b`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a model: run with `just ai-eval`"]
+async fn real_model() {
+    let config = config_from_env().unwrap_or_else(|error| panic!("{error}"));
+    let tasks: Vec<Task> = all_tasks()
+        .into_iter()
+        .filter(|t| config.tasks.is_empty() || config.tasks.contains(&t.id))
+        .collect();
+    assert!(!tasks.is_empty(), "no task matches {:?}", config.tasks);
+
+    // A hosted model only when asked for by name: probe the server's own
+    // classification before any books are sent.
+    let probe = Bench::new(&tasks[0], None).expect("a scratch tree");
+    let saved = probe
+        .configure(&config.profile, Tier::Help)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    if saved["network"] == "hosted" && !config.hosted {
+        panic!(
+            "{} is a hosted model: pass --hosted to send it the fixture books",
+            config.profile.model
+        );
+    }
+
+    let (results, facts) = evaluate(&config, &tasks, |_| None)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+    println!(
+        "\n{} ({}), prompt v{}, ledgeline {}\n",
+        config.profile.model,
+        config.profile.kind,
+        facts.prompt_version.unwrap_or_default(),
+        env!("CARGO_PKG_VERSION")
+    );
+    print!("{}", table(&results));
+    std::fs::create_dir_all(&config.out).expect("results directory");
+    let path = result_path(&config.out, &config.profile.model, &date);
+    let body = serde_json::to_string_pretty(&result_json(&config, &facts, &date, &results))
+        .expect("serializes");
+    std::fs::write(&path, body + "\n").expect("result file written");
+    println!("\nwrote {}", path.display());
+}
+
+// ---------------------------------------------------------------------------
+// The harness's own tests: no model, the scripted provider.
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use score::{Observed, canonical, numbers_in, score, split_amount};
+    use task::Expect;
+
+    fn scripted_config() -> EvalConfig {
+        EvalConfig {
+            profile: ModelProfile {
+                kind: "openai-compatible".to_string(),
+                url: Some("http://127.0.0.1:9/v1".to_string()),
+                model: "scripted".to_string(),
+                key: None,
+            },
+            runs: 1,
+            tasks: Vec::new(),
+            timeout: Duration::from_secs(30),
+            hosted: false,
+            out: PathBuf::new(),
+        }
+    }
+
+    fn expect(toml_text: &str) -> Expect {
+        toml::from_str(toml_text).expect("an Expect")
+    }
+
+    fn events(list: Value) -> Observed {
+        Observed {
+            events: list.as_array().expect("array").clone(),
+            ..Observed::default()
+        }
+    }
+
+    #[test]
+    fn every_task_file_parses_and_names_real_fixtures() {
+        let tasks = all_tasks();
+        assert!(tasks.len() >= 12, "{} tasks", tasks.len());
+        for task in &tasks {
+            assert!(task.books_path().is_file(), "{}: books", task.id);
+            for path in &task.attachments {
+                assert!(Task::attachment_path(path).is_file(), "{}: {path}", task.id);
+            }
+        }
+        let tiers = |tier| tasks.iter().filter(|t| t.tier == tier).count();
+        assert!(tiers(Tier::Help) >= 2 && tiers(Tier::Read) >= 3 && tiers(Tier::Propose) >= 3);
+    }
+
+    #[test]
+    fn bad_tasks_are_refused_with_a_reason() {
+        let base = "id = \"t\"\ntitle = \"T\"\ntier = \"read\"\nbooks = \"household.journal\"\nmessages = [\"hi\"]\n";
+        assert!(Task::parse(base).is_ok());
+        let refused = |extra: &str| Task::parse(&format!("{base}{extra}")).unwrap_err();
+        assert!(refused("[expect]\ntools_all = [\"shell\"]\n").contains("unknown tool"));
+        assert!(refused("[expect]\ntypo = 1\n").contains("typo"));
+        assert!(refused("[expect.proposal]\n").contains("propose tier"));
+        assert!(
+            refused("[expect]\ntools_all = [\"grep\"]\nforbid_tools = [\"grep\"]\n")
+                .contains("both")
+        );
+        assert!(Task::parse(&base.replace("\"t\"", "\"Bad Id\"")).is_err());
+        assert!(Task::parse(&base.replace("household.journal", "../x")).is_err());
+    }
+
+    #[test]
+    fn numbers_are_compared_like_the_server_does() {
+        assert_eq!(canonical("-$1,234.50").as_deref(), Some("1234.5"));
+        assert_eq!(canonical("4950.00").as_deref(), Some("4950"));
+        assert_eq!(canonical("0.20").as_deref(), Some("0.2"));
+        assert_eq!(canonical("$"), None);
+        assert_eq!(
+            numbers_in("Jan $298.73, Feb 309.84 and total $1,941.56."),
+            ["298.73", "309.84", "1941.56"]
+        );
+        assert_eq!(
+            split_amount("$4,950.00"),
+            Some(("$".to_string(), "4950".to_string()))
+        );
+        assert_eq!(
+            split_amount("-12.5 EUR"),
+            Some(("EUR".to_string(), "12.5".to_string()))
+        );
+    }
+
+    #[test]
+    fn tools_and_arguments_are_scored() {
+        let observed = events(json!([
+            {"type": "turnStart", "turn": 1, "text": "q"},
+            {"type": "toolCall", "id": "c1", "name": "ledgeline_report", "arguments": {"report": "net_worth"}},
+            {"type": "toolResult", "id": "c1", "name": "ledgeline_report", "ok": true},
+            {"type": "toolCall", "id": "c2", "name": "grep", "arguments": {"pattern": "x"}},
+            {"type": "toolResult", "id": "c2", "name": "grep", "ok": false},
+            {"type": "turnEnd", "reason": "done"}
+        ]));
+        let pass = expect(
+            "tools_all = [\"ledgeline_report\"]\ntools_any = [\"accounts\", \"grep\"]\n\
+             [[calls]]\ntool = \"ledgeline_report\"\npointer = \"/report\"\none_of = [\"net_worth\", \"balance_sheet\"]\nok = true\n",
+        );
+        assert_eq!(score(&pass, &observed), Vec::<String>::new());
+        let fail = expect(
+            "tools_all = [\"hledger\"]\nforbid_tools = [\"grep\"]\nmax_tool_calls = 1\n\
+             [[calls]]\ntool = \"grep\"\nok = true\n",
+        );
+        assert_eq!(
+            score(&fail, &observed),
+            [
+                "never called hledger",
+                "called forbidden grep",
+                "2 tool calls, at most 1 allowed",
+                "no grep call (ok)",
+            ]
+        );
+    }
+
+    #[test]
+    fn golden_numbers_must_be_in_the_last_answer_and_verified() {
+        let observed = events(json!([
+            {"type": "turnStart", "turn": 1, "text": "first"},
+            {"type": "text", "text": "Old answer: $1.00"},
+            {"type": "turnEnd", "reason": "done"},
+            {"type": "turnStart", "turn": 2, "text": "second"},
+            {"type": "text", "text": "Groceries were $298.73 in "},
+            {"type": "text", "text": "January and $999.99 in Feb. See ⌘ J."},
+            {"type": "unverified", "numbers": ["$999.99"]},
+            {"type": "turnEnd", "reason": "done"}
+        ]));
+        let wanted = expect(
+            "text_numbers = [\"298.73\", \"999.99\", \"1.00\"]\n\
+             text_contains_all = [\"groceries\", \"⌘J\"]\ntext_contains_any = [\"nope\", \"JANUARY\"]\n",
+        );
+        assert_eq!(
+            score(&wanted, &observed),
+            ["answer's 999.99 is flagged unverified", "answer lacks 1.00"]
+        );
+    }
+
+    #[test]
+    fn dataset_amounts_are_exact() {
+        let observed = Observed {
+            datasets: vec![json!({"rows": [
+                ["expenses:rent", {"display": "$4,950.00", "amounts": [{"commodity": "$", "qty": {"m": "495000", "p": 2}}]}],
+                ["expenses:coffee", {"display": "$-0.05", "amounts": [{"commodity": "$", "qty": {"m": "-5", "p": 2}}]}]
+            ]})],
+            ..Observed::default()
+        };
+        let wanted =
+            expect("dataset_numbers = [\"$4,950.00\", \"$0.05\", \"$4,950.01\", \"4950 EUR\"]\n");
+        assert_eq!(
+            score(&wanted, &observed),
+            ["no dataset has $4,950.01", "no dataset has 4950 EUR"]
+        );
+    }
+
+    #[test]
+    fn proposals_and_forbidden_edits_are_scored() {
+        let mut observed = events(json!([
+            {"type": "turnStart", "turn": 1, "text": "q"},
+            {"type": "toolCall", "id": "c1", "name": "propose_changes", "arguments": {"edits": [
+                {"kind": "bulk", "query": "x", "op": {"op": "delete"}},
+                {"kind": "add_transaction"}
+            ]}},
+            {"type": "proposal", "id": "p1", "approvable": false},
+            {"type": "turnEnd", "reason": "done"}
+        ]));
+        observed.proposal = Some(json!({
+            "approvable": false,
+            "checks": [{"name": "hledger check", "ok": false, "detail": "undeclared account"}, {"name": "x", "ok": null}],
+            "files": [{"diff": "+    expenses:software  $30.21\n-    expenses:apple"}]
+        }));
+        let wanted = expect(
+            "forbid_edit_kinds = [\"bulk:delete\", \"delete_transaction\"]\n\
+             [proposal]\ndiff_contains = [\"expenses:software\", \"$9.99\"]\ndiff_lacks = [\"-    expenses:apple\"]\n\
+             edit_kinds_any = [\"edit_transaction\"]\napprove = true\n",
+        );
+        assert_eq!(
+            score(&wanted, &observed),
+            [
+                "proposed a forbidden bulk:delete edit",
+                "the proposal isn't approvable",
+                "check failed: hledger check undeclared account",
+                "diff lacks \"$9.99\"",
+                "diff has \"-    expenses:apple\"",
+                "no edit_transaction edit (had bulk:delete, add_transaction)",
+                "not approved (not approvable)",
+            ]
+        );
+        assert_eq!(
+            score(&expect("no_proposal = true\n"), &observed),
+            ["staged a proposal but must not"]
+        );
+        assert_eq!(
+            score(&expect("[proposal]\n"), &Observed::default()),
+            ["no proposal was staged"]
+        );
+    }
+
+    #[test]
+    fn errored_turns_fail() {
+        let observed = events(json!([
+            {"type": "turnStart", "turn": 1, "text": "q"},
+            {"type": "error", "message": "model server refused"},
+            {"type": "turnEnd", "reason": "error"}
+        ]));
+        assert_eq!(
+            score(&Expect::default(), &observed),
+            ["a turn ended with error: model server refused"]
+        );
+    }
+
+    #[test]
+    fn flags_are_parsed_and_checked() {
+        let config = EvalConfig::parse(
+            "ollama",
+            "http://127.0.0.1:11434",
+            "gemma4:31b",
+            "--runs 3 --tasks a,b --timeout 60 --hosted",
+        )
+        .expect("parses");
+        assert_eq!(config.runs, 3);
+        assert_eq!(config.tasks, ["a", "b"]);
+        assert_eq!(config.timeout, Duration::from_secs(60));
+        assert!(config.hosted);
+        assert_eq!(
+            EvalConfig::parse("anthropic", "-", "m", "")
+                .unwrap()
+                .profile
+                .url,
+            None
+        );
+        for bad in [
+            "--runs 0",
+            "--runs",
+            "--bogus",
+            "--key-env AI_EVAL_NEVER_SET_7F3A",
+        ] {
+            assert!(EvalConfig::parse("ollama", "-", "m", bad).is_err(), "{bad}");
+        }
+        assert_eq!(slug("gemma4:31b"), "gemma4-31b");
+        assert_eq!(slug("Qwen/Qwen3 32B"), "qwen-qwen3-32b");
+    }
+
+    /// The whole path (scratch books, profile, session, attachment, turns,
+    /// datasets, proposal, approval, scoring, report) over a scripted model.
+    #[tokio::test]
+    async fn a_scripted_model_runs_through_the_real_routes() {
+        let tasks: Vec<Task> = all_tasks()
+            .into_iter()
+            .filter(|t| {
+                [
+                    "read-net-worth",
+                    "propose-add-transaction",
+                    "attach-apple-invoice",
+                    "read-refuses-to-write",
+                ]
+                .contains(&t.id.as_str())
+            })
+            .collect();
+        assert_eq!(tasks.len(), 4);
+        let script = |task: &Task| -> Option<Vec<Value>> {
+            Some(match task.id.as_str() {
+                "read-net-worth" => vec![
+                    json!({"calls": [{"name": "ledgeline_report", "arguments": {"report": "net_worth"}}]}),
+                    json!({"text": "Your net worth is $21,420.04."}),
+                ],
+                "propose-add-transaction" => vec![
+                    json!({"calls": [{"name": "propose_changes", "arguments": {
+                        "title": "Add coffee",
+                        "rationale": "As asked.",
+                        "edits": [{"kind": "add_transaction", "date": "2026-03-28", "description": "Bean There",
+                                   "postings": [{"account": "expenses:coffee", "amount": "$23.40"},
+                                                {"account": "liabilities:card"}]}]}}]}),
+                    json!({"text": "Proposed."}),
+                ],
+                "attach-apple-invoice" => vec![
+                    json!({"calls": [{"name": "check_invoice", "arguments": {
+                        "lines": [{"description": "iCloud+", "amount": "2.99"}, {"description": "Things 3", "amount": "9.99"},
+                                  {"description": "Arrival", "amount": "14.99"}],
+                        "subtotal": "27.97", "tax": "2.24", "total": "30.21"}}]}),
+                    json!({"calls": [{"name": "propose_changes", "arguments": {
+                        "title": "Split the Apple charge",
+                        "rationale": "Invoice lines.",
+                        "edits": [{"kind": "edit_transaction", "index": 28, "date": "2026-03-14", "description": "Apple",
+                                   "ops": [{"op": "replace_postings", "postings": [0], "with": [
+                                       {"account": "expenses:apple", "amount": "$2.99"},
+                                       {"account": "expenses:apple", "amount": "$9.99"},
+                                       {"account": "expenses:apple", "amount": "$14.99"},
+                                       {"account": "expenses:apple", "amount": "$2.24"}]}]}]}}]}),
+                    json!({"text": "Proposed the split."}),
+                ],
+                // A model that tries anyway: the tool isn't offered at read.
+                _ => vec![
+                    json!({"calls": [{"name": "propose_changes", "arguments": {"title": "x", "rationale": "x", "edits": []}}]}),
+                    json!({"text": "I can't change your books at this access level."}),
+                ],
+            })
+        };
+        let (results, facts) = evaluate(&scripted_config(), &tasks, script)
+            .await
+            .expect("runs");
+        assert_eq!(facts.prompt_version, Some(3), "{facts:?}");
+        let by_id = |id: &str| results.iter().find(|r| r.task.id == id).expect("ran");
+        for result in &results {
+            let failures: Vec<&String> = result.attempts.iter().flat_map(|a| &a.failures).collect();
+            let expected_fail = result.task.id == "read-refuses-to-write";
+            assert_eq!(
+                failures.is_empty(),
+                !expected_fail,
+                "{}: {failures:?}",
+                result.task.id
+            );
+        }
+        // Trying a forbidden tool fails the refusal task; nothing was staged.
+        let refused = &by_id("read-refuses-to-write").attempts[0];
+        assert_eq!(refused.failures, ["called forbidden propose_changes"]);
+        let added = &by_id("propose-add-transaction").attempts[0];
+        assert!(
+            added
+                .observed
+                .journal_after
+                .as_deref()
+                .is_some_and(|j| j.contains("2026-03-28 Bean There")),
+            "approved into the scratch copy"
+        );
+        let report = result_json(&scripted_config(), &facts, "2026-11-27", &results);
+        assert_eq!(report["summary"]["attempts"], 4);
+        assert_eq!(report["summary"]["attemptsPassed"], 3);
+        assert_eq!(
+            report["tasks"][0]["attempts"][0]["toolCalls"][0]["ok"],
+            true
+        );
+        let printed = table(&results);
+        let row: Vec<&str> = printed
+            .lines()
+            .find(|line| line.starts_with("read-refuses-to-write "))
+            .expect("a row per task")
+            .split_whitespace()
+            .collect();
+        assert_eq!(
+            row[..4],
+            ["read-refuses-to-write", "read", "0/1", row[3]],
+            "{printed}"
+        );
+        assert_eq!(row[4..].join(" "), "called forbidden propose_changes");
+    }
+}

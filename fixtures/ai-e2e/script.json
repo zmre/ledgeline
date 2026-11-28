@@ -1,0 +1,32 @@
+{
+  "conversations": [
+    {
+      "when": "groceries by month",
+      "turns": [
+        {"calls": [{"name": "hledger", "arguments": {"command": "balance", "query": ["expenses:food:groceries"], "period": "2026-01..2026-07", "interval": "monthly", "depth": 3}}]},
+        {"calls": [{"name": "show_chart", "arguments": {"dataset": "d1", "kind": "bar", "x": "account", "y": ["2026-01", "2026-02", "2026-03"], "title": "Groceries by month"}}]},
+        {"text": "Here are your groceries by month, from the books. The chart is in the results pane."}
+      ]
+    },
+    {
+      "when": "add the coffee",
+      "turns": [
+        {"calls": [{"name": "propose_changes", "arguments": {
+          "title": "Add the coffee",
+          "rationale": "You asked to record a $4.50 coffee paid from checking.",
+          "edits": [{"kind": "add_transaction", "date": "2026-07-04", "description": "Blue Bottle | coffee",
+                     "postings": [{"account": "expenses:food:restaurants", "amount": "$4.50"},
+                                  {"account": "assets:bank:checking"}]}]
+        }}]},
+        {"text": "I've proposed the coffee as a new transaction. Review it and approve to write it."}
+      ]
+    },
+    {
+      "when": "net worth report",
+      "turns": [
+        {"calls": [{"name": "ledgeline_report", "arguments": {"report": "net_worth", "params": {"count": 6}}}]},
+        {"text": "That's your net worth over the last six months, from Ledgeline's report."}
+      ]
+    }
+  ]
+}

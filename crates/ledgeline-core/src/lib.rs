@@ -74,7 +74,7 @@ pub mod display;
 // share. Deliberately not `pub` — the feature-specific path newtypes are the
 // public surface, and a caller that could run the raw scan could get a path out
 // of it without one.
-pub(crate) mod dirscan;
+pub mod dirscan;
 pub mod edit;
 pub mod export;
 pub mod feeds;

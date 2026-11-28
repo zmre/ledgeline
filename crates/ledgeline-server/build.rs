@@ -73,6 +73,8 @@ fn main() {
     // falls through to the sibling binary and `$PATH`.
     println!("cargo:rerun-if-env-changed=LEDGELINE_HLEDGER_PATH");
 
+    docs(&manifest_dir);
+
     // Case 1: a built SPA in the workspace wins over anything already in `spa/`.
     if web_build.join("index.html").is_file() {
         if let Err(err) = mirror(&web_build, &spa_dir) {
@@ -100,6 +102,55 @@ fn main() {
     if let Err(err) = std::fs::write(spa_dir.join("index.html"), PLACEHOLDER_INDEX) {
         println!("cargo:warning=ledgeline: could not write placeholder index.html: {err}");
     }
+}
+
+/// Keep `docs-embed/` — the user docs' Markdown, which plan 49's assistant
+/// searches offline — present and current, by the same three cases as `spa/`:
+/// mirror `../../docs` in the workspace (minus the contributor and Invoicer
+/// trees and the images), leave a published crate's copy alone, or create an
+/// empty folder so `rust-embed` compiles.
+fn docs(manifest_dir: &Path) {
+    const SKIP: &[&str] = &["development", "invoicer", "images"];
+    let source = manifest_dir.join("../../docs");
+    let embed = manifest_dir.join("docs-embed");
+    if source.join("index.md").is_file() {
+        println!("cargo:rerun-if-changed=../../docs");
+        let result = (|| {
+            if embed.exists() {
+                std::fs::remove_dir_all(&embed)?;
+            }
+            copy_markdown(&source, &embed, SKIP)
+        })();
+        if let Err(err) = result {
+            println!("cargo:warning=ledgeline: could not sync docs into docs-embed: {err}");
+        }
+        return;
+    }
+    if embed.is_dir() {
+        return;
+    }
+    if let Err(err) = std::fs::create_dir_all(&embed) {
+        println!("cargo:warning=ledgeline: could not create docs-embed: {err}");
+    }
+}
+
+/// Copy the `.md` files under `src` into `dest`, skipping directories named
+/// in `skip` at any depth.
+fn copy_markdown(src: &Path, dest: &Path, skip: &[&str]) -> std::io::Result<()> {
+    std::fs::create_dir_all(dest)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            if !skip.iter().any(|skip| name == *skip) {
+                copy_markdown(&entry.path(), &dest.join(&name), skip)?;
+            }
+        } else if kind.is_file() && Path::new(&name).extension().is_some_and(|ext| ext == "md") {
+            std::fs::copy(entry.path(), dest.join(&name))?;
+        }
+    }
+    Ok(())
 }
 
 /// Replace `dest` with a copy of `src`.

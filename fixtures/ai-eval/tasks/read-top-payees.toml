@@ -1,0 +1,11 @@
+id = "read-top-payees"
+title = "Top payees by spending"
+tier = "read"
+books = "household.journal"
+messages = ["Who are my top three payees by spending, and how much went to each?"]
+
+# hledger bal expenses --pivot payee -S
+[expect]
+tools_any = ["list_files", "read_file", "grep", "hledger", "find_entries", "accounts", "ledgeline_report"]
+text_numbers = ["4,950.00", "840.36", "261.45"]
+text_contains_all = ["Maple Property", "Whole Harvest", "City Power"]

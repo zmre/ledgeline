@@ -1,0 +1,1602 @@
+//! Proposals (plan 49 §7): the only way the assistant changes anything.
+//!
+//! A proposal is a list of typed edits, each mapped onto the journal
+//! editor's own operations, plus invariants the model promises hold. It is
+//! **staged** on a clone of the server's [`JournalEditor`] (in memory; the
+//! books are untouched), and checked:
+//!
+//! 1. every edit applies, the journal re-parses and balances (the editor's
+//!    own validation);
+//! 2. no transaction outside the proposal changed (a multiset diff of every
+//!    transaction's source text);
+//! 3. no amount names a commodity the books don't have;
+//! 4. `hledger check` (basic, accounts, commodities) on a scratch copy of the
+//!    staged include tree: a check that passed before and fails after fails
+//!    the proposal;
+//! 5. each declared invariant, by running hledger on the old and new trees
+//!    and comparing exact amounts.
+//!
+//! Any failed check means **no approval** (A10): only send back or discard.
+//! Approval re-applies the same edits to the real editor under its lock,
+//! insists the result is byte-identical to what was staged, and saves through
+//! the normal conditional write.
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+
+use ledgeline_core::edit::{EditOp, InsertPosition};
+use ledgeline_core::model::{Journal, Status, Tindex, Transaction};
+use ledgeline_core::vault::VaultPath;
+use ledgeline_core::{JournalEditor, parse_journal};
+use serde::{Deserialize, Serialize};
+use serde_json::Value as Json;
+
+use super::datasets::{self, Cell, Styles};
+use super::tools::books::query_terms;
+use crate::AppState;
+use crate::redact::Redactor;
+
+/// The most edits one proposal may carry. Larger changes are bulk edits (WP8).
+pub(crate) const MAX_EDITS: usize = 200;
+
+// ---------------------------------------------------------------------------
+// What the model sends
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProposalInput {
+    pub(crate) title: String,
+    pub(crate) rationale: String,
+    pub(crate) edits: Vec<EditInput>,
+    #[serde(default)]
+    pub(crate) invariants: Vec<InvariantInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PostingInput {
+    pub(crate) account: String,
+    /// Empty: hledger infers it (at most one per transaction).
+    #[serde(default)]
+    pub(crate) amount: Option<String>,
+    #[serde(default)]
+    pub(crate) comment: Option<String>,
+}
+
+/// One edit. Existing transactions are named by index AND their current
+/// date and description, so an edit aimed at a transaction that has changed
+/// (or a mistyped index) is refused rather than misapplied.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum EditInput {
+    AddTransaction {
+        date: String,
+        description: String,
+        postings: Vec<PostingInput>,
+        #[serde(default)]
+        comment: Option<String>,
+    },
+    EditTransaction {
+        index: u32,
+        date: String,
+        description: String,
+        ops: Vec<OpInput>,
+    },
+    DeleteTransaction {
+        index: u32,
+        date: String,
+        description: String,
+    },
+    /// `account NAME`, optionally `; type: X`.
+    DeclareAccount {
+        account: String,
+        #[serde(default, rename = "type")]
+        account_type: Option<String>,
+    },
+    /// `commodity FORMAT`, e.g. `1 HOUSE` or `$1,000.00`.
+    DeclareCommodity { format: String },
+    /// `P DATE COMMODITY PRICE` lines.
+    AddPrices {
+        commodity: String,
+        prices: Vec<PriceInput>,
+    },
+    /// One operation on every transaction `query` (hledger query syntax)
+    /// matches: one query and one operation for the model to get right, and
+    /// Rust does the rest (§7.5).
+    Bulk { query: String, op: BulkOp },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PriceInput {
+    pub(crate) date: String,
+    pub(crate) price: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum BulkOp {
+    /// Postings to `from` (or below it) move to `to` (keeping any subaccount).
+    RenameAccount {
+        from: String,
+        to: String,
+    },
+    SetTag {
+        name: String,
+        value: Option<String>,
+    },
+    Delete,
+    /// Each matched transaction (a revaluation) is removed, and a `P` price
+    /// for `commodity` is added on its date: the running balance of
+    /// `value_accounts` after it, divided by `units` (default 1). The house
+    /// case: unrealized-gain entries become prices.
+    MoveAmountIntoPrice {
+        commodity: String,
+        value_accounts: Vec<String>,
+        #[serde(default)]
+        units: Option<u32>,
+    },
+}
+
+/// The most transactions one bulk edit may touch.
+const MAX_BULK: usize = 2_000;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum OpInput {
+    SetDescription {
+        value: String,
+    },
+    SetDate {
+        value: String,
+    },
+    SetStatus {
+        value: String,
+    },
+    SetPostingAccount {
+        posting: usize,
+        account: String,
+    },
+    SetTag {
+        name: String,
+        value: Option<String>,
+    },
+    SetComment {
+        value: String,
+    },
+    /// Replace the written postings at these 0-based positions with `with`:
+    /// a split is one posting replaced by several.
+    ReplacePostings {
+        postings: Vec<usize>,
+        with: Vec<PostingInput>,
+    },
+}
+
+/// What must not change, evaluated by Ledgeline (§7.2).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum InvariantInput {
+    /// The balances of the accounts `query` selects are unchanged — at every
+    /// month end when `monthly`, else in total — optionally valued.
+    BalanceUnchanged {
+        query: Vec<String>,
+        #[serde(default)]
+        monthly: bool,
+        #[serde(default)]
+        valuation: Option<String>,
+        /// Roll accounts up to this depth first (1 = `assets`, `liabilities`…),
+        /// for a refactor that moves money between subaccounts.
+        #[serde(default)]
+        depth: Option<u32>,
+    },
+    /// Every posting `query` selects is unchanged (date, description, account, amount).
+    RegisterUnchanged { query: Vec<String> },
+    /// The number of transactions changes by exactly `delta`.
+    TransactionCount { delta: i64 },
+    /// Only accounts matching these patterns (`assets:home` covers its
+    /// subaccounts; a trailing `*` matches any name starting so) change.
+    OnlyAccountsTouched { accounts: Vec<String> },
+}
+
+impl InvariantInput {
+    fn describe(&self) -> String {
+        match self {
+            Self::BalanceUnchanged {
+                query,
+                monthly,
+                valuation,
+                depth,
+            } => format!(
+                "balance of {}{} unchanged{}{}",
+                query.join(" "),
+                depth.map(|d| format!(" (depth {d})")).unwrap_or_default(),
+                if *monthly { " at every month end" } else { "" },
+                valuation
+                    .as_deref()
+                    .map(|v| format!(" ({v} value)"))
+                    .unwrap_or_default()
+            ),
+            Self::RegisterUnchanged { query } => {
+                format!("postings of {} unchanged", query.join(" "))
+            }
+            Self::TransactionCount { delta } => format!("transaction count changes by {delta:+}"),
+            Self::OnlyAccountsTouched { accounts } => {
+                format!("only {} touched", accounts.join(", "))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Building edits
+// ---------------------------------------------------------------------------
+
+/// A line of journal text the model gave: no line breaks, no control
+/// characters, bounded.
+fn one_line(what: &str, text: &str, max: usize) -> Result<String, String> {
+    let text = text.trim();
+    if text.len() > max || text.chars().any(char::is_control) {
+        return Err(format!(
+            "{what} must be one line of at most {max} characters"
+        ));
+    }
+    Ok(text.to_string())
+}
+
+fn account(text: &str) -> Result<String, String> {
+    let name = one_line("an account name", text, 300)?;
+    if name.is_empty() || name.contains("  ") || name.contains('\t') || name.contains(';') {
+        return Err(format!(
+            "\"{name}\" is not an account name (no double spaces or ';')"
+        ));
+    }
+    Ok(name)
+}
+
+fn iso_date(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
+        .map(|date| date.format("%Y-%m-%d").to_string())
+        .map_err(|_| format!("\"{text}\" is not a date in YYYY-MM-DD form"))
+}
+
+/// The books' commodity directives, so a model's amount is read in the
+/// books' own style (decimal mark, symbol side).
+fn commodity_header(journal: &Journal) -> String {
+    let styles = Styles::of(journal);
+    let mut header: String = journal
+        .commodity_styles
+        .iter()
+        .map(|(commodity, _)| {
+            format!(
+                "commodity {}\n",
+                styles.amount(&commodity.0, ledgeline_core::Dec::new(1_000, 0))
+            )
+        })
+        .collect();
+    if let Some(mark) = journal.decimal_mark {
+        header = format!("decimal-mark {mark}\n{header}");
+    }
+    header
+}
+
+/// What amounts are parsed against: the books' commodity directives plus any
+/// the proposal declares, and the commodities that may appear.
+pub(crate) struct Ctx {
+    header: String,
+    known: Vec<String>,
+}
+
+impl Ctx {
+    fn of(books: &Journal, declared: &str) -> Self {
+        let mut known: Vec<String> = books
+            .commodity_styles
+            .iter()
+            .map(|(c, _)| c.0.clone())
+            .collect();
+        if let Ok(extra) = parse_journal(
+            &format!("{}\n{declared}", commodity_header(books)),
+            "declared",
+        ) {
+            known.extend(extra.commodity_styles.iter().map(|(c, _)| c.0.clone()));
+        }
+        known.sort();
+        known.dedup();
+        Self {
+            header: format!("{}\n{declared}\n", commodity_header(books)),
+            known,
+        }
+    }
+}
+
+/// Parse one transaction the model described, through the journal parser:
+/// the amounts are read exactly as hledger would read them, and anything the
+/// parser doesn't take is refused (never "cleaned up").
+fn parse_transaction(
+    ctx: &Ctx,
+    date: &str,
+    description: &str,
+    comment: Option<&str>,
+    postings: &[PostingInput],
+) -> Result<Transaction, String> {
+    if postings.is_empty() || postings.len() > 50 {
+        return Err("a transaction needs 1 to 50 postings".to_string());
+    }
+    let mut text = format!(
+        "{} {}",
+        iso_date(date)?,
+        one_line("a description", description, 300)?
+    );
+    if let Some(comment) = comment.filter(|c| !c.trim().is_empty()) {
+        text.push_str(&format!("  ; {}", one_line("a comment", comment, 500)?));
+    }
+    text.push('\n');
+    for posting in postings {
+        let name = account(&posting.account)?;
+        let amount = match posting.amount.as_deref().map(str::trim) {
+            None | Some("") => String::new(),
+            Some(amount) => {
+                let amount = one_line("an amount", amount, 100)?;
+                if amount.contains(['=', ';', '(', ')', '[', ']']) {
+                    return Err(format!(
+                        "\"{amount}\" is not an amount Ledgeline will propose"
+                    ));
+                }
+                format!("  {amount}")
+            }
+        };
+        let comment = match posting.comment.as_deref().map(str::trim) {
+            None | Some("") => String::new(),
+            Some(comment) => format!("  ; {}", one_line("a comment", comment, 500)?),
+        };
+        text.push_str(&format!("    {name}{amount}{comment}\n"));
+    }
+    let journal = parse_journal(&format!("{}\n{text}", ctx.header), "proposal")
+        .map_err(|error| format!("that transaction doesn't parse: {error}"))?;
+    let [transaction] = journal.transactions.as_slice() else {
+        return Err("that text is not exactly one transaction".to_string());
+    };
+    let known: Vec<&str> = ctx.known.iter().map(String::as_str).collect();
+    for posting in &transaction.postings {
+        for amount in posting.amounts.iter().chain(
+            posting
+                .amounts
+                .iter()
+                .filter_map(|a| a.cost.as_ref().map(|c| &c.amount)),
+        ) {
+            if !known.contains(&amount.commodity.0.as_str()) && !known.is_empty() {
+                return Err(format!(
+                    "the books have no commodity \"{}\" (they use {})",
+                    amount.commodity.0,
+                    known
+                        .iter()
+                        .map(|c| format!("\"{c}\""))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
+    }
+    Ok(transaction.clone())
+}
+
+fn status(text: &str) -> Result<Status, String> {
+    match text.trim() {
+        "cleared" | "*" => Ok(Status::Cleared),
+        "pending" | "!" => Ok(Status::Pending),
+        "unmarked" | "" => Ok(Status::Unmarked),
+        other => Err(format!(
+            "status \"{other}\" is not cleared, pending or unmarked"
+        )),
+    }
+}
+
+fn edit_op(ctx: &Ctx, target: &Transaction, op: &OpInput) -> Result<EditOp, String> {
+    Ok(match op {
+        OpInput::SetDescription { value } => {
+            EditOp::SetDescription(one_line("a description", value, 300)?)
+        }
+        OpInput::SetDate { value } => EditOp::SetDate(iso_date(value)?),
+        OpInput::SetStatus { value } => EditOp::SetStatus(status(value)?),
+        OpInput::SetPostingAccount {
+            posting,
+            account: name,
+        } => EditOp::SetPostingAccount {
+            posting: *posting,
+            account: account(name)?,
+        },
+        OpInput::SetTag { name, value } => EditOp::SetTxnTag {
+            name: one_line("a tag name", name, 60)?,
+            value: value
+                .as_deref()
+                .map(|v| one_line("a tag value", v, 300))
+                .transpose()?,
+        },
+        OpInput::SetComment { value } => EditOp::SetTxnComment(one_line("a comment", value, 500)?),
+        OpInput::ReplacePostings { postings, with } => {
+            let parsed = parse_transaction(ctx, &target.date, &target.description, None, with)
+                .map_err(|error| format!("the replacement postings: {error}"))?;
+            EditOp::ReplacePostings {
+                postings: postings.clone(),
+                with: parsed.postings,
+            }
+        }
+    })
+}
+
+/// The transaction with `index`, checked against the date and description
+/// the model said it has.
+fn target<'j>(
+    journal: &'j Journal,
+    index: u32,
+    date: &str,
+    description: &str,
+) -> Result<&'j Transaction, String> {
+    let found = journal
+        .transactions
+        .iter()
+        .find(|t| t.index == Tindex(index))
+        .ok_or_else(|| format!("there is no transaction #{index}"))?;
+    if found.date != date.trim() || found.description.trim() != description.trim() {
+        return Err(format!(
+            "transaction #{index} is \"{} {}\", not \"{} {}\"; find it again with find_entries",
+            found.date,
+            found.description,
+            date.trim(),
+            description.trim()
+        ));
+    }
+    Ok(found)
+}
+
+/// A proposal expanded into the editor's own operations.
+#[derive(Debug, Default)]
+pub(crate) struct Plan {
+    directives: String,
+    batch: std::collections::BTreeMap<u32, Vec<EditOp>>,
+    deletes: std::collections::BTreeSet<u32>,
+    adds: Vec<Transaction>,
+}
+
+impl Plan {
+    /// Every existing transaction the plan changes or removes.
+    pub(crate) fn targeted(&self) -> Vec<u32> {
+        self.batch
+            .keys()
+            .chain(self.deletes.iter())
+            .copied()
+            .collect()
+    }
+
+    /// How many transactions may appear changed or new afterwards.
+    pub(crate) fn changed_or_added(&self) -> usize {
+        self.batch.len() + self.adds.len()
+    }
+
+    fn claim(&self, index: u32) -> Result<(), String> {
+        if self.batch.contains_key(&index) || self.deletes.contains(&index) {
+            Err(format!(
+                "transaction #{index} is changed by two edits; combine them"
+            ))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// The written postings of `txn` (generated ones are not in the file), with
+/// their positions as the editor counts them.
+fn written(txn: &Transaction) -> impl Iterator<Item = (usize, &ledgeline_core::model::Posting)> {
+    txn.postings
+        .iter()
+        .filter(|p| p.generated.is_none())
+        .enumerate()
+}
+
+fn under(account: &str, prefix: &str) -> bool {
+    account == prefix || account.starts_with(&format!("{prefix}:"))
+}
+
+/// The directive text for one declaration or price edit, checked by parsing.
+fn directive(books: &Journal, edit: &EditInput) -> Result<Option<String>, String> {
+    let text = match edit {
+        EditInput::DeclareAccount {
+            account: name,
+            account_type,
+        } => {
+            let name = account(name)?;
+            match account_type
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+            {
+                Some(kind) => {
+                    if ledgeline_core::reports::account_types::parse_account_type_tag(kind)
+                        .is_none()
+                    {
+                        return Err(format!("\"{kind}\" is not an account type"));
+                    }
+                    format!("account {name}  ; type: {kind}")
+                }
+                None => format!("account {name}"),
+            }
+        }
+        EditInput::DeclareCommodity { format } => {
+            let format = one_line("a commodity format", format, 100)?;
+            // hledger (1.40+) refuses a commodity directive whose number has
+            // no decimal mark; say so now rather than at the hledger check.
+            if !format.contains(['.', ',']) {
+                return Err(format!(
+                    "\"{format}\" needs a decimal mark, e.g. \"1.00 HOUSE\" or \"1. HOUSE\" (hledger requires one)"
+                ));
+            }
+            format!("commodity {format}")
+        }
+        EditInput::AddPrices { commodity, prices } => {
+            let commodity = one_line("a commodity", commodity, 40)?;
+            if commodity.is_empty()
+                || commodity.contains(char::is_whitespace) && !commodity.starts_with('"')
+            {
+                return Err(format!(
+                    "\"{commodity}\" is not a commodity symbol (quote it if it has spaces)"
+                ));
+            }
+            if prices.is_empty() || prices.len() > 5_000 {
+                return Err("give 1 to 5000 prices".to_string());
+            }
+            prices
+                .iter()
+                .map(|p| {
+                    Ok(format!(
+                        "P {} {commodity} {}",
+                        iso_date(&p.date)?,
+                        one_line("a price", &p.price, 100)?
+                    ))
+                })
+                .collect::<Result<Vec<_>, String>>()?
+                .join("\n")
+        }
+        _ => return Ok(None),
+    };
+    parse_journal(
+        &format!("{}\n{text}\n", commodity_header(books)),
+        "directive",
+    )
+    .map_err(|error| {
+        format!(
+            "\"{}\" doesn't parse: {error}",
+            text.lines().next().unwrap_or("")
+        )
+    })?;
+    Ok(Some(text))
+}
+
+/// The running balance of `accounts` (and below), in one commodity, after
+/// each transaction in date order: `index → balance`.
+fn running_values(
+    books: &Journal,
+    accounts: &[String],
+) -> Result<HashMap<u32, (String, ledgeline_core::Dec)>, String> {
+    let mut order: Vec<&Transaction> = books.transactions.iter().collect();
+    order.sort_by(|a, b| a.date.cmp(&b.date).then(a.index.0.cmp(&b.index.0)));
+    let mut total: Option<(String, ledgeline_core::Dec)> = None;
+    let mut out = HashMap::new();
+    for txn in order {
+        for posting in txn
+            .postings
+            .iter()
+            .filter(|p| accounts.iter().any(|a| under(&p.account.0, a)))
+        {
+            for amount in &posting.amounts {
+                total = Some(match total.take() {
+                    None => (amount.commodity.0.clone(), amount.quantity),
+                    Some((commodity, sum)) if commodity == amount.commodity.0 => (
+                        commodity,
+                        sum.add(amount.quantity)
+                            .map_err(|_| "a running value overflowed".to_string())?,
+                    ),
+                    Some((commodity, _)) => {
+                        return Err(format!(
+                            "those accounts hold both {commodity} and {}; prices need one commodity",
+                            amount.commodity.0
+                        ));
+                    }
+                });
+            }
+        }
+        if let Some(value) = &total {
+            out.insert(txn.index.0, value.clone());
+        }
+    }
+    Ok(out)
+}
+
+fn expand_bulk(
+    books: &Journal,
+    ctx: &Ctx,
+    query: &str,
+    op: &BulkOp,
+    plan: &mut Plan,
+) -> Result<(), String> {
+    let parsed = ledgeline_core::query::Query::parse(query);
+    if let Some(reason) = parsed.unsupported() {
+        return Err(format!("the query \"{query}\" can't be used: {reason}"));
+    }
+    let matched: Vec<&Transaction> = books
+        .transactions
+        .iter()
+        .filter(|txn| txn.postings.iter().any(|p| parsed.matches(txn, p, &[])))
+        .collect();
+    if matched.is_empty() {
+        return Err(format!("the query \"{query}\" matches no transactions"));
+    }
+    if matched.len() > MAX_BULK {
+        return Err(format!(
+            "the query matches {} transactions; at most {MAX_BULK}",
+            matched.len()
+        ));
+    }
+    match op {
+        BulkOp::RenameAccount { from, to } => {
+            let (from, to) = (account(from)?, account(to)?);
+            for txn in &matched {
+                let ops: Vec<EditOp> = written(txn)
+                    .filter(|(_, p)| under(&p.account.0, &from))
+                    .map(|(position, p)| EditOp::SetPostingAccount {
+                        posting: position,
+                        account: format!("{to}{}", &p.account.0[from.len()..]),
+                    })
+                    .collect();
+                if !ops.is_empty() {
+                    plan.claim(txn.index.0)?;
+                    plan.batch.insert(txn.index.0, ops);
+                }
+            }
+        }
+        BulkOp::SetTag { name, value } => {
+            let op = EditOp::SetTxnTag {
+                name: one_line("a tag name", name, 60)?,
+                value: value
+                    .as_deref()
+                    .map(|v| one_line("a tag value", v, 300))
+                    .transpose()?,
+            };
+            for txn in &matched {
+                plan.claim(txn.index.0)?;
+                plan.batch.insert(txn.index.0, vec![op.clone()]);
+            }
+        }
+        BulkOp::Delete => {
+            for txn in &matched {
+                plan.claim(txn.index.0)?;
+                plan.deletes.insert(txn.index.0);
+            }
+        }
+        BulkOp::MoveAmountIntoPrice {
+            commodity,
+            value_accounts,
+            units,
+        } => {
+            let commodity = one_line("a commodity", commodity, 40)?;
+            if !ctx.known.contains(&commodity) {
+                return Err(format!(
+                    "declare the commodity \"{commodity}\" first (declare_commodity)"
+                ));
+            }
+            let accounts = value_accounts
+                .iter()
+                .map(|a| account(a))
+                .collect::<Result<Vec<_>, _>>()?;
+            if accounts.is_empty() {
+                return Err("name the accounts whose running balance is the value".to_string());
+            }
+            let units = units.unwrap_or(1).max(1);
+            let values = running_values(books, &accounts)?;
+            let styles = Styles::of(books);
+            let mut prices: std::collections::BTreeMap<String, String> =
+                std::collections::BTreeMap::new();
+            for txn in &matched {
+                let (value_commodity, value) = values.get(&txn.index.0).ok_or_else(|| {
+                    format!("transaction #{} comes before any value", txn.index.0)
+                })?;
+                let price = value
+                    .div_int(units)
+                    .map_err(|_| "a price overflowed".to_string())?;
+                plan.claim(txn.index.0)?;
+                plan.deletes.insert(txn.index.0);
+                // The last revaluation of a day wins, as it would in hledger.
+                prices.insert(txn.date.clone(), styles.amount(value_commodity, price));
+            }
+            let lines: Vec<String> = prices
+                .into_iter()
+                .map(|(date, price)| format!("P {date} {commodity} {price}"))
+                .collect();
+            plan.directives.push_str(&format!("{}\n", lines.join("\n")));
+        }
+    }
+    Ok(())
+}
+
+/// Expand `edits` against `books` into editor operations, checking each.
+pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, String> {
+    let mut plan = Plan::default();
+    // Declarations first: later edits may use what they declare.
+    for (n, edit) in edits.iter().enumerate() {
+        if let Some(text) =
+            directive(books, edit).map_err(|error| format!("edit {}: {error}", n + 1))?
+        {
+            plan.directives.push_str(&text);
+            plan.directives.push('\n');
+        }
+    }
+    let ctx = Ctx::of(books, &plan.directives);
+    for (n, edit) in edits.iter().enumerate() {
+        let entry = |error: String| format!("edit {}: {error}", n + 1);
+        match edit {
+            EditInput::EditTransaction {
+                index,
+                date,
+                description,
+                ops,
+            } => {
+                let found = target(books, *index, date, description).map_err(entry)?;
+                if ops.is_empty() {
+                    return Err(entry("no ops".to_string()));
+                }
+                plan.claim(*index).map_err(entry)?;
+                let ops = ops
+                    .iter()
+                    .map(|op| edit_op(&ctx, found, op))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(entry)?;
+                plan.batch.insert(*index, ops);
+            }
+            EditInput::DeleteTransaction {
+                index,
+                date,
+                description,
+            } => {
+                target(books, *index, date, description).map_err(entry)?;
+                plan.claim(*index).map_err(entry)?;
+                plan.deletes.insert(*index);
+            }
+            EditInput::AddTransaction {
+                date,
+                description,
+                postings,
+                comment,
+            } => {
+                plan.adds.push(
+                    parse_transaction(&ctx, date, description, comment.as_deref(), postings)
+                        .map_err(entry)?,
+                );
+            }
+            EditInput::Bulk { query, op } => {
+                expand_bulk(books, &ctx, query, op, &mut plan).map_err(entry)?
+            }
+            EditInput::DeclareAccount { .. }
+            | EditInput::DeclareCommodity { .. }
+            | EditInput::AddPrices { .. } => {}
+        }
+    }
+    Ok(plan)
+}
+
+/// Apply `edits` to `editor` (a clone when staging, the real one when
+/// approving): directives, then edits, then deletions from the last index
+/// down, then additions in date order. On error the editor may hold some of
+/// the edits; callers discard it. Returns the plan applied.
+pub(crate) fn apply_edits(
+    editor: &mut JournalEditor,
+    edits: &[&EditInput],
+) -> Result<Plan, String> {
+    let books = editor.journal().clone();
+    let plan = expand(&books, edits)?;
+    editor
+        .append_directives(&plan.directives)
+        .map_err(|error| format!("the declarations and prices: {error}"))?;
+    if !plan.batch.is_empty() {
+        let indices: Vec<Tindex> = plan.batch.keys().map(|&i| Tindex(i)).collect();
+        let fingerprints = editor.transaction_fingerprints(&indices);
+        let batch: Vec<_> = plan
+            .batch
+            .iter()
+            .zip(fingerprints)
+            .map(|((index, ops), fingerprint)| {
+                fingerprint
+                    .map(|fingerprint| (Tindex(*index), fingerprint, ops.clone()))
+                    .ok_or_else(|| format!("there is no transaction #{index}"))
+            })
+            .collect::<Result<_, _>>()?;
+        editor.apply_batch(&batch).map_err(|error| match error {
+            ledgeline_core::EditError::BulkTransaction { index, source } => {
+                format!(
+                    "the edit of transaction #{}: {source}",
+                    batch.get(index).map_or(0, |(t, _, _)| t.0)
+                )
+            }
+            other => other.to_string(),
+        })?;
+    }
+    for index in plan.deletes.iter().rev() {
+        editor
+            .delete_transaction(Tindex(*index))
+            .map_err(|error| format!("deleting transaction #{index}: {error}"))?;
+    }
+    let mut adds = plan.adds.clone();
+    adds.sort_by(|a, b| a.date.cmp(&b.date));
+    for transaction in &adds {
+        editor
+            .add_transaction(transaction, InsertPosition::DateOrdered)
+            .map_err(|error| {
+                format!(
+                    "adding \"{} {}\": {error}",
+                    transaction.date, transaction.description
+                )
+            })?;
+    }
+    Ok(plan)
+}
+
+// ---------------------------------------------------------------------------
+// Staging and checks
+// ---------------------------------------------------------------------------
+
+/// One file a proposal changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FileChange {
+    /// Relative to the books folder, for display.
+    pub(crate) id: String,
+    #[serde(skip)]
+    pub(crate) path: VaultPath,
+    #[serde(skip)]
+    pub(crate) before: String,
+    #[serde(skip)]
+    pub(crate) after: String,
+    /// Unified diff, three lines of context.
+    pub(crate) diff: String,
+}
+
+/// One check's outcome. `ok: None` = not run (and doesn't block).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Check {
+    pub(crate) name: String,
+    pub(crate) ok: Option<bool>,
+    pub(crate) detail: String,
+    /// Declared by the proposal (vs. built in).
+    pub(crate) declared: bool,
+}
+
+/// A staged proposal: what it would write and what the checks found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Staged {
+    pub(crate) files: Vec<FileChange>,
+    pub(crate) checks: Vec<Check>,
+    /// What the books were when staged: approval refuses if they changed.
+    pub(crate) base: String,
+    /// The edits staged (indices into the proposal's edits).
+    pub(crate) selection: Vec<usize>,
+}
+
+impl Staged {
+    /// No check failed (A10), and something changes.
+    pub(crate) fn approvable(&self) -> bool {
+        !self.files.is_empty() && self.checks.iter().all(|check| check.ok != Some(false))
+    }
+}
+
+/// Why staging stopped before checks: the edits themselves are wrong.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum StageError {
+    #[error("{0}")]
+    Edits(String),
+    #[error("{0}")]
+    Unavailable(String),
+}
+
+/// A token for "the books as this editor knows them".
+pub(crate) fn base_token(editor: &JournalEditor) -> String {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for (path, fingerprint) in editor.source_fingerprints() {
+        path.as_str().hash(&mut hasher);
+        fingerprint
+            .map(ledgeline_core::edit::Fingerprint::token)
+            .hash(&mut hasher);
+    }
+    format!("{:016x}", hasher.finish())
+}
+
+/// The server's editor, cloned under its lock.
+pub(crate) fn current_editor(state: &AppState) -> Result<JournalEditor, StageError> {
+    let mut guard =
+        crate::edit_api::lock_editor(state).map_err(|e| StageError::Unavailable(e.to_string()))?;
+    crate::edit_api::bound(&mut guard)
+        .map(|editor| editor.clone())
+        .map_err(|_| StageError::Unavailable("these books can't be edited here".to_string()))
+}
+
+fn text_hash(text: &str) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Every transaction's source text, as a multiset of hashes.
+fn transaction_texts(editor: &JournalEditor) -> HashMap<u64, i64> {
+    editor
+        .journal()
+        .transactions
+        .iter()
+        .fold(HashMap::new(), |mut counts, t| {
+            if let Some(text) = editor.transaction_source(t.index) {
+                *counts.entry(text_hash(&text)).or_insert(0) += 1;
+            }
+            counts
+        })
+}
+
+/// Built-in check 2: only the proposal's own transactions changed.
+fn untouched_check(base: &JournalEditor, staged: &JournalEditor, plan: &Plan) -> Check {
+    let targeted: HashMap<u64, i64> = plan
+        .targeted()
+        .into_iter()
+        .filter_map(|index| base.transaction_source(Tindex(index)))
+        .fold(HashMap::new(), |mut counts, text| {
+            *counts.entry(text_hash(&text)).or_insert(0) += 1;
+            counts
+        });
+    let changed_or_added = plan.changed_or_added();
+    let (old, new) = (transaction_texts(base), transaction_texts(staged));
+    let removed: Vec<(u64, i64)> = old
+        .iter()
+        .map(|(hash, count)| (*hash, count - new.get(hash).copied().unwrap_or(0)))
+        .filter(|(_, count)| *count > 0)
+        .collect();
+    let added: i64 = new
+        .iter()
+        .map(|(hash, count)| count - old.get(hash).copied().unwrap_or(0))
+        .filter(|count| *count > 0)
+        .sum();
+    let stray = removed
+        .iter()
+        .any(|(hash, count)| targeted.get(hash).copied().unwrap_or(0) < *count);
+    let ok = !stray && added <= i64::try_from(changed_or_added).unwrap_or(i64::MAX);
+    Check {
+        name: "Only the proposed transactions change".to_string(),
+        ok: Some(ok),
+        detail: if ok {
+            String::new()
+        } else {
+            "a transaction the proposal doesn't name would change".to_string()
+        },
+        declared: false,
+    }
+}
+
+/// Write every source file of `editor`'s journal (its buffers, else the
+/// vault's bytes) under `dir`, keeping their paths; returns the main file.
+fn materialize(editor: &JournalEditor, dir: &Path) -> Result<PathBuf, String> {
+    let vault = editor.vault();
+    for (path, _) in editor.source_fingerprints() {
+        let text = match editor.file_text(path) {
+            Some(text) => text.into_bytes(),
+            None => vault
+                .read(path)
+                .map_err(|_| format!("{path} could not be read"))?,
+        };
+        let target = path.to_native(dir);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|_| "a scratch folder could not be made".to_string())?;
+        }
+        std::fs::write(&target, text)
+            .map_err(|_| "a scratch file could not be written".to_string())?;
+    }
+    Ok(editor.main().to_native(dir))
+}
+
+/// hledger, a scratch copy of the books before and after, and a way to run
+/// one command on either.
+struct Trees {
+    hledger: crate::hledger::Hledger,
+    _scratch: tempfile::TempDir,
+    old: PathBuf,
+    new: PathBuf,
+    scratch_root: PathBuf,
+}
+
+impl Trees {
+    fn new(state: &AppState, base: &JournalEditor, staged: &JournalEditor) -> Result<Self, String> {
+        let hledger = crate::import_api::resolve_hledger(state.app_dirs())
+            .map_err(|_| "hledger isn't available".to_string())?;
+        let scratch = tempfile::Builder::new()
+            .prefix("ledgeline-proposal-")
+            .tempdir_in(&state.app_dirs().temp_dir)
+            .map_err(|_| "a scratch folder could not be made".to_string())?;
+        let old = materialize(base, &scratch.path().join("before"))?;
+        let new = materialize(staged, &scratch.path().join("after"))?;
+        let scratch_root = scratch.path().to_path_buf();
+        Ok(Self {
+            hledger,
+            _scratch: scratch,
+            old,
+            new,
+            scratch_root,
+        })
+    }
+
+    /// `hledger ARGS -f <tree>` on the old and the new tree.
+    fn run(
+        &self,
+        args: &[String],
+    ) -> Result<(crate::hledger::Output, crate::hledger::Output), String> {
+        let run = |main: &Path| {
+            let mut argv: Vec<String> = args.to_vec();
+            argv.push("-f".to_string());
+            argv.push(main.to_string_lossy().into_owned());
+            self.hledger
+                .invoke(&argv)
+                .run()
+                .map_err(|error| error.to_string())
+        };
+        Ok((run(&self.old)?, run(&self.new)?))
+    }
+
+    /// hledger's message with the scratch paths taken out.
+    fn tidy(&self, text: &str) -> String {
+        let text = text.replace(&*self.scratch_root.join("before").to_string_lossy(), "");
+        let text = text.replace(&*self.scratch_root.join("after").to_string_lossy(), "");
+        super::tools::clip(text.trim(), 1_500).0
+    }
+}
+
+/// Built-in check 4: hledger's own checks, before and after.
+fn hledger_checks(trees: &Trees) -> Vec<Check> {
+    [
+        ("hledger check", vec!["check"]),
+        ("hledger check accounts", vec!["check", "accounts"]),
+        ("hledger check commodities", vec!["check", "commodities"]),
+    ]
+    .into_iter()
+    .map(|(name, args)| {
+        let args: Vec<String> = args.into_iter().map(str::to_string).collect();
+        let (ok, detail) = match trees.run(&args) {
+            Err(error) => (None, format!("not run: {error}")),
+            Ok((before, after)) => match (before.success(), after.success()) {
+                (_, true) => (Some(true), String::new()),
+                (true, false) => (Some(false), trees.tidy(&after.stderr_lossy())),
+                (false, false) => (None, "already failing before this change".to_string()),
+            },
+        };
+        Check {
+            name: name.to_string(),
+            ok,
+            detail,
+            declared: false,
+        }
+    })
+    .collect()
+}
+
+/// A dataset's rows keyed by their first cell, for comparing old and new.
+fn keyed(columns: &[datasets::Column], rows: &[Vec<Cell>]) -> HashMap<(String, String), Cell> {
+    rows.iter()
+        .flat_map(|row| {
+            let key = match row.first() {
+                Some(Cell::Text(text)) => text.clone(),
+                _ => String::new(),
+            };
+            columns
+                .iter()
+                .zip(row)
+                .skip(1)
+                .map(move |(column, cell)| ((key.clone(), column.name.clone()), cell.clone()))
+        })
+        .collect()
+}
+
+fn same(a: Option<&Cell>, b: Option<&Cell>) -> bool {
+    let zero = |cell: Option<&Cell>| match cell {
+        None | Some(Cell::Empty) => true,
+        Some(Cell::Amount(mixed)) => mixed.nonzero().0.is_empty(),
+        _ => false,
+    };
+    match (a, b) {
+        (Some(Cell::Amount(x)), Some(Cell::Amount(y))) => {
+            let (mut x, mut y) = (x.nonzero().0, y.nonzero().0);
+            let normal = |pairs: &mut Vec<(String, ledgeline_core::Dec)>| {
+                for (_, q) in pairs.iter_mut() {
+                    *q = q.normalized();
+                }
+                pairs.sort_by(|a, b| a.0.cmp(&b.0));
+            };
+            normal(&mut x);
+            normal(&mut y);
+            x == y
+        }
+        _ => (zero(a) && zero(b)) || a == b,
+    }
+}
+
+/// Built-in or declared: compare one hledger JSON report on both trees.
+fn compare_report(
+    trees: &Trees,
+    command: &str,
+    args: Vec<String>,
+    styles: &Styles,
+) -> Result<Vec<String>, String> {
+    let mut argv = vec![command.to_string()];
+    argv.extend(args);
+    argv.push("-O".to_string());
+    argv.push("json".to_string());
+    let (before, after) = trees.run(&argv)?;
+    if !before.success() || !after.success() {
+        return Err(trees.tidy(&format!(
+            "{}{}",
+            before.stderr_lossy(),
+            after.stderr_lossy()
+        )));
+    }
+    let parse = |output: &crate::hledger::Output| {
+        serde_json::from_str::<Json>(&output.stdout_lossy())
+            .ok()
+            .and_then(|json| datasets::from_hledger_json(command, &json))
+            .ok_or_else(|| "hledger's answer could not be read".to_string())
+    };
+    let ((old_cols, old_rows), (new_cols, new_rows)) = (parse(&before)?, parse(&after)?);
+    if command == "register" {
+        let rows = |rows: &[Vec<Cell>]| -> HashMap<String, i64> {
+            rows.iter().fold(HashMap::new(), |mut counts, row| {
+                let key = row
+                    .iter()
+                    .take(4)
+                    .map(|cell| styles.cell(cell))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                *counts.entry(key).or_insert(0) += 1;
+                counts
+            })
+        };
+        let (old, new) = (rows(&old_rows), rows(&new_rows));
+        let mut differences: Vec<String> = old
+            .iter()
+            .filter(|(key, count)| new.get(*key) != Some(count))
+            .map(|(key, _)| format!("gone or changed: {key}"))
+            .chain(
+                new.iter()
+                    .filter(|(key, count)| old.get(*key) != Some(count))
+                    .map(|(key, _)| format!("new: {key}")),
+            )
+            .collect();
+        differences.sort();
+        return Ok(differences);
+    }
+    let (old, new) = (keyed(&old_cols, &old_rows), keyed(&new_cols, &new_rows));
+    let mut keys: Vec<&(String, String)> = old.keys().chain(new.keys()).collect();
+    keys.sort();
+    keys.dedup();
+    Ok(keys
+        .into_iter()
+        .filter(|key| !same(old.get(*key), new.get(*key)))
+        .map(|(row, column)| {
+            let show = |cell: Option<&Cell>| {
+                cell.map_or_else(|| "0".to_string(), |cell| styles.cell(cell))
+            };
+            format!(
+                "{row} {column}: {} → {}",
+                show(old.get(&(row.clone(), column.clone()))),
+                show(new.get(&(row.clone(), column.clone())))
+            )
+        })
+        .collect())
+}
+
+fn touched_accounts(base: &Journal, staged: &Journal, styles: &Styles) -> Vec<String> {
+    let postings = |journal: &Journal| -> HashMap<String, HashMap<String, i64>> {
+        let mut out: HashMap<String, HashMap<String, i64>> = HashMap::new();
+        for t in &journal.transactions {
+            for p in &t.postings {
+                let amount: Vec<String> = p
+                    .amounts
+                    .iter()
+                    .map(|a| styles.amount(&a.commodity.0, a.quantity))
+                    .collect();
+                let key = format!("{} {} {}", t.date, t.description, amount.join(","));
+                *out.entry(p.account.0.clone())
+                    .or_default()
+                    .entry(key)
+                    .or_insert(0) += 1;
+            }
+        }
+        out
+    };
+    let (old, new) = (postings(base), postings(staged));
+    let mut touched: Vec<String> = old
+        .keys()
+        .chain(new.keys())
+        .filter(|account| old.get(*account) != new.get(*account))
+        .cloned()
+        .collect();
+    touched.sort();
+    touched.dedup();
+    touched
+}
+
+fn covered(account: &str, patterns: &[String]) -> bool {
+    patterns.iter().any(|pattern| {
+        let pattern = pattern.trim();
+        match pattern.strip_suffix('*') {
+            Some(prefix) => account.starts_with(prefix),
+            None => account == pattern || account.starts_with(&format!("{pattern}:")),
+        }
+    })
+}
+
+/// `-b FIRST -e LAST+1` covering every dated item of both journals, so a
+/// report over the old and the new books has the same periods even when the
+/// change moves the first or last date.
+fn span(base: &Journal, staged: &Journal) -> Vec<String> {
+    let dates = |journal: &Journal| -> Vec<String> {
+        journal
+            .transactions
+            .iter()
+            .map(|t| t.date.clone())
+            .chain(journal.prices.iter().map(|p| p.date.clone()))
+            .collect()
+    };
+    let all: Vec<String> = dates(base).into_iter().chain(dates(staged)).collect();
+    let (Some(first), Some(last)) = (all.iter().min(), all.iter().max()) else {
+        return Vec::new();
+    };
+    let after = chrono::NaiveDate::parse_from_str(last, "%Y-%m-%d")
+        .ok()
+        .and_then(|d| d.succ_opt())
+        .map_or_else(|| last.clone(), |d| d.format("%Y-%m-%d").to_string());
+    vec!["-b".to_string(), first.clone(), "-e".to_string(), after]
+}
+
+fn invariant_check(
+    invariant: &InvariantInput,
+    trees: Option<&Trees>,
+    base: &JournalEditor,
+    staged: &JournalEditor,
+    styles: &Styles,
+) -> Check {
+    let name = invariant.describe();
+    let result: Result<Vec<String>, String> = match invariant {
+        InvariantInput::TransactionCount { delta } => {
+            let change = staged.journal().transactions.len() as i64
+                - base.journal().transactions.len() as i64;
+            Ok(if change == *delta {
+                vec![]
+            } else {
+                vec![format!("it changes by {change:+}")]
+            })
+        }
+        InvariantInput::OnlyAccountsTouched { accounts } => {
+            Ok(touched_accounts(base.journal(), staged.journal(), styles)
+                .into_iter()
+                .filter(|account| !covered(account, accounts))
+                .map(|account| format!("{account} changes"))
+                .collect())
+        }
+        InvariantInput::BalanceUnchanged {
+            query,
+            monthly,
+            valuation,
+            depth,
+        } => match trees {
+            None => Err("hledger isn't available to check it".to_string()),
+            Some(trees) => query_terms(query).map_err(|e| e.0).and_then(|mut args| {
+                args.push("-H".to_string());
+                if let Some(depth) = depth {
+                    args.push(format!("--depth={}", (*depth).clamp(1, 20)));
+                }
+                if *monthly {
+                    args.push("-M".to_string());
+                }
+                args.extend(span(base.journal(), staged.journal()));
+                match valuation.as_deref().map(str::trim) {
+                    None | Some("" | "none") => {}
+                    Some("market") => args.push("-V".to_string()),
+                    Some("cost") => args.push("-B".to_string()),
+                    Some(other) => {
+                        return Err(format!("valuation \"{other}\" is not cost/market/none"));
+                    }
+                }
+                compare_report(trees, "balance", args, styles)
+            }),
+        },
+        InvariantInput::RegisterUnchanged { query } => match trees {
+            None => Err("hledger isn't available to check it".to_string()),
+            Some(trees) => query_terms(query).map_err(|e| e.0).and_then(|mut args| {
+                args.extend(span(base.journal(), staged.journal()));
+                compare_report(trees, "register", args, styles)
+            }),
+        },
+    };
+    let (ok, detail) = match result {
+        Ok(differences) if differences.is_empty() => (Some(true), String::new()),
+        Ok(differences) => {
+            let more = differences.len().saturating_sub(12);
+            let mut detail = differences
+                .into_iter()
+                .take(12)
+                .collect::<Vec<_>>()
+                .join("\n");
+            if more > 0 {
+                detail.push_str(&format!("\n…and {more} more"));
+            }
+            (Some(false), detail)
+        }
+        // A promise Ledgeline can't check is not a kept promise.
+        Err(error) => (Some(false), format!("couldn't check: {error}")),
+    };
+    Check {
+        name,
+        ok,
+        detail,
+        declared: true,
+    }
+}
+
+/// Stage `input` (only `selection` of its edits, or all) and check it.
+/// Blocking: clones the editor, may run hledger several times.
+pub(crate) fn stage(
+    state: &AppState,
+    input: &ProposalInput,
+    selection: Option<&[usize]>,
+) -> Result<Staged, StageError> {
+    if input.edits.is_empty() || input.edits.len() > MAX_EDITS {
+        return Err(StageError::Edits(format!(
+            "a proposal has 1 to {MAX_EDITS} edits"
+        )));
+    }
+    let selection: Vec<usize> = match selection {
+        Some(picked) => {
+            let mut picked = picked.to_vec();
+            picked.sort_unstable();
+            picked.dedup();
+            if picked.is_empty() || picked.iter().any(|&i| i >= input.edits.len()) {
+                return Err(StageError::Edits(
+                    "pick at least one of the proposal's edits".to_string(),
+                ));
+            }
+            picked
+        }
+        None => (0..input.edits.len()).collect(),
+    };
+    let edits: Vec<&EditInput> = selection.iter().map(|&i| &input.edits[i]).collect();
+    let base = current_editor(state)?;
+    let mut staged = base.clone();
+    let plan = apply_edits(&mut staged, &edits).map_err(StageError::Edits)?;
+
+    let location = state.snapshot().storage();
+    let root = location.as_ref().map(|l| l.root_dir());
+    let redactor = Redactor::for_journal(state);
+    let files: Vec<FileChange> = staged
+        .dirty_sources()
+        .into_iter()
+        .map(|path| {
+            let before = base.file_text(&path).unwrap_or_default();
+            let after = staged.file_text(&path).unwrap_or_default();
+            let id = root
+                .as_ref()
+                .and_then(|root| path.as_str().strip_prefix(root.as_str()))
+                .map_or_else(
+                    || path.as_str().to_string(),
+                    |rest| rest.trim_start_matches('/').to_string(),
+                );
+            let diff = similar::TextDiff::from_lines(&before, &after)
+                .unified_diff()
+                .context_radius(3)
+                .header(&id, &id)
+                .to_string();
+            FileChange {
+                id,
+                path,
+                before,
+                after,
+                diff: redactor.apply(&diff),
+            }
+        })
+        .collect();
+
+    let styles = Styles::of(base.journal());
+    let mut checks = vec![
+        Check {
+            name: "The journal parses and every transaction balances".to_string(),
+            ok: Some(true),
+            detail: String::new(),
+            declared: false,
+        },
+        untouched_check(&base, &staged, &plan),
+    ];
+    let trees = Trees::new(state, &base, &staged);
+    match &trees {
+        Ok(trees) => checks.extend(hledger_checks(trees)),
+        Err(error) => checks.push(Check {
+            name: "hledger check".to_string(),
+            ok: None,
+            detail: format!("not run: {error}"),
+            declared: false,
+        }),
+    }
+    checks.extend(
+        input.invariants.iter().take(12).map(|invariant| {
+            invariant_check(invariant, trees.as_ref().ok(), &base, &staged, &styles)
+        }),
+    );
+    Ok(Staged {
+        files,
+        checks,
+        base: base_token(&base),
+        selection,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BOOKS: &str = "commodity $1,000.00\n\n2026-03-14 Apple\n    liabilities:card  -$30.21\n    expenses:apple\n";
+
+    fn books() -> Journal {
+        parse_journal(BOOKS, "test").expect("parses")
+    }
+
+    fn ctx() -> Ctx {
+        Ctx::of(&books(), "")
+    }
+
+    fn posting(account: &str, amount: Option<&str>) -> PostingInput {
+        PostingInput {
+            account: account.into(),
+            amount: amount.map(str::to_string),
+            comment: None,
+        }
+    }
+
+    #[test]
+    fn amounts_parse_strictly_in_the_books_style() {
+        let ok = parse_transaction(
+            &ctx(),
+            "2026-03-15",
+            "Split",
+            None,
+            &[
+                posting("expenses:a", Some("$2.99")),
+                posting("assets:b", None),
+            ],
+        )
+        .expect("parses");
+        assert_eq!(
+            ok.postings[0].amounts[0].quantity,
+            ledgeline_core::Dec::new(299, 2)
+        );
+        for bad in [">$2.99", "，14.99", "$2.99 ; x", "$1 = $5", "2.99 EUR"] {
+            let result = parse_transaction(
+                &ctx(),
+                "2026-03-15",
+                "x",
+                None,
+                &[posting("expenses:a", Some(bad)), posting("assets:b", None)],
+            );
+            assert!(result.is_err(), "{bad} was accepted");
+        }
+        assert!(
+            parse_transaction(
+                &ctx(),
+                "Mar 14, 2026",
+                "x",
+                None,
+                &[posting("a", Some("$1"))]
+            )
+            .is_err()
+        );
+        assert!(
+            parse_transaction(
+                &ctx(),
+                "2026-03-15",
+                "two\nlines",
+                None,
+                &[posting("a", Some("$1"))]
+            )
+            .is_err()
+        );
+        assert!(
+            parse_transaction(
+                &ctx(),
+                "2026-03-15",
+                "x",
+                None,
+                &[posting("a  b", Some("$1"))]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn edits_must_name_the_transaction_they_mean() {
+        let journal = books();
+        assert!(target(&journal, 1, "2026-03-14", "Apple").is_ok());
+        let wrong = target(&journal, 1, "2026-03-14", "Amazon").expect_err("mismatch");
+        assert!(wrong.contains("find_entries"), "{wrong}");
+        assert!(target(&journal, 9, "2026-03-14", "Apple").is_err());
+    }
+
+    #[test]
+    fn account_patterns() {
+        let patterns = vec![
+            "assets:home".to_string(),
+            "equity:*unreal".to_string(),
+            "income:x*".to_string(),
+        ];
+        assert!(covered("assets:home", &patterns));
+        assert!(covered("assets:home:cost", &patterns));
+        assert!(!covered("assets:homestead", &patterns));
+        assert!(covered("income:xyz", &patterns));
+        assert!(
+            !covered("equity:unrealized", &patterns),
+            "no infix wildcard"
+        );
+    }
+
+    #[test]
+    fn proposals_deserialize_strictly() {
+        let json = serde_json::json!({
+            "title": "Split the Apple charge",
+            "rationale": "Invoice lines",
+            "edits": [{"kind": "edit_transaction", "index": 1, "date": "2026-03-14", "description": "Apple",
+                       "ops": [{"op": "replace_postings", "postings": [1], "with": [
+                           {"account": "expenses:icloud", "amount": "$2.99"},
+                           {"account": "expenses:software", "amount": "$9.99"},
+                           {"account": "expenses:movies", "amount": "$14.99"},
+                           {"account": "expenses:tax", "amount": "$2.24"}]}]}],
+            "invariants": [{"kind": "transaction_count", "delta": 0}, {"kind": "balance_unchanged", "query": ["liabilities"]}]
+        });
+        let input: ProposalInput = serde_json::from_value(json).expect("valid");
+        assert_eq!(input.edits.len(), 1);
+        let bad = serde_json::json!({"title": "x", "rationale": "y", "edits": [{"kind": "write_file", "path": "/etc/x"}]});
+        assert!(serde_json::from_value::<ProposalInput>(bad).is_err());
+    }
+
+    #[test]
+    fn a_split_applies_in_memory() {
+        let mut editor = JournalEditor::from_text("/tmp/x.journal", BOOKS).expect("editor");
+        let edit = EditInput::EditTransaction {
+            index: 1,
+            date: "2026-03-14".into(),
+            description: "Apple".into(),
+            ops: vec![OpInput::ReplacePostings {
+                postings: vec![1],
+                with: vec![
+                    posting("expenses:icloud", Some("$2.99")),
+                    posting("expenses:movies", Some("$27.22")),
+                ],
+            }],
+        };
+        apply_edits(&mut editor, &[&edit]).expect("applies");
+        let text = editor.text();
+        assert!(
+            text.contains("expenses:icloud") && text.contains("$27.22"),
+            "{text}"
+        );
+        assert!(!text.contains("expenses:apple"));
+        // Unbalanced replacement is refused by the editor.
+        let mut editor = JournalEditor::from_text("/tmp/x.journal", BOOKS).expect("editor");
+        let bad = EditInput::EditTransaction {
+            index: 1,
+            date: "2026-03-14".into(),
+            description: "Apple".into(),
+            ops: vec![OpInput::ReplacePostings {
+                postings: vec![1],
+                with: vec![posting("expenses:icloud", Some("$2.99"))],
+            }],
+        };
+        assert!(apply_edits(&mut editor, &[&bad]).is_err());
+    }
+}

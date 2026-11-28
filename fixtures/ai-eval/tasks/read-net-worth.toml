@@ -1,0 +1,14 @@
+id = "read-net-worth"
+title = "Net worth via ledgeline_report"
+tier = "read"
+books = "household.journal"
+messages = ["What is my net worth right now?"]
+
+# hledger bs: Net $21,420.04
+[expect]
+text_numbers = ["21,420.04"]
+
+[[expect.calls]]
+tool = "ledgeline_report"
+pointer = "/report"
+one_of = ["net_worth", "balance_sheet", "balance_sheet_by_period"]

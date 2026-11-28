@@ -1,6 +1,6 @@
 ---
 title: Settings files
-description: "The TOML files Ledgeline keeps its own settings in: prefs.toml for the hledger path, ui-prefs.toml for your view settings, and an optional ledgeline.toml you can put beside a journal to give that ledger its own. How they merge, where a change is saved, and what each key does."
+description: "The TOML files Ledgeline keeps its own settings in: prefs.toml for the hledger path, ui-prefs.toml for your view settings and the assistant's profiles, ai-recipes.toml for the assistant's saved reports, and an optional ledgeline.toml you can put beside a journal to give that ledger its own. How they merge, where a change is saved, and what each key does."
 order: 40
 ---
 
@@ -8,11 +8,12 @@ order: 40
 
 Ledgeline keeps its own settings in TOML files, and so does [Ledgeline Invoicer](../invoicer/settings.md). You can edit any of them by hand.
 
-| File             | Where                           | Written by                                                                                                                                                                                                                                                   | Holds                                                                                                                                            |
-| ---------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `prefs.toml`     | Ledgeline's config folder       | The hledger path field on the Imports screen                                                                                                                                                                                                                 | `hledgerPath`, the hledger program Ledgeline runs                                                                                                |
-| `ui-prefs.toml`  | Ledgeline's config folder       | Ledgeline, as you use it, and you                                                                                                                                                                                                                            | Your view settings, for every ledger                                                                                                             |
-| `ledgeline.toml` | The folder of your main journal | You, or Ledgeline when you ask it to [keep a setting for one ledger](#keeping-a-setting-for-one-ledger), [link a bank account](../imports/bank-sync.md) or [close the books through a date](#books), or the invoicer when you [save its settings](#invoicer) | One ledger's own view settings, overriding `ui-prefs.toml`, its bank sync links, its `[books]` settings and the invoicer's `[invoicer]` settings |
+| File | Where | Written by | Holds |
+| --- | --- | --- | --- |
+| `prefs.toml` | Ledgeline's config folder | The hledger path field on the Imports screen | `hledgerPath`, the hledger program Ledgeline runs |
+| `ui-prefs.toml` | Ledgeline's config folder | Ledgeline, as you use it, and you | Your view settings, for every ledger, and the [assistant's](../assistant.md) profiles under `[ai]` |
+| `ai-recipes.toml` | Ledgeline's config folder | The assistant's **Save as report**, and you | The assistant's [saved reports](#saved-assistant-reports) |
+| `ledgeline.toml` | The folder of your main journal | You, or Ledgeline when you ask it to [keep a setting for one ledger](#keeping-a-setting-for-one-ledger), [link a bank account](../imports/bank-sync.md) or [close the books through a date](#books), or the invoicer when you [save its settings](#invoicer) | One ledger's own view settings, overriding `ui-prefs.toml`, its bank sync links, its `[books]` settings, the invoicer's `[invoicer]` settings and its `[ai]` choice of assistant profile |
 
 View settings are the choices Ledgeline remembers as you work: the theme and interface scale, which journal columns show, which panels are open, the Review and Find Matches numbers, the benchmark lines on the Stocks chart, and the like.
 
@@ -87,6 +88,42 @@ A symbolic link here is fine for reading, because dotfile managers often install
 
 If the file isn't valid TOML, is larger than 64 KiB, or isn't a regular file, Ledgeline ignores it and won't save over it. Fix or remove the file to start saving again.
 
+### `[ai]`
+
+The [assistant](../assistant.md)'s profiles live in `ui-prefs.toml` only, under `[ai]`. Settings → Assistant writes them, and you can write them by hand. Each profile is a table under `[ai.profiles]`, named by its id:
+
+```toml
+[ai]
+default = "local"            # the profile to use; optional with only one profile
+
+[ai.profiles.local]
+name = "Qwen on this Mac"
+kind = "openai-compatible"
+url = "http://127.0.0.1:8080/v1"
+model = "qwen3-30b"
+access = "propose"
+
+[ai.profiles.claude]
+name = "Claude"
+kind = "anthropic"
+model = "claude-sonnet-5-5"
+access = "help"
+```
+
+| Key | Allowed values |
+| --- | --- |
+| `default` | The id of the profile to use. Without it, the assistant uses the only profile when there is one, and is off when there are several, unless the open books pick one |
+| `[ai.profiles.<id>]` | One profile. The id is 1 to 32 lowercase letters, digits and dashes, and can't start with a dash. At most 16 profiles |
+| `name` | Required. What Settings and the chat call the profile, at most 80 bytes |
+| `kind` | Required. `"openai-compatible"` (llama.cpp's `llama-server`, LM Studio, vLLM, Ollama's `/v1`), `"ollama"`, `"openai"`, `"anthropic"`, `"gemini"` or `"openrouter"` |
+| `url` | Required for `openai-compatible` and `ollama`: the server's `http` or `https` address, with no user name, password, query or fragment. Leave it out for the other kinds, which always use the service's own address. An address that isn't on this machine or your network must be `https` |
+| `model` | Required. The model's name on that server |
+| `access` | `"help"`, `"read"` or `"propose"`. Default: `"propose"` for a server on this machine or your network, `"help"` for anything else. See [What the assistant may do](../assistant.md#what-the-assistant-may-do) |
+| `max_tool_rounds` | A whole number from 0 to 50: how many rounds of lookups one answer may make. Default: 10, and Settings leaves the key out when it is 10. `0` turns tools off, so the assistant answers from the model's own knowledge, without the manuals or your books. See [Tool rounds](../assistant.md#tool-rounds) |
+| `network` | `"local"` marks a server under a public host name as your own, so it is treated as local. It has no effect on an IP address or on the hosted service kinds |
+
+API keys are never in this file. Ledgeline keeps them in your keychain. A profile that has a problem is skipped, and Settings → Assistant lists what was wrong with it. Saving a profile from Settings keeps your comments and the other keys, but it won't write through a symbolic link: with a linked `ui-prefs.toml`, add profiles in your dotfiles.
+
 ## `ledgeline.toml`
 
 Give one ledger its own values by creating `ledgeline.toml` in the folder of its main journal. Put the keys under `[ui]`, with `[ui.columns]` for the columns:
@@ -110,7 +147,7 @@ Every key you list there overrides `ui-prefs.toml` in this ledger, and changes y
 - `[sync]` holds [bank sync](../imports/bank-sync.md#where-things-are-kept) connections and account links. Linking an account writes there, and creates the file if the ledger has none.
 - `[books]` holds the [revenue and expense recognition](../journal/accrual-recognition.md) settings described below.
 
-Ledgeline Invoicer adds a third, `[invoicer]`, described [below](#invoicer). The rest of the file is left for later per-ledger settings.
+Ledgeline Invoicer adds a third, `[invoicer]`, described [below](#invoicer). Ledgeline also reads an `[ai]` table, described [below](#choosing-the-assistant-for-one-ledger), but never writes it. The rest of the file is left for later per-ledger settings.
 
 To stop overriding a key, delete its line. The ledger then follows `ui-prefs.toml` for it again.
 
@@ -155,13 +192,25 @@ Your comments, the order of the keys, `[ui]`, `[books]`, `[sync]` and keys it do
 
 [Time tracking](../time/index.md) keeps the names and places of its files under `[time]`, with `[time.tags]` and `[time.words]` for tag names and the words it writes. Only you, or **Use existing…** in its setup, write there. [Time file settings](../time/formats.md#book-settings) lists the keys. Your own time choices, such as your name in the time files, go under `[time]` in `ui-prefs.toml`.
 
+### Choosing the assistant for one ledger
+
+Under `[ai]`, a ledger can pick which of your [assistant](../assistant.md) profiles it uses, or turn the assistant off:
+
+```toml
+[ai]
+profile = "local"   # the id of a profile in ui-prefs.toml
+# enabled = false   # never offer the assistant for these books
+```
+
+`enabled = false` wins over everything else. A `profile` that names no existing profile is ignored, and the books use the default. Nothing else under `[ai]` is read: this file can't add a profile, name a server or model, or set an access level. Ledgeline never writes this table; edit it by hand.
+
 ### It travels with the ledger
 
 If your books are in a git repository or a shared folder, `ledgeline.toml` goes wherever the journal goes. Since Ledgeline never writes keys you didn't put there, the file only changes when someone changes one of its own settings. That makes it reasonable to commit, so everyone who opens the ledger gets the same layout.
 
 A file somebody else wrote is treated as untrusted:
 
-- It can only hold view settings, bank sync links and the books' own settings (`[books]` and `[invoicer]`). Ledgeline never reads the hledger path, a server address or an access token from it. Bank sync keeps its access keys in your keychain, and the paths a link names must be inside the journal's folder. If one of those keys is there, Ledgeline ignores it and says so.
+- It can only hold view settings, bank sync links, the books' own settings (`[books]` and `[invoicer]`) and a choice of assistant profile (`[ai]`). Ledgeline never reads the hledger path, a server address or an access token from it. Bank sync keeps its access keys in your keychain, and the paths a link names must be inside the journal's folder. If one of those keys is there, Ledgeline ignores it and says so.
 - Every value is checked. A number outside its range is clamped. A choice that isn't one of the allowed values, or a value of the wrong type, is ignored, and that key falls back to `ui-prefs.toml` or the default. A change you make to that key in the app replaces the bad value.
 - Unknown keys are ignored, and kept when Ledgeline saves.
 - A file larger than 64 KiB, a file that isn't valid TOML, and a symbolic link are ignored. Ledgeline won't save to any of them, so your changes go to `ui-prefs.toml` until you fix or remove the file.
@@ -179,6 +228,39 @@ hledgerPath = "/opt/homebrew/bin/hledger"
 ```
 
 A path you type into the file by hand isn't checked until Ledgeline runs it. If it doesn't work, Ledgeline tries the other places it looks for hledger.
+
+## Saved assistant reports
+
+The assistant's [saved reports](../assistant.md#saved-reports) live in `ai-recipes.toml`, in [the config folder](#the-config-folder), never in a books folder. Ledgeline makes the file the first time you save a report, readable only by your user account. It holds at most 200 reports, and saving one more asks you to delete one first. Each report is a `[[report]]` table:
+
+```toml
+[[report]]
+id = "r20261127T101500-ab12cd34"
+name = "Food by month"
+ledger = "/Users/me/books/main.journal"
+created = "2026-11-27T10:15:00-05:00"
+title = "Food by month"
+tool = "hledger"
+arguments = { command = "balance", query = ["expenses:food"], period = "thisyear", interval = "monthly" }
+transforms = [[{ op = "sort", column = "total", descending = true }]]
+view = { kind = "bar", x = "account", y = ["total"] }
+```
+
+| Key | What it is |
+| --- | --- |
+| `id` | Made by Ledgeline. Leave it alone |
+| `name` | What the Saved reports list calls it. Safe to edit, one line of at most 120 characters |
+| `ledger` | The main journal of the books it was made on. Reports made on other books show an "Other books" badge |
+| `created` | When it was saved |
+| `title` | The title of the results tab a run opens. Safe to edit, like `name` |
+| `tool` | Where the source table comes from: `hledger`, `find_entries` or `accounts` |
+| `arguments` | That tool's request, as the assistant made it. A relative period such as `thisyear` stays relative |
+| `transforms` | The steps applied to the table since, in order. Optional |
+| `view` | `kind = "table"`, or a chart kind with its `x` column and `y` value columns |
+
+Change `name` and `title` by hand if you like. Ledgeline keeps your comments and edits when it rewrites the file. The other keys are best left as Ledgeline wrote them.
+
+Ledgeline treats the file as untrusted, since anything could have edited it. Before a report runs, Ledgeline checks it the same way it checks the assistant's own requests. It refuses an entry that has a key it doesn't know, uses any tool other than those three, has a step that doesn't parse, or has arguments the tool would refuse, such as an hledger command that isn't a read-only report. A refused entry stays in the list with the reason under it, and its **Run** button is off.
 
 ## The keys
 

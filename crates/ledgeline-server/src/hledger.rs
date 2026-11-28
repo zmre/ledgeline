@@ -452,6 +452,41 @@ impl Hledger {
     }
 }
 
+impl Hledger {
+    /// The user manual built into this hledger (`hledger help`), as plain
+    /// text, for the assistant's offline docs search (plan 49 §9).
+    ///
+    /// **The second exception to [`NO_CONF`]**, after [`probe_version`]'s:
+    /// `help` rejects the flag outright ("Unknown flag: --no-conf"). It is
+    /// safe because:
+    ///
+    /// * the arguments are fixed here — `help --pager=n --color=n` — and no
+    ///   caller can add to them;
+    /// * the manual is static text compiled into the binary; a config file
+    ///   can only add options to `help` (a pager, colour), and stdout is a
+    ///   pipe, so neither takes effect;
+    /// * nothing reads a journal, and the output is only split into sections
+    ///   and searched as text — never parsed as journal data or written.
+    ///
+    /// # Errors
+    /// As [`Invocation::run`].
+    // Only the assistant reads the manual; `tests/prefs.rs` includes this file
+    // on its own, and a build without the `ai` feature has no caller.
+    #[cfg_attr(any(test, not(feature = "ai")), allow(dead_code))]
+    pub(crate) fn manual(&self) -> Result<Output, HledgerError> {
+        Invocation {
+            program: self.path.clone(),
+            args: ["help", "--pager=n", "--color=n"]
+                .map(OsString::from)
+                .to_vec(),
+            timeout: DEFAULT_TIMEOUT,
+            stdin: None,
+            read_config: true,
+        }
+        .run()
+    }
+}
+
 /// One prepared subprocess call: program, arguments, timeout, optional stdin.
 ///
 /// Immutable-by-move builder — every method consumes `self` and returns it — so
@@ -481,7 +516,7 @@ pub(crate) struct Invocation {
     timeout: Duration,
     stdin: Option<Vec<u8>>,
     /// Let hledger read a config file. `false` everywhere but the legacy
-    /// version probe; there is no public setter.
+    /// version probe and [`Hledger::manual`]; there is no public setter.
     read_config: bool,
 }
 

@@ -62,6 +62,8 @@ The top bar has a tab for each part of the app. Most things can be done from the
 - [Holdings](holdings/index.md): stocks and other assets, the [`holdings:` and `valuation:` tags](holdings/tags.md), [price updates](holdings/prices.md), [allocation](holdings/allocation.md) and [benchmarks](holdings/benchmarks.md).
 - [Budget](budget.md): goals written as hledger `~` rules, and how you're tracking against them.
 - [Projections](projections/index.md): what-if scenarios for cash runway and net worth.
+- [Assistant](assistant.md): the optional AI assistant, which answers questions, reads your books, builds tables and charts, and proposes changes you approve and can undo. Off until you set it up.
+- [Accounting basics](accounting/index.md): a plain-language bookkeeping guide with hledger examples: [double entry and signs](accounting/double-entry.md), [cash and accrual](accounting/cash-and-accrual.md), [accruals and deferrals](accounting/accruals-and-deferrals.md), [depreciation](accounting/fixed-assets.md), [reconciliation and closing the year](accounting/reconciliation-and-closing.md), inventory, equity, loans, sales tax, payroll, investments and a [glossary](accounting/glossary.md). General education, not professional advice.
 - [Settings](settings/index.md): [declaring accounts and their types](settings/accounts.md), and [account aliases](settings/account-aliases.md).
 - [Invoicer](invoicer/index.md): Ledgeline Invoicer, the companion app that writes invoices as plain-text notes, books them into your journal and shows what you are owed.
 - [Time tracking](time/index.md): the Invoicer's time tracker, with hours in hledger timedot and timeclock files, a dashboard, and billing time to invoices or paying contractors for it.

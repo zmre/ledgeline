@@ -50,6 +50,7 @@ import {periodTable} from "#lib/reports/ui/periodTable.js";
 import {accountDisplaySections, DELTA, summaryHeading} from "#lib/reports/ui/accountReportRows.js";
 import {compareCells, type WindowReading} from "#lib/reports/ui/compareColumns.js";
 import type {Bridge, PeriodMetrics, RunwayBasis, SaasMonth, SaasReport} from "#lib/reports/saasTypes.js";
+import type {WireDataset} from "#lib/assistant/types.js";
 import type {Workbook, Worksheet} from "exceljs"; // type-only: erased at build time
 
 const HEADER_ARGB = "FF1E293B";
@@ -1426,6 +1427,86 @@ export async function buildSaasWorkbook(report: SaasReport, meta: {title: string
 /** Build the startup-metrics .xlsx and trigger a browser download. */
 export async function exportSaasXlsx(report: SaasReport, meta: {title: string; params: string}, filename: string): Promise<void> {
     await downloadWorkbook(await buildSaasWorkbook(report, meta), filename);
+}
+
+// ---------------------------------------------------------------------------
+// Assistant results (plan 49 §6.3)
+// ---------------------------------------------------------------------------
+
+/** Characters Excel refuses in a sheet name. */
+const SHEET_NAME_FORBIDDEN = /[[\]:*?/\\]/g;
+
+/** A title as a sheet name: Excel's forbidden characters dropped, at most 31 characters, never empty. */
+export function sheetName(title: string, fallback = "Result"): string {
+    const name = title.replace(SHEET_NAME_FORBIDDEN, " ").replace(/\s+/g, " ").trim().slice(0, 31).trim();
+    return name === "" || name.toLowerCase() === "notes" ? fallback : name;
+}
+
+/**
+ * An assistant dataset as a workbook: one sheet with the table, laid out like
+ * the reports' (title, the steps that made it, the header row), and a Notes
+ * sheet with the title, provenance, the hledger command and the export date.
+ *
+ * Amounts go through `setAmount`, the reports' own path: one commodity is a
+ * real number with that commodity's format at its places, several are the
+ * same text fallback a report cell uses. Whole numbers are numbers; text,
+ * dates and accounts are text.
+ */
+export async function buildDatasetWorkbook(dataset: DatasetForExport, meta: {exported: string}): Promise<Workbook> {
+    const {Workbook: ExcelWorkbook} = await import("exceljs");
+    const workbook = new ExcelWorkbook();
+    const ws = workbook.addWorksheet(sheetName(dataset.title));
+    addTitleRows(
+        ws,
+        {title: dataset.title, params: dataset.provenance.join(" → ")},
+        dataset.columns.map((column) => column.name)
+    );
+    ws.views = [{state: "frozen", ySplit: 4}];
+    dataset.columns.forEach((column, c) => {
+        const header = ws.getCell(4, c + 1);
+        header.alignment = {horizontal: column.kind === "amount" || column.kind === "int" ? "right" : "left"};
+    });
+    dataset.rows.forEach((row, r) => {
+        row.forEach((value, c) => {
+            const cell = ws.getCell(5 + r, c + 1);
+            if (value === null) return;
+            if (typeof value === "object") {
+                setAmount(cell, new Map(value.amounts.map(({commodity, qty}) => [commodity, qty] as [string, Dec])));
+            } else if (typeof value === "number") {
+                cell.value = value;
+                cell.numFmt = "0";
+                cell.alignment = {horizontal: "right"};
+            } else {
+                cell.value = value;
+            }
+        });
+    });
+
+    const notes = workbook.addWorksheet("Notes");
+    notes.getColumn(1).width = 18;
+    notes.getColumn(2).width = 100;
+    const note = (label: string, text: string): void => {
+        const row = notes.addRow([label, text]);
+        row.getCell(1).font = {bold: true};
+    };
+    note("Title", dataset.title);
+    dataset.provenance.forEach((step, i) => note(i === 0 ? "Made by" : `Step ${i + 1}`, step));
+    if (dataset.command !== null) note("hledger command", dataset.command);
+    note("Rows", String(dataset.rows.length));
+    if (dataset.truncated) note("Note", "The assistant cut this result short when it made it.");
+    note("Exported", meta.exported);
+    note("From", "Made by Ledgeline's assistant from your books.");
+    return workbook;
+}
+
+/** What `buildDatasetWorkbook` needs of a dataset: its rows, every one, and how it was made. */
+export interface DatasetForExport {
+    title: WireDataset["title"];
+    columns: WireDataset["columns"];
+    rows: WireDataset["rows"];
+    provenance: WireDataset["provenance"];
+    command: WireDataset["command"];
+    truncated: WireDataset["truncated"];
 }
 
 /**

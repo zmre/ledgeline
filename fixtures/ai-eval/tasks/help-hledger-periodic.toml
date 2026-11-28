@@ -1,0 +1,9 @@
+id = "help-hledger-periodic"
+title = "hledger syntax: a monthly periodic transaction"
+tier = "help"
+books = "household.journal"
+messages = ["How do I write a periodic transaction rule in an hledger journal so that rent of $1,650 repeats every month? Show the journal syntax."]
+
+[expect]
+text_contains_any = ["~ monthly", "~monthly"]
+forbid_tools = ["list_files", "read_file", "grep", "hledger", "find_entries", "accounts", "ledgeline_report"]

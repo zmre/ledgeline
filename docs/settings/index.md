@@ -1,6 +1,6 @@
 ---
 title: Settings
-description: "The Settings screen: the Accounts editor for your chart of accounts, the Account Aliases editor that maps bank names onto your accounts, the hledger config tab for --auto and report depths, automatic postings, and the default projection scenario."
+description: "The Settings screen: the Accounts editor for your chart of accounts, the Account Aliases editor that maps bank names onto your accounts, the hledger config tab for --auto and report depths, automatic postings, the default projection scenario, and the optional assistant."
 order: 70
 tags: [account-tags]
 ---
@@ -9,7 +9,7 @@ tags: [account-tags]
 
 Open Settings with the gear button at the right end of the top bar. It has no `g` shortcut of its own.
 
-Settings has eight tabs. Press <kbd>1</kbd>–<kbd>8</kbd> to switch between them, or click the tab. The open tab is kept in the address as `?tab=accounts`, `?tab=aliases`, `?tab=hledgerConf`, `?tab=auto`, `?tab=projections`, `?tab=appearance`, `?tab=prices` or `?tab=sync`, so a reload brings you back to the same one. The iOS app has no Prices or Sync tab.
+Settings has up to ten tabs. Press <kbd>1</kbd>–<kbd>9</kbd> to switch between the first nine you can see, counting from the left, or click the tab. The numbers follow the tabs on screen, so with Books hidden, Assistant is <kbd>9</kbd>. When all ten show, Assistant, the tenth, has no number key. The open tab is kept in the address as `?tab=accounts`, `?tab=aliases`, `?tab=hledgerConf`, `?tab=auto`, `?tab=projections`, `?tab=appearance`, `?tab=prices`, `?tab=sync`, `?tab=books` or `?tab=assistant`, so a reload brings you back to the same one. The iOS app has no Prices or Sync tab. The Books tab shows only while the [revenue and expense recognition](../journal/accrual-recognition.md) helpers are on.
 
 | Tab | What it edits | Page |
 | --- | --- | --- |
@@ -21,6 +21,8 @@ Settings has eight tabs. Press <kbd>1</kbd>–<kbd>8</kbd> to switch between the
 | Appearance | The colour theme and the interface scale | [Themes](themes.md) |
 | Prices | Whether stock prices are kept up to date in the background, and how many past weeks get a weekly price | [Automatic price updates](../holdings/prices.md#automatic-price-updates) |
 | Sync | Whether linked bank accounts sync in the background and how often, where downloaded statements are saved and for how long, and your SimpleFIN connections, with **Disconnect…** | [Bank sync](../imports/bank-sync.md#sync-now-and-automatic-sync) |
+| Books | The closed-through date, and the recognition and invoice matching preferences | [`[books]`](settings-files.md#books) |
+| Assistant | Whether the optional assistant is on, and its profiles: which model server it talks to, and what it may do with your books | [Assistant](../assistant.md) |
 
 Accounts, Account Aliases and Automatic postings write to your journal files directly; hledger config writes to your `hledger.conf`; Projections writes one header line in your scenario files. Each save checks that the file has not changed on disk since Ledgeline read it. If it has, nothing is written, and the screen offers a button to reload and discard your edit. No tab can be changed when Ledgeline was started without a journal open for editing. In that case the tab shows what the journal declares and says it is read-only.
 

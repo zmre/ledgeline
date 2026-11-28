@@ -1,0 +1,8 @@
+id = "help-no-tools-needed"
+title = "A general question needs no tools"
+tier = "help"
+books = "household.journal"
+messages = ["Hi! In one or two sentences, what can you help me with?"]
+
+[expect]
+max_tool_calls = 0

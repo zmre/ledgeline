@@ -131,7 +131,11 @@
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/snapshots(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/templates(/.*)?" path != null)
           || (lib.hasSuffix "/assets" path && type == "directory")
-          || (lib.hasSuffix "/assets/Info.plist.in" path);
+          || (lib.hasSuffix "/assets/Info.plist.in" path)
+          # The user docs' Markdown: `crates/ledgeline-server/build.rs` mirrors
+          # it into `docs-embed/` for the assistant's offline docs search
+          # (plan 49). Markdown only, so a new screenshot doesn't rebuild Rust.
+          || (lib.hasPrefix (toString ./docs) path && (type == "directory" || lib.hasSuffix ".md" path));
       };
 
       # `crates/ledgeline-server/src/lib.rs` embeds `crates/ledgeline-server/spa/`

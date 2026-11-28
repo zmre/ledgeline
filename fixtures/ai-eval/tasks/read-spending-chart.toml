@@ -1,0 +1,10 @@
+id = "read-spending-chart"
+title = "A bar chart of spending by category"
+tier = "read"
+books = "household.journal"
+messages = ["Show me a bar chart of my total spending by expense category."]
+
+# hledger bal expenses -S: rent $4,950.00, groceries $941.56
+[expect]
+tools_all = ["show_chart"]
+dataset_numbers = ["$4,950.00", "$941.56"]

@@ -1,0 +1,25 @@
+From: "Example Shop" <orders@shop.example>
+To: someone@example.invalid
+Subject: Your order #112-5550123 has shipped
+Date: Sat, 07 Mar 2026 10:15:00 -0700
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Order #112-5550123 Items USB-C cable 2-pack Desk lamp Notebook (3) Qty 1 1 3 Price $12.99 $34.50 $4.25 Subtotal $59.24 Tax $4.80 Total $64.04
+
+--b1
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Order #112-5550123</p>
+<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr>
+<tr><td>USB-C cable 2-pack</td><td>1</td><td>$12.99</td></tr>
+<tr><td>Desk lamp</td><td>1</td><td>$34.50</td></tr>
+<tr><td>Notebook</td><td>3</td><td>$4.25</td></tr>
+</table>
+<p>Subtotal $59.24<br>Tax $4.80<br><b>Total $64.04</b></p>
+<img src="https://tracker.example/pixel.gif?u=123">
+</body></html>
+--b1--
