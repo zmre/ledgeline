@@ -43,8 +43,8 @@ A task passes when the answer has the right figures and every figure comes from 
 
 | | gemma 4 31B | Inkling 2 mini | Qwen 3.6 35B-A3B |
 |---|---|---|---|
-| Size | 31B | not published | 35B, 3B active |
-| Quantization | Ollama's default | UD-IQ4_XS | Q4 |
+| Size | 31.3B, dense | not published | 35B, 3B active |
+| Quantization | Q4_K_M (Ollama `gemma4:31b`) | UD-IQ4_XS | Q4 |
 | Server | Ollama 0.40.18 | llama.cpp b12756 | llama.cpp b12756 |
 | Machine | Apple M5 Max, 64 GB | AMD Strix Halo, 128 GB | AMD Strix Halo, 128 GB |
 | Context window | 262,144 | 131,072 | 262,144 |
