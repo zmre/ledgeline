@@ -19,3 +19,11 @@ users get). Not in CI: it needs a model. See the recipe in the justfile and
   and after a change can be compared.
 
 Invented data only. Never point a task at real books.
+
+## Publishing results
+
+When a model has been run on the whole task set, add its column to
+[`docs/assistant-models.md`](../../docs/assistant-models.md): pass counts,
+typical calls and refused calls per task, the server it ran on, and the
+prompt version. Results from different prompt versions go in separate
+tables.

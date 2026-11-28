@@ -1147,3 +1147,17 @@ Not done: a full `just ai-eval` run per recommended model (the harness is built:
       chose a shortcut whenever one fit. No empty replies this run (v4 had
       3 dropped calls). Still wasteful: `check_invoice` is refused twice in
       every attach-amazon-email run, and the house task takes 10–11 calls.
+26. **Rounds and research** (2026-11-28, prompt v6). inkling2-mini on
+    llama-server passed 22/24 but averaged 4.5 calls (gemma 2.5): it reads
+    the manuals before simple edits, and both home-commodity runs hit the
+    10-round limit searching for `move_amount_into_price` (the user docs
+    never name it) and ended with no answer.
+    - The last request of a turn carries `LAST_ROUND` (tools won't run;
+      answer with what you have, say what's left). Sent with that request
+      only, never kept in the transcript.
+    - `proposal::input::reference()` adds one searchable section per edit
+      kind, op, bulk op and invariant (`ledgeline:proposals#…`), built from
+      the example shapes plus a `MEANINGS` table a test keeps complete.
+    - The propose tier text says the reference exists and to search only
+      for what the schemas don't show.
+    - Model results are published in `docs/assistant-models.md`.

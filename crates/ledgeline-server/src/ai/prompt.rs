@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 /// Bumped when the prompt's meaning changes, so eval results can be tied to
 /// the prompt they were measured with.
-pub(crate) const PROMPT_VERSION: u32 = 5;
+pub(crate) const PROMPT_VERSION: u32 = 6;
 
 const BASE: &str = "\
 You are the assistant built into Ledgeline, a local-first desktop app for \
@@ -64,7 +64,10 @@ fn tier_text(tier: Tier) -> &'static str {
              instead of many edits. \
              list_files, read_file and grep show the raw files, for editing. \
              Before changing a transaction's postings, call show_transaction \
-             for their 0-based positions. If a proposal is refused or a check \
+             for their 0-based positions. search_docs finds each proposal \
+             edit, op and invariant with its shape and meaning (\"bulk \
+             move_amount_into_price\"); search only for what the tool \
+             schemas don't already show. If a proposal is refused or a check \
              fails, read the error, fix only what it names, and try again (up \
              to three times) before asking the user."
         }

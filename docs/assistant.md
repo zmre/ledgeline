@@ -412,6 +412,8 @@ Reading PDFs and emails, such as turning a receipt or an invoice into a transact
 
 ## Choosing a model
 
+[Assistant models](assistant-models.md) has the results of Ledgeline's tests for each model tried so far.
+
 - **Tool calling matters most.** Everything past answering from your own words goes through tool calls: searching the manuals, reading the books, building tables, proposing changes. A model that doesn't support tool calls can only answer from what you type, and **Check** says so. Recent llama.cpp builds turn on the chat templates tool calls need. With an older `llama-server`, start it with `--jinja`.
 - **Bigger is better here.** Multi-step tool use, choosing the right hledger report and writing a correct proposal are hard for small models. The checks stop a bad proposal from being written, but a weak model will spend more of your time sending proposals back.
 - **Context size limits how much it sees at once.** Ledgeline sizes each tool result to the model's context window, so a model with a small window gets fewer rows per result, and older parts of a long conversation are left out sooner. **Check** shows the window when the server reports it. When it doesn't, Ledgeline assumes 8,192 tokens for a local server and 128,000 for a hosted one.

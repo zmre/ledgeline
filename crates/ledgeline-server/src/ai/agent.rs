@@ -61,6 +61,13 @@ again with arguments that are valid JSON matching the tool's schema: every strin
 double quotes (\"op\": \"set_posting_account\", not op:set_posting_account), and nothing \
 nested that the schema doesn't show. Otherwise, answer the user.";
 
+/// Added to the last request of a turn, when the tool rounds are used up:
+/// a model still researching would otherwise call tools that won't run and
+/// end with no answer at all. Sent with that request only, never kept.
+pub(crate) const LAST_ROUND: &str = "That was the last tool round for this message: tools \
+won't run any more. Answer the user now with what you found. If the task isn't finished, say \
+what is done, what is left, and what you'd do next.";
+
 fn is_exchange_start(message: &Message) -> bool {
     matches!(message, Message::User { text, .. } if text != EMPTY_NUDGE)
 }
@@ -182,7 +189,13 @@ pub(crate) async fn run_turn(
     let mut told = 0;
     let mut empties = 0;
     for step in 0..=rounds {
-        let (messages, dropped) = fit(&session.transcript(), history_bytes);
+        let (mut messages, dropped) = fit(&session.transcript(), history_bytes);
+        if step == rounds && rounds > 0 {
+            messages.push(Message::User {
+                text: LAST_ROUND.to_string(),
+                images: Vec::new(),
+            });
+        }
         if dropped > told {
             // Once per turn, and again only if more had to go.
             told = dropped;
@@ -527,6 +540,39 @@ mod tests {
             provider.seen().len(),
             ran + 1,
             "one last request for an answer"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_last_request_says_the_rounds_are_used_up() {
+        // From a real eval run (inkling2-mini): ten rounds of doc searches,
+        // then an eleventh call that couldn't run, and no answer.
+        let provider = Arc::new(ScriptedProvider::new([
+            ScriptedTurn::Calls(vec![call("echo")]),
+            ScriptedTurn::Calls(vec![call("echo")]),
+            ScriptedTurn::Text("Here is what I found so far.".into()),
+        ]));
+        let session = session_with_rounds("help", Some(2), provider.clone());
+        let events = run(&session, "research").await;
+        assert_eq!(
+            events.last(),
+            Some(&EventBody::TurnEnd {
+                reason: TurnEnd::Done
+            })
+        );
+        let seen = provider.seen();
+        let last_is_warning = |request: &ChatRequest| matches!(request.messages.last(), Some(Message::User { text, .. }) if text == LAST_ROUND);
+        assert_eq!(
+            seen.iter().map(last_is_warning).collect::<Vec<_>>(),
+            [false, false, true],
+            "only the last request"
+        );
+        assert!(
+            !session
+                .transcript()
+                .iter()
+                .any(|m| matches!(m, Message::User { text, .. } if text == LAST_ROUND)),
+            "never kept"
         );
     }
 

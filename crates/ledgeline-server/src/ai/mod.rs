@@ -165,6 +165,7 @@ impl AiSession {
             manual
                 .into_iter()
                 .chain(docs::ledgeline_sections())
+                .chain(proposal::input::reference())
                 .collect(),
         ));
         *cached = Some(index.clone());

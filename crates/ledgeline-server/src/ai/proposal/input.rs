@@ -105,6 +105,144 @@ pub(crate) const INVARIANTS: &[(&str, &str)] = &[
     ),
 ];
 
+/// What each shape does, for the searchable reference ([`reference`]):
+/// keyed `kind`, `op:<name>` (edit_transaction ops), `bulk:<name>` and
+/// `invariant:<name>`.
+const MEANINGS: &[(&str, &str)] = &[
+    (
+        "add_transaction",
+        "Add one new transaction. Leave the amount out on one posting to let hledger infer it. The propose_add_transaction tool takes the same fields directly.",
+    ),
+    (
+        "edit_transaction",
+        "Change one existing transaction with a list of ops. Name it by index, date and description exactly as transactions or show_transaction shows them; call show_transaction first for posting positions.",
+    ),
+    (
+        "delete_transaction",
+        "Remove one existing transaction, named by index, date and description.",
+    ),
+    (
+        "declare_account",
+        "Add an `account` directive, optionally with a type (A, L, E, R, X, C or V). Books that declare their accounts need one for every new account.",
+    ),
+    (
+        "declare_commodity",
+        "Add a `commodity` directive. The format is an amount showing the style and must have a decimal mark: \"1.00 HOUSE\", \"$1,000.00\".",
+    ),
+    (
+        "add_prices",
+        "Add `P` market price lines for a commodity: one unit's value on each date, written with its currency (\"$410,000.00\", never a bare number).",
+    ),
+    (
+        "bulk",
+        "One operation on every transaction an hledger query matches. Use it for changes to many transactions instead of many edits.",
+    ),
+    ("op:set_description", "Set the transaction's description."),
+    ("op:set_date", "Set the transaction's date (YYYY-MM-DD)."),
+    (
+        "op:set_status",
+        "Set the status: cleared, pending or unmarked.",
+    ),
+    (
+        "op:set_posting_account",
+        "Move one posting, by its 0-based position from show_transaction, to another account. For moving postings between accounts the propose_recategorize tool finds the positions itself.",
+    ),
+    (
+        "op:set_tag",
+        "Set a transaction tag; leave value out to remove the tag.",
+    ),
+    ("op:set_comment", "Set the transaction's comment."),
+    (
+        "op:replace_postings",
+        "Replace the postings at these 0-based positions with new ones. A split is one posting replaced by several; changing a posting's amount or commodity is one posting replaced by one.",
+    ),
+    (
+        "bulk:rename_account",
+        "Move postings to an account (and its subaccounts) to a new name. The propose_rename_account tool does this and declares the new names.",
+    ),
+    (
+        "bulk:set_tag",
+        "Set a tag on every matched transaction; leave value out to remove it.",
+    ),
+    ("bulk:delete", "Delete every matched transaction."),
+    (
+        "bulk:move_amount_into_price",
+        "For an asset tracked by revaluation entries (a house whose value is adjusted with unrealized-gain transactions): each matched revaluation transaction is removed and becomes a P price for the commodity, the running value of value_accounts after it divided by units (default 1). Declare the commodity first and convert the asset's opening posting to the commodity (replace_postings, with a cost such as \"1 HOUSE @@ $194,028.97\"). This is how a house becomes a priced commodity.",
+    ),
+    (
+        "invariant:balance_unchanged",
+        "The balance of the accounts the query selects must not change, at every month end when monthly. depth rolls subaccounts up first, for a change that moves money between subaccounts. valuation cost or market values it. Don't claim a market value is unchanged when the change adds prices.",
+    ),
+    (
+        "invariant:register_unchanged",
+        "Every posting the query selects must stay the same (date, description, account, amount).",
+    ),
+    (
+        "invariant:transaction_count",
+        "The number of transactions must change by exactly delta.",
+    ),
+    (
+        "invariant:only_accounts_touched",
+        "Only these accounts may change: a name covers its subaccounts, a trailing * matches any name starting so.",
+    ),
+];
+
+/// A reference group: its name, its `MEANINGS` key prefix, its shapes, and
+/// where such a shape goes.
+type Group = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    &'static str,
+);
+
+/// The proposal format as searchable doc sections, one per edit kind, op
+/// and invariant, built from the same example shapes the errors show: a
+/// model searching "move_amount_into_price" finds its real shape.
+pub(crate) fn reference() -> Vec<crate::ai::docs::Section> {
+    let meaning = |key: &str| {
+        MEANINGS
+            .iter()
+            .find(|(known, _)| *known == key)
+            .map_or("", |(_, text)| text)
+    };
+    let groups: [Group; 4] = [
+        ("edit", "", KINDS, "an edit in propose_changes' edits list"),
+        (
+            "op",
+            "op:",
+            OPS,
+            "an op in an edit_transaction edit's ops list",
+        ),
+        ("bulk", "bulk:", BULK_OPS, "the op of a bulk edit"),
+        (
+            "invariant",
+            "invariant:",
+            INVARIANTS,
+            "an entry in propose_changes' invariants list",
+        ),
+    ];
+    groups
+        .iter()
+        .flat_map(|(group, prefix, shapes, place)| {
+            shapes
+                .iter()
+                .map(move |(name, example)| crate::ai::docs::Section {
+                    id: format!("ledgeline:proposals#{group}-{name}"),
+                    source: crate::ai::docs::Source::Ledgeline,
+                    title: format!(
+                        "Proposal format > {group} {name} ({})",
+                        name.replace('_', " ")
+                    ),
+                    text: format!(
+                        "{}\n\nShape ({place}), propose access only:\n{example}",
+                        meaning(&format!("{prefix}{name}"))
+                    ),
+                })
+        })
+        .collect()
+}
+
 const TOP_KEYS: [&str; 4] = ["title", "rationale", "edits", "invariants"];
 
 /// The most problems one answer lists.
@@ -500,6 +638,34 @@ mod tests {
             serde_json::from_value::<InvariantInput>(serde_json::from_str(shape).expect(name))
                 .expect(name);
         }
+    }
+
+    #[test]
+    fn every_shape_has_a_meaning_and_the_reference_finds_it() {
+        let keys: Vec<String> = KINDS
+            .iter()
+            .map(|(n, _)| (*n).to_string())
+            .chain(OPS.iter().map(|(n, _)| format!("op:{n}")))
+            .chain(BULK_OPS.iter().map(|(n, _)| format!("bulk:{n}")))
+            .chain(INVARIANTS.iter().map(|(n, _)| format!("invariant:{n}")))
+            .collect();
+        let meant: Vec<String> = MEANINGS.iter().map(|(k, _)| (*k).to_string()).collect();
+        assert_eq!(keys, meant, "one meaning per shape, in order");
+        // The search inkling2 made five times in a real eval run, finding nothing.
+        let index = crate::ai::docs::DocIndex::new(reference());
+        let wanted = "ledgeline:proposals#bulk-move_amount_into_price";
+        for query in ["move_amount_into_price", "move amount into price"] {
+            let hits = index.search(query, None, 3);
+            assert_eq!(hits.first().map(|h| h.id.as_str()), Some(wanted), "{query}");
+        }
+        // Declaring the commodity comes first for the house; this is next.
+        let hits = index.search("house as a commodity", None, 3);
+        assert!(hits.iter().any(|h| h.id == wanted), "{hits:?}");
+        let section = &reference()[0];
+        assert!(
+            section.text.contains(r#""kind": "add_transaction""#),
+            "{section:?}"
+        );
     }
 
     #[test]
