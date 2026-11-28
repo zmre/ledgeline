@@ -146,6 +146,12 @@ pub(crate) enum EventBody {
     Trimmed {
         dropped: usize,
     },
+    /// A model reply had no text and no tool call: usually a tool call the
+    /// server couldn't parse and dropped. `retried` when the model was asked
+    /// again (at most [`super::agent::EMPTY_RETRIES`] times a turn).
+    EmptyReply {
+        retried: bool,
+    },
     /// Something went wrong; shown in the chat.
     Error {
         message: String,

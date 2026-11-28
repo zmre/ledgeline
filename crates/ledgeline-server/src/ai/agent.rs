@@ -49,6 +49,22 @@ fn message_bytes(message: &Message) -> usize {
     }
 }
 
+/// How many times one turn asks again after an empty reply.
+pub(crate) const EMPTY_RETRIES: u32 = 2;
+
+/// What the model is told after an empty reply. Local servers drop a tool
+/// call they can't parse (Ollama's gemma4 parser, on an unquoted value) and
+/// send nothing, so the usual cause is named.
+pub(crate) const EMPTY_NUDGE: &str = "Your last reply was empty: no text and no tool call \
+reached Ledgeline. If you called a tool, the call couldn't be read and was dropped. Call it \
+again with arguments that are valid JSON matching the tool's schema: every string value in \
+double quotes (\"op\": \"set_posting_account\", not op:set_posting_account), and nothing \
+nested that the schema doesn't show. Otherwise, answer the user.";
+
+fn is_exchange_start(message: &Message) -> bool {
+    matches!(message, Message::User { text, .. } if text != EMPTY_NUDGE)
+}
+
 /// What an earlier tool result becomes when the conversation must shrink.
 pub(crate) const ELIDED: &str = "[Earlier tool result left out to fit the model's context. Call the tool again if you need it.]";
 
@@ -68,10 +84,7 @@ pub(crate) fn fit(transcript: &[Message], max_bytes: usize) -> (Vec<Message>, us
     if total(&messages) <= max_bytes {
         return (messages, 0);
     }
-    let current = messages
-        .iter()
-        .rposition(|message| matches!(message, Message::User { .. }))
-        .unwrap_or(0);
+    let current = messages.iter().rposition(is_exchange_start).unwrap_or(0);
     for index in 0..current {
         if total(&messages) <= max_bytes {
             break;
@@ -85,7 +98,7 @@ pub(crate) fn fit(transcript: &[Message], max_bytes: usize) -> (Vec<Message>, us
     let starts: Vec<usize> = messages
         .iter()
         .enumerate()
-        .filter(|(_, message)| matches!(message, Message::User { .. }))
+        .filter(|(_, message)| is_exchange_start(message))
         .map(|(index, _)| index)
         .collect();
     let from = starts
@@ -167,6 +180,7 @@ pub(crate) async fn run_turn(
     // Tools stay offered on that last request (some providers refuse a
     // transcript with tool calls but no tools), but its calls aren't run.
     let mut told = 0;
+    let mut empties = 0;
     for step in 0..=rounds {
         let (messages, dropped) = fit(&session.transcript(), history_bytes);
         if dropped > told {
@@ -238,6 +252,26 @@ pub(crate) async fn run_turn(
                 ..call
             })
             .collect();
+        if calls.is_empty() && answer.trim().is_empty() {
+            // Nothing to keep: an empty assistant message is refused by some
+            // providers. Ask again while rounds remain; each retry is a round.
+            let retried = step < rounds && empties < EMPTY_RETRIES;
+            session.log(EventBody::EmptyReply { retried });
+            if retried {
+                empties += 1;
+                session.push_message(Message::User {
+                    text: EMPTY_NUDGE.to_string(),
+                    images: Vec::new(),
+                });
+                continue;
+            }
+            session.log(EventBody::Error {
+                message: "The model sent an empty reply. If it was calling a tool, its server \
+                          couldn't read the call. Try again, or try another model."
+                    .to_string(),
+            });
+            return session.end_turn(TurnEnd::Error);
+        }
         session.push_message(Message::Assistant {
             text: answer.clone(),
             tool_calls: calls.clone(),
@@ -553,6 +587,98 @@ mod tests {
                 reason: TurnEnd::StepLimit
             })
         );
+    }
+
+    #[tokio::test]
+    async fn an_empty_reply_is_asked_again_with_the_likely_cause() {
+        let provider = Arc::new(ScriptedProvider::new([
+            ScriptedTurn::Calls(vec![call("echo")]),
+            ScriptedTurn::Text(String::new()),
+            ScriptedTurn::Text("answered".into()),
+        ]));
+        let session = session("help", provider.clone());
+        let events = run(&session, "hi").await;
+        assert!(events.contains(&EventBody::EmptyReply { retried: true }));
+        assert_eq!(
+            events.last(),
+            Some(&EventBody::TurnEnd {
+                reason: TurnEnd::Done
+            })
+        );
+        let seen = provider.seen();
+        let last = seen.last().expect("three requests").messages.clone();
+        assert!(
+            matches!(last.last(), Some(Message::User { text, .. }) if text == EMPTY_NUDGE),
+            "the nudge is the last message: {last:?}"
+        );
+        // The empty reply itself isn't kept.
+        assert!(!last.iter().any(
+            |m| matches!(m, Message::Assistant { text, tool_calls } if text.is_empty() && tool_calls.is_empty())
+        ));
+    }
+
+    #[tokio::test]
+    async fn empty_replies_stop_after_two_retries_with_an_error() {
+        let provider = Arc::new(ScriptedProvider::new([
+            ScriptedTurn::Text(String::new()),
+            ScriptedTurn::Text(String::new()),
+            ScriptedTurn::Text(String::new()),
+            ScriptedTurn::Text("never reached".into()),
+        ]));
+        let session = session("help", provider.clone());
+        let events = run(&session, "hi").await;
+        let empties: Vec<&EventBody> = events
+            .iter()
+            .filter(|e| matches!(e, EventBody::EmptyReply { .. }))
+            .collect();
+        assert_eq!(
+            empties,
+            [
+                &EventBody::EmptyReply { retried: true },
+                &EventBody::EmptyReply { retried: true },
+                &EventBody::EmptyReply { retried: false },
+            ]
+        );
+        assert!(events.iter().any(
+            |e| matches!(e, EventBody::Error { message } if message.starts_with("The model sent an empty reply"))
+        ));
+        assert_eq!(
+            events.last(),
+            Some(&EventBody::TurnEnd {
+                reason: TurnEnd::Error
+            })
+        );
+        assert_eq!(provider.seen().len(), 3);
+    }
+
+    #[test]
+    fn the_nudge_never_starts_an_exchange_so_trimming_keeps_the_question() {
+        let big = "x".repeat(400);
+        let transcript = vec![
+            Message::User {
+                text: "old".into(),
+                images: vec![],
+            },
+            Message::Assistant {
+                text: big.clone(),
+                tool_calls: vec![],
+            },
+            Message::User {
+                text: "question".into(),
+                images: vec![],
+            },
+            Message::Assistant {
+                text: big,
+                tool_calls: vec![],
+            },
+            Message::User {
+                text: EMPTY_NUDGE.into(),
+                images: vec![],
+            },
+        ];
+        let (kept, dropped) = fit(&transcript, 10);
+        assert_eq!(dropped, 1);
+        assert!(matches!(&kept[0], Message::User { text, .. } if text == "question"));
     }
 
     #[tokio::test]

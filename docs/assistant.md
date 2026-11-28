@@ -180,6 +180,8 @@ Answering one message usually takes the assistant a few rounds of lookups: searc
 
 When the rounds run out, the assistant answers with what it has found so far. Raise the limit if answers keep stopping short, or lower it to keep a slow model from working on one question for too long.
 
+Sometimes a model's reply arrives empty, with no text and no lookup. This usually means the model asked for a lookup in a form its server couldn't read, and the server dropped it. The chat says so, and the model is asked to try again, at most twice per message. Each retry uses one round. If the reply is still empty, the answer stops with an error. Trying again often works; a different model may work better.
+
 At 0 the assistant is a plain chat. It gets no tools at all, not even the manuals, and answers from the model's own knowledge and what you type. It can't see your books at any access level.
 
 Answers are formatted text, with a few limits for safety. Images in an answer are never loaded; they show as `[image: …]`. Links show their full address as text and aren't clickable.
@@ -312,6 +314,14 @@ An edit to an existing transaction names it by its position and by its date and 
 
 Before changing a transaction's postings, the assistant can look the transaction up (`show_transaction`): its journal text, and each posting numbered the way the edits count them, with the amount hledger works out for a posting you left blank.
 
+For the three changes asked for most, the assistant has shortcuts that take only what you'd say yourself, and Ledgeline builds the full proposal from them:
+
+- **Add a transaction**: the date, description and postings. An account your books don't have is refused (usually a typo) unless you asked for a new account, which is then declared.
+- **Recategorize**: the transactions, the account their postings are in now, and the one they belong in. Ledgeline finds the postings itself.
+- **Rename an account**: the old and new names. Its subaccounts move with it.
+
+When your books declare their accounts, the shortcuts declare any new account too, with the type of the one it replaces. Each shortcut's proposal also carries the checks that should hold, such as "the number of transactions doesn't change" for a recategorize. Shortcut proposals are staged, checked and shown exactly like any other.
+
 A proposal that can't be staged never reaches you. Ledgeline tells the assistant which edit was wrong and how: an edit of the wrong shape gets the shape it should have had, and one that doesn't apply gets the posting or amount that went wrong, or how much the transaction is out of balance. Every problem is listed at once, and the assistant is told to fix just those and try again. You see each attempt in the chat as a refused tool call.
 
 ### The checks
@@ -324,7 +334,7 @@ Ledgeline applies the proposal to a copy of your books in memory and checks the 
 - Only the proposed transactions change. No transaction the proposal doesn't name may change.
 - `hledger check`, `hledger check accounts` and `hledger check commodities`, run on copies of the books before and after. A check that passed before and fails after fails the proposal. A check that was already failing before is shown as "not run" and doesn't block. So is the whole set when hledger isn't available.
 
-Separately, an amount in a commodity your books don't have is refused before the proposal is staged, unless the proposal declares that commodity.
+Separately, an amount in a commodity your books don't have is refused before the proposal is staged, unless the proposal declares that commodity. So is an amount or a price with no currency at all (a house priced at `410000` rather than `$410,000.00`), when your books use currencies.
 
 **Promised by the assistant** are the checks the proposal declares for itself, saying what must not change:
 
@@ -334,6 +344,8 @@ Separately, an amount in a commodity your books don't have is refused before the
 - which accounts may change at all.
 
 Ledgeline checks each promise by running hledger on the books before and after and comparing exact amounts. A promise that can't be checked, because hledger isn't available for example, counts as failed.
+
+When only the assistant's own promises fail, either the change or the promise is wrong, and the assistant is told to work out which. Often it's the promise: one that claims something the change alters on purpose. For example, turning a house into a priced commodity changes its market value but not its cost. The assistant may narrow or drop such a promise, but it must say why in the proposal's reason, which you see on the card.
 
 Below the checks the card shows the diff for each file that would change.
 

@@ -85,6 +85,7 @@ pub(crate) mod invoice;
 pub(crate) mod propose;
 pub(crate) mod reports;
 pub(crate) mod results;
+pub(crate) mod shortcuts;
 
 /// Every tool this build has.
 pub(crate) fn catalog() -> Vec<Arc<dyn Tool>> {
@@ -105,6 +106,9 @@ pub(crate) fn catalog() -> Vec<Arc<dyn Tool>> {
         Arc::new(books::ReadFile),
         Arc::new(books::Grep),
         Arc::new(propose::ShowTransaction),
+        Arc::new(shortcuts::ProposeAddTransaction),
+        Arc::new(shortcuts::ProposeRecategorize),
+        Arc::new(shortcuts::ProposeRenameAccount),
         Arc::new(propose::ProposeChanges),
         Arc::new(propose::ReviseProposal),
     ]

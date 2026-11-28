@@ -11,39 +11,245 @@ use crate::ai::config::Tier;
 use crate::ai::proposal::{self, ProposalInput, StageError, Staged};
 use crate::ai::session::{EventBody, ProposalState};
 
-fn input_schema() -> Json {
-    let posting = json!({
-        "type": "object",
-        "properties": {
-            "account": {"type": "string"},
-            "amount": {"type": "string", "description": "in the books' style, e.g. $2.99; leave out on one posting to let hledger infer it"},
-            "comment": {"type": "string"}
-        },
-        "required": ["account"]
-    });
+/// A string property with a description.
+pub(super) fn text(description: &str) -> Json {
+    json!({"type": "string", "description": description})
+}
+
+/// One variant of a tagged shape: `tag` fixed to `name` (an enum of one, the
+/// form every schema reader takes), the rest as given.
+fn variant(tag: &str, name: &str, properties: Json, required: &[&str]) -> Json {
+    let mut all = serde_json::Map::new();
+    all.insert(tag.to_string(), json!({"type": "string", "enum": [name]}));
+    if let Json::Object(properties) = properties {
+        all.extend(properties);
+    }
+    let required: Vec<&str> = std::iter::once(tag)
+        .chain(required.iter().copied())
+        .collect();
+    json!({"type": "object", "properties": all, "required": required, "additionalProperties": false})
+}
+
+pub(super) fn posting() -> Json {
     json!({
         "type": "object",
         "properties": {
-            "title": {"type": "string", "description": "a short title for the user"},
-            "rationale": {"type": "string", "description": "why, in a sentence or two"},
-            "edits": {"type": "array", "minItems": 1, "items": {"type": "object", "description":
-                "One of: {kind:add_transaction, date:YYYY-MM-DD, description, postings:[posting], comment?}; \
-                 {kind:edit_transaction, index, date, description, ops:[op]} (index, date and description as transactions shows them: tindex, date, description); \
-                 {kind:delete_transaction, index, date, description}. \
-                 ops: {op:set_description, value}, {op:set_date, value}, {op:set_status, value: cleared|pending|unmarked}, \
-                 {op:set_posting_account, posting:<0-based>, account}, {op:set_tag, name, value|null}, {op:set_comment, value}, \
-                 {op:replace_postings, postings:[0-based positions], with:[posting]} (a split replaces one posting with several); \
-                 {kind:declare_account, account, type?}; {kind:declare_commodity, format with a decimal mark (e.g. \"1.00 HOUSE\")}; \
-                 {kind:add_prices, commodity, prices:[{date, price}]}; \
-                 {kind:bulk, query (hledger query), op} where op is {op:rename_account, from, to}, {op:set_tag, name, value|null}, \
-                 {op:delete}, or {op:move_amount_into_price, commodity, value_accounts:[accounts], units?} (each matched \
-                 revaluation becomes a P price of the running value). Use bulk for changes to many transactions."}},
-            "invariants": {"type": "array", "items": {"type": "object", "description":
-                "What must NOT change, checked by Ledgeline: {kind:balance_unchanged, query:[hledger query terms], monthly?:bool, valuation?:cost|market, depth?:int}; \
-                 {kind:register_unchanged, query:[terms]}; {kind:transaction_count, delta:int}; {kind:only_accounts_touched, accounts:[names or prefix*]}."}}
+            "account": text("full account name"),
+            "amount": text("with its commodity in the books' style, e.g. \"$2.99\"; leave out on one posting to let hledger infer it"),
+            "comment": {"type": "string"}
+        },
+        "required": ["account"],
+        "additionalProperties": false
+    })
+}
+
+/// How an existing transaction is named: all three must match, so an edit
+/// aimed at the wrong one is refused.
+fn named() -> Json {
+    json!({
+        "index": {"type": "integer", "minimum": 1, "description": "its tindex, from transactions or show_transaction"},
+        "date": text("its current date, YYYY-MM-DD"),
+        "description": text("its current description, exactly")
+    })
+}
+
+fn with_named(extra: Json) -> Json {
+    let mut all = named();
+    if let (Json::Object(all), Json::Object(extra)) = (&mut all, extra) {
+        all.extend(extra);
+    }
+    all
+}
+
+/// The proposal's shape: one variant per edit kind, op and invariant, so a
+/// server that constrains tool calls to the schema can't send a wrong one,
+/// and a model reads each shape whole.
+fn input_schema() -> Json {
+    let date = || text("YYYY-MM-DD");
+    let accounts = || json!({"type": "array", "items": {"type": "string"}});
+    let ops = json!([
+        variant(
+            "op",
+            "set_description",
+            json!({"value": {"type": "string"}}),
+            &["value"]
+        ),
+        variant("op", "set_date", json!({"value": date()}), &["value"]),
+        variant(
+            "op",
+            "set_status",
+            json!({"value": {"type": "string", "enum": ["cleared", "pending", "unmarked"]}}),
+            &["value"]
+        ),
+        variant(
+            "op",
+            "set_posting_account",
+            json!({
+                "posting": {"type": "integer", "minimum": 0, "description": "0-based position, from show_transaction"},
+                "account": {"type": "string"}
+            }),
+            &["posting", "account"]
+        ),
+        variant(
+            "op",
+            "set_tag",
+            json!({"name": {"type": "string"}, "value": text("leave out to remove the tag")}),
+            &["name"]
+        ),
+        variant(
+            "op",
+            "set_comment",
+            json!({"value": {"type": "string"}}),
+            &["value"]
+        ),
+        variant(
+            "op",
+            "replace_postings",
+            json!({
+                "postings": {"type": "array", "items": {"type": "integer", "minimum": 0}, "description": "0-based positions to replace"},
+                "with": {"type": "array", "items": posting(), "description": "a split replaces one posting with several"}
+            }),
+            &["postings", "with"]
+        ),
+    ]);
+    let bulk_ops = json!([
+        variant(
+            "op",
+            "rename_account",
+            json!({"from": {"type": "string"}, "to": {"type": "string"}}),
+            &["from", "to"]
+        ),
+        variant(
+            "op",
+            "set_tag",
+            json!({"name": {"type": "string"}, "value": text("leave out to remove the tag")}),
+            &["name"]
+        ),
+        variant("op", "delete", json!({}), &[]),
+        variant(
+            "op",
+            "move_amount_into_price",
+            json!({
+                "commodity": {"type": "string"},
+                "value_accounts": accounts(),
+                "units": {"type": "integer", "minimum": 1}
+            }),
+            &["commodity", "value_accounts"]
+        ),
+    ]);
+    let edits = json!([
+        variant(
+            "kind",
+            "add_transaction",
+            json!({
+                "date": date(),
+                "description": {"type": "string"},
+                "postings": {"type": "array", "minItems": 2, "items": posting()},
+                "comment": {"type": "string"}
+            }),
+            &["date", "description", "postings"]
+        ),
+        variant(
+            "kind",
+            "edit_transaction",
+            with_named(json!({
+                "ops": {"type": "array", "minItems": 1, "items": {"anyOf": ops}}
+            })),
+            &["index", "date", "description", "ops"]
+        ),
+        variant(
+            "kind",
+            "delete_transaction",
+            named(),
+            &["index", "date", "description"]
+        ),
+        variant(
+            "kind",
+            "declare_account",
+            json!({
+                "account": {"type": "string"},
+                "type": text("A, L, E, R, X, C or V")
+            }),
+            &["account"]
+        ),
+        variant(
+            "kind",
+            "declare_commodity",
+            json!({
+                "format": text("an amount showing its style, with a decimal mark: \"1.00 HOUSE\", \"$1,000.00\"")
+            }),
+            &["format"]
+        ),
+        variant(
+            "kind",
+            "add_prices",
+            json!({
+                "commodity": text("the commodity priced, e.g. HOUSE"),
+                "prices": {"type": "array", "minItems": 1, "items": {
+                    "type": "object",
+                    "properties": {"date": date(), "price": text("one unit's value with its currency, e.g. \"$410,000.00\"")},
+                    "required": ["date", "price"],
+                    "additionalProperties": false
+                }}
+            }),
+            &["commodity", "prices"]
+        ),
+        variant(
+            "kind",
+            "bulk",
+            json!({
+                "query": text("an hledger query selecting the transactions, e.g. \"acct:expenses:coffee\""),
+                "op": {"anyOf": bulk_ops}
+            }),
+            &["query", "op"]
+        ),
+    ]);
+    let terms = || json!({"type": "array", "items": {"type": "string"}, "description": "hledger query terms"});
+    let invariants = json!([
+        variant(
+            "kind",
+            "balance_unchanged",
+            json!({
+                "query": terms(),
+                "monthly": {"type": "boolean"},
+                "valuation": {"type": "string", "enum": ["cost", "market"]},
+                "depth": {"type": "integer", "minimum": 1, "description": "roll subaccounts up to this depth first"}
+            }),
+            &["query"]
+        ),
+        variant(
+            "kind",
+            "register_unchanged",
+            json!({"query": terms()}),
+            &["query"]
+        ),
+        variant(
+            "kind",
+            "transaction_count",
+            json!({"delta": {"type": "integer"}}),
+            &["delta"]
+        ),
+        variant(
+            "kind",
+            "only_accounts_touched",
+            json!({
+                "accounts": {"type": "array", "items": {"type": "string"}, "description": "names (covering subaccounts) or prefix*"}
+            }),
+            &["accounts"]
+        ),
+    ]);
+    json!({
+        "type": "object",
+        "properties": {
+            "title": text("a short title for the user"),
+            "rationale": text("why, in a sentence or two"),
+            "edits": {"type": "array", "minItems": 1, "items": {"anyOf": edits},
+                "description": "Use one bulk edit for a change to many transactions."},
+            "invariants": {"type": "array", "items": {"anyOf": invariants},
+                "description": "What must NOT change, checked by Ledgeline. Only claim what this change truly leaves alone."}
         },
         "required": ["title", "rationale", "edits"],
-        "$defs": {"posting": posting}
+        "additionalProperties": false
     })
 }
 
@@ -67,7 +273,11 @@ fn parse_input(arguments: Json, tool: &str) -> Result<ProposalInput, ToolError> 
 }
 
 /// Stage on the blocking pool.
-async fn stage(ctx: &ToolContext, input: &ProposalInput, tool: &str) -> Result<Staged, ToolError> {
+pub(super) async fn stage(
+    ctx: &ToolContext,
+    input: &ProposalInput,
+    tool: &str,
+) -> Result<Staged, ToolError> {
     let (state, input) = (ctx.state.clone(), input.clone());
     tokio::task::spawn_blocking(move || proposal::stage(&state, &input, None))
         .await
@@ -87,7 +297,11 @@ async fn stage(ctx: &ToolContext, input: &ProposalInput, tool: &str) -> Result<S
 }
 
 /// Keep a staged proposal, tell the chat, and tell the model how it went.
-fn record(ctx: &ToolContext, input: ProposalInput, staged: Staged) -> (String, ToolOutput) {
+pub(super) fn record(
+    ctx: &ToolContext,
+    input: ProposalInput,
+    staged: Staged,
+) -> (String, ToolOutput) {
     let approvable = staged.approvable();
     let failed: Vec<String> = staged
         .checks
@@ -117,6 +331,7 @@ fn record(ctx: &ToolContext, input: ProposalInput, staged: Staged) -> (String, T
         .collect();
     let title = input.title.clone();
     let files = staged.files.len();
+    let next = next_step(approvable, &staged.checks);
     let id = ctx.session.add_proposal(input, staged);
     ctx.session.log(EventBody::Proposal {
         id: id.clone(),
@@ -125,13 +340,7 @@ fn record(ctx: &ToolContext, input: ProposalInput, staged: Staged) -> (String, T
         files,
         failed: failed.clone(),
     });
-    let next = if approvable {
-        "It is shown to the user with its diff. Nothing is written until they approve it. Don't claim it is done."
-    } else {
-        "It can't be approved while a check fails. Read each FAIL above, change only what it \
-         names, and call revise_proposal with this id and the whole corrected proposal (or tell \
-         the user why the check is wrong)."
-    };
+
     let output = ToolOutput {
         content: format!(
             "Proposal {id} \"{title}\" staged: {files} file(s) would change.\nChecks:\n{}\n{next}",
@@ -144,6 +353,35 @@ fn record(ctx: &ToolContext, input: ProposalInput, staged: Staged) -> (String, T
         },
     };
     (id, output)
+}
+
+/// What the model should do after staging. A failed built-in check (parse,
+/// balance, hledger, untouched transactions) means the edits are wrong. When
+/// only the model's own invariants fail, either the edits or the invariant
+/// is wrong, and it must decide which: a common miss is an invariant that
+/// claims something the change alters by design.
+fn next_step(approvable: bool, checks: &[proposal::Check]) -> &'static str {
+    let failed = |declared: bool| {
+        checks
+            .iter()
+            .any(|check| check.ok == Some(false) && check.declared == declared)
+    };
+    if approvable {
+        "It is shown to the user with its diff. Nothing is written until they approve it. Don't \
+         claim it is done."
+    } else if failed(false) {
+        "It can't be approved while a check fails. Read each FAIL above, change only the edits \
+         it names, and call revise_proposal with this id and the whole corrected proposal."
+    } else {
+        "It can't be approved: only invariants you declared failed. An invariant states what the \
+         change must NOT alter, so decide which is wrong. If the edits do what the user asked \
+         and the invariant claims something this change alters by design (moving amounts between \
+         accounts changes both balances; turning an account into a priced commodity changes its \
+         market value but not its cost), narrow it (a query without the moved accounts, or depth \
+         to roll subaccounts up) or drop it, and say why in the rationale. If the edits changed \
+         what they shouldn't, fix the edits. Then call revise_proposal with this id and the \
+         whole proposal."
+    }
 }
 
 pub(crate) struct ProposeChanges;
@@ -350,6 +588,130 @@ impl Tool for ShowTransaction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The parts of JSON Schema the proposal schema uses, enough to hold it
+    /// to the examples the error messages show.
+    fn conforms(schema: &Json, value: &Json, at: &str) -> Result<(), String> {
+        if let Some(options) = schema["anyOf"].as_array() {
+            return options
+                .iter()
+                .any(|option| conforms(option, value, at).is_ok())
+                .then_some(())
+                .ok_or_else(|| format!("{at}: no variant takes {value}"));
+        }
+        if let Some(allowed) = schema["enum"].as_array()
+            && !allowed.contains(value)
+        {
+            return Err(format!("{at}: {value} not in {allowed:?}"));
+        }
+        let typed = match schema["type"].as_str() {
+            Some("object") => value.is_object(),
+            Some("array") => value.is_array(),
+            Some("string") => value.is_string(),
+            Some("integer") => value.is_i64() || value.is_u64(),
+            Some("boolean") => value.is_boolean(),
+            _ => true,
+        };
+        if !typed {
+            return Err(format!("{at}: {value} is not {}", schema["type"]));
+        }
+        if let Some(object) = value.as_object() {
+            for key in schema["required"].as_array().into_iter().flatten() {
+                let key = key.as_str().expect("names");
+                if !object.contains_key(key) {
+                    return Err(format!("{at}: missing {key}"));
+                }
+            }
+            for (key, item) in object {
+                match schema["properties"].get(key) {
+                    Some(property) => conforms(property, item, &format!("{at}.{key}"))?,
+                    None if schema["additionalProperties"] == false => {
+                        return Err(format!("{at}: unexpected {key}"));
+                    }
+                    None => {}
+                }
+            }
+        }
+        if let (Some(items), Some(schema)) = (value.as_array(), schema.get("items")) {
+            for (n, item) in items.iter().enumerate() {
+                conforms(schema, item, &format!("{at}[{n}]"))?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_schema_takes_every_example_shape_and_has_no_others() {
+        use crate::ai::proposal::input::{BULK_OPS, INVARIANTS, KINDS, OPS};
+        let schema = input_schema();
+        let parse = |shape: &str| serde_json::from_str::<Json>(shape).expect("an example");
+        let proposal = |edit: Json, invariant: Option<Json>| json!({"title": "t", "rationale": "r", "edits": [edit], "invariants": invariant.into_iter().collect::<Vec<_>>()});
+        let check = |value: Json| conforms(&schema, &value, "proposal").expect("conforms");
+        for (_, shape) in KINDS {
+            check(proposal(parse(shape), None));
+        }
+        for (_, shape) in OPS {
+            check(proposal(
+                json!({"kind": "edit_transaction", "index": 1, "date": "2026-01-01", "description": "d", "ops": [parse(shape)]}),
+                None,
+            ));
+        }
+        for (_, shape) in BULK_OPS {
+            check(proposal(
+                json!({"kind": "bulk", "query": "acct:x", "op": parse(shape)}),
+                None,
+            ));
+        }
+        for (_, shape) in INVARIANTS {
+            check(proposal(parse(KINDS[0].1), Some(parse(shape))));
+        }
+        // Wrong shapes the models really sent are refused.
+        let wrong = proposal(
+            json!({"kind": "edit_transaction", "index": 1, "date": "2026-01-01", "description": "d",
+                   "ops": [{"op": "replace_postings", "posting": 2, "with": []}]}),
+            None,
+        );
+        assert!(conforms(&schema, &wrong, "p").is_err());
+        let variants = |path: &str| {
+            schema
+                .pointer(path)
+                .and_then(Json::as_array)
+                .map_or(0, Vec::len)
+        };
+        assert_eq!(variants("/properties/edits/items/anyOf"), KINDS.len());
+        assert_eq!(
+            variants("/properties/edits/items/anyOf/1/properties/ops/items/anyOf"),
+            OPS.len()
+        );
+        assert_eq!(
+            variants("/properties/edits/items/anyOf/6/properties/op/anyOf"),
+            BULK_OPS.len()
+        );
+        assert_eq!(
+            variants("/properties/invariants/items/anyOf"),
+            INVARIANTS.len()
+        );
+    }
+
+    #[test]
+    fn a_failed_invariant_alone_asks_which_is_wrong() {
+        let check = |ok: bool, declared: bool| proposal::Check {
+            name: "c".into(),
+            ok: Some(ok),
+            detail: String::new(),
+            declared,
+        };
+        assert!(next_step(true, &[check(true, false)]).starts_with("It is shown to the user"));
+        // A built-in failure: the edits are wrong, whatever else failed.
+        let edits = next_step(false, &[check(false, false), check(false, true)]);
+        assert!(edits.contains("change only the edits"), "{edits}");
+        // Only the model's own invariant: it decides which side is wrong.
+        let own = next_step(false, &[check(true, false), check(false, true)]);
+        assert!(
+            own.contains("only invariants you declared failed") && own.contains("by design"),
+            "{own}"
+        );
+    }
 
     #[test]
     fn a_transaction_shows_its_posting_positions_and_inferred_leg() {

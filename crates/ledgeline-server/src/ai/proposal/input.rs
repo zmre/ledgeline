@@ -14,7 +14,7 @@ use serde_json::{Map, Value as Json};
 use super::{BulkOp, EditInput, InvariantInput, OpInput, ProposalInput};
 
 /// Each edit kind, with a complete example of its shape.
-const KINDS: &[(&str, &str)] = &[
+pub(crate) const KINDS: &[(&str, &str)] = &[
     (
         "add_transaction",
         r#"{"kind": "add_transaction", "date": "2026-03-15", "description": "Grocer", "postings": [{"account": "expenses:food", "amount": "$12.50"}, {"account": "assets:bank"}]}"#,
@@ -46,7 +46,7 @@ const KINDS: &[(&str, &str)] = &[
 ];
 
 /// Each `edit_transaction` op, with an example.
-const OPS: &[(&str, &str)] = &[
+pub(crate) const OPS: &[(&str, &str)] = &[
     (
         "set_description",
         r#"{"op": "set_description", "value": "Apple Store"}"#,
@@ -72,15 +72,12 @@ const OPS: &[(&str, &str)] = &[
 ];
 
 /// Each `bulk` op, with an example.
-const BULK_OPS: &[(&str, &str)] = &[
+pub(crate) const BULK_OPS: &[(&str, &str)] = &[
     (
         "rename_account",
         r#"{"op": "rename_account", "from": "expenses:coffee", "to": "expenses:dining:coffee"}"#,
     ),
-    (
-        "set_tag",
-        r#"{"op": "set_tag", "name": "project", "value": null}"#,
-    ),
+    ("set_tag", r#"{"op": "set_tag", "name": "project"}"#),
     ("delete", r#"{"op": "delete"}"#),
     (
         "move_amount_into_price",
@@ -89,7 +86,7 @@ const BULK_OPS: &[(&str, &str)] = &[
 ];
 
 /// Each invariant kind, with an example.
-const INVARIANTS: &[(&str, &str)] = &[
+pub(crate) const INVARIANTS: &[(&str, &str)] = &[
     (
         "balance_unchanged",
         r#"{"kind": "balance_unchanged", "query": ["assets"], "monthly": true, "valuation": "market", "depth": 1}"#,

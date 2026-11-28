@@ -169,6 +169,9 @@ export function decodeEvent(raw: unknown, ctx = "ai event"): AiEvent {
         case "trimmed":
             // Shown as a notice: the user must know the model can't see the start of the chat.
             return {seq, type: "notice", text: trimmedNotice(num(e.dropped, `${ctx} dropped`))};
+        case "emptyReply":
+            // A retry is worth a line; the last empty reply comes with its own error.
+            return bool(e.retried, `${ctx} retried`) ? {seq, type: "notice", text: EMPTY_REPLY_NOTICE} : {seq, type: "unknown", name: type};
         case "error":
             return {seq, type, message: str(e.message, `${ctx} message`)};
         case "turnEnd":
@@ -400,6 +403,9 @@ export function decodeRecipeRun(raw: unknown): WireRecipeRun {
         },
     };
 }
+
+/** What the chat says when the model's reply was empty and it is asked again. */
+export const EMPTY_REPLY_NOTICE = "The model's reply was empty, often a tool call its server couldn't read. Asking it to try again.";
 
 /**
  * What the chat says when the engine left the oldest exchanges out of a

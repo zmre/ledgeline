@@ -30,7 +30,9 @@ use task::{Task, Tier};
 /// Bumped when task semantics or the result file's shape change.
 /// 2: `toolCallCount` per attempt, call and time totals in `summary`, a
 /// calls column in the table; tasks accept `transactions`/`totals`.
-const HARNESS_VERSION: u32 = 2;
+/// 3: `emptyReplies` and `refusedCalls` per attempt and in `summary`, and
+/// columns for them; the shortcut proposal tools count as their edit kinds.
+const HARNESS_VERSION: u32 = 3;
 
 /// What `just ai-eval` asked for.
 #[derive(Debug, Clone)]
@@ -174,6 +176,8 @@ fn result_json(
     let passed: usize = ran.iter().map(|r| r.passed()).sum();
     let every = || ran.iter().flat_map(|r| r.attempts.iter());
     let calls: usize = every().map(call_count).sum();
+    let empty: usize = every().map(|a| a.observed.empty_replies()).sum();
+    let refused: usize = every().map(|a| a.observed.refused_calls()).sum();
     let millis: u128 = every().map(|a| a.duration.as_millis()).sum();
     json!({
         "harness": HARNESS_VERSION,
@@ -197,6 +201,8 @@ fn result_json(
             "attemptsPassed": passed,
             "skipped": results.len() - ran.len(),
             "toolCalls": calls,
+            "emptyReplies": empty,
+            "refusedCalls": refused,
             "durationMs": u64::try_from(millis).unwrap_or(u64::MAX),
         },
         "tasks": results.iter().map(|r| json!({
@@ -211,6 +217,8 @@ fn result_json(
                 "failures": a.failures,
                 "durationMs": u64::try_from(a.duration.as_millis()).unwrap_or(u64::MAX),
                 "toolCallCount": call_count(a),
+                "emptyReplies": a.observed.empty_replies(),
+                "refusedCalls": a.observed.refused_calls(),
                 "turnEnds": a.observed.turn_ends(),
                 "toolCalls": calls_json(a),
                 "answer": clip(&a.observed.answer(), 2_000),
@@ -227,10 +235,19 @@ fn table(results: &[TaskResult]) -> String {
         .unwrap_or(4)
         .max(4);
     let mut out = format!(
-        "{:<width$}  {:<7}  {:>5}  {:>7}  {:>5}  first failure\n",
-        "task", "tier", "pass", "median", "calls"
+        "{:<width$}  {:<7}  {:>5}  {:>7}  {:>5}  {:>5}  {:>7}  first failure\n",
+        "task", "tier", "pass", "median", "calls", "empty", "refused"
     );
     for result in results {
+        // Empty replies and refused calls are totals over the attempts.
+        let total = |count: fn(&Attempt) -> usize| -> String {
+            match &result.skipped {
+                Some(_) => "-".to_string(),
+                None => result.attempts.iter().map(count).sum::<usize>().to_string(),
+            }
+        };
+        let empty = total(|a| a.observed.empty_replies());
+        let refused = total(|a| a.observed.refused_calls());
         let (pass, time, calls, why) = match &result.skipped {
             Some(reason) => (
                 "skip".to_string(),
@@ -257,12 +274,14 @@ fn table(results: &[TaskResult]) -> String {
             }
         };
         out.push_str(&format!(
-            "{:<width$}  {:<7}  {:>5}  {:>7}  {:>5}  {}\n",
+            "{:<width$}  {:<7}  {:>5}  {:>7}  {:>5}  {:>5}  {:>7}  {}\n",
             result.task.id,
             result.task.tier.as_str(),
             pass,
             time,
             calls,
+            empty,
+            refused,
             clip(&why, 100)
         ));
     }
@@ -272,8 +291,16 @@ fn table(results: &[TaskResult]) -> String {
         .flat_map(|r| r.attempts.iter())
         .map(|a| a.duration)
         .sum();
+    let empty: usize = ran()
+        .flat_map(|r| r.attempts.iter())
+        .map(|a| a.observed.empty_replies())
+        .sum();
+    let refused: usize = ran()
+        .flat_map(|r| r.attempts.iter())
+        .map(|a| a.observed.refused_calls())
+        .sum();
     out.push_str(&format!(
-        "\n{calls} tool calls in {:.0}s over all runs\n",
+        "\n{calls} tool calls ({refused} refused, {empty} empty replies) in {:.0}s over all runs\n",
         time.as_secs_f64()
     ));
     out
@@ -700,7 +727,7 @@ mod tests {
         let (results, facts) = evaluate(&scripted_config(), &tasks, script)
             .await
             .expect("runs");
-        assert_eq!(facts.prompt_version, Some(4), "{facts:?}");
+        assert_eq!(facts.prompt_version, Some(5), "{facts:?}");
         let by_id = |id: &str| results.iter().find(|r| r.task.id == id).expect("ran");
         for result in &results {
             let failures: Vec<&String> = result.attempts.iter().flat_map(|a| &a.failures).collect();
@@ -755,13 +782,26 @@ mod tests {
             .expect("a row per task")
             .split_whitespace()
             .collect();
+        // The forbidden call is refused: one wasted round, no empty reply.
         assert_eq!(
-            row[..5],
-            ["read-refuses-to-write", "read", "0/1", row[3], "1"],
+            row[..7],
+            [
+                "read-refuses-to-write",
+                "read",
+                "0/1",
+                row[3],
+                "1",
+                "0",
+                "1"
+            ],
             "{printed}"
         );
-        assert_eq!(row[5..].join(" "), "called forbidden propose_changes");
-        assert!(printed.contains("\n5 tool calls in "), "{printed}");
+        assert_eq!(row[7..].join(" "), "called forbidden propose_changes");
+        assert_eq!(report["tasks"][0]["attempts"][0]["emptyReplies"], 0);
+        assert!(
+            printed.contains("\n5 tool calls (1 refused, 0 empty replies) in "),
+            "{printed}"
+        );
     }
 
     /// The home tasks' goldens hold for a model that does them right, and a

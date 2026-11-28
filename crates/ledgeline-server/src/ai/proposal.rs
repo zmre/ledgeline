@@ -37,7 +37,7 @@ use super::tools::books::query_terms;
 use crate::AppState;
 use crate::redact::Redactor;
 
-mod input;
+pub(crate) mod input;
 pub(crate) use input::read_input;
 
 /// The most edits one proposal may carry. Larger changes are bulk edits (WP8).
@@ -516,7 +516,7 @@ pub(crate) fn written(
         .enumerate()
 }
 
-fn under(account: &str, prefix: &str) -> bool {
+pub(crate) fn under(account: &str, prefix: &str) -> bool {
     account == prefix || account.starts_with(&format!("{prefix}:"))
 }
 
@@ -592,6 +592,73 @@ fn directive(books: &Journal, edit: &EditInput) -> Result<Option<String>, String
         )
     })?;
     Ok(Some(text))
+}
+
+/// Every price is in a currency the books (or this proposal) have, and not in
+/// the commodity it prices. A bare `410000` parses, but hledger's commodity
+/// check refuses it later, far from the cause; this says so up front. Prices
+/// that don't parse were already reported by [`directive`].
+fn price_currencies(ctx: &Ctx, commodity: &str, prices: &[PriceInput]) -> Result<(), String> {
+    let commodity = commodity.trim();
+    let text: String = prices
+        .iter()
+        .map(|p| format!("P {} {commodity} {}\n", p.date.trim(), p.price.trim()))
+        .collect();
+    let Ok(parsed) = parse_journal(&format!("{}\n{text}", ctx.header), "prices") else {
+        return Ok(());
+    };
+    let currencies: Vec<&str> = ctx
+        .known
+        .iter()
+        .map(String::as_str)
+        .filter(|c| !c.is_empty() && c.trim_matches('"') != commodity.trim_matches('"'))
+        .collect();
+    // The header holds this proposal's directives, these prices among them:
+    // only the copies parsed last are this edit's.
+    let ours = &parsed.prices[parsed.prices.len().saturating_sub(prices.len())..];
+    let problems: Vec<String> = ours
+        .iter()
+        .filter_map(|p| {
+            let price = &p.price;
+            let named = price.commodity.0.as_str();
+            let shown = ledgeline_core::render_amount(price);
+            if named.is_empty() {
+                // Books with no currencies at all may price in bare numbers.
+                let currency = currencies.first()?;
+                Some(format!(
+                    "the price {shown} for {commodity} on {} has no currency; write it with one, e.g. \"{}\"",
+                    p.date,
+                    ledgeline_core::render_amount(&ledgeline_core::model::Amount {
+                        commodity: ledgeline_core::model::Commodity((*currency).to_string()),
+                        ..price.clone()
+                    })
+                ))
+            } else if named.trim_matches('"') == commodity.trim_matches('"') {
+                Some(format!(
+                    "the price {shown} on {} prices {commodity} in itself; give its value in a currency ({})",
+                    p.date,
+                    currencies.join(", ")
+                ))
+            } else if !currencies.is_empty() && !currencies.contains(&named) {
+                Some(format!(
+                    "the price {shown} on {} is in \"{named}\", which the books don't have (they use {})",
+                    p.date,
+                    currencies.join(", ")
+                ))
+            } else {
+                None
+            }
+        })
+        .collect();
+    if problems.is_empty() {
+        return Ok(());
+    }
+    let more = problems.len().saturating_sub(3);
+    let mut message = problems.into_iter().take(3).collect::<Vec<_>>().join("; ");
+    if more > 0 {
+        message.push_str(&format!("; and {more} more"));
+    }
+    Err(message)
 }
 
 /// The running balance of `accounts` (and below), in one commodity, after
@@ -802,9 +869,8 @@ pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, Stri
                 },
             ),
             EditInput::Bulk { query, op } => expand_bulk(books, &ctx, (query, op), n, &mut plan),
-            EditInput::DeclareAccount { .. }
-            | EditInput::DeclareCommodity { .. }
-            | EditInput::AddPrices { .. } => Ok(()),
+            EditInput::AddPrices { commodity, prices } => price_currencies(&ctx, commodity, prices),
+            EditInput::DeclareAccount { .. } | EditInput::DeclareCommodity { .. } => Ok(()),
         };
         if let Err(error) = result {
             problems.push(entry(n, error));
@@ -1820,5 +1886,45 @@ mod tests {
             lines[2],
             "- edit 3 of 3: the amount 100 has no commodity; write it with one, e.g. \"$100\""
         );
+    }
+
+    #[test]
+    fn a_price_needs_a_currency_the_books_have() {
+        // From a real eval run (gemma, propose-home-commodity): "410000"
+        // was written `P … HOUSE 410000`, and only hledger's commodity check
+        // caught it, as a failed check the model couldn't place.
+        let prices = |prices: &[(&str, &str)]| EditInput::AddPrices {
+            commodity: "HOUSE".into(),
+            prices: prices
+                .iter()
+                .map(|(date, price)| PriceInput {
+                    date: (*date).into(),
+                    price: (*price).into(),
+                })
+                .collect(),
+        };
+        let declare = EditInput::DeclareCommodity {
+            format: "1.00 HOUSE".into(),
+        };
+        let bad = prices(&[
+            ("2026-01-01", "410000"),
+            ("2026-02-01", "2 HOUSE"),
+            ("2026-03-01", "7 EUR"),
+            ("2026-04-01", "$1.00"),
+        ]);
+        let error = expand(&books(), &[&declare, &bad]).expect_err("three bad prices");
+        assert_eq!(
+            error,
+            "- edit 2 of 2: the price 410000 for HOUSE on 2026-01-01 has no currency; write it \
+             with one, e.g. \"$410000\"; the price 2 HOUSE on 2026-02-01 prices HOUSE in itself; \
+             give its value in a currency ($); the price 7 EUR on 2026-03-01 is in \"EUR\", which \
+             the books don't have (they use $)"
+        );
+        let good = prices(&[("2026-01-01", "$410,000.00")]);
+        expand(&books(), &[&declare, &good]).expect("a priced house");
+        // Books with no currency at all may price in bare numbers.
+        let bare = parse_journal("2026-01-01 x\n    a  5\n    b\n", "t").expect("parses");
+        expand(&bare, &[&declare, &prices(&[("2026-01-01", "410000")])])
+            .expect("nothing to name it in");
     }
 }

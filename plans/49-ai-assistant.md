@@ -1105,3 +1105,45 @@ Not done: a full `just ai-eval` run per recommended model (the harness is built:
     timeout, discovery's 15 s total, chat's 300 s read timeout). The price
     and sync clients keep their old last resort (`unwrap_or_default`) —
     reachable only if the bundled roots themselves fail to build.
+25. **Heading off wasted proposal rounds** (2026-11-28, prompt v5, harness
+    v3). From the propose eval failures on gemma4:31b (Ollama):
+    - Empty replies: Ollama's gemma4 parser drops a tool call it can't
+      parse (unquoted enum values, a wrongly nested edit) and the reply
+      arrives with no text and no call; the loop ended "done" with nothing.
+      Now the empty reply isn't kept, an `emptyReply` event is logged (a
+      notice in the chat), and the model gets `EMPTY_NUDGE` naming the
+      likely cause, at most `EMPTY_RETRIES` (2) times a turn, each a round.
+      A third empty reply ends the turn with an error. The nudge never
+      starts an exchange for `fit()`, so trimming can't keep it and drop
+      the question.
+    - `propose_changes` has a real schema: `anyOf` variants (not `oneOf`:
+      Gemini and OpenAI strict mode take only `anyOf`), each tag an enum of
+      one, `additionalProperties: false`. A test holds it to every example
+      shape in `proposal/input.rs` and counts the variants. Set-tag's
+      "remove" is now "leave `value` out" (null is still read).
+    - Shortcuts (`tools/shortcuts.rs`): `propose_add_transaction`,
+      `propose_recategorize`, `propose_rename_account`. Flat arguments;
+      Ledgeline finds posting positions, declares new accounts (typed as
+      their source) when the books declare theirs, and adds invariants
+      that hold by construction (count unchanged/+1, only from/to touched,
+      depth-1 balance when a rename stays under one top-level account).
+      Add refuses an unknown account unless it is in `new_accounts` (a typo
+      is not silently declared). Staged and recorded as `propose_changes`.
+    - A price with no currency, in its own commodity, or in one the books
+      don't have is refused at staging (it used to surface as hledger's
+      commodity check failing). Books with no currencies may still price
+      in bare numbers.
+    - After staging, a failed built-in check says "fix the edits"; when
+      only the model's own invariants fail, it is told to decide which side
+      is wrong, with the house and transfer cases as examples, and to say
+      why in the rationale if it narrows or drops one.
+    - Eval: `emptyReplies` and `refusedCalls` per attempt and in the
+      summary; empty/refused columns in the table. The shortcut tools count
+      as the edit kinds they stage.
+    - Measured (gemma4:31b on Ollama, 2 runs per task, 2026-11-28): 24/24
+      attempts pass (v4: read 14/14, propose 6/10). propose-recategorize
+      0/2 → 2/2 and propose-home-commodity 0/2 → 2/2; bulk rename is one
+      `propose_rename_account` call (was 3–6 with 2–5 refused). The model
+      chose a shortcut whenever one fit. No empty replies this run (v4 had
+      3 dropped calls). Still wasteful: `check_invoice` is refused twice in
+      every attach-amazon-email run, and the house task takes 10–11 calls.

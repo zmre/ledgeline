@@ -87,14 +87,36 @@ impl Observed {
     }
 
     /// The edit kinds in every proposal call (`bulk:<op>` for bulk edits).
+    /// The shortcut tools (`propose_recategorize`…) count as the edit kind
+    /// they stage.
     fn edit_kinds(&self) -> Vec<String> {
         self.tool_calls()
             .iter()
-            .filter(|(name, _, _)| name == "propose_changes" || name == "revise_proposal")
-            .filter_map(|(_, args, _)| args["edits"].as_array().cloned())
-            .flatten()
-            .map(|edit| edit_kind(&edit))
+            .flat_map(|(name, args, _)| match name.as_str() {
+                "propose_changes" | "revise_proposal" => args["edits"]
+                    .as_array()
+                    .or_else(|| args["proposal"]["edits"].as_array())
+                    .map(|edits| edits.iter().map(edit_kind).collect())
+                    .unwrap_or_default(),
+                "propose_add_transaction" => vec!["add_transaction".to_string()],
+                "propose_recategorize" => vec!["edit_transaction".to_string()],
+                "propose_rename_account" => vec!["bulk:rename_account".to_string()],
+                _ => Vec::new(),
+            })
             .collect()
+    }
+
+    /// Replies with no text and no tool call (a call the server dropped, as
+    /// a rule), whether or not the model was asked again.
+    pub fn empty_replies(&self) -> usize {
+        self.of_type("emptyReply").count()
+    }
+
+    /// Tool calls refused with an error: wasted rounds.
+    pub fn refused_calls(&self) -> usize {
+        self.of_type("toolResult")
+            .filter(|result| result["ok"] == false)
+            .count()
     }
 }
 
