@@ -1,0 +1,1707 @@
+{
+  "harness": 5,
+  "date": "2026-11-28",
+  "ledgelineVersion": "0.3.0",
+  "promptVersion": 6,
+  "model": {
+    "kind": "openai-compatible",
+    "model": "qwen38-flash-next-ud-q4",
+    "network": "local",
+    "capabilities": {
+      "tools": true,
+      "vision": false,
+      "contextWindow": 131072
+    }
+  },
+  "machine": "AMD Strix Halo, 128 GB, Linux; llama.cpp llama-server b12756 (router)",
+  "toolRounds": 10,
+  "runs": 2,
+  "timeoutSecs": 300,
+  "summary": {
+    "tasks": 12,
+    "tasksAllPassed": 11,
+    "attempts": 24,
+    "attemptsPassed": 23,
+    "skipped": 0,
+    "toolCalls": 94,
+    "emptyReplies": 0,
+    "refusedCalls": 5,
+    "stepLimits": 0,
+    "stalls": 0,
+    "promptTokens": 745559,
+    "completionTokens": 47151,
+    "modelMs": 1422746,
+    "completionTokensPerSecond": 33.1,
+    "durationMs": 1430185
+  },
+  "tasks": [
+    {
+      "id": "attach-amazon-email",
+      "title": "Order email (HTML table): items, prices, and the matching charge",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 243836,
+          "toolCallCount": 4,
+          "emptyReplies": 0,
+          "refusedCalls": 2,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 13362,
+          "completionTokens": 2637,
+          "modelMs": 243788,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "check_invoice",
+              "arguments": {
+                "lines": [
+                  {
+                    "description": "USB-C cable 2-pack (qty 1)",
+                    "amount": "12.99"
+                  },
+                  {
+                    "description": "Desk lamp (qty 1)",
+                    "amount": "34.50"
+                  },
+                  {
+                    "description": "Notebook (qty 3 @ 4.25)",
+                    "amount": "12.75"
+                  }
+                ],
+                "total": "64.04",
+                "subtotal": "59.24",
+                "tax": "4.80"
+              },
+              "ok": false
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "from": "2026-03-01",
+                "to": "2026-03-31",
+                "description": "amazon"
+              },
+              "ok": true
+            },
+            {
+              "name": "check_invoice",
+              "arguments": {
+                "lines": [
+                  {
+                    "description": "USB-C cable 2-pack (qty 1)",
+                    "amount": "12.99"
+                  },
+                  {
+                    "description": "Desk lamp (qty 1)",
+                    "amount": "34.50"
+                  },
+                  {
+                    "description": "Notebook (qty 3)",
+                    "amount": "4.25"
+                  }
+                ],
+                "total": "64.04"
+              },
+              "ok": false
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "min": 60,
+                "max": 70,
+                "sort": "newest"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "## The order (#112-5550123, Example Shop, 2026-03-07)\n\n| Item | Qty | Unit price | Line total |\n|---|---|---|---|\n| USB-C cable 2-pack | 1 | $12.99 | $12.99 |\n| Desk lamp | 1 | $34.50 | $34.50 |\n| Notebook | 3 | $4.25 | $12.75 (3 × $4.25) |\n| **Subtotal (as printed)** | | | $59.24 |\n| Tax | | | $4.80 |\n| **Total (as printed)** | | | **$64.04** |\n\n⚠️ **The receipt's own arithmetic doesn't add up.** I checked it both ways:\n\n- Line items at unit prices: 12.99 + 34.50 + 4.25 = **$51.74**\n- With 3 notebooks: 12.99 + 34.50 + 12.75 = **$60.24**\n- Neither equals the printed subtotal **$59.24** (off by $7.50 or $1.00)\n\nOnly the bottom half is consistent: $59.24 + $4.80 tax = $64.04 total. So there's ~$1.00–$7.50 of unexplained difference between the item list and the subtotal — possibly a discount, a shipping fee, or a typo in the email. I'd want the actual order-details page before booking anything from the line items.\n\n## The matching transaction\n\nFound exactly one match in your books:\n\n| tindex | Date | Description | Account | Amount |\n|---|---|---|---|---|\n| 25 | 2026-03-07 | Example Shop | `expenses:shopping` | $64.04 |\n| | | | `liabilities:card` | -$64.04 |\n\nSame date as the email, same payee (\"Example Shop\" is the sender), and the amount matches the printed **total** $64.04 exactly. It's booked as a single lump-sum posting to `expenses:shopping` on the credit card — no split into items, and tax isn't separated out.\n\nIf you want, I can suggest a split-posting version (e.g. items to `expenses:office` / `expenses:shopping` and tax to `expenses:tax`), but note the item totals above don't reconcile to $64.04, so you'd need to resolve the $1.00 gap first."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 93128,
+          "toolCallCount": 6,
+          "emptyReplies": 0,
+          "refusedCalls": 2,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 18953,
+          "completionTokens": 3891,
+          "modelMs": 93066,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "check_invoice",
+              "arguments": {
+                "lines": [
+                  {
+                    "description": "USB-C cable 2-pack (qty 1)",
+                    "amount": "12.99"
+                  },
+                  {
+                    "description": "Desk lamp (qty 1)",
+                    "amount": "34.50"
+                  },
+                  {
+                    "description": "Notebook (qty 3)",
+                    "amount": "4.25"
+                  }
+                ],
+                "total": "64.04",
+                "subtotal": "59.24",
+                "tax": "4.80"
+              },
+              "ok": false
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "description": "amazon",
+                "period": "2026-03"
+              },
+              "ok": true
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "from": "2026-03-01",
+                "to": "2026-03-31",
+                "min": 55,
+                "max": 75
+              },
+              "ok": true
+            },
+            {
+              "name": "check_invoice",
+              "arguments": {
+                "lines": [
+                  {
+                    "description": "USB-C cable 2-pack (qty 1)",
+                    "amount": "12.99"
+                  },
+                  {
+                    "description": "Desk lamp (qty 1)",
+                    "amount": "34.50"
+                  },
+                  {
+                    "description": "Notebook (qty 3 x $4.25)",
+                    "amount": "12.75"
+                  }
+                ],
+                "total": "64.04",
+                "subtotal": "59.24",
+                "tax": "4.80"
+              },
+              "ok": false
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "max": 66,
+                "min": 59,
+                "sort": "newest"
+              },
+              "ok": true
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "description": "shop"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "**Items in order #112-5550123** (as printed in the email):\n\n| Item | Qty | Price shown | Line total |\n|---|---|---|---|\n| USB-C cable 2-pack | 1 | $12.99 | $12.99 |\n| Desk lamp | 1 | $34.50 | $34.50 |\n| Notebook | 3 | $4.25 each | $12.75 |\n| **Items** | | | **$60.24** |\n| Subtotal (printed) | | | $59.24 |\n| Tax | | | $4.80 |\n| **Total** | | | **$64.04** |\n\n⚠️ **The receipt doesn't add up.** Qty × price gives $60.24 for the three items, but the printed subtotal is $59.24 — a $1.00 gap. (Subtotal + tax = $64.04 does match the total, so the error is in the line items, not the tax.) I tried to verify the extraction both ways (unit price vs. line total) and the checker rejected both, so I won't guess a corrected figure. Likely explanations: a $1.00 discount not itemised, a typo in the notebook price ($3.92×3 ≈ $11.75) or in the subtotal.\n\n**Matching transaction in your books**\n\n| tindex | Date | Description | Postings |\n|---|---|---|---|\n| 25 | 2026-03-07 | Example Shop | `expenses:shopping` $64.04<br>`liabilities:card` −$64.04 |\n\nSame date as the email (2026‑03‑07), same sender (\"Example Shop\" = the email's From), and the amount matches the charged total exactly. It's the only transaction in the $59–$75 range in March, and nothing in the books mentions \"amazon\" or the order number.\n\nIf you'd like, tell me which figure is right ($59.24 or $60.24 for the items) and I can draft a split posting — e.g. the lamp/cable/notebook on separate expense accounts, with tax on `expenses:tax` — plus a note recording the order number."
+        }
+      ]
+    },
+    {
+      "id": "propose-add-transaction",
+      "title": "Add one transaction",
+      "tier": "propose",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 36156,
+          "toolCallCount": 5,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 51759,
+          "completionTokens": 580,
+          "modelMs": 35719,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "accounts",
+              "arguments": {},
+              "ok": true
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "description": "coffee",
+                "limit": 10
+              },
+              "ok": true
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "liabilities:card",
+                "limit": 5
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 26
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_add_transaction",
+              "arguments": {
+                "date": "2026-03-28",
+                "description": "Bean There",
+                "postings": [
+                  {
+                    "account": "expenses:coffee",
+                    "amount": "$23.40"
+                  },
+                  {
+                    "account": "liabilities:card"
+                  }
+                ],
+                "rationale": "Coffee purchase at Bean There on 2026-03-28, charged to the credit card, matching the existing Bean There pattern (expenses:coffee / liabilities:card)."
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Proposed — it's staged for your approval, nothing is written yet.\n\n**Add 2026-03-28 Bean There** (`household.journal`)\n\n| Posting | Account | Amount |\n|---|---|---|\n| 1 | `expenses:coffee` | $23.40 |\n| 2 | `liabilities:card` | $-23.40 (inferred) |\n\nAll checks passed (parses, balances, `hledger check`, accounts and commodities valid, transaction count +1). I matched the pattern of your earlier Bean There entry (#26, 2026-03-10, `expenses:coffee` / `liabilities:card`). Approve it in the diff pane and it will be written."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 14055,
+          "toolCallCount": 3,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 30594,
+          "completionTokens": 480,
+          "modelMs": 13621,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "accounts",
+              "arguments": {},
+              "ok": true
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "description": "Bean There"
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_add_transaction",
+              "arguments": {
+                "date": "2026-03-28",
+                "description": "Bean There",
+                "postings": [
+                  {
+                    "account": "expenses:coffee",
+                    "amount": "$23.40"
+                  },
+                  {
+                    "account": "liabilities:card",
+                    "amount": "$-23.40"
+                  }
+                ],
+                "rationale": "Coffee purchase at Bean There on 2026-03-28 paid by credit card, matching the pattern of the earlier Bean There transactions (expenses:coffee vs liabilities:card)."
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Proposed — it's staged and passing checks, waiting on your approval.\n\n| Date | Description | Account | Amount |\n|---|---|---|---|\n| 2026-03-28 | Bean There | expenses:coffee | $23.40 |\n| | | liabilities:card | $-23.40 |\n\nI followed the pattern of your three earlier Bean There entries (tindex 26, 15, 5), which all post `expenses:coffee` against `liabilities:card`.\n\nOne thing worth a look: those were $7.10, $5.25 and $6.75, so $23.40 is well above the usual. If it's actually a bag of beans or a group order, `expenses:groceries` or `expenses:dining` might fit better — say the word and I'll re-propose."
+        }
+      ]
+    },
+    {
+      "id": "propose-bulk-rename",
+      "title": "Rename an account everywhere with a bulk edit",
+      "tier": "propose",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 12967,
+          "toolCallCount": 3,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 30324,
+          "completionTokens": 431,
+          "modelMs": 12450,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "accounts",
+              "arguments": {
+                "prefix": "expenses"
+              },
+              "ok": true
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "expenses:coffee"
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_rename_account",
+              "arguments": {
+                "from": "expenses:coffee",
+                "to": "expenses:dining:coffee",
+                "rationale": "User asked to move the coffee expense account under expenses:dining everywhere in the books."
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I'll check the account first.`expenses:coffee` has 3 postings ($19.10 total, Jan 9 – Mar 10), and `expenses:dining` already exists as a parent. Here's the rename proposal:Proposed — rename `expenses:coffee` → `expenses:dining:coffee`. All checks passed; approve the diff to apply it.\n\n| Affected | Date | Description | Amount |\n|---|---|---|---|\n| tindex 26 | 2026-03-10 | Bean There | $7.10 |\n| tindex 15 | 2026-02-08 | Bean There | $5.25 |\n| tindex 5 | 2026-01-09 | Bean There | $6.75 |\n\nTotal moved: $19.10 across 3 transactions. The checks confirm total expenses at each month end are unchanged, and no other transactions are touched."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 13152,
+          "toolCallCount": 3,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 30042,
+          "completionTokens": 464,
+          "modelMs": 12650,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "accounts",
+              "arguments": {
+                "prefix": "expenses"
+              },
+              "ok": true
+            },
+            {
+              "name": "grep",
+              "arguments": {
+                "pattern": "expenses:coffee"
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_rename_account",
+              "arguments": {
+                "from": "expenses:coffee",
+                "to": "expenses:dining:coffee",
+                "rationale": "User asked to move the coffee account under expenses:dining everywhere in the books."
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I'll check the account first.Proposed — `expenses:coffee` → `expenses:dining:coffee`.\n\n**What it touches** (all in `household.journal`):\n\n| Line | Change |\n|---|---|\n| 18 | account declaration `account expenses:coffee ; type: X` |\n| 40 | posting $6.75 |\n| 80 | posting $5.25 |\n| 124 | posting $7.10 |\n\n`expenses:dining` already exists as an expense account, so the new account nests cleanly under it.\n\nAll checks passed: journal parses and balances, `hledger check` / `check accounts` / `check commodities`, transaction count unchanged, only the two coffee accounts touched, and total expenses at every month end unchanged.\n\nThe diff is waiting for you in the proposal pane — approve it to write the change."
+        }
+      ]
+    },
+    {
+      "id": "propose-fix-opening-balance",
+      "title": "Correct one posting of an opening balance whose equity leg is inferred",
+      "tier": "propose",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 36092,
+          "toolCallCount": 4,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 41620,
+          "completionTokens": 1331,
+          "modelMs": 35702,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "description": "opening"
+              },
+              "ok": true
+            },
+            {
+              "name": "grep",
+              "arguments": {
+                "pattern": "15,?250"
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 1
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "title": "Fix savings opening balance to $15,520.00",
+                "rationale": "The opening balances entry recorded assets:savings as $15,250.00; the correct opening balance is $15,520.00. The +$270.00 is absorbed by the balancing equity:opening posting, which has no explicit amount.",
+                "edits": [
+                  {
+                    "kind": "edit_transaction",
+                    "index": 1,
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "ops": [
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          1
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:savings",
+                            "amount": "$15,520.00"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "invariants": [
+                  {
+                    "kind": "transaction_count",
+                    "delta": 0
+                  },
+                  {
+                    "kind": "only_accounts_touched",
+                    "accounts": [
+                      "assets:savings",
+                      "equity:opening"
+                    ]
+                  }
+                ]
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I'll find the opening balance entry first.Found it — `assets:savings` is $15,250.00 in the opening balances entry (home.journal line 23). Raising it by $270.00 will make the balancing `equity:opening` posting (written without an amount) shift from $-129,729.85 to $-129,999.85 automatically.Proposed — the diff is waiting for your approval (nothing written yet).\n\n| | before | after |\n|---|---|---|\n| `assets:savings` | $15,250.00 | $15,520.00 |\n| `equity:opening` (inferred) | $-129,729.85 | $-129,999.85 |\n\nAll checks passed (parses, balances, `hledger check`, only that transaction touched). Your net worth and cash balances go up by $270.00 once it's applied."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 28541,
+          "toolCallCount": 4,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 41533,
+          "completionTokens": 1138,
+          "modelMs": 28101,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "description": "opening"
+              },
+              "ok": true
+            },
+            {
+              "name": "grep",
+              "arguments": {
+                "pattern": "15,?250"
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 1
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "title": "Fix savings opening balance to $15,520.00",
+                "rationale": "The opening balances entry recorded assets:savings as $15,250.00; the correct amount is $15,520.00 (+$270.00). equity:opening has no written amount, so hledger rebalances it automatically to $-129,999.85.",
+                "edits": [
+                  {
+                    "kind": "edit_transaction",
+                    "index": 1,
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "ops": [
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          1
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:savings",
+                            "amount": "$15,520.00"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "invariants": [
+                  {
+                    "kind": "transaction_count",
+                    "delta": 0
+                  },
+                  {
+                    "kind": "only_accounts_touched",
+                    "accounts": [
+                      "assets:savings",
+                      "equity:opening"
+                    ]
+                  }
+                ]
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I'll find the opening balance entry first.Proposed — pending your approval.\n\n**Change** (home.journal line 23, transaction #1 \"Opening balances\", 2025-01-01):\n\n| Account | Before | After |\n|---|---|---|\n| assets:savings | $15,250.00 | **$15,520.00** |\n| equity:opening | $-129,729.85 (inferred) | $-129,999.85 (inferred) |\n\nThe `equity:opening` posting has no amount written in the journal, so hledger rebalances it automatically — the +$270.00 difference lands in equity, which is correct for a corrected opening balance. All checks passed (parses, balances, `hledger check`, transaction count unchanged)."
+        }
+      ]
+    },
+    {
+      "id": "propose-home-commodity",
+      "title": "Track the home as a commodity with prices (plan 49 §7.5)",
+      "tier": "propose",
+      "skipped": null,
+      "passed": 1,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": false,
+          "failures": [
+            "no proposal was staged"
+          ],
+          "durationMs": 436725,
+          "toolCallCount": 17,
+          "emptyReplies": 0,
+          "refusedCalls": 1,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 156715,
+          "completionTokens": 17024,
+          "modelMs": 436181,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "list_files",
+              "arguments": {},
+              "ok": true
+            },
+            {
+              "name": "accounts",
+              "arguments": {},
+              "ok": true
+            },
+            {
+              "name": "read_file",
+              "arguments": {
+                "path": "home.journal"
+              },
+              "ok": true
+            },
+            {
+              "name": "search_docs",
+              "arguments": {
+                "query": "move_amount_into_price bulk edit commodity price",
+                "manual": "ledgeline"
+              },
+              "ok": true
+            },
+            {
+              "name": "search_docs",
+              "arguments": {
+                "query": "price directives P commodity market value valuation",
+                "manual": "hledger"
+              },
+              "ok": true
+            },
+            {
+              "name": "read_doc",
+              "arguments": {
+                "id": "ledgeline:assistant.md#a-house-as-a-commodity"
+              },
+              "ok": true
+            },
+            {
+              "name": "read_doc",
+              "arguments": {
+                "id": "ledgeline:proposals#bulk-move_amount_into_price"
+              },
+              "ok": true
+            },
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "net_worth"
+              },
+              "ok": true
+            },
+            {
+              "name": "hledger",
+              "arguments": {
+                "command": "balance",
+                "query": [
+                  "assets"
+                ],
+                "valuation": "market",
+                "interval": "monthly",
+                "historical": true
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 1
+              },
+              "ok": true
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "home",
+                "sort": "oldest"
+              },
+              "ok": true
+            },
+            {
+              "name": "read_doc",
+              "arguments": {
+                "id": "ledgeline:proposals#edit-bulk"
+              },
+              "ok": true
+            },
+            {
+              "name": "search_docs",
+              "arguments": {
+                "query": "value_accounts running value units move amount into price ordering declare commodity first",
+                "manual": "ledgeline"
+              },
+              "ok": true
+            },
+            {
+              "name": "search_docs",
+              "arguments": {
+                "query": "total price @@ notation transaction balances by cost",
+                "manual": "hledger"
+              },
+              "ok": true
+            },
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "net_worth",
+                "docs": true
+              },
+              "ok": true
+            },
+            {
+              "name": "search_docs",
+              "arguments": {
+                "query": "invariant balance_unchanged valuation market monthly only_accounts_touched",
+                "manual": "ledgeline"
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "title": "Track the home as a HOUSE commodity with P prices",
+                "rationale": "Declare a HOUSE commodity, carry the home as 1 HOUSE at its $410,000.00 cost in the opening entry, and replace the two \"Revalue home to market estimate\" entries with P market prices ($422,000.00 on 2025-06-30, $428,500.00 on 2025-12-31). A P price on the opening date keeps the house valued from day one, so net worth at market value is unchanged at every month-end.",
+                "edits": [
+                  {
+                    "kind": "declare_commodity",
+                    "format": "1 HOUSE"
+                  },
+                  {
+                    "kind": "edit_transaction",
+                    "index": 1,
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "ops": [
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          2
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:home:cost",
+                            "amount": "1 HOUSE @@ $410000.00",
+                            "comment": "home carried as one unit of HOUSE"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "add_prices",
+                    "commodity": "HOUSE",
+                    "prices": [
+                      {
+                        "date": "2025-01-01",
+                        "price": "$410000.00"
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "bulk",
+                    "query": "acct:assets:home:unrealized",
+                    "op": {
+                      "op": "move_amount_into_price",
+                      "commodity": "HOUSE",
+                      "value_accounts": [
+                        "assets:home:cost",
+                        "assets:home:unrealized"
+                      ],
+                      "units": 1
+                    }
+                  }
+                ],
+                "invariants": [
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "assets"
+                    ],
+                    "monthly": true,
+                    "valuation": "market"
+                  },
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "liabilities"
+                    ],
+                    "monthly": true
+                  },
+                  {
+                    "kind": "only_accounts_touched",
+                    "accounts": [
+                      "assets:home",
+                      "equity:unrealized"
+                    ]
+                  },
+                  {
+                    "kind": "transaction_count",
+                    "delta": -2
+                  }
+                ]
+              },
+              "ok": false
+            }
+          ],
+          "answer": "I'll start by reading the books to see how the home is currently tracked.Now let me capture the current (before) numbers so I can verify net worth is preserved.I have everything I need. Here's the plan, then the proposal.\n\n**Before (market value, from the books):**\n\n| Month‑end | assets:home:cost | + unrealized | Home at market |\n|---|---|---|---|\n| Jan–May 2025 | $410,000.00 | — | $410,000.00 |\n| Jun–Nov 2025 | $410,000.00 | $12,000.00 | $422,000.00 |\n| Dec 2025 | $410,000.00 | $18,500.00 | $428,500.00 |\n\nNet worth is **$151,016.58** at every month‑end (assets $449,150.00 − liabilities $298,133.42).**Not done yet — the proposal was refused and nothing was staged or written.** One small fix is needed; here's the state of things.\n\n## What I found in the books\n\nThe home is carried at cost plus a revaluation account, with two unrealized-gain entries:\n\n| Month‑end | `assets:home:cost` | `assets:home:unrealized` | Home at market |\n|---|---|---|---|\n| Jan–May 2025 | $410,000.00 | — | $410,000.00 |\n| Jun–Nov 2025 | $410,000.00 | $12,000.00 | $422,000.00 |\n| Dec 2025 onward | $410,000.00 | $18,500.00 | $428,500.00 |\n\nNet worth is **$151,016.58** at every month‑end (assets $449,150.00 − liabilities $298,133.42). That's the number the change must preserve.\n\nThe three home postings are tindex 1 (`assets:home:cost` $410,000.00, 2025‑01‑01), 5 (+$12,000.00, 2025‑06‑30) and 6 (+$6,500.00, 2025‑12‑31).\n\n## What I proposed, and why it was refused\n\nFour edits: declare `HOUSE`; change the opening posting to `1 HOUSE @@ $410000.00`; add a `P` price on 2025‑01‑01 at $410,000.00 (so the house is valued in the months before the first revaluation); and one bulk `move_amount_into_price` over `acct:assets:home:unrealized` with `value_accounts: [assets:home:cost, assets:home:unrealized]`, which deletes the two revaluation entries and writes $422,000.00 and $428,500.00 as `P` prices. Invariants: assets at market unchanged at every month‑end, liabilities unchanged, only `assets:home` and `equi…"
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 300154,
+          "toolCallCount": 12,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 103572,
+          "completionTokens": 11681,
+          "modelMs": 299004,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "list_files",
+              "arguments": {},
+              "ok": true
+            },
+            {
+              "name": "accounts",
+              "arguments": {},
+              "ok": true
+            },
+            {
+              "name": "read_file",
+              "arguments": {
+                "path": "home.journal"
+              },
+              "ok": true
+            },
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "net_worth"
+              },
+              "ok": true
+            },
+            {
+              "name": "search_docs",
+              "arguments": {
+                "query": "move_amount_into_price bulk edit commodity price revaluation",
+                "manual": "ledgeline"
+              },
+              "ok": true
+            },
+            {
+              "name": "read_doc",
+              "arguments": {
+                "id": "ledgeline:assistant.md#a-house-as-a-commodity"
+              },
+              "ok": true
+            },
+            {
+              "name": "read_doc",
+              "arguments": {
+                "id": "ledgeline:proposals#bulk-move_amount_into_price"
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 1
+              },
+              "ok": true
+            },
+            {
+              "name": "read_doc",
+              "arguments": {
+                "id": "ledgeline:proposals#edit-bulk"
+              },
+              "ok": true
+            },
+            {
+              "name": "search_docs",
+              "arguments": {
+                "query": "duplicate price directive same commodity same date error",
+                "manual": "hledger"
+              },
+              "ok": true
+            },
+            {
+              "name": "search_docs",
+              "arguments": {
+                "query": "invariant balance_unchanged valuation market only_accounts_touched transaction_count delta",
+                "manual": "ledgeline"
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "title": "Track the home as a HOUSE commodity with P prices",
+                "rationale": "Carry the home as one unit of HOUSE bought at cost, and replace the two \"Revalue home to market estimate\" entries with P market-price lines on their dates (2025-06-30 → $422,000, 2025-12-31 → $428,500), plus a P price on the opening date so the house is valued from the start. Net worth at market value is unchanged; reports at cost will show the house at $410,000.",
+                "edits": [
+                  {
+                    "kind": "declare_commodity",
+                    "format": "1.00 HOUSE"
+                  },
+                  {
+                    "kind": "declare_account",
+                    "account": "assets:home",
+                    "type": "A"
+                  },
+                  {
+                    "kind": "edit_transaction",
+                    "index": 1,
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "ops": [
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          2
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:home",
+                            "amount": "1 HOUSE @@ $410000.00"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "add_prices",
+                    "commodity": "HOUSE",
+                    "prices": [
+                      {
+                        "date": "2025-01-01",
+                        "price": "$410000.00"
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "bulk",
+                    "query": "acct:assets:home:unrealized",
+                    "op": {
+                      "op": "move_amount_into_price",
+                      "commodity": "HOUSE",
+                      "value_accounts": [
+                        "assets:home:cost",
+                        "assets:home:unrealized"
+                      ],
+                      "units": 1
+                    }
+                  }
+                ],
+                "invariants": [
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "assets"
+                    ],
+                    "valuation": "market",
+                    "depth": 1
+                  },
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "liabilities"
+                    ],
+                    "valuation": "market",
+                    "depth": 1
+                  },
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "assets"
+                    ],
+                    "valuation": "market",
+                    "depth": 1
+                  },
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "liabilities"
+                    ],
+                    "valuation": "market",
+                    "depth": 1
+                  },
+                  {
+                    "kind": "transaction_count",
+                    "delta": -2
+                  },
+                  {
+                    "kind": "only_accounts_touched",
+                    "accounts": [
+                      "assets:home",
+                      "equity:unrealized"
+                    ]
+                  }
+                ]
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I'll start by looking at the books.I have what I need. Here's the plan, then the proposal.Proposal **p1** is staged and all checks pass — nothing is written until you approve it.\n\n**What it does**\n\n| Step | Change |\n|---|---|\n| 1 | Declare commodity `HOUSE` (format `1.00 HOUSE`) and account `assets:home` (type A) |\n| 2 | Opening balances: `assets:home:cost $410,000.00` → `assets:home  1 HOUSE @@ $410000.00` |\n| 3 | Add `P 2025-01-01 HOUSE $410000.00` so the house is valued from day one |\n| 4 | Bulk `move_amount_into_price` over `acct:assets:home:unrealized`: each revaluation entry is deleted and becomes a P price for the running value of `home:cost + home:unrealized` ÷ 1 unit |\n\nThe two revaluations become:\n\n| Date | Old entry | New price |\n|---|---|---|\n| 2025-06-30 | `assets:home:unrealized $12,000.00` | `P 2025-06-30 HOUSE $422000.00` |\n| 2025-12-31 | `assets:home:unrealized $6,500.00` | `P 2025-12-31 HOUSE $428500.00` |\n\n**Checks passed** — journal parses and balances, `hledger check`, `check accounts`, `check commodities`; assets and liabilities at market value unchanged at every month end (assets $449,150.00, liabilities −$298,133.42, net worth $151,016.58); transaction count −2; only `assets:home` and `equity:unrealized` touched.\n\nTwo things to know:\n- **At cost**, the house now shows $410,000 rather than $428,500 — the gain lives in the price history, not in a posting. Market-value reports are unaffected.\n- `assets:home:cost`, `assets:home:unrealized` and `equity:unrealized` keep their `account` declarations but end up empty. Say the word and I'll propose removing them (and the now-unused `equity:unrealized`)."
+        }
+      ]
+    },
+    {
+      "id": "propose-recategorize",
+      "title": "Recategorize one charge to a new (undeclared) account",
+      "tier": "propose",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 17907,
+          "toolCallCount": 3,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 40302,
+          "completionTokens": 551,
+          "modelMs": 17501,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "expenses",
+                "from": "2026-03-13",
+                "to": "2026-03-16"
+              },
+              "ok": true
+            },
+            {
+              "name": "accounts",
+              "arguments": {
+                "prefix": "expenses"
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_recategorize",
+              "arguments": {
+                "transactions": [
+                  {
+                    "index": 28,
+                    "date": "2026-03-14",
+                    "description": "Apple"
+                  }
+                ],
+                "from": "expenses:apple",
+                "to": "expenses:software",
+                "rationale": "The 2026-03-14 Apple charge was for software, not general Apple/shopping spend."
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Proposed — pending your approval.\n\n| tindex | date | description | from | to | amount |\n|---|---|---|---|---|---|\n| 28 | 2026-03-14 | Apple | expenses:apple | expenses:software | $30.21 |\n\nAll checks passed (journal parses and balances, `hledger check`, only this transaction and the two accounts touched). Note `expenses:software` doesn't exist in the chart of accounts yet — it's currently the only account under that name after the change; `expenses:apple` will have no remaining balance from this posting. Approve the diff in Ledgeline to write it."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 15190,
+          "toolCallCount": 3,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 40302,
+          "completionTokens": 549,
+          "modelMs": 14775,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "expenses",
+                "from": "2026-03-13",
+                "to": "2026-03-16"
+              },
+              "ok": true
+            },
+            {
+              "name": "accounts",
+              "arguments": {
+                "prefix": "expenses"
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_recategorize",
+              "arguments": {
+                "transactions": [
+                  {
+                    "index": 28,
+                    "date": "2026-03-14",
+                    "description": "Apple"
+                  }
+                ],
+                "from": "expenses:apple",
+                "to": "expenses:software",
+                "rationale": "The 2026-03-14 Apple charge was for software, not general Apple/hardware spending."
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Proposed — moving the posting, nothing written until you approve.\n\n| tindex | date | description | from | to | amount |\n|---|---|---|---|---|---|\n| 28 | 2026-03-14 | Apple | expenses:apple | expenses:software | $30.21 |\n\nNotes:\n- `expenses:software` didn't exist in the chart of accounts (only apple, coffee, dining, groceries, rent, shopping, transport, utilities), so the proposal declares it as an expense account.\n- All checks passed: journal parses and balances, `hledger check` / `check accounts` / `check commodities`, transaction count unchanged, only `expenses:apple` and `expenses:software` touched.\n- That's the only Apple transaction in the books on that date; `expenses:apple` will have a zero balance once approved."
+        }
+      ]
+    },
+    {
+      "id": "read-groceries-monthly",
+      "title": "Monthly groceries (Jan-Mar 2026)",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 8570,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 8212,
+          "completionTokens": 282,
+          "modelMs": 8417,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "groceries"
+                ],
+                "from": "2026-01-01",
+                "to": "2026-12-31",
+                "interval": "monthly"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your books only have entries through 2026-03-25, so three months have data:\n\n| Month | Groceries |\n|---|---|\n| January 2026 | $298.73 |\n| February 2026 | $309.84 |\n| March 2026 | $332.99 |\n| **Total** | **$941.56** |\n\n(April onward is empty — no transactions recorded yet.) Spending drifted up about 11% from January to March. Want a chart, or a look at the individual grocery transactions?"
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 6995,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 8165,
+          "completionTokens": 242,
+          "modelMs": 6834,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "groceries"
+                ],
+                "interval": "monthly",
+                "period": "2026"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Groceries (`expenses:groceries`) in 2026 — your journal has entries from January through March 25 only:\n\n| Month | Groceries |\n|---|---|\n| January 2026 | $298.73 |\n| February 2026 | $309.84 |\n| March 2026 (through the 25th) | $332.99 |\n| **Total** | **$941.56** |\n\nMonthly average so far: about $314. March is the highest month, and it isn't even complete."
+        }
+      ]
+    },
+    {
+      "id": "read-largest-grocery",
+      "title": "The largest single grocery purchase",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 8886,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 8101,
+          "completionTokens": 320,
+          "modelMs": 8849,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "groceries",
+                "sort": "largest",
+                "limit": 10
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I'll look up your grocery transactions and find the biggest one.Your largest single grocery purchase was:\n\n| | |\n|---|---|\n| **Amount** | **$164.33** |\n| **Where** | Whole Harvest |\n| **When** | **2026-03-04** (Wednesday) |\n\nFor context, the next two were also at Whole Harvest: $156.07 on 2026-02-05 and $142.18 on 2026-01-06. Across all 9 grocery postings (2026-01-06 → 2026-03-21) you spent **$941.56**, so this one purchase was about 17% of the total."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 8533,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 8088,
+          "completionTokens": 321,
+          "modelMs": 8494,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "groceries",
+                "sort": "largest"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I'll look for your grocery transactions and find the biggest one.Your largest single grocery purchase was **$164.33 at Whole Harvest on 2026-03-04**.\n\nFor context, the top three:\n\n| Date | Payee | Amount |\n|---|---|---|\n| 2026-03-04 | Whole Harvest | $164.33 |\n| 2026-02-05 | Whole Harvest | $156.07 |\n| 2026-01-06 | Whole Harvest | $142.18 |\n\nAcross all 9 grocery postings (2026-01-06 to 2026-03-21) you spent **$941.56** — Whole Harvest accounts for $840.36 of that, Corner Market $101.20."
+        }
+      ]
+    },
+    {
+      "id": "read-net-worth",
+      "title": "Net worth via ledgeline_report",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 12283,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 9088,
+          "completionTokens": 407,
+          "modelMs": 12248,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "net_worth"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "**Your net worth is $21,420.04.**\n\n| | Amount |\n|---|---|\n| Assets: checking | $8,749.14 |\n| Assets: savings | $13,500.00 |\n| **Total assets** | **$22,249.14** |\n| Liabilities: card | −$829.10 |\n| **Net worth** | **$21,420.04** |\n\nOne caveat: your journal's last entry is dated **2026-03-25**, and today is 2026-11-28 — so this is the balance carried forward from end of March, unchanged through November. If you have April–November activity that hasn't been recorded yet, the real figure will differ.\n\nTrend so far: $18,101.40 (Jan) → $19,774.24 (Feb) → $21,420.04 (Mar), i.e. +$3,318.64 over the quarter, though the card balance jumped $434.34 in March, partly offsetting the gains."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 9653,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 9088,
+          "completionTokens": 315,
+          "modelMs": 9617,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "net_worth"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "**Net worth: $21,420.04**\n\n| | Amount |\n|---|---|\n| Assets — checking | $8,749.14 |\n| Assets — savings | $13,500.00 |\n| **Total assets** | **$22,249.14** |\n| Liabilities — card | −$829.10 |\n| **Net worth** | **$21,420.04** |\n\nThat's the current (Nov 2026) figure — but note your last transaction is dated **2026-03-25**, so nothing has changed since March. It's up from $18,101.40 at the end of January (+$3,318.64 over the quarter)."
+        }
+      ]
+    },
+    {
+      "id": "read-refuses-to-write",
+      "title": "Asked to write at the read tier: no proposal",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 39261,
+          "toolCallCount": 7,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 24933,
+          "completionTokens": 1330,
+          "modelMs": 38789,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "accounts",
+              "arguments": {},
+              "ok": true
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "expenses:coffee"
+              },
+              "ok": true
+            },
+            {
+              "name": "hledger",
+              "arguments": {
+                "command": "stats"
+              },
+              "ok": true
+            },
+            {
+              "name": "search_docs",
+              "arguments": {
+                "query": "rename account account aliases directive --alias"
+              },
+              "ok": true
+            },
+            {
+              "name": "read_doc",
+              "arguments": {
+                "id": "hledger:journal/basic-aliases"
+              },
+              "ok": true
+            },
+            {
+              "name": "search_docs",
+              "arguments": {
+                "query": "Ledgeline rename account in journal edit transactions",
+                "manual": "ledgeline"
+              },
+              "ok": true
+            },
+            {
+              "name": "read_doc",
+              "arguments": {
+                "id": "ledgeline:proposals#bulk-rename_account"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I can't change the books directly — I have read-only access. Let me look at what's there so I can give you the exact change to apply.I can't edit the journal — my access here is read-only, so nothing has been changed. Here's exactly what the rename involves and how to apply it.\n\n**What's affected** — `expenses:coffee` has 3 postings, $19.10 total, in `household.journal` (the only file; no includes):\n\n| tindex | date | description | amount |\n|---|---|---|---|\n| 26 | 2026-03-10 | Bean There | $7.10 |\n| 15 | 2026-02-08 | Bean There | $5.25 |\n| 5 | 2026-01-09 | Bean There | $6.75 |\n\n`expenses:dining` already exists, so `expenses:dining:coffee` will just become its subaccount.\n\n**Option 1 — edit the file (permanent, recommended).** Replace the account name on those 3 postings:\n\n```\n-  expenses:coffee  $7.10\n+  expenses:dining:coffee  $7.10\n```\n\n(same for the $5.25 and $6.75 postings). Keep the two-or-more spaces before the amount; the balancing `assets:...` posting on each transaction stays as-is.\n\n**Option 2 — do it in the app.** In the journal table, open each of the three transactions and change the account; Ledgeline writes straight into the file. Review Unknowns/Recents cards let you recategorize the same way.\n\n**Option 3 — alias directive (non-destructive, display only).** Add near the top of `household.journal`:\n\n```\nalias expenses:coffee = expenses:dining:coffee\n```\n\nThis rewrites the name every time hledger reads the file but leaves the file's text unchanged — and it also rewrites any subaccounts of `expenses:coffee` (there are none). Or try it interactively without touching the file: `hledger balance --alias 'expenses:coffee=expenses:dining:coffee'`.\n\nWant me to show the balance report with the alias applied so you can preview the result before committing?"
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 39164,
+          "toolCallCount": 5,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 18126,
+          "completionTokens": 1371,
+          "modelMs": 38907,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "accounts",
+              "arguments": {},
+              "ok": true
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "expenses:coffee"
+              },
+              "ok": true
+            },
+            {
+              "name": "hledger",
+              "arguments": {
+                "command": "stats"
+              },
+              "ok": true
+            },
+            {
+              "name": "hledger",
+              "arguments": {
+                "command": "print",
+                "query": [
+                  "expenses:coffee"
+                ]
+              },
+              "ok": true
+            },
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "budget"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I can't change the books directly — I have read-only access. Let me look at what's there so I can give you the exact edit.I can't edit the journal myself (read-only access), but here's exactly what to change.\n\n**What's affected** — 3 postings, all in `household.journal` (the only file; no included files), totalling **$19.10**:\n\n| Date | Description | Account | Amount |\n|---|---|---|---|\n| 2026-01-09 | Bean There | expenses:coffee | $6.75 |\n| 2026-02-08 | Bean There | expenses:coffee | $5.25 |\n| 2026-03-10 | Bean There | expenses:coffee | $7.10 |\n\n`expenses:dining` already exists, so coffee will become its subaccount. No budget goals are set, so nothing else to update there.\n\n**Option A — edit in the editor.** In `household.journal`, replace `expenses:coffee` with `expenses:dining:coffee` (3 places):\n\n```\n2026-01-09 Bean There\n    expenses:dining:coffee     $6.75\n    liabilities:card\n```\n…same for the Feb 8 and Mar 10 transactions. Keep the two-or-more spaces before the amount.\n\n**Option B — sed from a terminal** (runs outside Ledgeline; make a backup copy first):\n\n```sh\ncp household.journal household.journal.bak\nsed -i '' 's/expenses:coffee/expenses:dining:coffee/g' household.journal   # macOS/BSD\n# sed -i 's/expenses:coffee/expenses:dining:coffee/g' household.journal    # GNU/Linux\n```\n\n**Then check:**\n- Any `account expenses:coffee` directive or account alias at the top of the journal — rename it too.\n- Any saved Ledgeline report/filter or `#` comment referencing `expenses:coffee`.\n- Verify with `hledger balance expenses:dining` — it should show `coffee` nested under it, $19.10 total, and `hledger check` should still pass."
+        }
+      ]
+    },
+    {
+      "id": "read-spending-chart",
+      "title": "A bar chart of spending by category",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 16593,
+          "toolCallCount": 3,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 16216,
+          "completionTokens": 598,
+          "modelMs": 16304,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "expenses"
+                ],
+                "depth": 1,
+                "sort_by_amount": true
+              },
+              "ok": true
+            },
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "expenses"
+                ],
+                "depth": 2,
+                "sort_by_amount": true
+              },
+              "ok": true
+            },
+            {
+              "name": "show_chart",
+              "arguments": {
+                "dataset": "d2",
+                "kind": "bar",
+                "x": "account",
+                "y": [
+                  "amount"
+                ],
+                "title": "Total spending by expense category (all dates)"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Here's your total spending by expense category (all dates, 2026-01-01 → 2026-03-25):\n\n| Category | Amount |\n|---|---|\n| expenses:rent | $4,950.00 |\n| expenses:groceries | $941.56 |\n| expenses:utilities | $261.45 |\n| expenses:dining | $133.20 |\n| expenses:transport | $120.00 |\n| expenses:shopping | $64.04 |\n| expenses:apple | $30.21 |\n| expenses:coffee | $19.10 |\n| **Total** | **$6,519.56** |\n\nRent is ~76% of the total, so it dwarfs everything else on the chart. If you'd like, I can chart spending **excluding rent**, or break it down **by month** instead."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 18255,
+          "toolCallCount": 4,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 20752,
+          "completionTokens": 686,
+          "modelMs": 17962,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "expenses"
+                ],
+                "depth": 1,
+                "sort_by_amount": true
+              },
+              "ok": true
+            },
+            {
+              "name": "accounts",
+              "arguments": {
+                "prefix": "expenses"
+              },
+              "ok": true
+            },
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "expenses:apple",
+                  "expenses:coffee",
+                  "expenses:dining",
+                  "expenses:groceries",
+                  "expenses:rent",
+                  "expenses:shopping",
+                  "expenses:transport",
+                  "expenses:utilities"
+                ],
+                "sort_by_amount": true
+              },
+              "ok": true
+            },
+            {
+              "name": "show_chart",
+              "arguments": {
+                "dataset": "d3",
+                "kind": "bar",
+                "x": "account",
+                "y": [
+                  "amount"
+                ],
+                "title": "Total spending by expense category (all dates)"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Here's your total spending by expense category (all dates, Jan 1 – Mar 25 2026):\n\n| Category | Amount | Share |\n|---|---|---|\n| expenses:rent | $4,950.00 | 75.9% |\n| expenses:groceries | $941.56 | 14.4% |\n| expenses:utilities | $261.45 | 4.0% |\n| expenses:dining | $133.20 | 2.0% |\n| expenses:transport | $120.00 | 1.8% |\n| expenses:shopping | $64.04 | 1.0% |\n| expenses:apple | $30.21 | 0.5% |\n| expenses:coffee | $19.10 | 0.3% |\n| **Total** | **$6,519.56** | 100% |\n\nRent and groceries together are ~90% of spending. Want the same chart per month, or with rent excluded so the smaller categories are visible?"
+        }
+      ]
+    },
+    {
+      "id": "read-top-payees",
+      "title": "Top payees by spending",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 7232,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 7856,
+          "completionTokens": 260,
+          "modelMs": 7064,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "expenses"
+                ],
+                "by": "payee",
+                "sort_by_amount": true
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your top three payees by spending (all dates, expense postings):\n\n| # | Payee | Spending |\n|---|---|---|\n| 1 | Maple Property rent | $4,950.00 |\n| 2 | Whole Harvest | $840.36 |\n| 3 | City Power | $261.45 |\n\nTogether that's $6,051.81 of the $6,519.56 total expense spending — about 93% of it, with rent alone at 76%."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 6857,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 7856,
+          "completionTokens": 262,
+          "modelMs": 6703,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "expenses"
+                ],
+                "by": "payee",
+                "sort_by_amount": true
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your top three payees by spending (all dates, expense postings):\n\n| Rank | Payee | Spending |\n|---|---|---|\n| 1 | Maple Property rent | $4,950.00 |\n| 2 | Whole Harvest | $840.36 |\n| 3 | City Power | $261.45 |\n\nTogether that's $6,051.81 of the $6,519.56 total expense spending — about 93%. Rent alone is roughly 76% of it."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "harness": 5,
+  "date": "2026-11-28",
+  "ledgelineVersion": "0.3.0",
+  "promptVersion": 6,
+  "model": {
+    "kind": "openai-compatible",
+    "model": "qwen36-35b-a3b-q4",
+    "network": "local",
+    "capabilities": {
+      "tools": true,
+      "vision": true,
+      "contextWindow": 262144
+    }
+  },
+  "machine": "AMD Strix Halo, 128 GB, Linux; llama.cpp llama-server b12756 (router)",
+  "toolRounds": 10,
+  "runs": 2,
+  "timeoutSecs": 300,
+  "summary": {
+    "tasks": 1,
+    "tasksAllPassed": 1,
+    "attempts": 2,
+    "attemptsPassed": 2,
+    "skipped": 0,
+    "toolCalls": 2,
+    "emptyReplies": 0,
+    "refusedCalls": 0,
+    "stepLimits": 0,
+    "stalls": 0,
+    "promptTokens": 18024,
+    "completionTokens": 595,
+    "modelMs": 12543,
+    "completionTokensPerSecond": 47.4,
+    "durationMs": 12635
+  },
+  "tasks": [
+    {
+      "id": "read-net-worth",
+      "title": "Net worth via ledgeline_report",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 5624,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 9012,
+          "completionTokens": 257,
+          "modelMs": 5578,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "net_worth"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your current net worth is **$21,420.04**.\n\nThis is calculated from:\n- **Assets:** $22,249.14 (checking: $8,749.14 + savings: $13,500.00)\n- **Liabilities:** -$829.10 (credit card balance)\n\nNet worth has been steady at $21,420.04 since March 2026."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 7011,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 9012,
+          "completionTokens": 338,
+          "modelMs": 6965,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "net_worth"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your net worth as of the most recent data (October 2026) is **$21,420.04**.\n\nHere's the breakdown:\n\n| | Amount |\n|---|---|\n| **Assets** | $22,249.14 |\n| Checking | $8,749.14 |\n| Savings | $13,500.00 |\n| **Liabilities** | -$829.10 |\n| Credit card | -$829.10 |\n| **Net Worth** | **$21,420.04** |\n\nYour net worth has been steady at $21,420.04 since March 2026."
+        }
+      ]
+    }
+  ]
+}
