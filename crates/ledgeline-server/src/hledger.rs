@@ -637,6 +637,9 @@ impl Invocation {
             // the whole dry-run preview depends on.
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if cfg!(target_os = "linux") && needs_utf8_locale(&|name| std::env::var_os(name)) {
+            command.env("LC_ALL", "C.UTF-8");
+        }
         // Bounded by the caller's own deadline as well as by the retry budget,
         // so waiting out a busy binary can never extend a call past its timeout.
         let mut child = spawn_retrying_while_busy(&mut command, deadline)
@@ -662,6 +665,21 @@ impl Invocation {
             stderr: collect(&err, deadline, self.timeout)?,
         })
     }
+}
+
+/// Whether hledger would read files as ASCII: no locale set, or `C`/`POSIX`.
+///
+/// hledger decodes files with the locale's encoding, so under one of those any
+/// non-ASCII character in a journal is an error ("cannot decode byte
+/// sequence"). On Linux that is a service, a container or a build sandbox with
+/// no locale; the caller then hands hledger `C.UTF-8` (built into glibc).
+/// A locale the user did choose, UTF-8 or not, is left alone.
+fn needs_utf8_locale(var: &dyn Fn(&str) -> Option<OsString>) -> bool {
+    let effective = ["LC_ALL", "LC_CTYPE", "LANG"]
+        .into_iter()
+        .filter_map(var)
+        .find(|value| !value.is_empty());
+    effective.is_none_or(|value| value == "C" || value == "POSIX")
 }
 
 /// Spawn, waiting out a kernel that says the program is **busy**.
@@ -930,5 +948,30 @@ mod without_external_tools {
                 .contains("external-tools")
         );
         assert!(probe_answers_like_hledger(Path::new("/bin/sh")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod locale_tests {
+    use super::needs_utf8_locale;
+    use std::ffi::OsString;
+
+    fn with(pairs: &[(&str, &str)]) -> bool {
+        needs_utf8_locale(&|name| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| OsString::from(value))
+        })
+    }
+
+    #[test]
+    fn only_a_missing_or_plain_c_locale_gets_utf8() {
+        assert!(with(&[]));
+        assert!(with(&[("LANG", "C")]));
+        assert!(with(&[("LC_ALL", ""), ("LANG", "POSIX")]));
+        assert!(!with(&[("LANG", "en_US.UTF-8")]));
+        assert!(!with(&[("LC_CTYPE", "de_DE.ISO-8859-1"), ("LANG", "C")]));
+        assert!(with(&[("LC_ALL", "C"), ("LANG", "en_US.UTF-8")]));
     }
 }
