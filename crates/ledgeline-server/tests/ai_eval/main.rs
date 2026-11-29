@@ -35,7 +35,9 @@ use task::{Task, Tier};
 /// 4: `promptTokens`, `completionTokens`, `modelMs` and `stepLimits` per
 /// attempt and in `summary` (with `completionTokensPerSecond`), the
 /// `--machine` note, and `toolRounds`.
-const HARNESS_VERSION: u32 = 4;
+/// 5: `stalls` (replies that announced a step and stopped) per attempt and
+/// in `summary`.
+const HARNESS_VERSION: u32 = 5;
 
 /// What `just ai-eval` asked for.
 #[derive(Debug, Clone)]
@@ -226,6 +228,7 @@ fn result_json(
             "emptyReplies": empty,
             "refusedCalls": refused,
             "stepLimits": step_limits,
+            "stalls": every().map(|a| a.observed.stalls()).sum::<usize>(),
             "promptTokens": prompt,
             "completionTokens": completion,
             "modelMs": model_ms,
@@ -253,6 +256,7 @@ fn result_json(
                 "emptyReplies": a.observed.empty_replies(),
                 "refusedCalls": a.observed.refused_calls(),
                 "stepLimits": a.observed.step_limits(),
+                "stalls": a.observed.stalls(),
                 "promptTokens": a.observed.usage().0,
                 "completionTokens": a.observed.usage().1,
                 "modelMs": a.observed.usage().2,

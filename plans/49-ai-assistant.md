@@ -1182,3 +1182,11 @@ Not done: a full `just ai-eval` run per recommended model (the harness is built:
     qwen3.8 27B Q8 (harness v4, first with tokens): 18/24, 0 refused, ~7
     completion tokens/s on Strix Halo; timed out on attach-amazon-email
     and propose-home-commodity.
+29. **Announced, then stopped** (2026-11-28, harness v5). qwen3.6 ended
+    turns on "Now let me check the home purchase transaction…:" with no
+    call (llama-server likely passed an unparsed call through as text).
+    `announces_next_step` (last line ends in a colon, or the last sentence
+    starts "let me …" — not "let me know" — "now I'll", "I'll start by" …)
+    triggers `STALLED_NUDGE` once a turn while rounds remain; the
+    announcement is kept, a `stalled` event shows a notice, and the eval
+    counts `stalls`.

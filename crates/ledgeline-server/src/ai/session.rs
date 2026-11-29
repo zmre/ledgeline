@@ -152,6 +152,10 @@ pub(crate) enum EventBody {
     EmptyReply {
         retried: bool,
     },
+    /// A reply with no tool call ended by announcing one ("Let me check
+    /// the purchase:"); the model was asked to make the call or answer.
+    /// Once a turn.
+    Stalled,
     /// One model request finished: the tokens the server reported (when it
     /// does) and how long the request took, start to end of its stream.
     /// Not shown in the chat; the eval reads it.

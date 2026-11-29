@@ -182,6 +182,8 @@ When the rounds run out, the assistant answers with what it has found so far. Ra
 
 Sometimes a model's reply arrives empty, with no text and no lookup. This usually means the model asked for a lookup in a form its server couldn't read, and the server dropped it. The chat says so, and the model is asked to try again, at most twice per message. Each retry uses one round. If the reply is still empty, the answer stops with an error. Trying again often works; a different model may work better.
 
+A model can also stop on a promise: "Now let me check the purchase:", with no lookup after it. The usual cause is the same, a lookup the server couldn't read. When a reply ends like that and rounds remain, the chat says so and the model is asked to make the lookup or give its answer. This happens at most once per message, and uses one round.
+
 At 0 the assistant is a plain chat. It gets no tools at all, not even the manuals, and answers from the model's own knowledge and what you type. It can't see your books at any access level.
 
 Answers are formatted text, with a few limits for safety. Images in an answer are never loaded; they show as `[image: …]`. Links show their full address as text and aren't clickable.

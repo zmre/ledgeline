@@ -14,6 +14,7 @@ import {
     decodeEvent,
     trimmedNotice,
     EMPTY_REPLY_NOTICE,
+    STALLED_NOTICE,
     decodeEvents,
     decodeProfile,
     decodeProposal,
@@ -144,6 +145,7 @@ describe("UNIT assistant decode", () => {
             expect(decodeEvent({seq: 5, type: "trimmed", dropped: 2})).toEqual({seq: 5, type: "notice", text: trimmedNotice(2)});
             expect(decodeEvent({seq: 6, type: "emptyReply", retried: true})).toEqual({seq: 6, type: "notice", text: EMPTY_REPLY_NOTICE});
             expect(decodeEvent({seq: 7, type: "emptyReply", retried: false})).toEqual({seq: 7, type: "unknown", name: "emptyReply"});
+            expect(decodeEvent({seq: 8, type: "stalled"})).toEqual({seq: 8, type: "notice", text: STALLED_NOTICE});
             expect(trimmedNotice(1)).toMatch(/^The first exchange of this chat no longer fit/);
         });
 

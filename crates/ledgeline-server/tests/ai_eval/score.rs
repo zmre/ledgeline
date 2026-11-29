@@ -124,6 +124,11 @@ impl Observed {
         })
     }
 
+    /// Replies that announced a tool call and stopped (nudged once a turn).
+    pub fn stalls(&self) -> usize {
+        self.of_type("stalled").count()
+    }
+
     /// Turns that ran out of tool rounds (a pass can still hide one).
     pub fn step_limits(&self) -> usize {
         self.turn_ends()

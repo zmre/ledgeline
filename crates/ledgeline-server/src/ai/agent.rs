@@ -68,8 +68,55 @@ pub(crate) const LAST_ROUND: &str = "That was the last tool round for this messa
 won't run any more. Answer the user now with what you found. If the task isn't finished, say \
 what is done, what is left, and what you'd do next.";
 
+/// What the model is told when it announced a next step and stopped.
+pub(crate) const STALLED_NUDGE: &str = "You said what you'd do next but didn't call a tool, \
+so nothing ran. If you meant to call one, call it now. Otherwise, give your answer.";
+
 fn is_exchange_start(message: &Message) -> bool {
-    matches!(message, Message::User { text, .. } if text != EMPTY_NUDGE)
+    matches!(message, Message::User { text, .. } if text != EMPTY_NUDGE && text != STALLED_NUDGE)
+}
+
+/// Whether a reply with no tool call ends by announcing one: its last line
+/// ends with a colon ("Now let me check the purchase:"), or its last
+/// sentence says what it will do now ("Let me show the transaction."). A
+/// local server that can't parse a tool call may pass its text through
+/// and drop the call, so the turn ends on a promise.
+pub(crate) fn announces_next_step(text: &str) -> bool {
+    let Some(line) = text.lines().map(str::trim).rfind(|line| !line.is_empty()) else {
+        return false;
+    };
+    if line.ends_with(':') {
+        return true;
+    }
+    if line.ends_with('?') {
+        return false;
+    }
+    let sentence = line
+        .trim_end_matches(['.', '!'])
+        .rsplit(['.', '!'])
+        .next()
+        .unwrap_or(line)
+        .trim()
+        .to_lowercase()
+        .replace(['*', '_', '`'], "");
+    let sentence = sentence.trim_start_matches(['-', ' ']);
+    if sentence.starts_with("let me know") {
+        return false;
+    }
+    [
+        "let me ",
+        "now let me ",
+        "now i'll ",
+        "now i will ",
+        "next, i'll ",
+        "next i'll ",
+        "i'll now ",
+        "i will now ",
+        "i'll start by ",
+        "i'll begin by ",
+    ]
+    .iter()
+    .any(|start| sentence.starts_with(start))
 }
 
 /// What an earlier tool result becomes when the conversation must shrink.
@@ -188,6 +235,7 @@ pub(crate) async fn run_turn(
     // transcript with tool calls but no tools), but its calls aren't run.
     let mut told = 0;
     let mut empties = 0;
+    let mut nudged = false;
     for step in 0..=rounds {
         let (mut messages, dropped) = fit(&session.transcript(), history_bytes);
         if step == rounds && rounds > 0 {
@@ -306,6 +354,16 @@ pub(crate) async fn run_turn(
                 });
             }
             break;
+        }
+        if calls.is_empty() && step < rounds && !nudged && announces_next_step(&answer) {
+            // Once a turn: a model that only talks this way isn't stuck.
+            nudged = true;
+            session.log(EventBody::Stalled);
+            session.push_message(Message::User {
+                text: STALLED_NUDGE.to_string(),
+                images: Vec::new(),
+            });
+            continue;
         }
         if calls.is_empty() {
             let known = super::verify::known(&session.transcript(), &session.datasets.all());
@@ -701,6 +759,61 @@ mod tests {
         assert!(!last.iter().any(
             |m| matches!(m, Message::Assistant { text, tool_calls } if text.is_empty() && tool_calls.is_empty())
         ));
+    }
+
+    #[test]
+    fn an_announced_step_is_told_from_an_answer() {
+        // From real eval runs (qwen3.6 35B-A3B on llama-server).
+        assert!(announces_next_step(
+            "I'll start by understanding your setup.\nNow let me check the home purchase transaction to understand the cost basis:"
+        ));
+        assert!(announces_next_step(
+            "Found it — tindex 1. Let me show the full transaction before proposing the fix."
+        ));
+        assert!(announces_next_step("**Next, I'll** declare the commodity."));
+        for answer in [
+            "Your net worth is $21,420.04.",
+            "Here is the breakdown:\n\n| a | b |\n|---|---|\n| 1 | 2 |",
+            "Done. Let me know if you want it monthly.",
+            "Shall I propose the change?",
+            "",
+        ] {
+            assert!(!announces_next_step(answer), "{answer}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reply_that_announces_a_step_and_stops_is_nudged_once() {
+        let provider = Arc::new(ScriptedProvider::new([
+            ScriptedTurn::Text("Let me look that up:".into()),
+            ScriptedTurn::Calls(vec![call("echo")]),
+            ScriptedTurn::Text("Let me check one more thing:".into()),
+        ]));
+        let session = session("help", provider.clone());
+        let events = run(&session, "hi").await;
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e, EventBody::Stalled))
+                .count(),
+            1,
+            "{events:?}"
+        );
+        assert_eq!(
+            events.last(),
+            Some(&EventBody::TurnEnd {
+                reason: TurnEnd::Done
+            }),
+            "the second one stands as the answer"
+        );
+        let second = &provider.seen()[1].messages;
+        assert!(matches!(second.last(), Some(Message::User { text, .. }) if text == STALLED_NUDGE));
+        assert!(
+            second.iter().any(
+                |m| matches!(m, Message::Assistant { text, .. } if text == "Let me look that up:")
+            ),
+            "the announcement is kept"
+        );
     }
 
     #[tokio::test]
