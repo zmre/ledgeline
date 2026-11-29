@@ -62,6 +62,9 @@ struct EngineRefresh: Sendable, Equatable {
 /// What opening an entry needs. Built by `BooksSession.open`; the app's
 /// `ShellConfig.open` turns it into its engine. Paths are plain file paths.
 struct EngineOpenRequest: Sendable {
+    /// The saved entry's id in the shared list (the invoicer's Open in
+    /// Ledgeline names the books by it, V10).
+    let booksID: UUID
     let scope: SavedBooks.Scope
     /// The granted folder, or the journal itself for `.file`.
     let root: String

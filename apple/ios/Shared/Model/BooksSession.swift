@@ -43,6 +43,7 @@ final class BooksSession {
         let access = try await store.access(ledger)
         let start = ContinuousClock.now
         let request = EngineOpenRequest(
+            booksID: ledger.id,
             scope: ledger.scope,
             root: access.path,
             mainFile: ledger.mainFile,

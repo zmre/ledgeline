@@ -14,8 +14,7 @@
 # --app picks the app (default: ledgeline; LEDGELINE_IOS_APP works too). Both
 # are targets of the one XcodeGen project and share apple/ios/Shared; each
 # has its own bundle id, scheme, FFI crate, xcframework, bindings folder and
-# SPA. The invoicer's half (plan 51 phase 2) is laid out below but not wired
-# yet: it needs crates `invoicer-ffi` and scripts/ios-check.sh building it.
+# SPA (plans/51-invoicer-ios.md).
 #
 # Environment:
 #   LEDGELINE_SIM_DEVICE            simulator for `run` (default: "iPhone 17")
@@ -151,16 +150,6 @@ if ! has_ios_targets; then
 fi
 
 cd "$PROJECT_ROOT"
-
-# The invoicer's Rust side (plan 51 phase 1) is not on this branch yet: stop
-# before building the wrong crate under its name.
-if [[ "$APP_NAME" == invoicer ]]; then
-    if [[ ! -d invoicer/crates/invoicer-ffi ]] || ! grep -q LEDGELINE_IOS_CRATE scripts/ios-check.sh; then
-        echo "error: --app invoicer needs invoicer/crates/invoicer-ffi and scripts/ios-check.sh" >&2
-        echo "       honouring LEDGELINE_IOS_CRATE (plan 51 phase 1); not wired yet" >&2
-        exit 1
-    fi
-fi
 
 # Host cargo never sees an Xcode DEVELOPER_DIR: the nix cc wrapper that links
 # host build scripts refuses one (see scripts/ios-check.sh).

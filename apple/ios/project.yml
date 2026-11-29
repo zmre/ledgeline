@@ -149,6 +149,63 @@ targets:
         # ../../assets/Ledgeline.icon, by its package name.
         ASSETCATALOG_COMPILER_APPICON_NAME: Ledgeline
 
+  # The invoicer (plans/51-invoicer-ios.md): the same shell (Shared/), its
+  # own Rust core (invoicer/crates/invoicer-ffi → InvoicerFFI.xcframework)
+  # and bindings (Generated/Invoicer/: invoicer-ffi's plus the ledgeline-ffi
+  # transport types it re-uses). Same App Group as Ledgeline (V2).
+  Invoicer:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Invoicer
+        createIntermediateGroups: true
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+      - path: Shared
+        createIntermediateGroups: true
+      - path: Generated/Invoicer/invoicer_ffi.swift
+      - path: Generated/Invoicer/ledgeline_ffi.swift
+      - path: ../../assets/LedgelineInvoicer.icon
+        type: file
+        buildPhase: resources
+      - path: ../../assets/invoicer/ledgeline-invoicer.png
+        buildPhase: resources
+    dependencies:
+      - framework: InvoicerFFI.xcframework
+        embed: false
+      - sdk: SystemConfiguration.framework
+      - sdk: Security.framework
+      - sdk: QuickLook.framework
+    entitlements:
+      path: Invoicer/Invoicer.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.zmre.ledgeline
+    info:
+      path: Invoicer/Info.plist
+      properties:
+        LSSupportsOpeningDocumentsInPlace: true
+        # Open in Ledgeline (V10): asks whether Ledgeline's app is installed.
+        LSApplicationQueriesSchemes:
+          - ledgeline-app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zmre.ledgeline.invoicer.ios
+        PRODUCT_NAME: Invoicer
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Invoicer
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.business
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Invoicer uses Face ID to unlock your books."
+        DEAD_CODE_STRIPPING: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: LedgelineInvoicer
+
   # Unit tests for what can be checked without the Rust core: the FNV-1a 64
   # vectors the conditional replace relies on, the pinch steps, the shared
   # list's coding and the App Group migration. Not hosted: the files under
@@ -178,3 +235,9 @@ schemes:
       config: Debug
       targets:
         - LedgelineTests
+  Invoicer:
+    build:
+      targets:
+        Invoicer: all
+    run:
+      config: Debug
