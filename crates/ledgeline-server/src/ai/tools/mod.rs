@@ -87,9 +87,11 @@ pub(crate) mod reports;
 pub(crate) mod results;
 pub(crate) mod shortcuts;
 
-/// Every tool this build has.
+/// Every tool this build has. A build that can't run hledger (the iOS app,
+/// no `external-tools`) doesn't offer the two tools that only spawn it: a
+/// small model would spend rounds on a tool that always refuses.
 pub(crate) fn catalog() -> Vec<Arc<dyn Tool>> {
-    vec![
+    let all: Vec<Arc<dyn Tool>> = vec![
         Arc::new(help::SearchDocs),
         Arc::new(help::ReadDoc),
         Arc::new(help::HledgerUsage),
@@ -111,8 +113,14 @@ pub(crate) fn catalog() -> Vec<Arc<dyn Tool>> {
         Arc::new(shortcuts::ProposeRenameAccount),
         Arc::new(propose::ProposeChanges),
         Arc::new(propose::ReviseProposal),
-    ]
+    ];
+    all.into_iter()
+        .filter(|tool| cfg!(feature = "external-tools") || !SPAWNS_HLEDGER.contains(&tool.name()))
+        .collect()
 }
+
+/// The tools that do nothing but run the `hledger` binary.
+const SPAWNS_HLEDGER: &[&str] = &["hledger", "hledger_usage"];
 
 /// The tools a session at `tier` may use.
 pub(crate) fn for_tier(tools: &[Arc<dyn Tool>], tier: Tier) -> Vec<Arc<dyn Tool>> {
@@ -165,6 +173,19 @@ pub(crate) fn clip(text: &str, max: usize) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hledger_tools_are_offered_only_where_hledger_can_run() {
+        let names: Vec<&str> = catalog().iter().map(|tool| tool.name()).collect();
+        for name in SPAWNS_HLEDGER {
+            assert_eq!(
+                names.contains(name),
+                cfg!(feature = "external-tools"),
+                "{name}"
+            );
+        }
+        assert!(names.contains(&"search_docs") && names.contains(&"totals"));
+    }
 
     #[test]
     fn budgets_follow_the_window() {

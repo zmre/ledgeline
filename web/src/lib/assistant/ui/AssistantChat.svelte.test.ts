@@ -8,6 +8,7 @@ import {describe, expect, it, vi} from "vitest";
 import type {AssistantApi} from "../api";
 import {AssistantChat as Chat} from "../chatStore.svelte";
 import {hostedProfile, localProfile} from "../fixtures";
+import {ANSWER_SESSION} from "../results/store.svelte";
 import {pendingApi} from "../testApi";
 import type {ChatItem} from "../transcript";
 import type {WireProfile} from "../types";
@@ -190,6 +191,33 @@ describe("COMPONENT AssistantChat results (WP5)", () => {
         expect(link.textContent?.trim()).toBe("1 result — open full view");
         await fireEvent.click(within(link).getByRole("button"));
         expect(openResults).toHaveBeenCalledTimes(2);
+    });
+
+    it("on the full view, Show also asks for the results (a phone switches to its Results tab)", async () => {
+        const chat = new Chat(() => null);
+        chat.items = [{key: "s1-4", kind: "dataset", sessionId: "s1", datasetId: "d3", title: "Spending", rows: 214}];
+        const shown = vi.fn();
+        render(AssistantChat, {chat, profile: localProfile(), onShowResult: shown});
+        await fireEvent.click(screen.getByTestId("chat-dataset-show"));
+        expect(chat.results.views).toHaveLength(1);
+        expect(shown).toHaveBeenCalledOnce();
+        expect(screen.queryByTestId("chat-results-link")).toBeNull();
+    });
+
+    it("opens a table typed in an answer as a result to chart, never to save as a report", async () => {
+        const chat = new Chat(() => null);
+        chat.items = [{key: "a1", kind: "assistant", text: "| Month | Spent |\n|---|---:|\n| 2025-01 | $10 |\n| 2025-02 | $12.50 |"}];
+        const shown = vi.fn();
+        render(AssistantChat, {chat, profile: localProfile(), onShowResult: shown});
+        await fireEvent.click(screen.getByTestId("md-table-open"));
+        expect(shown).toHaveBeenCalledOnce();
+        const [view] = chat.results.views;
+        expect(view).toMatchObject({sessionId: ANSWER_SESSION, title: "From the answer: Month, Spent", spec: {kind: "table"}});
+        const state = chat.results.stateOf(view);
+        expect(state?.status === "ready" && state.data.columns).toEqual([
+            {name: "Month", kind: "date"},
+            {name: "Spent", kind: "amount"},
+        ]);
     });
 
     it("has no results link on the full view, where the pane is beside it", () => {

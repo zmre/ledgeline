@@ -106,6 +106,22 @@ model = "claude-sonnet-5-5"   # the service's model id
 
 A hosted profile starts at Help, which sends the service your question and the manual sections the assistant looks up, and nothing about your books. Raising it needs your explicit say-so; see the next section.
 
+### On iPhone and iPad
+
+The iOS app has its own assistant settings, separate from your Mac's. Set a profile up in the app's **Settings › Assistant**, then open the chat from the menu's **Assistant** item.
+
+A phone or iPad doesn't run a model server, so a profile that points at `localhost` or `127.0.0.1` does nothing there. The app leaves such profiles out and says so in Settings, and if that leaves none, the assistant is off. Use one of these instead:
+
+- A model server on a computer on your network, by its network address: `http://192.168.1.20:8080/v1` or `http://my-mac.local:11434`. The server has to accept connections from other machines: start llama.cpp with `llama-server --host 0.0.0.0`, and Ollama with `OLLAMA_HOST=0.0.0.0`. The first time the app connects, iOS asks whether Ledgeline may find devices on your local network. Answer **Allow**. If you said no, turn **Local Network** on for Ledgeline under Settings › Privacy & Security.
+- The same server over Tailscale, by its `.ts.net` name or `100.x` address, which also works away from home.
+- A hosted service, with its API key, which the app keeps in the device's keychain.
+
+The app has no hledger, so a few things differ from the desktop:
+
+- There is no `hledger` tool. `totals` is added up by Ledgeline itself.
+- Help searches Ledgeline's pages and the accounting guide, but not the hledger manual.
+- In proposed changes, the `hledger check` rows read "not run". The other checks, and the assistant's promises, are checked by Ledgeline (see [The checks](#the-checks)).
+
 ## What the assistant may do
 
 Each profile has an access level. Each level includes the one before it.
@@ -200,7 +216,7 @@ At Help:
 At Read, also:
 
 - read Ledgeline's own reports (see [Reading Ledgeline reports](#reading-ledgeline-reports));
-- add up accounts or payees, in total or per month, quarter or year (`totals`). This runs `hledger balance`, so the numbers are hledger's own;
+- add up accounts or payees, in total or per month, quarter or year (`totals`). This runs `hledger balance`, so the numbers are hledger's own (in the iOS app, which has no hledger, Ledgeline adds them up itself);
 - find individual transactions by account, description or payee, dates, amount or tag, newest, oldest or largest first (`transactions`);
 - list the chart of accounts with each account's type;
 - run one of a fixed list of read-only hledger reports, for what the tools above don't cover: `balance`, `register`, `aregister`, `print`, `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi`;
@@ -269,6 +285,12 @@ You don't need to ask the assistant for a chart. Every table result has a **Tabl
 - **Values** lists the columns to plot. Tick the ones you want. A pie or waterfall takes one.
 
 The first chart puts the first date or text column across the bottom and plots every number column. It is a line over dates and bars over anything else. Ledgeline refuses what it would refuse the assistant, such as a text column as values or a pie of more than eight slices, and says why. **Table** goes back, and your choices are kept if you switch again. Export and downloads work as they do for the assistant's own charts.
+
+### Charting a table from an answer
+
+Sometimes the assistant writes a table into its answer instead of opening one. Each such table has an **Open in results** button under it, which opens it as a table result, so **Chart** and **Export .xlsx** work on it too. Ledgeline reads a column as numbers when every filled cell is one (`$1,234.56`, `-40 EUR`, `(12)`, `12.5%`), as dates when every cell is a date, and as text otherwise.
+
+These figures are the ones the assistant typed, not ones Ledgeline worked out from your books, and the result says so where it shows where it came from. Numbers the books don't contain are already marked in the answer. A table from an answer can't be saved as a report, because there are no steps to run again. Ask the assistant to build it from your books if you want to keep it.
 
 ## Saved reports
 
@@ -347,7 +369,7 @@ Separately, an amount in a commodity your books don't have is refused before the
 - the number of transactions, which must change by exactly a given amount;
 - which accounts may change at all.
 
-Ledgeline checks each promise by running hledger on the books before and after and comparing exact amounts. A promise that can't be checked, because hledger isn't available for example, counts as failed.
+Ledgeline checks each promise by running hledger on the books before and after and comparing exact amounts. Where hledger can't run (the iOS app, or books that include a file by an absolute path), Ledgeline checks balance and posting promises itself, with the same query language and exact amounts. It can't value at market prices that way, so a market-value promise counts as failed there. Any promise that can't be checked counts as failed.
 
 When only the assistant's own promises fail, either the change or the promise is wrong, and the assistant is told to work out which. Often it's the promise: one that claims something the change alters on purpose. For example, turning a house into a priced commodity changes its market value but not its cost. The assistant may narrow or drop such a promise, but it must say why in the proposal's reason, which you see on the card.
 

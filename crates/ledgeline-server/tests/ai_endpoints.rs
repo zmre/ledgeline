@@ -2415,3 +2415,111 @@ async fn the_home_becomes_a_commodity_after_one_revision() {
         "{diff}"
     );
 }
+
+/// The iOS app's engine: nothing serves a model on the phone's loopback.
+#[tokio::test]
+async fn on_a_device_without_loopback_models_localhost_profiles_are_skipped() {
+    const FILE: &str = "[ai]\ndefault = \"mac\"\n\n\
+         [ai.profiles.mac]\nname = \"On the Mac\"\nkind = \"openai-compatible\"\n\
+         url = \"http://127.0.0.1:8080/v1\"\nmodel = \"qwen\"\n\n\
+         [ai.profiles.ollama]\nname = \"Ollama\"\nkind = \"ollama\"\n\
+         url = \"http://localhost:11434\"\nmodel = \"gemma\"\n";
+    let desktop = Tree::new();
+    desktop.write(GLOBAL, FILE);
+    let mut phone = Tree::new();
+    phone.state = phone.state.clone().without_loopback_ai();
+    phone.write(GLOBAL, FILE);
+
+    // Every profile is on loopback: off, so nothing outside Settings shows.
+    let (status, body) = phone.send("GET", "/api/ai/status", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["enabled"], false, "{body}");
+    let (_, config) = phone.send("GET", "/api/ai/config", None).await;
+    assert_eq!(config["profiles"], json!([]), "{config}");
+    assert_eq!(config["default"], Value::Null, "{config}");
+    let issues = config["issues"].to_string();
+    assert!(
+        issues.contains("ai.profiles.mac") && issues.contains("ai.profiles.ollama"),
+        "{config}"
+    );
+
+    // Saving or discovering one is refused, and the file is untouched.
+    let before = phone.read(GLOBAL);
+    let (status, body) = phone
+        .send("PUT", "/api/ai/profiles/local", Some(local_profile()))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("localhost"), "{body}");
+    assert_eq!(phone.read(GLOBAL), before);
+    let (status, _) = phone
+        .send(
+            "POST",
+            "/api/ai/discover",
+            Some(json!({"kind": "ollama", "url": "http://[::1]:11434"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // A server elsewhere on the network is fine, and becomes the default.
+    let lan = json!({"profile": {
+        "name": "Mac on the LAN",
+        "kind": "openai-compatible",
+        "url": "http://192.168.1.20:8080/v1",
+        "model": "qwen"
+    }});
+    let (status, body) = phone.send("PUT", "/api/ai/profiles/lan", Some(lan)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["profiles"].as_array().map(Vec::len), Some(1), "{body}");
+    let (_, status) = phone.send("GET", "/api/ai/status", None).await;
+    assert_eq!(status["enabled"], true, "{status}");
+
+    // The same file on a desktop engine still lists the loopback profiles.
+    let (_, config) = desktop.send("GET", "/api/ai/config", None).await;
+    assert_eq!(
+        config["profiles"].as_array().map(Vec::len),
+        Some(2),
+        "{config}"
+    );
+}
+
+/// No hledger to run (the iOS app), or no scratch copy of the books (an
+/// absolute include): balance and register promises are still checked,
+/// natively, and a broken one still blocks approval.
+#[tokio::test]
+async fn without_scratch_trees_promises_are_checked_natively() {
+    let kept = json!([
+        {"kind": "balance_unchanged", "query": ["liabilities"], "monthly": true},
+        {"kind": "balance_unchanged", "query": ["expenses"], "depth": 1},
+        {"kind": "register_unchanged", "query": ["assets"]}
+    ]);
+    let broken = json!([{"kind": "balance_unchanged", "query": ["expenses:apple"]}]);
+    for (invariants, approvable) in [(kept, true), (broken, false)] {
+        let tree = Tree::scripted(&[split_proposal(invariants), json!({"text": "ok"})]);
+        let data = tree.dir.path().join("books/data.journal");
+        tree.write("books/data.journal", APPLE);
+        tree.books(&format!("include {}\n", data.display()));
+        tree.send("PUT", "/api/ai/profiles/local", Some(local_profile()))
+            .await;
+        let session = tree.open_session().await;
+        tree.ask(&session, "split").await;
+        let detail = tree.proposal(&session, "p1").await;
+        assert_eq!(detail["approvable"], approvable, "{detail}");
+        let checks = detail["checks"].as_array().unwrap();
+        let hledger = checks
+            .iter()
+            .find(|c| c["name"] == "hledger check")
+            .expect("the hledger check row");
+        assert_eq!(hledger["ok"], Value::Null, "not run: {hledger}");
+        let declared: Vec<&Value> = checks.iter().filter(|c| c["declared"] == true).collect();
+        if approvable {
+            assert_eq!(declared.len(), 3, "{detail}");
+            assert!(declared.iter().all(|c| c["ok"] == true), "{detail}");
+        } else {
+            let detail = declared[0]["detail"].as_str().unwrap();
+            assert!(
+                detail.contains("expenses:apple") && detail.contains("30.21"),
+                "{detail}"
+            );
+        }
+    }
+}

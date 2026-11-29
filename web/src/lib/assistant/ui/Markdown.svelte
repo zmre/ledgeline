@@ -10,10 +10,13 @@
     let {
         source,
         unverified = [],
+        onTable,
     }: {
         source: string;
         /** Numbers in this answer that no tool result contained (§6.4): marked "not from your books". Never in code. */
         unverified?: readonly string[];
+        /** Offers "Open in results" under each table, to chart what the model typed. */
+        onTable?: (header: string[], rows: string[][]) => void;
     } = $props();
 
     const UNVERIFIED_TITLE = "Not from your books: no tool result in this conversation contains this number";
@@ -99,6 +102,20 @@
                     </tbody>
                 </table>
             </div>
+            {#if onTable !== undefined}
+                <div>
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-xs"
+                        onclick={() =>
+                            onTable(
+                                block.header.map(plainText),
+                                block.rows.map((row) => row.map(plainText))
+                            )}
+                        data-testid="md-table-open">Open in results</button
+                    >
+                </div>
+            {/if}
         {:else if block.type === "rule"}
             <hr class="border-base-content/20" />
         {/if}

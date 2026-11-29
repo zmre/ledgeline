@@ -777,7 +777,7 @@ is left as reviewed; this section wins where they differ).
 | 8  | Done. `bulk` (rename_account, set_tag, delete, move_amount_into_price), `declare_account`, `declare_commodity`, `add_prices` via new `JournalEditor::append_directives`. House refactor is an endpoint test, incl. a negative one. |
 | 9  | Done, narrower than planned. PDF text via `pdf-extract` (rows stay together on the fixtures), email via `mail-parser` + `html2text` (HTML tables kept), images to vision models, `check_invoice` (exact arithmetic + every number must appear in the attachment). No PDFKit, no page rendering: a PDF with no text layer is refused with a hint to attach a picture. Fixtures in `fixtures/ai-attachments/`. |
 
-Not done: a full `just ai-eval` run per recommended model (the harness is built: Change 15; a 4-task gemma4:31b run is recorded); a manual pass in the desktop app (in progress: reading, Q&A, charts and email parsing checked; changes, PDFs and other models not yet); per-model eval results in Settings; iOS.
+Not done: a full `just ai-eval` run per recommended model (the harness is built: Change 15; a 4-task gemma4:31b run is recorded); a manual pass in the desktop app (in progress: reading, Q&A, charts and email parsing checked; changes, PDFs and other models not yet); per-model eval results in Settings; iOS (built 2026-11-29, Change 31; a bundled hledger manual is still open).
 
 **Changes from the reviewed text**
 
@@ -1207,3 +1207,38 @@ Not done: a full `just ai-eval` run per recommended model (the harness is built:
     deletes), bulk `rename_account` renames declarations in place (or
     declares the new name beside the old when postings stay behind), and a
     non-blocking **note** check names declarations a change left unused.
+31. **iOS** (2026-11-29, branch `2026-11-29-ai-mobile`). The `mobile`
+    FFI feature now enables `ai` and `keychain` (keyring's `apple-native`
+    store, added for `target_os = "ios"`; bank sync stays hidden in the
+    app). Decided by Patrick: a profile on loopback (`localhost`,
+    `*.localhost`, `127/8`, `::1`, `0.0.0.0`) is skipped on the phone and
+    reported in Settings; with none left the assistant is off (A1), so only
+    Settings mentions it. The FFI calls `AppState::without_loopback_ai()`;
+    saving or discovering a loopback profile there is a 400. LAN, Tailscale
+    and hosted profiles work. No hledger on the phone, so: the `hledger`
+    and `hledger_usage` tools aren't offered in a build without
+    `external-tools`; `totals` sums natively (`tools/data/native_totals.rs`,
+    the same dataset shape and period labels); `balance_unchanged` and
+    `register_unchanged` are checked natively when there are no scratch
+    trees (`proposal/native.rs`, core's `Query::matching_postings`; market
+    valuation refused, so it fails per A10), which also covers absolute
+    includes on the desktop; the prompt says the device has no hledger.
+    The hledger manual is still absent from help on iOS (a bundled
+    snapshot remains open). UI: an `assistant` section in the native menu
+    (SF Symbol `sparkles`) while the assistant is on; `/assistant` sizes to
+    the native bar and home indicator and, below `lg`, shows Chat or
+    Results with a tab switch; the URL examples are LAN addresses in the
+    app. `NSLocalNetworkUsageDescription` added for the LAN permission
+    prompt. A Show or Open in the transcript switches to the Results tab
+    (it opened a hidden tab before).
+
+32. **Answer tables to results** (2026-11-29, asked for by Patrick). A
+    Markdown table in an answer has **Open in results**: the browser makes
+    it a dataset (`results/answerTable.ts`; a column is a number column when
+    every filled cell reads as one, `$1,234.56`, `(12)`, `12.5%`, `40 EUR`,
+    a date column when every cell is a date, else text) and opens it as a
+    table tab, so the Table/Chart toggle and exports work on it. This is
+    the one result whose figures the model typed, an exception to §6's
+    "the model never supplies values": its provenance says "as typed (not
+    checked against your books)", and it can't be saved as a report (no
+    steps to rerun). Memory only, cleared with the chat.

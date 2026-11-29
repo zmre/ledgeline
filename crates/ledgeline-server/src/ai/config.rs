@@ -317,6 +317,35 @@ fn is_local_v4(ip: Ipv4Addr) -> bool {
     ip.is_loopback() || ip.is_private() || ip.is_link_local() || cgnat || ip.is_unspecified()
 }
 
+/// Whether `url` points at the machine the engine runs on: `localhost` (or
+/// a `*.localhost` name), a loopback address, or the unspecified address.
+/// Narrower than [`Network::Local`], which also takes in the user's LAN.
+pub(crate) fn is_loopback(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    match bare.parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Ok(IpAddr::V6(ip)) => {
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || ip
+                    .to_ipv4_mapped()
+                    .is_some_and(|ip| ip.is_loopback() || ip.is_unspecified())
+        }
+        Err(_) => {
+            let name = host.trim_end_matches('.').to_ascii_lowercase();
+            name == "localhost" || name.ends_with(".localhost")
+        }
+    }
+}
+
+/// Why a loopback profile is skipped, or refused, on a device where nothing
+/// serves a model on loopback (the iOS app).
+pub(crate) const LOOPBACK_ON_DEVICE: &str = "points at this device itself (localhost), where no \
+     model server runs; use the address of a computer on your network instead";
+
 /// Where a profile's requests go, checked: the parts of a profile that
 /// [`Profile::check`] and an unsaved-profile discovery validate alike.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -534,6 +563,36 @@ impl AiConfig {
             .filter(|id| profiles.contains_key(id));
         Self {
             profiles,
+            default,
+            issues,
+        }
+    }
+}
+
+impl AiConfig {
+    /// Drop every profile whose server is on loopback, for an engine that
+    /// runs where nothing serves a model there (the iOS app). Each one
+    /// dropped is reported in [`Self::issues`]; a default that named one is
+    /// cleared. Left with no profile, the assistant is off (A1): only
+    /// Settings mentions it.
+    #[must_use]
+    pub(crate) fn without_loopback(self) -> Self {
+        let (kept, dropped): (BTreeMap<_, _>, BTreeMap<_, _>) = self
+            .profiles
+            .into_iter()
+            .partition(|(_, profile)| !is_loopback(&profile.url));
+        let default = self.default.filter(|id| kept.contains_key(id));
+        let issues = self
+            .issues
+            .into_iter()
+            .chain(
+                dropped
+                    .keys()
+                    .map(|id| format!("[ai.profiles.{}] {LOOPBACK_ON_DEVICE}", id.as_str())),
+            )
+            .collect();
+        Self {
+            profiles: kept,
             default,
             issues,
         }
@@ -959,6 +1018,56 @@ model = "claude-sonnet-5-5"
         assert_eq!(config.profiles[&id("claude")].access, Tier::Help);
         assert_eq!(config.issues.len(), 1);
         assert!(config.issues[0].contains("broken"), "{:?}", config.issues);
+    }
+
+    #[test]
+    fn loopback_is_this_machine_only() {
+        let url = |text: &str| Url::parse(text).expect("url");
+        for text in [
+            "http://localhost:8080/v1",
+            "http://LOCALHOST./v1",
+            "http://llm.localhost/v1",
+            "http://127.0.0.1:8080/v1",
+            "http://127.8.9.10/v1",
+            "http://0.0.0.0:11434",
+            "http://[::1]:11434",
+            "http://[::ffff:127.0.0.1]:11434",
+        ] {
+            assert!(is_loopback(&url(text)), "{text}");
+        }
+        for text in [
+            "http://192.168.1.20:8080/v1",
+            "http://mac.local:8080/v1",
+            "http://box.tail1234.ts.net/v1",
+            "http://[fd00::1]/v1",
+            "https://api.anthropic.com/v1/",
+            "http://localhost.example.com/v1",
+        ] {
+            assert!(!is_loopback(&url(text)), "{text}");
+        }
+    }
+
+    #[test]
+    fn without_loopback_drops_and_reports_and_clears_the_default() {
+        let config = AiConfig::from_global_text(FILE).without_loopback();
+        assert!(!config.profiles.contains_key(&id("local")));
+        assert!(config.profiles.contains_key(&id("claude")));
+        assert_eq!(config.default, None);
+        assert!(
+            config
+                .issues
+                .iter()
+                .any(|issue| issue.contains("ai.profiles.local") && issue.contains("localhost")),
+            "{:?}",
+            config.issues
+        );
+        // The bad profile's own issue is kept.
+        assert!(config.issues.iter().any(|issue| issue.contains("broken")));
+        // With only claude left, the books use it.
+        assert_eq!(
+            active(&config, &LedgerAi::default()).map(|p| p.id.as_str()),
+            Some("claude")
+        );
     }
 
     #[test]

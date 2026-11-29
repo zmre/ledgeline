@@ -39,7 +39,7 @@
 //! silently move money, which is worse than a rule that visibly does nothing.
 
 use crate::decimal::Dec;
-use crate::model::{Posting, PostingType, Status, Transaction};
+use crate::model::{Journal, Posting, PostingType, Status, Transaction};
 use regex::{Regex, RegexBuilder};
 use std::cmp::Ordering;
 
@@ -115,6 +115,33 @@ impl Query {
     #[must_use]
     pub fn unsupported(&self) -> Option<&str> {
         self.compiled.as_ref().err().map(String::as_str)
+    }
+
+    /// Every posting written in `journal`'s files that this query matches,
+    /// with its transaction, in file order. A `tag:` term also sees the tags
+    /// each posting inherits from its account's declaration and its
+    /// ancestors' (as [`crate::auto::apply_journal`] matches them). Postings
+    /// an auto rule generated are left out, as `hledger` without `--auto`
+    /// leaves them out.
+    #[must_use]
+    pub fn matching_postings<'j>(
+        &self,
+        journal: &'j Journal,
+    ) -> Vec<(&'j Transaction, &'j Posting)> {
+        let account_tags = crate::wire::account_tag_map(&journal.accounts);
+        journal
+            .transactions
+            .iter()
+            .flat_map(|txn| txn.postings.iter().map(move |posting| (txn, posting)))
+            .filter(|(txn, posting)| {
+                posting.generated.is_none()
+                    && self.matches(
+                        txn,
+                        posting,
+                        &crate::wire::inherited_account_tags(&posting.account, &account_tags),
+                    )
+            })
+            .collect()
     }
 
     /// Whether this query matches `posting` of `txn`. `inherited` is the tags
@@ -407,6 +434,29 @@ mod tests {
                     .map(move |posting| format!("{} {}", &txn.date[8..], posting.account.0))
             })
             .collect()
+    }
+
+    #[test]
+    fn matching_postings_sees_account_tags_and_skips_generated_ones() {
+        let journal = parse_journal(
+            "account expenses:food  ; taxable:yes\n\
+             = expenses:food\n    (budget:food)  *1\n\n\
+             2026-01-02 lunch\n    expenses:food:lunch  $10\n    assets:cash\n\n\
+             2026-01-03 fuel\n    expenses:car  $40\n    assets:cash\n",
+            "q.journal",
+        )
+        .expect("parses");
+        let applied = crate::auto::apply_journal(&journal);
+        let accounts = |query: &str| -> Vec<String> {
+            Query::parse(query)
+                .matching_postings(&applied)
+                .into_iter()
+                .map(|(txn, posting)| format!("{} {}", &txn.date[8..], posting.account.0))
+                .collect()
+        };
+        assert_eq!(accounts("tag:taxable"), ["02 expenses:food:lunch"]);
+        assert_eq!(accounts("budget"), Vec::<String>::new());
+        assert_eq!(accounts("cash"), ["02 assets:cash", "03 assets:cash"]);
     }
 
     /// Every expectation is `hledger print --auto`'s, one query at a time

@@ -16,6 +16,7 @@ import {
     providerName,
     slugify,
     uniqueId,
+    urlPlaceholder,
     validToolRounds,
     warningNeeded,
     type ProfileDraft,
@@ -226,5 +227,13 @@ describe("UNIT assistant profiles", () => {
                 profile: "local",
             });
         });
+    });
+});
+
+describe("urlPlaceholder", () => {
+    it("suggests this machine on a desktop and a computer on the network in the iOS app", () => {
+        expect(urlPlaceholder("ollama", false)).toBe("http://127.0.0.1:11434");
+        expect(urlPlaceholder("ollama", true)).toBe("http://192.168.1.20:11434");
+        expect(urlPlaceholder("openai-compatible", true)).toBe("http://192.168.1.20:8080/v1");
     });
 });

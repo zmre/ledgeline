@@ -274,6 +274,7 @@ async fn put_profile_route(
     let id = profile_id(&id)?;
     let body = json_body(payload)?;
     let profile = Profile::check(id, &body.profile).map_err(bad)?;
+    super::reachable_here(&state, &profile.url)?;
     if profile.network == Network::Hosted
         && profile.access > Tier::Help
         && body.acknowledge_access != Some(profile.access)
@@ -517,6 +518,7 @@ async fn discover_route(
     let body = json_body(payload)?;
     let endpoint =
         Endpoint::check(&body.kind, body.url.as_deref(), body.network.as_deref()).map_err(bad)?;
+    super::reachable_here(&state, &endpoint.url)?;
     let model = body
         .model
         .as_deref()

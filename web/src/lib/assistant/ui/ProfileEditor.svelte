@@ -31,12 +31,16 @@
         TIER_HELP,
         TIER_LABELS,
         uniqueId,
-        URL_PLACEHOLDER,
+        urlPlaceholder,
         validToolRounds,
         warningNeeded,
         type ProfileDraft,
     } from "../profiles";
+    import {isNative} from "#ui/native/detect.js";
     import {MAX_TOOL_ROUNDS_DEFAULT, MAX_TOOL_ROUNDS_LIMIT, PROVIDER_KINDS, TIERS, type DiscoverInput, type WireDiscovery, type WireProfile} from "../types";
+
+    // In the iOS app the model server is another machine on the network.
+    const onDevice = isNative();
 
     let {
         saved,
@@ -131,8 +135,7 @@
         if (draft.name.trim() === "") return "Give the profile a name.";
         if (!isProfileId(draft.id)) return "The id is 1 to 32 lowercase letters, digits or dashes, starting with a letter or digit.";
         if (isNew && taken.includes(draft.id)) return "Another profile already has this id.";
-        if (takesUrl(draft.kind) && draft.url.trim() === "")
-            return `Enter the server's address, for example ${URL_PLACEHOLDER[draft.kind] ?? "http://127.0.0.1:8080/v1"}.`;
+        if (takesUrl(draft.kind) && draft.url.trim() === "") return `Enter the server's address, for example ${urlPlaceholder(draft.kind, onDevice)}.`;
         if (draft.model.trim() === "") return "Enter the model's name.";
         if (!validToolRounds(draft.maxToolRounds)) return `Tool rounds is a whole number from 0 to ${MAX_TOOL_ROUNDS_LIMIT}.`;
         return null;
@@ -223,7 +226,7 @@
                     class="input font-mono input-sm"
                     bind:value={draft.url}
                     oninput={retier}
-                    placeholder={URL_PLACEHOLDER[draft.kind]}
+                    placeholder={urlPlaceholder(draft.kind, onDevice)}
                     spellcheck="false"
                     autocomplete="off"
                     data-testid="ai-url"

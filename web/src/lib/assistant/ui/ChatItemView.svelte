@@ -15,12 +15,15 @@
         item,
         profile,
         onShow,
+        onTable,
         chat,
     }: {
         item: ChatItem;
         profile: WireProfile | null;
         /** Open a dataset or view line in the results pane. */
         onShow?: (item: Extract<ChatItem, {kind: "dataset" | "view"}>) => void;
+        /** Open a table typed in an answer in the results pane. */
+        onTable?: (header: string[], rows: string[][]) => void;
         /** The conversation, for a proposal card's actions. */
         chat?: AssistantChat;
     } = $props();
@@ -54,7 +57,7 @@
         {/if}
     </div>
 {:else if item.kind === "assistant"}
-    <div class="mr-4" data-testid="chat-assistant"><Markdown source={item.text} unverified={item.unverified ?? []} /></div>
+    <div class="mr-4" data-testid="chat-assistant"><Markdown source={item.text} unverified={item.unverified ?? []} {onTable} /></div>
 {:else if item.kind === "reasoning"}
     <details class="text-sm text-muted opacity-80" data-testid="chat-reasoning">
         <summary class="cursor-pointer select-none">Thinking</summary>

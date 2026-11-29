@@ -11,6 +11,7 @@ import {NotFoundError} from "#lib/api/native.js";
 import type {AssistantApi} from "../api";
 import {sentence} from "../transcript";
 import type {ViewSpec, WireDataset} from "../types";
+import {answerTableDataset} from "./answerTable";
 
 /** Rows fetched per page for the table. */
 export const PAGE_ROWS = 500;
@@ -19,6 +20,9 @@ export const EXPORT_PAGE_ROWS = 5_000;
 
 /** Said for a dataset the engine no longer keeps. */
 export const DATASET_GONE = "This result is no longer kept: a conversation keeps its last 64. Ask again to rebuild it.";
+
+/** The session of results made in the browser from a table in an answer: never fetched. */
+export const ANSWER_SESSION = "answer";
 
 /** One results tab. */
 export interface ResultView {
@@ -44,6 +48,7 @@ export class AssistantResults {
 
     readonly #getApi: () => AssistantApi | null;
     #epoch = 0;
+    #answerTables = 0;
 
     constructor(getApi: () => AssistantApi | null) {
         this.#getApi = getApi;
@@ -62,6 +67,16 @@ export class AssistantResults {
     /** Show a dataset as a table (the transcript's Show). */
     openTable(sessionId: string, datasetId: string, title: string): ResultView {
         const view: ResultView = {key: `table-${sessionId}-${datasetId}`, sessionId, datasetId, title, spec: {kind: "table"}};
+        this.open(view);
+        return view;
+    }
+
+    /** Show a table the model typed in its answer (the answer's "Open in results"): kept here, every row loaded. */
+    openAnswerTable(title: string, header: readonly string[], rows: readonly (readonly string[])[]): ResultView {
+        this.#answerTables += 1;
+        const datasetId = `t${this.#answerTables}`;
+        this.#set(datasetKey(ANSWER_SESSION, datasetId), {status: "ready", data: answerTableDataset(datasetId, title, header, rows), loadingMore: false});
+        const view: ResultView = {key: `answer-${datasetId}`, sessionId: ANSWER_SESSION, datasetId, title, spec: {kind: "table"}};
         this.open(view);
         return view;
     }
