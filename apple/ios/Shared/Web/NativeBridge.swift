@@ -4,9 +4,11 @@ import UIKit
 import WebKit
 
 // The native bridge contract (plans/42-mobile-app.md, "The native bridge
-// contract"). Every wire literal lives in this file, spelled out: a vitest on
-// the SPA side reads it and checks each one against `packages/ui/src/native/`, so
-// a rename on either side fails a test instead of silently emptying the bar.
+// contract"). Every wire literal lives in this file, spelled out, except each
+// app's section ids (Ledgeline/LedgelineSections.swift, Invoicer/
+// InvoicerSections.swift): a vitest on the SPA side reads the Swift under
+// apple/ios and checks each one against `packages/ui/src/native/`, so a rename
+// on either side fails a test instead of silently emptying the bar.
 // swiftformat:disable redundantRawValues
 
 /// `type` of a page → Swift message.
@@ -14,28 +16,6 @@ enum NativeMessageType: String {
     case page = "page"
     case share = "share"
     case haptic = "haptic"
-}
-
-/// `sections[].id` the page may report. Imports is hidden in native mode.
-enum NativeSectionID: String, CaseIterable {
-    case journal = "journal"
-    case holdings = "holdings"
-    case budget = "budget"
-    case projections = "projections"
-    case reports = "reports"
-    case settings = "settings"
-
-    /// The menu's icon for a section.
-    var symbol: String {
-        switch self {
-        case .journal: "list.bullet.rectangle"
-        case .holdings: "chart.pie"
-        case .budget: "dollarsign.gauge.chart.leftthird.topthird.rightthird"
-        case .projections: "chart.line.uptrend.xyaxis"
-        case .reports: "tablecells"
-        case .settings: "gearshape"
-        }
-    }
 }
 
 /// `haptic` message styles.
@@ -52,10 +32,9 @@ struct PageSection: Identifiable, Hashable {
     let id: String
     let label: String
     let active: Bool
-
-    var symbol: String? {
-        NativeSectionID(rawValue: self.id)?.symbol
-    }
+    /// The app's icon for it (`ShellConfig.sectionSymbol`); `nil` for an id
+    /// the app does not know.
+    let symbol: String?
 }
 
 /// One entry of `page.actions`. `icon` is an SF Symbol name.
@@ -70,12 +49,18 @@ struct PageAction: Identifiable, Hashable {
 @MainActor
 @Observable
 final class PageInfo {
+    /// The app's section id → SF Symbol lookup.
+    private let sectionSymbol: (String) -> String?
     private(set) var title = ""
     private(set) var sections: [PageSection] = []
     private(set) var actions: [PageAction] = []
     private(set) var canGoBack = false
     /// Whether the page has reported at all (the SPA's bridge is live).
     private(set) var reported = false
+
+    init(sectionSymbol: @escaping (String) -> String?) {
+        self.sectionSymbol = sectionSymbol
+    }
 
     /// Applies a `{type: "page", title, sections, actions, canGoBack}`
     /// message. Malformed entries are dropped; the bar keeps the rest.
@@ -84,7 +69,9 @@ final class PageInfo {
         self.title = (message["title"] as? String) ?? ""
         self.sections = ((message["sections"] as? [[String: Any]]) ?? []).compactMap { section in
             guard let id = section["id"] as? String, let label = section["label"] as? String else { return nil }
-            return PageSection(id: id, label: label, active: (section["active"] as? Bool) ?? false)
+            return PageSection(
+                id: id, label: label, active: (section["active"] as? Bool) ?? false, symbol: self.sectionSymbol(id)
+            )
         }
         self.actions = ((message["actions"] as? [[String: Any]]) ?? []).compactMap { action in
             guard let id = action["id"] as? String, let label = action["label"] as? String else { return nil }
@@ -247,16 +234,19 @@ enum NativeBridge {
 /// info weakly, so a closed ledger leaves nothing behind.
 final class NativeMessageReceiver: NSObject, WKScriptMessageHandler {
     private weak var info: PageInfo?
+    /// The app's web scheme: messages from any other origin are ignored.
+    private let scheme: String
 
     @MainActor
-    init(info: PageInfo) {
+    init(info: PageInfo, scheme: String) {
         self.info = info
+        self.scheme = scheme
     }
 
     func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
         // Main frame only: an embedded frame has no say over the native bar.
         guard message.frameInfo.isMainFrame,
-              message.frameInfo.securityOrigin.protocol == LedgelineSchemeHandler.scheme
+              message.frameInfo.securityOrigin.protocol == self.scheme
         else { return }
         let body = message.body
         MainActor.assumeIsolated {

@@ -73,6 +73,8 @@ coverage/
 /apple/ios/Ledgeline.xcodeproj/
 /apple/ios/LedgelineFFI.xcframework/
 /apple/ios/Ledgeline/Info.plist
+/apple/ios/InvoicerFFI.xcframework/
+/apple/ios/Invoicer/Info.plist
 # A global `*.sw*` (vim swap files) would hide every Swift source; a repo
 # .gitignore outranks the global excludes file.
 !/apple/ios/**/*.swift

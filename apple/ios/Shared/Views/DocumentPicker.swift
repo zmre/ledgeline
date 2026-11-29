@@ -148,7 +148,7 @@ struct JournalChooser: View {
                 self.chosen(relative)
                 self.dismiss()
             } else {
-                self.error = LedgerAccessError.notInside(
+                self.error = BooksAccessError.notInside(
                     file: file.lastPathComponent, folder: root.lastPathComponent
                 ).localizedDescription
             }

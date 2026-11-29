@@ -3,14 +3,14 @@ import Observation
 import UIKit
 import WebKit
 
-/// One open ledger: Ledgeline's in-process server for it and the web page
-/// showing it. Dropping it drops the `LedgelineApp` first, then the
-/// security-scoped access the app read through.
+/// One open entry: the app's in-process server for it (its `Engine`) and the
+/// web page showing it. Dropping it drops the engine first, then the
+/// security-scoped access the engine read through.
 @MainActor
 @Observable
-final class LedgerSession {
+final class BooksSession {
     let ledgerID: UUID
-    let app: LedgelineApp
+    let engine: any Engine
     let page: WebPage
     let info: PageInfo
     /// Why the last refresh could not load the journal (it no longer parses);
@@ -18,9 +18,11 @@ final class LedgerSession {
     var refreshProblem: String?
 
     /// Held for the session's lifetime: dropping it ends the access the
-    /// `LedgelineApp` reads through. Declared after `app` so it outlives it.
+    /// engine reads through. Declared after `engine` so it outlives it.
     private let access: ScopedAccess
     private let decider: LinkPolicy
+    /// The SPA's first page (`ShellConfig.startURL`).
+    private let startURL: URL
     private var watcher: Task<Void, Never>?
     private var pendingRefresh: Task<Void, Never>?
     private var refreshing = false
@@ -29,52 +31,48 @@ final class LedgerSession {
 
     // MARK: Opening
 
-    /// Opens `ledger`. Everything slow (resolving the bookmark, parsing the
-    /// journal) runs off the main thread.
+    /// Opens `ledger` with the app's engine (`ShellConfig.open`). Everything
+    /// slow (resolving the bookmark, parsing the journal) runs off the main
+    /// thread.
     static func open(
-        _ ledger: Ledger,
-        store: LedgerStore,
-        coordinator: FileCoordinatorBridge
-    ) async throws -> LedgerSession {
+        _ ledger: SavedBooks,
+        store: BooksStore,
+        coordinator: FileCoordinatorBridge,
+        config: ShellConfig
+    ) async throws -> BooksSession {
         let access = try await store.access(ledger)
         let start = ContinuousClock.now
-        let cacheDir = AppPaths.cacheFolder(for: ledger.id).path(percentEncoded: false)
-        let configDir = AppPaths.configFolder.path(percentEncoded: false)
-        let root = access.path
-        let app: LedgelineApp = try await Task.detached(priority: .userInitiated) {
-            switch ledger.scope {
-            case .file:
-                return try LedgelineApp.openFile(path: root, configDir: configDir, coordinator: coordinator)
-            case .folder:
-                return try LedgelineApp.open(
-                    rootPath: root, mainFile: ledger.mainFile, cacheDir: cacheDir, configDir: configDir,
-                    coordinator: coordinator
-                )
-            case .sample:
-                // Inside the app's own container: plain writes are right.
-                return try LedgelineApp.open(
-                    rootPath: root, mainFile: ledger.mainFile, cacheDir: cacheDir, configDir: configDir,
-                    coordinator: nil
-                )
-            }
+        let request = EngineOpenRequest(
+            scope: ledger.scope,
+            root: access.path,
+            mainFile: ledger.mainFile,
+            cacheDir: AppPaths.cacheFolder(for: ledger.id).path(percentEncoded: false),
+            configDir: store.storage.configFolder.path(percentEncoded: false),
+            // The sample is inside the app's own container: plain writes are right.
+            coordinator: ledger.scope == .sample ? nil : coordinator
+        )
+        let open = config.open
+        let engine = try await Task.detached(priority: .userInitiated) {
+            try open(request)
         }.value
-        Log.info("open: \(ledger.scope.rawValue) ledger in \(millis(since: start))ms "
-            + "(editable=\(app.isEditable()))")
-        return LedgerSession(ledgerID: ledger.id, app: app, access: access)
+        Log.info("open: \(ledger.scope.rawValue) \(config.wording.itemNameLower) in \(millis(since: start))ms "
+            + engine.openLogDetail)
+        return BooksSession(ledgerID: ledger.id, engine: engine, access: access, config: config)
     }
 
-    private init(ledgerID: UUID, app: LedgelineApp, access: ScopedAccess) {
+    private init(ledgerID: UUID, engine: any Engine, access: ScopedAccess, config: ShellConfig) {
         self.ledgerID = ledgerID
-        self.app = app
+        self.engine = engine
         self.access = access
-        let info = PageInfo()
-        let decider = LinkPolicy()
+        self.startURL = config.startURL
+        let info = PageInfo(sectionSymbol: config.sectionSymbol)
+        let decider = LinkPolicy(scheme: config.scheme, host: config.host)
         var configuration = WebPage.Configuration()
-        configuration.urlSchemeHandlers[URLScheme(LedgelineSchemeHandler.scheme)!] = LedgelineSchemeHandler(app: app)
+        configuration.urlSchemeHandlers[URLScheme(config.scheme)!] = EngineSchemeHandler(engine: engine)
         NativeBridge.install(
             in: &configuration,
-            tokenScript: app.tokenInitScript(origin: nil),
-            receiver: NativeMessageReceiver(info: info)
+            tokenScript: engine.tokenInitScript(origin: nil),
+            receiver: NativeMessageReceiver(info: info, scheme: config.scheme)
         )
         let page = WebPage(configuration: configuration, navigationDecider: decider)
         #if DEBUG
@@ -90,20 +88,20 @@ final class LedgerSession {
     func start() async {
         self.watcher = Task { [weak self] in await self?.watchNavigations() }
         #if DEBUG
-            await self.load(Self.debugStartURL(), label: "first page")
+            await self.load(self.debugStartURL(), label: "first page")
             await self.runDebugScript()
         #else
-            await self.load(LedgelineSchemeHandler.origin, label: "first page")
+            await self.load(self.startURL, label: "first page")
         #endif
     }
 
     #if DEBUG
         /// Screenshots without a tap: `SIMCTL_CHILD_LEDGELINE_START_PATH=
         /// "/reports?tab=balance-sheet"` opens that page first.
-        private static func debugStartURL() -> URL {
+        private func debugStartURL() -> URL {
             guard let path = ProcessInfo.processInfo.environment["LEDGELINE_START_PATH"], path.hasPrefix("/"),
-                  let url = URL(string: path, relativeTo: LedgelineSchemeHandler.origin)?.absoluteURL
-            else { return LedgelineSchemeHandler.origin }
+                  let url = URL(string: path, relativeTo: self.startURL)?.absoluteURL
+            else { return self.startURL }
             return url
         }
 
@@ -159,7 +157,7 @@ final class LedgerSession {
     /// Reloads the page on screen (or the SPA's root, when there is none).
     func reload(why: String) async {
         guard self.page.url != nil else {
-            await self.load(LedgelineSchemeHandler.origin, label: "reload (\(why))")
+            await self.load(self.startURL, label: "reload (\(why))")
             return
         }
         Log.info("reload: \(why)")
@@ -187,9 +185,9 @@ final class LedgerSession {
         self.refreshing = true
         defer { self.refreshing = false }
         do {
-            let summary = try await app.refresh()
+            let summary = try await engine.refresh()
             Log.info("refresh (\(reason)): \(summary.outcome) in \(summary.durationMs)ms "
-                + "notDownloaded=\(summary.notDownloaded.count) editable=\(summary.editable)")
+                + "notDownloaded=\(summary.notDownloaded) editable=\(summary.editable)")
             switch summary.outcome {
             case .unchanged:
                 self.refreshProblem = nil
@@ -230,7 +228,7 @@ final class LedgerSession {
             } catch WebPage.NavigationError.webContentProcessTerminated {
                 Log.info("page: web content process terminated; reloading")
                 self.info.reset()
-                await self.load(self.page.url ?? LedgelineSchemeHandler.origin, label: "reload after crash")
+                await self.load(self.page.url ?? self.startURL, label: "reload after crash")
             } catch {
                 // A failed navigation ends this sequence; keep watching.
                 Log.info("page: navigation failed: \(error)")
@@ -239,12 +237,20 @@ final class LedgerSession {
     }
 }
 
-/// Where a navigation may go. The SPA stays on `ledgeline://localhost`;
-/// http(s) and anything else opens in the system's handler (Safari, Mail…);
-/// `blob:`, `data:` and `about:` load in place.
+/// Where a navigation may go. The SPA stays on its origin (`ledgeline://
+/// localhost`, `ledgeline-invoicer://localhost`); http(s) and anything else
+/// opens in the system's handler (Safari, Mail…); `blob:`, `data:` and
+/// `about:` load in place.
 @MainActor
 private final class LinkPolicy: WebPage.NavigationDeciding {
     weak var page: WebPage?
+    private let scheme: String
+    private let host: String
+
+    init(scheme: String, host: String) {
+        self.scheme = scheme
+        self.host = host
+    }
 
     func decidePolicy(
         for action: WebPage.NavigationAction,
@@ -252,9 +258,9 @@ private final class LinkPolicy: WebPage.NavigationDeciding {
     ) async -> WKNavigationActionPolicy {
         guard let url = action.request.url, let scheme = url.scheme?.lowercased() else { return .allow }
         switch scheme {
-        case LedgelineSchemeHandler.scheme:
-            guard url.host()?.lowercased() == LedgelineSchemeHandler.host else {
-                Log.info("link: refused ledgeline:// host \(url.host() ?? "-")")
+        case self.scheme:
+            guard url.host()?.lowercased() == self.host else {
+                Log.info("link: refused \(self.scheme):// host \(url.host() ?? "-")")
                 return .cancel
             }
             // `target="_blank"`: no tabs to open it in, so open it here.

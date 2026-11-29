@@ -123,6 +123,16 @@ with the section ids per app:
   unchanged in behaviour (its Swift tests pass, hand-check on the phone).
 - App Group (V2), the shared books store with per-app bookmarks (V3) and the
   one-time migration of Ledgeline's saved list and config dir.
+- Built 2026-11-29 (branch `2026-11-29-ios-shared-shell`): the split
+  (`Shared/` + `Ledgeline/{LedgelineMobileApp,LedgelineShell,
+  LedgelineSections}.swift`), the App Group, per-app bookmarks with "Allow
+  access", the migration, `ledgeline-app://open?books=<id>` and
+  `build.sh --app`. An app plugs in with an `Engine` adapter
+  (`Shared/Model/Engine.swift`), a `ShellConfig`, a `NativeSections` enum and
+  an `App` whose root is `RootView()` over `AppModel(config:)`. Deviations
+  from the table above: the Face ID field kept its plan 42 name
+  (`requireUnlock`), and entries also carry `location` (the picker's start,
+  V3) and `owner` (a sample shows only in its own app).
 - The `Invoicer` target: home screen, `InvoicerSession`, the native bar,
   refresh, privacy cover, Face ID; `build.sh --app invoicer`; install on
   Patrick's iPhone ("Lumenaria") and iPad ("Xanth").
