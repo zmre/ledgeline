@@ -1,6 +1,7 @@
-//! The threads an open journal runs on.
+//! The threads an open journal (or the invoicer's open books) runs on.
 //!
-//! Each [`super::LedgelineApp`] owns a small tokio runtime: two workers (the
+//! Each in-process app — [`crate::mobile::LedgelineApp`], and the invoicer's
+//! `InvoicerApp` over the `transport` feature — owns a small tokio runtime: two workers (the
 //! router's handlers are short; anything heavy already goes to the blocking
 //! pool through the server's `compute`) and at most four blocking threads
 //! (journal I/O, report computation). Every thread gets the dataless-file
@@ -23,7 +24,10 @@ const WORKER_THREADS: usize = 2;
 const MAX_BLOCKING_THREADS: usize = 4;
 
 /// The runtime for one open journal.
-pub(crate) fn build() -> io::Result<tokio::runtime::Runtime> {
+///
+/// # Errors
+/// When the OS refuses the runtime's threads.
+pub fn build() -> io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(WORKER_THREADS)
         .max_blocking_threads(MAX_BLOCKING_THREADS)
@@ -36,12 +40,13 @@ pub(crate) fn build() -> io::Result<tokio::runtime::Runtime> {
 /// A tokio runtime that shuts down without waiting.
 ///
 /// Dropping a plain `Runtime` blocks until every `spawn_blocking` task ends.
-/// The last reference to a `LedgelineApp` is dropped on a Swift thread, often
+/// The last reference to a `LedgelineApp` (or an `InvoicerApp`) is dropped on a Swift thread, often
 /// the main one, which must not block.
-pub(crate) struct BackgroundRuntime(Option<tokio::runtime::Runtime>);
+pub struct BackgroundRuntime(Option<tokio::runtime::Runtime>);
 
 impl BackgroundRuntime {
-    pub(crate) fn new(runtime: tokio::runtime::Runtime) -> Self {
+    #[must_use]
+    pub fn new(runtime: tokio::runtime::Runtime) -> Self {
         Self(Some(runtime))
     }
 
@@ -54,7 +59,8 @@ impl BackgroundRuntime {
         }
     }
 
-    pub(crate) fn handle(&self) -> &tokio::runtime::Handle {
+    #[must_use]
+    pub fn handle(&self) -> &tokio::runtime::Handle {
         self.runtime().handle()
     }
 }

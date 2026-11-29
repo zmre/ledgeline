@@ -192,7 +192,7 @@ fn create_new(vault: &dyn Vault, path: &VaultPath, source: &str) -> Result<bool,
 /// ([`fold_into_base`]), since MBR can't be handed a sibling that isn't
 /// on disk.
 #[cfg_attr(
-    not(feature = "server"),
+    not(feature = "server-core"),
     allow(
         dead_code,
         reason = "only the app's preview folds a starter into the base"
@@ -211,7 +211,7 @@ pub(crate) fn preview_source(vault: &dyn Vault, dir: &str, starter: &Starter) ->
 
 /// Whether `source` extends the shipped base.
 #[cfg_attr(
-    not(feature = "server"),
+    not(feature = "server-core"),
     allow(
         dead_code,
         reason = "only the app's preview folds a starter into the base"
@@ -228,7 +228,7 @@ fn extends_base(source: &str) -> bool {
 /// both ways). `None` when `child` defines a block `base` lacks, calls
 /// `super()`, or the tags don't pair.
 #[cfg_attr(
-    not(feature = "server"),
+    not(feature = "server-core"),
     allow(
         dead_code,
         reason = "only the app's preview folds a starter into the base"
@@ -340,7 +340,7 @@ pub(crate) fn set(
 /// the documents' `unknown-template` warning goes at once. Returns the
 /// files copied now (a starter's base too, [`install`]) and, for each copy
 /// that failed, the file and why.
-#[cfg(feature = "server")]
+#[cfg(feature = "server-core")]
 pub(crate) fn install_referenced(
     session: &mut Session,
     paths: Option<&[VaultPath]>,

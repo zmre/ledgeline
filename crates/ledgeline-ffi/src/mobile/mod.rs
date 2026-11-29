@@ -1,5 +1,19 @@
 //! The iOS app's core: an open journal, served in-process to the app's web
-//! view.
+//! view — and, with the `transport` feature alone, the app-agnostic half any
+//! in-process app shares.
+//!
+//! **The shared half** (`transport`, plan 51 V5): the background runtime
+//! ([`runtime`]), custom-scheme requests in and streamed responses out
+//! ([`transport`]), the record of what the vault could not serve
+//! ([`tracking`]), and what crosses the FFI boundary the same way for every
+//! app: [`MobileError`], [`RefreshOutcome`], [`Header`],
+//! [`LedgelineResponse`]. The invoicer's iOS crate (`invoicer-ffi`) builds on
+//! it with its own router, so one Swift scheme handler serves both apps. Its
+//! exported types stay in this module (and `transport` in `mobile::transport`)
+//! because UniFFI's checksums cover each item's module path: Ledgeline's
+//! generated Swift is byte for byte what it was before the split.
+//!
+//! **Ledgeline's app** (`mobile` = `transport` + Ledgeline's server), below:
 //!
 //! The app renders the same SvelteKit SPA the desktop embeds, in a
 //! `WKWebView` whose `ledgeline://localhost/…` requests go to a Swift
@@ -35,31 +49,37 @@
 //! Everything compiles on every platform with the `mobile` feature; the
 //! UniFFI exports and the dataless-file handling are Apple-only.
 
-mod runtime;
-mod tracking;
-mod transport;
+pub mod runtime;
+pub mod tracking;
+pub mod transport;
 
 use std::path::Path;
+#[cfg(feature = "mobile")]
 use std::sync::Arc;
+#[cfg(feature = "mobile")]
 use std::time::Instant;
 
+#[cfg(feature = "mobile")]
 use axum::Router;
+#[cfg(feature = "mobile")]
 use ledgeline::{AccessToken, AppDirs, AppState, Refreshed, Security, router_with_security};
+#[cfg(feature = "mobile")]
 use ledgeline_core::EditError;
+#[cfg(feature = "mobile")]
 use ledgeline_core::vault::{Availability, Vault, VaultPath};
 
 pub use transport::{Header, LedgelineResponse};
 
+#[cfg(feature = "mobile")]
 use crate::coordinated_vault::CoordinatedVault;
+#[cfg(feature = "mobile")]
 use crate::coordinator::FileCoordinator;
+#[cfg(feature = "mobile")]
 use crate::single_file::SingleFileVault;
+#[cfg(feature = "mobile")]
 use runtime::BackgroundRuntime;
+#[cfg(feature = "mobile")]
 use tracking::TrackingVault;
-
-/// The origin the app must load the SPA from. Any origin works for routing,
-/// but [`LedgelineApp::token_init_script`] hands the token only to this one
-/// unless told otherwise.
-pub const MOBILE_ORIGIN: &str = "ledgeline://localhost";
 
 /// Errors crossing the FFI boundary.
 #[derive(Debug, thiserror::Error)]
@@ -86,27 +106,18 @@ pub enum MobileError {
     Internal { message: String },
 }
 
-fn open_error(message: impl std::fmt::Display) -> MobileError {
+/// [`MobileError::Open`] with `message`.
+pub fn open_error(message: impl std::fmt::Display) -> MobileError {
     MobileError::Open {
         message: message.to_string(),
     }
 }
 
-fn internal(message: impl std::fmt::Display) -> MobileError {
+/// [`MobileError::Internal`] with `message`.
+pub fn internal(message: impl std::fmt::Display) -> MobileError {
     MobileError::Internal {
         message: message.to_string(),
     }
-}
-
-/// The sample journal with its dates moved by whole months so its newest
-/// transaction falls in the month of `today_iso` (`YYYY-MM-DD`, the device's
-/// local date). The app writes this over its sample copy every time the sample
-/// ledger is opened, so the sample is always pristine and always current. An
-/// unreadable `today_iso` returns the sample as authored.
-#[cfg_attr(target_vendor = "apple", uniffi::export)]
-#[must_use]
-pub fn sample_journal(today_iso: String) -> String {
-    ledgeline::current_sample_journal(&today_iso)
 }
 
 /// What a [`LedgelineApp::refresh`] did.
@@ -126,7 +137,62 @@ pub enum RefreshOutcome {
     Failed,
 }
 
+/// The app's directories on a phone: scratch under `cache_dir` (or the
+/// process temp directory), the app-wide stores in `config_dir` when the app
+/// gives one, no `hledger`.
+#[must_use]
+pub fn mobile_dirs(cache_dir: Option<&str>, config_dir: Option<&str>) -> ledgeline_shell::AppDirs {
+    let cache = cache_dir.map(std::path::PathBuf::from);
+    ledgeline_shell::AppDirs {
+        config_dir: config_dir
+            .filter(|dir| !dir.is_empty())
+            .map(std::path::PathBuf::from),
+        temp_dir: cache
+            .as_ref()
+            .map_or_else(std::env::temp_dir, |dir| dir.join("tmp")),
+        cache_dir: cache,
+        hledger_bin: None,
+        // A phone has no home directory that is the user's: no `~/.hledger.conf`.
+        hledger_conf: ledgeline_core::hledger_conf::UserConfDirs::default(),
+    }
+}
+
+/// `path`, canonical, provided it is a directory.
+///
+/// # Errors
+/// [`MobileError::Open`] when it does not exist or is not a folder.
+pub fn canonical_dir(path: &Path) -> Result<std::path::PathBuf, MobileError> {
+    let root = path
+        .canonicalize()
+        .map_err(|e| open_error(format!("{}: {e}", path.display())))?;
+    if !root.is_dir() {
+        return Err(open_error(format!("not a folder: {}", root.display())));
+    }
+    Ok(root)
+}
+
+// ---- Ledgeline's app (the `mobile` feature) ----
+
+/// The origin the app must load the SPA from. Any origin works for routing,
+/// but [`LedgelineApp::token_init_script`] hands the token only to this one
+/// unless told otherwise.
+#[cfg(feature = "mobile")]
+pub const MOBILE_ORIGIN: &str = "ledgeline://localhost";
+
+/// The sample journal with its dates moved by whole months so its newest
+/// transaction falls in the month of `today_iso` (`YYYY-MM-DD`, the device's
+/// local date). The app writes this over its sample copy every time the sample
+/// ledger is opened, so the sample is always pristine and always current. An
+/// unreadable `today_iso` returns the sample as authored.
+#[cfg(feature = "mobile")]
+#[cfg_attr(target_vendor = "apple", uniffi::export)]
+#[must_use]
+pub fn sample_journal(today_iso: String) -> String {
+    ledgeline::current_sample_journal(&today_iso)
+}
+
 /// The result of a [`LedgelineApp::refresh`].
+#[cfg(feature = "mobile")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(target_vendor = "apple", derive(uniffi::Record))]
 pub struct RefreshSummary {
@@ -141,6 +207,7 @@ pub struct RefreshSummary {
 }
 
 /// An open journal. See the [module docs](self).
+#[cfg(feature = "mobile")]
 #[cfg_attr(target_vendor = "apple", derive(uniffi::Object))]
 pub struct LedgelineApp {
     state: AppState,
@@ -153,6 +220,7 @@ pub struct LedgelineApp {
     runtime: BackgroundRuntime,
 }
 
+#[cfg(feature = "mobile")]
 #[cfg_attr(target_vendor = "apple", uniffi::export)]
 impl LedgelineApp {
     /// Open the journal `main_file` inside the folder at `root_path` — the
@@ -316,6 +384,7 @@ impl LedgelineApp {
     }
 }
 
+#[cfg(feature = "mobile")]
 impl LedgelineApp {
     /// Open `main` in an arbitrary `vault` — the constructor every other one
     /// funnels into, and how the tests drive the app over a
@@ -381,26 +450,8 @@ impl LedgelineApp {
     }
 }
 
-/// The app's directories on a phone: scratch under `cache_dir` (or the
-/// process temp directory), the app-wide stores in `config_dir` when the app
-/// gives one, no `hledger`.
-fn mobile_dirs(cache_dir: Option<&str>, config_dir: Option<&str>) -> AppDirs {
-    let cache = cache_dir.map(std::path::PathBuf::from);
-    AppDirs {
-        config_dir: config_dir
-            .filter(|dir| !dir.is_empty())
-            .map(std::path::PathBuf::from),
-        temp_dir: cache
-            .as_ref()
-            .map_or_else(std::env::temp_dir, |dir| dir.join("tmp")),
-        cache_dir: cache,
-        hledger_bin: None,
-        // A phone has no home directory that is the user's: no `~/.hledger.conf`.
-        hledger_conf: ledgeline_core::hledger_conf::UserConfDirs::default(),
-    }
-}
-
 /// Why an open failed, in the terms the app acts on.
+#[cfg(feature = "mobile")]
 fn open_failure(
     tracking: &TrackingVault,
     main: &VaultPath,
@@ -429,6 +480,7 @@ fn open_failure(
 }
 
 /// The body of [`LedgelineApp::refresh`], on a blocking thread.
+#[cfg(feature = "mobile")]
 fn refresh_now(state: &AppState, vault: &TrackingVault, main: &VaultPath) -> RefreshSummary {
     let started = Instant::now();
     vault.reset();
@@ -478,16 +530,5 @@ fn refresh_now(state: &AppState, vault: &TrackingVault, main: &VaultPath) -> Ref
     }
 }
 
-/// `path`, canonical, provided it is a directory.
-fn canonical_dir(path: &Path) -> Result<std::path::PathBuf, MobileError> {
-    let root = path
-        .canonicalize()
-        .map_err(|e| open_error(format!("{}: {e}", path.display())))?;
-    if !root.is_dir() {
-        return Err(open_error(format!("not a folder: {}", root.display())));
-    }
-    Ok(root)
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "mobile"))]
 mod tests;

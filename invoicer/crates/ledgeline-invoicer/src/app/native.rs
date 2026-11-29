@@ -12,13 +12,15 @@
 //! - the `gui` feature's event-loop host ([`super::desktop`]): the window
 //!   (everything), `--server` in a desktop build (PDF only: no window to
 //!   share from, and no browser to open), and the CLI's `pdf`;
+//! - the iOS app's Swift host (`invoicer-ffi`'s `InvoicerHost`, plan 51
+//!   V9), through [`crate::mobile`], which is why these types are `pub`;
 //! - none: a server-only build, or `--server` where the platform can't
 //!   print (Linux with no display). The routes answer `503` with why.
 //! - a mock in the router tests, which "prints" a stub PDF.
 //!
 //! A server-only build has no implementation, so the requests' fields are
 //! only ever built there, never read.
-#![cfg_attr(not(feature = "gui"), allow(dead_code))]
+#![cfg_attr(not(any(feature = "gui", feature = "mobile")), allow(dead_code))]
 
 use std::path::PathBuf;
 
@@ -28,11 +30,11 @@ use tokio::sync::oneshot;
 
 /// The answer to a request, sent back from the event loop. A dropped
 /// sender means the app closed first.
-pub(crate) type Reply<T> = oneshot::Sender<Result<T, String>>;
+pub type Reply<T> = oneshot::Sender<Result<T, String>>;
 
 /// One page to print.
 #[derive(Debug, Clone)]
-pub(crate) struct PrintJob {
+pub struct PrintJob {
     /// The page, on this process's server (a one-time export link).
     pub url: String,
     /// The file to print to. Its folder must exist.
@@ -46,7 +48,7 @@ pub(crate) struct PrintJob {
 
 /// What a print produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Printed {
+pub struct Printed {
     pub bytes: u64,
     pub warnings: Vec<String>,
 }
@@ -54,7 +56,7 @@ pub(crate) struct Printed {
 /// Where the Share… picker points from: the button, in the page's CSS
 /// pixels from the top left of the window's content.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-pub(crate) struct Anchor {
+pub struct Anchor {
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -62,7 +64,7 @@ pub(crate) struct Anchor {
 }
 
 /// A request for the main thread.
-pub(crate) enum NativeRequest {
+pub enum NativeRequest {
     Print(PrintJob, Reply<Printed>),
     Share {
         file: PathBuf,
@@ -87,7 +89,7 @@ impl std::fmt::Debug for NativeRequest {
 
 /// What this process can do natively. The SPA hides what it can't.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-pub(crate) struct Capabilities {
+pub struct Capabilities {
     /// Print a page to PDF.
     pub pdf: bool,
     /// Share… (`NSSharingServicePicker`).
@@ -109,7 +111,7 @@ pub(crate) struct Capabilities {
 }
 
 /// The desktop, as the API sees it.
-pub(crate) trait Native: Send + Sync {
+pub trait Native: Send + Sync {
     fn capabilities(&self) -> Capabilities;
 
     /// Hand `request` to the main thread. Its reply channel answers; if the

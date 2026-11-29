@@ -344,12 +344,14 @@ version-set version:
 # adding a third version literal for scripts/release.sh to keep in step.
 # `--exclude ledgeline-invoicer --exclude invoicer-core` likewise: both are
 # `publish = false` until Patrick decides to share them (invoicer PLAN I19),
-# and nothing about the invoicer goes to crates.io before then. This rehearses
+# and nothing about the invoicer goes to crates.io before then.
+# `--exclude invoicer-ffi`: the invoicer's iOS staticlib, `publish = false`
+# for good, with version-less path dependencies (plan 51). This rehearses
 # exactly what release.yml publishes: ledgeline-core, ledgeline-shell, ledgeline.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build
-    cargo package --workspace --exclude ledgeline-ffi --exclude ledgeline-invoicer --exclude invoicer-core --allow-dirty
+    cargo package --workspace --exclude ledgeline-ffi --exclude ledgeline-invoicer --exclude invoicer-core --exclude invoicer-ffi --allow-dirty
     @echo "spa files in the packaged crate: $(tar tzf target/package/ledgeline-[0-9]*.crate | grep -c '/spa/')"
 
 # --- Rust engine (crates/) ---
@@ -388,9 +390,10 @@ engine-check:
 
 # macOS + Xcode only, and not part of pre-push: CI has no iOS SDK. See
 # scripts/ios-check.sh for why cargo needs shims to reach Xcode's SDK.
-# cargo check the iOS staticlib (ledgeline-ffi, both iOS targets)
-ios-check:
-    ./scripts/ios-check.sh
+# `app`: ledgeline, invoicer or all (both crates, the default).
+# cargo check the iOS staticlibs (ledgeline-ffi, invoicer-ffi; both iOS targets)
+ios-check app="all":
+    ./scripts/ios-check.sh check {{app}}
 
 # iOS app (plan 42; docs/development/ios.md). macOS + Xcode only.
 # Build the iOS simulator app (SPA + release staticlib + bindings + xcframework)

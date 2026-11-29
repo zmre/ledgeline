@@ -111,7 +111,7 @@ fi
 
 # 2. The staticlibs (release, both targets), through ios-check.sh's shims.
 start=$(date +%s)
-LEDGELINE_XCODE_DEVELOPER_DIR="$XCODE_DEV" "$PROJECT_ROOT/scripts/ios-check.sh" build
+LEDGELINE_XCODE_DEVELOPER_DIR="$XCODE_DEV" "$PROJECT_ROOT/scripts/ios-check.sh" build ledgeline
 for target in aarch64-apple-ios aarch64-apple-ios-sim; do
     echo "  $target: $(du -h "target/$target/release/$LIB" | cut -f1)"
 done

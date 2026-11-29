@@ -1,0 +1,62 @@
+[package]
+name = "invoicer-ffi"
+description = "UniFFI surface of Ledgeline Invoicer for its iOS app (plan 51). Internal crate, versioned in lockstep with the workspace; no API stability guarantees."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+# Never published, like ledgeline-ffi: it exists to be linked into the Xcode
+# project as a staticlib, and its API follows whatever the Swift shell needs.
+publish = false
+
+[lib]
+# `staticlib` is `libinvoicer_ffi.a`, what the Invoicer iOS target links (it
+# carries ledgeline-ffi's shared transport too); `lib` keeps it an ordinary
+# Rust dependency for the tests.
+crate-type = ["lib", "staticlib"]
+name = "invoicer_ffi"
+bench = false
+
+# The Swift-bindings generator, as ledgeline-ffi's: behind its own feature
+# because uniffi's `cli` pulls clap into the build.
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]
+bench = false
+test = false
+
+[features]
+# The `uniffi-bindgen` binary only. Apple hosts only, like the rest of UniFFI.
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+# The app-agnostic half of ledgeline-ffi (plan 51 V5): the runtime, the
+# transport (`LedgelineResponse`, `Header`, `MobileError`), the coordinated
+# vault and its `FileCoordinator`, the dataless-file policy. Not `mobile`:
+# Ledgeline's own server stays out of this staticlib.
+ledgeline-ffi = { path = "../../../crates/ledgeline-ffi", features = ["transport"] }
+# The invoicer's server without a socket or a watcher.
+ledgeline-invoicer = { path = "../ledgeline-invoicer", default-features = false, features = ["mobile"] }
+ledgeline-core = { workspace = true }
+# `AppDirs`, which the open takes (built by ledgeline-ffi's `mobile_dirs`).
+ledgeline-shell = { workspace = true }
+thiserror = { workspace = true }
+# `InvoicerHost`'s async methods (the PDF, the pickers) are foreign futures:
+# UniFFI's async callback interfaces are written with `#[async_trait]`, and
+# the code it generates names `::async_trait`. Already in Cargo.lock.
+async-trait = "0.1"
+# Waiting for a foreign future on a blocking thread (`Native::pick_file`).
+# Already a dependency of ledgeline-ffi's transport.
+futures = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
+
+# As ledgeline-ffi: UniFFI only on Apple targets (macOS included, where the
+# tests exercise the exported surface), so Linux builds never compile it.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+uniffi = "0.31"
+
+[dev-dependencies]
+tempfile = "3"
+serde_json = { workspace = true }

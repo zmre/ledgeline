@@ -1982,6 +1982,7 @@ async fn a_change_on_disk_is_an_event_after_the_books_are_reread() {
 
 /// The watcher end to end: an edit on disk reaches `GET /api/events` within
 /// a couple of seconds, with no call from the test (real file-system events).
+#[cfg(feature = "server")]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_watcher_sends_an_event_for_an_edit() {
     let app = app();
@@ -2232,6 +2233,7 @@ async fn an_edited_draft_is_recalculated_once_the_edit_settles() {
 }
 
 /// The real watcher: the edit, the settle, the rewrite, then quiet.
+#[cfg(feature = "server")]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_watcher_recalculates_an_edited_draft_and_stops() {
     let app = app();

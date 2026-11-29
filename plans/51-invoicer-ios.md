@@ -1,6 +1,7 @@
 # Plan 51: Invoicer iOS / iPadOS app
 
-Status: planned (2026-11-29). Phase 0 spike next. Not for the App Store: a
+Status: Phase 1 (Rust) built 2026-11-29, with spike S1 as its tests (see
+the build log at the end); S2–S4 and phases 2–4 next. Not for the App Store: a
 development-signed build installed straight onto Patrick's devices, as with
 Ledgeline's (plan 42).
 
@@ -149,3 +150,45 @@ they earn their keep (e.g. invoices: swipe = Send / PDF), long-press = open.
 - No new-books creation on the device (pick an existing books folder).
 - Keyboard shortcuts work with a hardware keyboard on iPad (the SPA's
   keymap); nothing extra is planned for them.
+
+## Phase 1 build log (2026-11-29)
+
+Built on branch `2026-11-29-invoicer-ffi`. What differs from the plan above,
+and why:
+
+- **ledgeline-ffi `transport`**: the shared pieces stay in
+  `ledgeline_ffi::mobile` (`MobileError`, `RefreshOutcome`, the helpers) and
+  its `runtime`/`tracking`/`transport` submodules, compiled with `transport`;
+  only `LedgelineApp`, `RefreshSummary` and `sample_journal` need `mobile`.
+  Not crate-level modules: UniFFI's checksums cover each item's module path,
+  and moving them changed eight checksums in Ledgeline's Swift. As built,
+  `apple/ios/Generated/ledgeline_ffi.swift` regenerates byte for byte.
+- **One error and outcome type for both apps**: `InvoicerApp` throws
+  ledgeline-ffi's `MobileError` (never `NeedsFolder`) and its refresh reports
+  ledgeline-ffi's `RefreshOutcome`, so the shared Swift (V4) handles one of
+  each. Its summary record is its own (`InvoicerRefreshSummary`: `changed`,
+  `notDownloaded`, `message`, `durationMs`).
+- **Redirects**: WebKit ignores a scheme handler's 3xx, and the invoicer has
+  two (MBR's trailing-slash 301, the PDF export link's 303). A page load
+  answered with one is replayed as a page that navigates itself
+  (`transport::redirect_as_document`, mbr's approach, plus a `<meta
+  refresh>`). Neither runs in a frame sandboxed without `allow-scripts`, so
+  the SPA's MBR frames must keep using trailing-slash URLs (S2 to confirm).
+- **MBR without a watcher**: `OpenBooks::open_in` builds MBR on embedded
+  storage (MBR's own `LocalVault` on `std::fs` at the root, V11, with a
+  dataless probe) instead of the desktop's `LiveServer`, which can't take
+  one. The refresh runs MBR's own stat diff (`Server::refresh`, after its
+  first scan); a change under `.mbr/` reloads the templates, or rebuilds the
+  server when the settings changed.
+- **Refresh** (`app/refresh.rs`): a stamp of the books folder (size, time,
+  identity, downloaded; hidden folders skipped as the watcher skips them)
+  picks the candidates, which go through the watcher's own `apply_changes`;
+  the journal is also compared by content on every refresh. Not-downloaded
+  files the books read are never applied: their download is requested and
+  the refresh is `Pending`. Books whose `ledgeline.toml` kept them closed are
+  served as on the desktop and reopened by a refresh.
+- **The app's own writes** are followed 250 ms later by a refresh, as the
+  desktop watcher sees them (paid mirror, MBR's index, `/api/events`).
+- **The PDF link**: the route builds it as `http://localhost/…`; the host
+  adapter moves it onto `ledgeline-invoicer://localhost/` before Swift sees it.
+

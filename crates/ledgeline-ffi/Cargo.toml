@@ -29,19 +29,25 @@ bench = false
 test = false
 
 [features]
+# The app-agnostic half of an in-process app (plan 51 V5): the background
+# runtime, the custom-scheme request/response transport (`Header`,
+# `LedgelineResponse`), the tracking vault, and the shared `MobileError` /
+# `RefreshOutcome`. No server: the invoicer's iOS crate (`invoicer-ffi`)
+# builds on this with its own router.
+transport = [
+    "dep:axum",
+    "dep:futures",
+    "dep:tower",
+    "dep:tokio",
+    "dep:ledgeline-shell",
+]
 # The iOS app's surface: the in-process HTTP server behind the app's custom
 # scheme handler (`LedgelineApp`). Pulls in the server WITHOUT its default
 # features — no `gui` (wry/tao), no `watcher` (a sandboxed app gets no change
 # events; the host calls `refresh()`), no `external-tools` (no hledger
 # to spawn). Off by default, so the workspace build compiles only the storage
 # half (`CoordinatedVault` and friends), which needs nothing but core.
-mobile = [
-    "dep:ledgeline",
-    "dep:axum",
-    "dep:futures",
-    "dep:tower",
-    "dep:tokio",
-]
+mobile = ["transport", "dep:ledgeline"]
 # The `uniffi-bindgen` binary only. Apple hosts only, like the rest of UniFFI.
 bindgen = ["uniffi/cli"]
 
@@ -49,12 +55,16 @@ bindgen = ["uniffi/cli"]
 ledgeline-core = { workspace = true }
 thiserror = { workspace = true }
 
-# mobile
-ledgeline = { path = "../ledgeline-server", default-features = false, optional = true }
+# transport (and so mobile). `ledgeline-shell` for `AppDirs` only; without its
+# `gui` feature it is the server half the server crate already links.
 axum = { version = "0.8", optional = true }
 futures = { version = "0.3", optional = true }
 tower = { version = "0.5", features = ["util"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros"], optional = true }
+ledgeline-shell = { workspace = true, optional = true }
+
+# mobile
+ledgeline = { path = "../ledgeline-server", default-features = false, optional = true }
 
 # UniFFI is only used by the Apple Swift shell. Target-gated so Linux builds
 # (CI, the headless server) never compile it, even transitively. `target_vendor`,

@@ -25,7 +25,7 @@
 //!
 //! In a CLI-only build nothing prints, so only the tests and `NEEDS_GUI`
 //! use this; it stays in every build so the naming rules are tested there.
-#![cfg_attr(not(feature = "server"), allow(dead_code))]
+#![cfg_attr(not(feature = "server-core"), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
