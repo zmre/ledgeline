@@ -10,6 +10,7 @@
      goes under the monogram row and the actions make a two-column grid. -->
 <script lang="ts">
     import type {Snippet} from "svelte";
+    import {hint} from "#ui/keys/hint.svelte.js";
     import {
         balanceText,
         defaultOf,
@@ -104,7 +105,7 @@
             class="btn join-item min-w-0 flex-1 btn-sm {style(action)}"
             href={external(chosen.href)}
             rel="external"
-            title={`${label} ${chosen.item.value}${keys === null ? "" : ` (${keys})`}`}
+            title={keys === null ? `${label} ${chosen.item.value}` : hint(`${label} ${chosen.item.value}`, keys)}
             aria-keyshortcuts={keys ?? undefined}
             data-testid="action-{action}"><Icon name={icon} />{label}</a
         >
@@ -166,7 +167,7 @@
                     type="button"
                     class="btn min-w-0 btn-sm {style('portal')}"
                     onclick={onOpenPortal}
-                    title="Open the {portal?.name ?? 'vendor'} portal in the browser (p)"
+                    title={hint(`Open the ${portal?.name ?? "vendor"} portal in the browser`, "p")}
                     aria-keyshortcuts="p"
                     data-testid="action-portal"><Icon name="external" /><span class="truncate">Open {portal?.name ?? "portal"}</span></button
                 >
@@ -175,7 +176,7 @@
             <a
                 class="btn min-w-0 btn-sm {style('new')}"
                 href={newInvoiceHref}
-                title="New invoice for {customer.title} (n)"
+                title={hint(`New invoice for ${customer.title}`, "n")}
                 aria-keyshortcuts="n"
                 data-testid="action-new-invoice"><Icon name="plus" />New invoice</a
             >

@@ -31,6 +31,7 @@
     import {checkSettings, fetchSettings, saveSettings} from "#lib/settingsApi.js";
     import {SettingsEditor} from "#lib/settingsEditor.svelte.js";
     import {unsavedGuard} from "#lib/unsavedGuard.svelte.js";
+    import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
 
     type Tab = "books" | "appearance";
@@ -121,6 +122,17 @@
     });
 
     const question = $derived(editor.question);
+
+    // The iOS app's menu (plan 51): Save and Discard while the books' settings
+    // have unsaved changes, as the sticky bar shows them (Save once it can).
+    registerNativeActions(() =>
+        !showSave || editor.saving
+            ? []
+            : [
+                  ...(editor.canSave && question === null ? [{id: "save", label: "Save", icon: "square.and.arrow.down", run: () => void save()}] : []),
+                  {id: "discard", label: "Discard changes", icon: "arrow.uturn.backward", run: () => editor.discard()},
+              ]
+    );
 </script>
 
 <svelte:head>

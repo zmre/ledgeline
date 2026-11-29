@@ -10,6 +10,7 @@
      goes at the bottom, as in the invoice grid. A cell with a problem is
      marked and named below the grid. -->
 <script lang="ts">
+    import {hint} from "#ui/keys/hint.svelte.js";
     import {tick} from "svelte";
     import AccountInput from "#ui/components/AccountInput.svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -143,7 +144,7 @@
                                     class="cursor-grab text-base-content/40 select-none"
                                     draggable="true"
                                     role="presentation"
-                                    title="Drag to move (or Alt+↑ / Alt+↓)"
+                                    title={hint("Drag to move", "or Alt+↑ / Alt+↓")}
                                     ondragstart={(event) => {
                                         dragFrom = r;
                                         event.dataTransfer?.setData("text/plain", String(r));

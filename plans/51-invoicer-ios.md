@@ -61,16 +61,40 @@ messages; `window.ledgelineNative.{navigate, action, back, state, refresh}`),
 with the section ids per app:
 
 - packages/ui's bridge takes the app's section ids instead of hard-coding
-  Ledgeline's (`installNativeBridge({navigate, sections})`).
+  Ledgeline's (`installNativeBridge({sections, navigate, refresh})`;
+  Ledgeline passes `SECTION_IDS`, which stays in packages/ui as its list).
 - Invoicer `sections[].id` ∈ `home invoices to-bill time customers catalog
-  snippets templates settings`. `to-bill` and `time` only once time tracking
-  is set up (as the sidebar shows them).
-- Invoicer page actions: the New menu's choices (`new-invoice`,
-  `new-deposit-invoice`, `new-customer`, …), then the page's own (Save,
-  Discard, Send, PDF, Share, Apply payment …), `destructive` where the
-  desktop asks to confirm.
+  snippets templates settings` (`INVOICER_SECTION_IDS`,
+  invoicer/web/src/lib/native/menu.ts): exactly the sidebar's links that are
+  sections, in its order, Settings last. `to-bill` and `time` come and go
+  with the sidebar's; today it always shows both (Time's page is where
+  tracking is set up), so the menu does too (built 2026-11-29; the plan had
+  "only once time tracking is set up"). Time accounts is no section (Time's
+  pages link it); its page is titled "Time accounts" with none active.
+- Title: the current sidebar link's label, else the page's own (New invoice,
+  New customer, Note), else "Invoicer".
+- Invoicer actions, in menu order: a running timer (`time-tracker`,
+  "Timer: <account> running", opens Track); the New menu's choices
+  (`new-invoice`, `new-deposit-invoice`, `new-customer`, `new-catalog-item`,
+  `new-snippet`, `new-template`, `bill-time` once tracking is set up); a
+  page's own, coming and going with its state (`save`, `discard`, `send`,
+  `rebook`, `export-pdf`, `share`, `edit`, `apply-payment`,
+  `update-from-company`, `cancel-edit`, `new-invoice-for-customer`, `email`,
+  `open-portal`, `duplicate`, `customize`, `delete`), then `void`,
+  `delete-draft` (`destructive`: each confirms); the stopped lamp last
+  (`time-tracker`, "Time tracker" / "Set up time tracking"). Catalog,
+  Snippets and Templates register their New under the menu's id with a
+  lower order, so the in-place New wins the dedupe.
+- In the app the sidebar is not drawn at all (rather than collapsed like
+  Ledgeline's header): nothing else is anchored in it, and its own keys (`N`,
+  `T`) would open a menu or panel nobody could see.
+- Overlays: ConfirmDialog, DialogShell and the time dialogs close on `back()`
+  through `dismissible`; SaveDiscardDialog, AddCustomerDialog,
+  ContractPicker, DeferralPopover and the Send panel's and Totals notice's
+  inline prompts register with `registerNativeOverlay`.
 - The contract tests (`web/src/lib/native/contract.test.ts`) gain an
-  invoicer twin that reads `apple/ios/Invoicer/…Sections.swift`.
+  invoicer twin (`invoicer/web/src/lib/native/contract.test.ts`) that reads
+  `apple/ios/Invoicer/InvoicerSections.swift` (`enum InvoicerSectionID`).
 
 ## What changes in native mode / at narrow widths
 

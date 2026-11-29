@@ -23,6 +23,7 @@
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import type {DataView} from "#ui/ui/dataView.js";
     import {ensureSession, fetchInvoice, fetchInvoiceBooks, fetchTemplates, chooseTemplate, recalculate, updateFromCompany} from "#lib/api.js";
     import {kindLabel, mismatches, pageUrl, previewUrl, type InvoiceBooks, type InvoiceDetail, type TemplateEntry} from "#lib/invoices.js";
@@ -230,6 +231,16 @@
             .then(() => (sessionReady = true))
             .catch((e: unknown) => (sessionError = asError(e)));
     });
+
+    // The iOS app's menu (plan 51): what the keys above do, while they would;
+    // the Send panel adds Export PDF and Share….
+    registerNativeActions(() => [
+        ...(detail !== null ? [{id: "edit", label: "Edit", icon: "pencil", run: () => void goto(resolve("/invoices/[number]/edit", {number}))}] : []),
+        ...(canApplyPayment(books) && !applying ? [{id: "apply-payment", label: "Apply a payment…", icon: "creditcard", run: openApplyPayment}] : []),
+        ...(detail?.status === "sent" && detail.company_changed && editing === null
+            ? [{id: "update-from-company", label: "Update from your company…", icon: "building.2", run: () => (confirmingCompany = true)}]
+            : []),
+    ]);
 </script>
 
 <svelte:head>

@@ -19,6 +19,7 @@
     import {tick} from "svelte";
     import {IS_MAC} from "#ui/keys/chord.js";
     import {dismissible} from "#ui/keys/dismissible.js";
+    import {hint} from "#ui/keys/hint.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {elapsedText, slotHint} from "./format.js";
@@ -100,7 +101,7 @@
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-controls={open ? `${uid}-panel` : undefined}
-            title="Time tracker (T)"
+            title={hint("Time tracker", "T")}
             onclick={toggle}
             data-testid={!shown.configured
                 ? "time-lamp-setup"

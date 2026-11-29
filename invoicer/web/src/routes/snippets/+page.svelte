@@ -24,6 +24,8 @@
     import {unsavedGuard} from "#lib/unsavedGuard.svelte.js";
     import {routeParam} from "#lib/customers.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {registerNativeActions} from "#ui/native/bridge.svelte.js";
+    import {PAGE_NEW_ORDER} from "#lib/native/menu.js";
     import {CURSOR_ROW, rowKeys} from "#lib/keys/rowKeys.svelte.js";
     import {EditorApiError} from "#lib/editorApi.js";
     import {errorText, snippetFieldList} from "#lib/labels.js";
@@ -245,6 +247,24 @@
 
     const customerHref = (use: SnippetUse): string => resolve("/customers/[...path]", {path: routeParam(use.path)});
     const invoiceHref = (use: SnippetUse): string => resolve("/invoices/[number]", {number: use.number ?? use.path});
+
+    // The iOS app's menu (plan 51): the open snippet's Save and Discard while
+    // something is unsaved, Delete… (it confirms), and New snippet in place
+    // (over the New menu's link here).
+    registerNativeActions(() =>
+        entry === null || saving
+            ? []
+            : [
+                  ...(dirty
+                      ? [
+                            {id: "save", label: "Save", icon: "square.and.arrow.down", run: () => void save()},
+                            {id: "discard", label: "Discard changes", icon: "arrow.uturn.backward", run: () => (form = {...original})},
+                        ]
+                      : []),
+                  {id: "delete", label: "Delete…", icon: "trash", destructive: true, run: () => (deleting = true)},
+              ]
+    );
+    registerNativeActions(() => [{id: "new-snippet", label: "New snippet", icon: "text.badge.plus", run: startCreate}], {order: PAGE_NEW_ORDER});
 </script>
 
 <svelte:head>

@@ -6,6 +6,7 @@
      cell's text field. The deferred account starts as the row's account:
      which deferred account a business uses is its own choice. -->
 <script lang="ts">
+    import {registerNativeOverlay} from "#ui/native/bridge.svelte.js";
     import AccountInput from "#ui/components/AccountInput.svelte";
     import DateInput from "#ui/components/DateInput.svelte";
     import {formatBooksCell, parseBooksCell} from "#lib/editor.js";
@@ -25,6 +26,11 @@
     } = $props();
 
     let open = $state(false);
+    // The app's back button closes it, as Escape does (plan 51).
+    registerNativeOverlay(
+        () => open,
+        () => (open = false)
+    );
     let account = $state("");
     let target = $state("");
     let months = $state(12);

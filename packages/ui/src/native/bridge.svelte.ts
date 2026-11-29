@@ -20,13 +20,19 @@
 // touches history.
 //
 // Nothing here imports `$app/*`: the router is handed in by the layout
-// (`installNativeBridge({navigate})`), which is what lets the node test project
-// exercise all of it.
+// (`installNativeBridge({sections, navigate, refresh})`), which is what lets
+// the node test project exercise all of it. The section ids are the app's too:
+// Ledgeline and the invoicer (plan 51) share this bridge, each with its own
+// menu, and each app's Swift knows its own list (the contract tests).
 
 import {untrack} from "svelte";
 import {isNative, NATIVE_API, postNative} from "./detect";
 
-/** Every section the app's menu can show, in menu order. Imports is never one (plan 42). */
+/**
+ * Every section Ledgeline's menu can show, in menu order. Imports is never one
+ * (plan 42). Ledgeline's list, kept here under its old name; the invoicer
+ * hands `installNativeBridge` its own (invoicer/web/src/lib/native).
+ */
 export const SECTION_IDS = ["journal", "holdings", "budget", "projections", "reports", "settings"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 
@@ -35,7 +41,8 @@ export function isSectionId(id: string): id is SectionId {
 }
 
 export interface NativeSection {
-    id: SectionId;
+    /** One of the ids the app passed to `installNativeBridge`. */
+    id: string;
     label: string;
     active: boolean;
 }
@@ -311,14 +318,16 @@ export function lastPageMessage(): PageMessage | null {
 
 /**
  * Installs `window.ledgelineNative` (in the app only) and returns its
- * removal. `navigate` is the layout's router hook: it receives a known
- * section id and moves there.
+ * removal. `sections` is every id the app's menu may send (`SECTION_IDS` for
+ * Ledgeline); `navigate` is the layout's router hook: it receives one of them
+ * and moves there. Any other id is refused (`navigate` returns false).
  */
-export function installNativeBridge(deps: {navigate: (id: SectionId) => void; refresh: () => void}): () => void {
+export function installNativeBridge<Id extends string>(deps: {sections: readonly Id[]; navigate: (id: Id) => void; refresh: () => void}): () => void {
     if (!isNative()) return () => {};
+    const known = (id: string): id is Id => (deps.sections as readonly string[]).includes(id);
     const api: NativeApi = {
         navigate(sectionId: string): boolean {
-            if (!isSectionId(sectionId)) return false;
+            if (!known(sectionId)) return false;
             deps.navigate(sectionId);
             return true;
         },

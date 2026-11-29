@@ -5,6 +5,7 @@
      customers page edits everything else. -->
 <script lang="ts">
     import {modalKeys} from "#lib/keys/modalKeys.svelte.js";
+    import {registerNativeOverlay} from "#ui/native/bridge.svelte.js";
     import {untrack} from "svelte";
     import {createCustomer, emptyForm, newCustomerFields, type ContactKind, type CustomerSaved} from "#lib/customers.js";
     import {errorText} from "#lib/labels.js";
@@ -21,6 +22,11 @@
 
     // While open, the page beneath has no keys (PLAN 5k, Y8).
     modalKeys("add-customer-dialog");
+    // The app's back button cancels, as Escape does (plan 51).
+    registerNativeOverlay(
+        () => true,
+        () => onCancel()
+    );
 
     // Starts as what was typed in the combobox; the user may change it here.
     let name = $state(untrack(() => initial));

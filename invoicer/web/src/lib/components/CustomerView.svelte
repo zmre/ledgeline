@@ -11,6 +11,7 @@
      rendered read-only by MBR's markdown field (`ProseField`), clamped when
      long; the "Closed POs" section the app writes is folded away. -->
 <script lang="ts">
+    import {keyHintsShown} from "#ui/keys/hint.svelte.js";
     import type {Snippet} from "svelte";
     import InfoTip from "#ui/components/InfoTip.svelte";
     import {copyStatus} from "#lib/copy.svelte.js";
@@ -172,7 +173,7 @@
                 {@render contactGroup("Address", "address", form.addresses, "view-addresses")}
             </div>
         {:else}
-            <p class="text-sm text-muted" title="Press e to edit" data-testid="view-no-contact">
+            <p class="text-sm text-muted" title={keyHintsShown() ? "Press e to edit" : undefined} data-testid="view-no-contact">
                 No contact details yet. Edit to add an email, phone or address.
             </p>
         {/if}

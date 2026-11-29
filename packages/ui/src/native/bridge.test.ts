@@ -94,7 +94,7 @@ describe("outside the app, everything is a no-op", () => {
         expect(publishPage(META)).toBe(false);
         expect(share("a.xlsx", "application/x", new Uint8Array([1]))).toBe(false);
         expect(haptic("light")).toBe(false);
-        const uninstall = installNativeBridge({navigate: () => {}, refresh: () => {}});
+        const uninstall = installNativeBridge({sections: SECTION_IDS, navigate: () => {}, refresh: () => {}});
         expect(win.ledgelineNative).toBeUndefined();
         uninstall();
         expect(posted).toEqual([]);
@@ -243,7 +243,7 @@ describe("window.ledgelineNative", () => {
         const went: string[] = [];
         let ran = 0;
         let refetched = 0;
-        const uninstall = installNativeBridge({navigate: (id) => went.push(id), refresh: () => (refetched += 1)});
+        const uninstall = installNativeBridge({sections: SECTION_IDS, navigate: (id) => went.push(id), refresh: () => (refetched += 1)});
         const api = win.ledgelineNative!;
         addActionProvider(() => [{id: "refresh", label: "Refresh everything", run: () => (ran += 1)}]);
 
@@ -266,6 +266,17 @@ describe("window.ledgelineNative", () => {
 
         uninstall();
         expect(win.ledgelineNative).toBeUndefined();
+    });
+
+    it("knows only the sections its app passed (the invoicer's, not Ledgeline's)", () => {
+        const went: string[] = [];
+        const uninstall = installNativeBridge({sections: ["home", "to-bill"] as const, navigate: (id) => went.push(id), refresh: () => {}});
+        const api = win.ledgelineNative!;
+
+        expect(api.navigate("to-bill")).toBe(true);
+        expect(api.navigate("journal")).toBe(false);
+        expect(went).toEqual(["to-bill"]);
+        uninstall();
     });
 
     it("runAction reads the actions as they are now", () => {

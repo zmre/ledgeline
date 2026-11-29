@@ -13,6 +13,8 @@
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
+    import {registerNativeActions} from "#ui/native/bridge.svelte.js";
+    import {PAGE_NEW_ORDER} from "#lib/native/menu.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import {errorText} from "#lib/labels.js";
     import {createTemplate, fetchTemplateList, templateParam, type TemplateListEntry} from "#lib/templates.js";
@@ -79,6 +81,9 @@
     onMount(() => void load());
 
     onFilesChanged(() => void load());
+
+    // The iOS app's menu (plan 51): New template in place (over the New menu's link here).
+    registerNativeActions(() => [{id: "new-template", label: "New template", icon: "doc.richtext", run: startCreate}], {order: PAGE_NEW_ORDER});
 </script>
 
 <svelte:head>

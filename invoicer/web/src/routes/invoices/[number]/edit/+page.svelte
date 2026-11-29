@@ -26,6 +26,7 @@
     import DateInput from "#ui/components/DateInput.svelte";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import {fetchDelivery, fetchTemplates, sendInvoice} from "#lib/api.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import {unsavedGuard} from "#lib/unsavedGuard.svelte.js";
@@ -219,6 +220,39 @@
     const accrual = $derived(editor.books?.basis !== "cash");
     const blocker = $derived(delivery === null ? null : sendBlocker(delivery));
     const linkBase = $derived(editor.path === "" ? "/" : pageUrl(editor.path).replace(/[^/]+\/$/, ""));
+
+    // The iOS app's menu (plan 51): the header's and the toolbar's buttons,
+    // as they stand (Save only while something is unsaved, Send… only once
+    // saved). Discard asks first there, as Shift+D does: a stray tap in a
+    // menu shouldn't lose the edits. Void… and Delete draft… go last, marked
+    // destructive (each confirms); the Send panel adds Export PDF and Share….
+    registerNativeActions(() => {
+        if (!loaded() || readonly) return [];
+        if (editor.dirty) {
+            return editor.saving
+                ? []
+                : [
+                      {id: "save", label: "Save", icon: "square.and.arrow.down", run: () => void save()},
+                      {id: "discard", label: "Discard changes…", icon: "arrow.uturn.backward", destructive: true, run: () => (confirmDiscard = true)},
+                  ];
+        }
+        return [
+            ...(editor.status === "draft" ? [{id: "send", label: "Send…", icon: "paperplane", run: () => void ask("send")}] : []),
+            ...(editor.status === "sent" ? [{id: "rebook", label: "Re-book…", icon: "arrow.triangle.2.circlepath", run: () => void ask("rebook")}] : []),
+        ];
+    });
+    registerNativeActions(
+        () =>
+            !saved()
+                ? []
+                : [
+                      {id: "void", label: "Void…", icon: "xmark.circle", destructive: true, run: () => void ask("void")},
+                      ...(editor.status === "draft"
+                          ? [{id: "delete-draft", label: "Delete draft…", icon: "trash", destructive: true, run: () => (deleting = true)}]
+                          : []),
+                  ],
+        {order: 10}
+    );
 </script>
 
 <svelte:head>

@@ -229,7 +229,7 @@
                 {/if}
             {:else}
                 <p class="flex items-center gap-2 text-sm text-base-content/70">
-                    <span class="text-base-content/50" aria-hidden="true">■</span> Not tracking. Press a slot's digit to start it.
+                    <span class="text-base-content/50" aria-hidden="true">■</span> Not tracking.<span class="key-hint"> Press a slot's digit to start it.</span>
                 </p>
             {/if}
         </section>

@@ -2,7 +2,7 @@
     import "../app.css";
     import {asset} from "$app/paths";
     import {onMount, untrack} from "svelte";
-    import {goto} from "$app/navigation";
+    import {afterNavigate, goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import ChordIndicator from "#ui/keys/ChordIndicator.svelte";
@@ -10,6 +10,8 @@
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
     import {useAppearance} from "#ui/theme/appearance.svelte.js";
     import {listenForMenuZoom} from "#ui/theme/zoom.svelte.js";
+    import {GLOBAL_ACTION_ORDER, installNativeBridge, noteNavigation, publishPage, registerNativeActions} from "#ui/native/bridge.svelte.js";
+    import {isNative} from "#ui/native/detect.js";
     import {APP_NAME} from "#lib/app.js";
     import {ensureSession, fetchBooks} from "#lib/api.js";
     import {changes, noteChange} from "#lib/changes.svelte.js";
@@ -21,6 +23,7 @@
     import type {NewChoice} from "#lib/components/NewMenu.svelte";
     import Sidebar from "#lib/components/Sidebar.svelte";
     import {libraryGroup, sectionLinks, type NavHrefs, type NavInput, type SidebarLink} from "#lib/nav.js";
+    import {INVOICER_SECTION_IDS, NEW_ACTION_ORDER, RUNNING_TIMER_ORDER, nativeSections, nativeTitle, newMenuActions, trackerAction} from "#lib/native/menu.js";
     import {fetchUnbilled} from "#lib/time/api/billing.js";
     import {timeAppLayer} from "#lib/time/keys.js";
     import {elapsedText} from "#lib/time/track/format.js";
@@ -99,6 +102,56 @@
         ...(tracker.configured === true ? [{id: "bill-time", label: "Bill time…", href: `${resolve("/to-bill")}?bill=all`}] : []),
     ]);
 
+    // ---- The iOS app's native chrome (plan 51, as Ledgeline's in plan 42) — inert elsewhere. ----
+    //
+    // In the app (`html.ll-native`, set before any script runs, so a
+    // constant) the sidebar is not drawn (below; app.css fits the page
+    // between the bar and the home indicator) and the native bar's
+    // hamburger holds what it did: the sections (the sidebar's own links),
+    // the New menu's choices and the tracker's lamp (lib/native/menu.ts),
+    // then the page's own actions, which each page registers.
+    const native = isNative();
+    const menuSections = $derived(nativeSections(links, [library], settingsLink));
+    /** The title for a page no sidebar link is current on. */
+    const pageName = $derived(
+        page.route.id === "/new"
+            ? "New invoice"
+            : page.route.id === "/customers/new"
+              ? "New customer"
+              : page.route.id?.startsWith("/notes")
+                ? "Note"
+                : "Invoicer"
+    );
+    $effect(() =>
+        installNativeBridge({
+            sections: INVOICER_SECTION_IDS,
+            navigate: (id) => {
+                const href = untrack(() => menuSections).find((s) => s.id === id)?.href;
+                // eslint-disable-next-line svelte/no-navigation-without-resolve -- every section's href is the sidebar's, resolve()d above
+                if (href !== undefined && page.url.pathname !== href) void goto(href);
+            },
+            // The app's Refresh has re-read the files: every page re-fetches,
+            // as for a change on disk (the tracker too, through `changes`).
+            refresh: () => noteChange([]),
+        })
+    );
+    afterNavigate((navigation) => {
+        if (native) noteNavigation(navigation.type, "delta" in navigation ? navigation.delta : undefined);
+    });
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- every New choice's href is resolve()d above; only a query is added
+    registerNativeActions(() => newMenuActions(newChoices, (href) => void goto(href)), {order: NEW_ACTION_ORDER});
+    // The lamp: a running timer heads the menu, otherwise it is the last thing
+    // in it. Two providers, since a provider's order is fixed when it registers.
+    const lamp = $derived(trackerAction(tracker.state, () => void goto(resolve("/time/track"))));
+    const lampRunning = $derived((tracker.state?.running ?? null) !== null);
+    registerNativeActions(() => (lamp !== null && lampRunning ? [lamp] : []), {order: RUNNING_TIMER_ORDER});
+    registerNativeActions(() => (lamp !== null && !lampRunning ? [lamp] : []), {order: GLOBAL_ACTION_ORDER});
+    // Re-posted (deduped) whenever the section, an action, an open overlay or the history depth changes.
+    $effect(() => {
+        if (!native) return;
+        publishPage({title: nativeTitle(links, [library], settingsLink, pageName), sections: menuSections.map(({id, label, active}) => ({id, label, active}))});
+    });
+
     onMount(() => {
         void uiPrefs.load();
         // The cookie MBR's pages need before any is shown in a frame.
@@ -169,11 +222,19 @@
 
 <svelte:window onkeydown={keymap.handle} onblur={keymap.disarm} />
 
-<div class="flex h-screen flex-col bg-base-100 text-base-content md:flex-row">
-    <Sidebar {links} {books} {newChoices} settings={settingsLink} groups={[library]}>
-        {#snippet lamp()}<TimeLamp {tracker} trackHref={resolve("/time/track")} onPick={pickOnTrack} />{/snippet}
-    </Sidebar>
-    <main class="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4 md:p-6">
+<!-- `app-shell` and `app-main` are native mode's hooks in app.css. In the
+     iOS app the sidebar (and the narrow top bar it becomes) is not drawn at
+     all: the native bar's menu has its sections, New choices and lamp. Not
+     merely collapsed, as Ledgeline's header is: nothing else is anchored in
+     it, and its own keys (N for the New menu, T for the lamp's panel) would
+     open a menu or panel nobody could see from an iPad's keyboard. -->
+<div class="app-shell flex h-screen flex-col bg-base-100 text-base-content md:flex-row">
+    {#if !native}
+        <Sidebar {links} {books} {newChoices} settings={settingsLink} groups={[library]}>
+            {#snippet lamp()}<TimeLamp {tracker} trackHref={resolve("/time/track")} onPick={pickOnTrack} />{/snippet}
+        </Sidebar>
+    {/if}
+    <main class="app-main min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4 md:p-6">
         {@render children()}
     </main>
 </div>

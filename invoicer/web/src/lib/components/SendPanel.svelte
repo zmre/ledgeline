@@ -16,6 +16,7 @@
 <script lang="ts">
     import {tick} from "svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {registerNativeActions, registerNativeOverlay} from "#ui/native/bridge.svelte.js";
     import {
         anchorOf,
         currentPdf,
@@ -64,6 +65,11 @@
     /** The prompt on screen, if any. */
     let asking = $state<"mark-sent" | "changed" | null>(null);
     let via = $state("");
+    // The app's back button answers a prompt with Cancel (plan 51).
+    registerNativeOverlay(
+        () => asking !== null,
+        () => (asking = null)
+    );
 
     const caps = $derived(delivery.capabilities);
     const blocker = $derived(sendBlocker(delivery));
@@ -118,6 +124,28 @@
             {label: "Login", value: portal?.login ?? null},
         ].filter((f): f is {label: string; value: string} => f.value !== null && f.value !== "")
     );
+
+    // The iOS app's menu (plan 51): Export PDF as Shift+P does it (a prompt it
+    // raises takes focus, so it scrolls into view), and Share… for the current
+    // PDF. From the menu there is no button to anchor the share sheet's
+    // popover to on an iPad, so it points at the top right: the menu itself.
+    registerNativeActions(() => [
+        ...(caps.pdf && delivery.status !== null && !busy
+            ? [{id: "export-pdf", label: delivery.status === "sent" ? "Export PDF" : "Export PDF…", icon: "doc.richtext", run: () => void exportFromKeys()}]
+            : []),
+        ...(caps.share && target !== null && !busy
+            ? [
+                  {
+                      id: "share",
+                      label: "Share…",
+                      icon: "square.and.arrow.up",
+                      run: () => {
+                          if (target !== null) onShare(target.destination, target.file, {x: window.innerWidth - 44, y: 0, width: 44, height: 1});
+                      },
+                  },
+              ]
+            : []),
+    ]);
 </script>
 
 <section

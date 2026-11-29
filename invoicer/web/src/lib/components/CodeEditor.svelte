@@ -120,7 +120,8 @@
             </p>
         {/if}
     </div>
-    <p id="{uid}-hint" class="text-xs text-base-content/60">
+    <!-- Keys only: hidden with no keyboard to speak of (`key-hint`, app.css). -->
+    <p id="{uid}-hint" class="key-hint text-xs text-base-content/60">
         {#if readonly}
             Read only. Cmd/Ctrl+F searches.
         {:else}
