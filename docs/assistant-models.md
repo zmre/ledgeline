@@ -64,6 +64,8 @@ Each task ran twice, on 2026-11-28, with Ledgeline 0.3.0 and 10 tool rounds per 
 
 **Output speed** is the tokens the model wrote over the whole time spent in model requests, reading the prompt included, so it is a floor on what the server can do. It was first recorded for Qwen 3.8. gemma 4 26B-A4B was the first model run after the fix below, and got the net worth right.
 
+gemma 4 31B was run on the Mac a second time with prompt version 6. Every task took about two and a half times as long as in the first run, even single-lookup ones (7 tokens a second), which points to the Mac being busy with other work. The order email and the house ran out of time in both attempts; every other task passed. The table keeps the first run; the second is in the raw results.
+
 Both Qwen models reported the net worth as $2,142,004.00, 100 times the real $21,420.04. That was Ledgeline's fault, not theirs: its reports sent each amount as a whole number plus a count of decimal places, and the Qwen models read the whole number as the amount. Reports now send amounts as plain decimals like `21420.04`. Run again after the fix, both Qwen models got the net worth right in both attempts.
 
 Qwen 3.6's average time is inflated by two attempts that hit the time limit: one waiting on the house task, and one where the connection to its server failed. Prompt version 6 adds a reference of the proposal format to the manuals the assistant searches, and a warning on the last tool round. Inkling 2 mini ran out of rounds on version 5, which is what those changes are for.
