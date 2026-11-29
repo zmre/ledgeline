@@ -1,20 +1,18 @@
 import Foundation
 import WebKit
 
-/// Serves `ledgeline://localhost/...` by handing each request to the
-/// in-process Ledgeline router (`LedgelineApp.handle`): no socket, no port.
+/// Serves the app's origin (`ledgeline://localhost/...`, the invoicer's
+/// `ledgeline-invoicer://localhost/...`) by handing each request to the
+/// in-process router (`Engine.handle`): no socket, no port. Registered for
+/// `ShellConfig.scheme` only.
 ///
-/// The SPA must load from `ledgeline://localhost/` (Rust's `MOBILE_ORIGIN`):
+/// The SPA must load from that origin (Rust's `MOBILE_ORIGIN`):
 /// `tokenInitScript()` hands the bearer token to that origin only.
-struct LedgelineSchemeHandler: URLSchemeHandler {
-    static let scheme = "ledgeline"
-    static let host = "localhost"
-    static let origin = URL(string: "ledgeline://localhost/")!
+struct EngineSchemeHandler: URLSchemeHandler {
+    let engine: any Engine
 
-    let app: LedgelineApp
-
-    func reply(for request: URLRequest) -> LedgelineReply {
-        LedgelineReply(request: request, app: self.app)
+    func reply(for request: URLRequest) -> EngineReply {
+        EngineReply(request: request, engine: self.engine)
     }
 }
 
@@ -22,35 +20,35 @@ struct LedgelineSchemeHandler: URLSchemeHandler {
 /// when it wants it, and each piece is one `LedgelineResponse.nextChunk()`.
 /// Iterated off the main actor; the Rust calls run on the journal's own
 /// runtime.
-struct LedgelineReply: AsyncSequence {
+struct EngineReply: AsyncSequence {
     typealias Element = URLSchemeTaskResult
     typealias Failure = any Error
 
     let request: URLRequest
-    let app: LedgelineApp
+    let engine: any Engine
 
-    func makeAsyncIterator() -> LedgelineReplyIterator {
-        LedgelineReplyIterator(request: self.request, app: self.app)
+    func makeAsyncIterator() -> EngineReplyIterator {
+        EngineReplyIterator(request: self.request, engine: self.engine)
     }
 }
 
-/// `LedgelineReply`'s iterator: the response head first, then one chunk per
+/// `EngineReply`'s iterator: the response head first, then one chunk per
 /// call, until `nextChunk()` returns `nil`. A chunk that errors fails the task.
-struct LedgelineReplyIterator: AsyncIteratorProtocol {
+struct EngineReplyIterator: AsyncIteratorProtocol {
     typealias Element = URLSchemeTaskResult
     typealias Failure = any Error
 
     let request: URLRequest
-    let app: LedgelineApp
+    let engine: any Engine
     private var body: LedgelineResponse?
     private var done = false
     private var bytes = 0
     private var summary = ""
     private let started = ContinuousClock.now
 
-    init(request: URLRequest, app: LedgelineApp) {
+    init(request: URLRequest, engine: any Engine) {
         self.request = request
-        self.app = app
+        self.engine = engine
     }
 
     mutating func next() async throws -> URLSchemeTaskResult? {
@@ -87,7 +85,7 @@ struct LedgelineReplyIterator: AsyncIteratorProtocol {
         guard let url = request.url else { throw URLError(.badURL) }
         let method = self.request.httpMethod ?? "GET"
         let headers = (request.allHTTPHeaderFields ?? [:]).map { Header(name: $0.key, value: $0.value) }
-        let response = try await app.handle(
+        let response = try await engine.handle(
             method: method,
             url: url.absoluteString,
             headers: headers,

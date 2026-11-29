@@ -1,15 +1,17 @@
 import SwiftUI
 import WebKit
 
-/// One open ledger: the SPA in a web view, under a native bar whose title,
+/// One open entry: the SPA in a web view, under a native bar whose title,
 /// back button and hamburger menu follow what the page reports
-/// (`NativeBridge`).
-struct LedgerScreen: View {
+/// (`NativeBridge`). Shared by both apps.
+struct BooksScreen: View {
     let route: Route
     @Environment(AppModel.self) private var model
-    @Environment(LedgerStore.self) private var store
-    @State private var session: LedgerSession?
+    @Environment(BooksStore.self) private var store
+    @State private var session: BooksSession?
     @State private var error: String?
+    /// The error is about access (V3): offer "Allow Access…".
+    @State private var errorWantsAccess = false
     /// `openFile` refused a journal with includes: the folder is needed.
     @State private var needsFolder: String?
     /// Files the journal needs are still downloading.
@@ -104,8 +106,14 @@ struct LedgerScreen: View {
             } description: {
                 Text(error)
             } actions: {
-                Button("Try Again") { Task { await self.open() } }
-                    .buttonStyle(.borderedProminent)
+                if self.errorWantsAccess {
+                    Button("Allow Access…") { self.allowAccess() }
+                        .buttonStyle(.borderedProminent)
+                    Button("Try Again") { Task { await self.open() } }
+                } else {
+                    Button("Try Again") { Task { await self.open() } }
+                        .buttonStyle(.borderedProminent)
+                }
             }
         } else {
             ProgressView(self.downloading ? "Downloading \(self.ledgerName)…" : "Opening \(self.ledgerName)…")
@@ -116,27 +124,38 @@ struct LedgerScreen: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button("Back", systemImage: "chevron.backward") { self.back() }
-                .accessibilityHint("Goes back in the ledger, or to the ledger list")
+                .accessibilityHint(
+                    "Goes back in the \(self.wording.itemNameLower), or to the \(self.wording.itemNameLower) list"
+                )
         }
         if let session {
             // One item, not a `ToolbarItemGroup`: beside a long title an
             // iPhone folds a group into a single overflow menu.
             ToolbarItem(placement: .topBarTrailing) {
                 HStack(spacing: 4) {
-                    LedgerMenu(session: session, switchLedger: { self.model.showHome() })
+                    LedgerMenu(
+                        session: session,
+                        switchLabel: "Switch \(self.wording.itemName)",
+                        items: self.model.config.menuItems(session),
+                        switchLedger: { self.model.showHome() }
+                    )
                 }
                 .labelStyle(.iconOnly)
             }
         }
     }
 
-    private var ledger: Ledger? {
+    private var ledger: SavedBooks? {
         guard case let .ledger(id) = self.route else { return nil }
         return self.store.ledger(id)
     }
 
+    private var wording: ShellWording {
+        self.model.config.wording
+    }
+
     private var ledgerName: String {
-        self.ledger?.name ?? "Ledger"
+        self.ledger?.name ?? self.wording.itemName
     }
 
     /// The page's section, else the ledger's name.
@@ -160,10 +179,11 @@ struct LedgerScreen: View {
 
     private func open() async {
         guard self.session == nil, let ledger else {
-            if self.ledger == nil { self.error = "This ledger is no longer in the list." }
+            if self.ledger == nil { self.error = "This \(self.wording.itemNameLower) is no longer in the list." }
             return
         }
         self.error = nil
+        self.errorWantsAccess = false
         self.needsFolder = nil
         self.downloading = false
         // Face ID / passcode first (plan 42): nothing is read until it passes.
@@ -183,13 +203,18 @@ struct LedgerScreen: View {
                 self.downloading = false
                 await opened.start()
                 return
-            } catch let MobileError.NotDownloaded(paths) {
+            } catch let EngineOpenError.notDownloaded(paths) {
                 self.downloading = true
                 if attempt == 0 { Log.info("open: waiting for \(paths.count) file(s) to download") }
                 try? await Task.sleep(for: .seconds(2))
                 if Task.isCancelled { return }
-            } catch let MobileError.NeedsFolder(message) {
+            } catch let EngineOpenError.needsFolder(message) {
                 self.needsFolder = message
+                return
+            } catch let error as BooksAccessError {
+                self.error = error.localizedDescription
+                self.errorWantsAccess = error.wantsAccess
+                Log.info("open failed: \(error)")
                 return
             } catch {
                 self.error = Self.describe(error)
@@ -199,6 +224,18 @@ struct LedgerScreen: View {
         }
         self.downloading = false
         self.error = "The journal's files have not finished downloading. Try again when they have."
+    }
+
+    /// "Allow Access…" (V3): this app's own grant, then open again.
+    private func allowAccess() {
+        guard let ledger else { return }
+        Task {
+            if await AllowAccess.run(ledger, store: self.store) {
+                await self.open()
+            } else if let problem = self.store.lastError {
+                self.error = problem
+            }
+        }
     }
 
     /// Grant Folder Access: the folder picker, opening beside the journal.
@@ -233,19 +270,18 @@ struct LedgerScreen: View {
     }
 
     static func describe(_ error: Error) -> String {
-        switch error {
-        case let MobileError.Open(message): message
-        case let MobileError.Internal(message): message
-        case let MobileError.NotDownloaded(paths): "Not downloaded yet: \(paths.joined(separator: ", "))"
-        default: error.localizedDescription
-        }
+        error.localizedDescription
     }
 }
 
 /// The hamburger: the page's sections (the active one checked), its actions,
 /// then the app's own.
 private struct LedgerMenu: View {
-    let session: LedgerSession
+    let session: BooksSession
+    /// "Switch Ledger".
+    let switchLabel: String
+    /// The app's own items (`ShellConfig.menuItems`).
+    let items: [NativeMenuItem]
     let switchLedger: () -> Void
 
     var body: some View {
@@ -288,7 +324,10 @@ private struct LedgerMenu: View {
                 Button("Refresh", systemImage: "arrow.clockwise") {
                     Task { await self.session.refresh(reason: "menu", refetchPage: true) }
                 }
-                Button("Switch Ledger", systemImage: "books.vertical", action: self.switchLedger)
+                ForEach(self.items) { item in
+                    Button(item.label, systemImage: item.systemImage, action: item.action)
+                }
+                Button(self.switchLabel, systemImage: "books.vertical", action: self.switchLedger)
             }
         }
     }
