@@ -6,7 +6,7 @@
     import type {CommodityStyles} from "#lib/api/normalize.js";
     import ResultView from "./ResultView.svelte";
     import type {SavedReports} from "./savedReports.svelte";
-    import type {AssistantResults} from "./store.svelte";
+    import {ANSWER_SESSION, type AssistantResults} from "./store.svelte";
 
     let {results, styles, reports}: {results: AssistantResults; styles?: CommodityStyles; reports?: SavedReports} = $props();
 
@@ -50,7 +50,7 @@
                     {results}
                     view={shown}
                     {styles}
-                    onSave={reports === undefined
+                    onSave={reports === undefined || shown.sessionId === ANSWER_SESSION
                         ? undefined
                         : async (spec, name) => {
                               await reports.save(shown, spec, name);

@@ -344,7 +344,8 @@ impl LedgelineApp {
                 .map_err(|e| open_error(format!("open task: {e}")))?
         };
         let state = match opened {
-            Ok(state) => state.with_app_dirs(app_dirs),
+            // Nothing serves a model on the phone's own loopback (plan 49 on iOS).
+            Ok(state) => state.with_app_dirs(app_dirs).without_loopback_ai(),
             Err(error) => return Err(open_failure(&tracking, &main, &error, single_file)),
         };
         tracking.reset();

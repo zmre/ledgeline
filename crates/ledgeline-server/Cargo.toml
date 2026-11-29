@@ -201,6 +201,15 @@ optional = true
 default-features = false
 features = ["apple-native"]
 
+# The iOS app (plan 49 on iOS): the assistant's API keys, in the app's own
+# keychain items (Security.framework, same `apple-native` store). Bank sync
+# stays hidden in the app.
+[target.'cfg(target_os = "ios")'.dependencies.keyring]
+version = "3.6"
+optional = true
+default-features = false
+features = ["apple-native"]
+
 [target.'cfg(target_os = "linux")'.dependencies.keyring]
 version = "3.6"
 optional = true

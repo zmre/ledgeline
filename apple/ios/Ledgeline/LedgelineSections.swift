@@ -11,6 +11,7 @@ enum NativeSectionID: String, CaseIterable {
     case budget = "budget"
     case projections = "projections"
     case reports = "reports"
+    case assistant = "assistant"
     case settings = "settings"
 
     /// The menu's icon for a section.
@@ -21,6 +22,7 @@ enum NativeSectionID: String, CaseIterable {
         case .budget: "dollarsign.gauge.chart.leftthird.topthird.rightthird"
         case .projections: "chart.line.uptrend.xyaxis"
         case .reports: "tablecells"
+        case .assistant: "sparkles"
         case .settings: "gearshape"
         }
     }

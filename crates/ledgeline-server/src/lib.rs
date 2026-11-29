@@ -1220,6 +1220,16 @@ impl AppState {
         &self.ai
     }
 
+    /// For an engine that runs where nothing serves a model on loopback (the
+    /// iOS app): assistant profiles on `localhost`/`127.0.0.1` are skipped,
+    /// and saving or discovering one is refused. With none left the
+    /// assistant is off, so only Settings mentions it.
+    #[must_use]
+    pub fn without_loopback_ai(self) -> Self {
+        self.ai.set_no_loopback(true);
+        self
+    }
+
     /// Answer every assistant turn from `turns` instead of a model, for the
     /// integration tests and the e2e bridge: each is `{"text": "…"}`,
     /// `{"calls": [{"name": "…", "arguments": {…}}]}` or `{"fail": "…"}`.
@@ -1233,7 +1243,9 @@ impl AppState {
                 .iter()
                 .filter_map(ai::provider::ScriptedTurn::from_json),
         ));
+        let no_loopback = self.ai.no_loopback();
         self.ai = Arc::new(ai::AiSession::scripted(provider));
+        self.ai.set_no_loopback(no_loopback);
         self
     }
 }

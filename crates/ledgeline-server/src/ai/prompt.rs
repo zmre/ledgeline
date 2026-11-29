@@ -201,8 +201,25 @@ pub(crate) fn system(tier: Tier, tools: &[Arc<dyn Tool>], facts: &str, rounds: u
         format!("\n\nAbout these books:\n{}", facts.trim())
     };
     let guidance = if tools.is_empty() { "" } else { guidance(tier) };
-    format!("{BASE}{}{tools_line}{guidance}{facts}", tier_text(tier))
+    // A build that can't run hledger (the iOS app) offers neither hledger
+    // tool; the guidance above still names the manual and the tool.
+    let no_hledger = if tools.is_empty() || tools.iter().any(|tool| tool.name() == "hledger_usage")
+    {
+        ""
+    } else {
+        NO_HLEDGER
+    };
+    format!(
+        "{BASE}{}{tools_line}{guidance}{no_hledger}{facts}",
+        tier_text(tier)
+    )
 }
+
+/// What changes on a device with no hledger (the iOS app).
+const NO_HLEDGER: &str = "\n\nThis device can't run hledger: there is no hledger tool and \
+     search_docs has only Ledgeline's docs and the accounting guide, not the hledger manual. \
+     Answer hledger questions from those and your own knowledge, and say which. A promise \
+     about balances can't use market valuation here; promise them at cost or unvalued.";
 
 #[cfg(test)]
 mod tests {
@@ -232,6 +249,22 @@ mod tests {
         );
         let help = crate::ai::tools::for_tier(&crate::ai::tools::catalog(), Tier::Help);
         assert!(!system(Tier::Help, &help, "", 10).contains("ledgeline_report"));
+    }
+
+    #[test]
+    fn without_hledger_the_prompt_says_so() {
+        let tools = crate::ai::tools::for_tier(&crate::ai::tools::catalog(), Tier::Read);
+        let without: Vec<_> = tools
+            .iter()
+            .filter(|tool| !["hledger", "hledger_usage"].contains(&tool.name()))
+            .cloned()
+            .collect();
+        assert!(system(Tier::Read, &without, "", 10).contains("can't run hledger"));
+        assert_eq!(
+            system(Tier::Read, &tools, "", 10).contains("can't run hledger"),
+            !cfg!(feature = "external-tools")
+        );
+        assert!(!system(Tier::Read, &[], "", 10).contains("can't run hledger"));
     }
 
     #[test]

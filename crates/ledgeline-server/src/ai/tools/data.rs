@@ -38,6 +38,8 @@ use serde_json::{Value as Json, json};
 
 use super::books::{HledgerArgs, blocking, dataset_output_led, hledger_argv, run_hledger};
 use super::{Tool, ToolContext, ToolError, ToolOutput, args};
+
+mod native_totals;
 use crate::ai::config::Tier;
 use crate::ai::datasets::{self, Cell, Column, Kind, Mixed, Origin, Styles, Table};
 
@@ -843,30 +845,45 @@ fn in_range(posting: &ledgeline_core::model::Posting, filter: &Filter) -> bool {
 /// The postings `selection` and `filter` keep in `journal`. With accounts
 /// named, the rows are the matching postings and their sum is the total;
 /// without, every posting of each matching transaction.
-fn find(journal: &Journal, selection: &Selection, filter: &Filter) -> Found {
-    let account_tags: BTreeMap<&str, &[(String, String)]> = journal
+/// Each declared account's tags, for [`tagged`].
+type AccountTags<'j> = BTreeMap<&'j str, &'j [(String, String)]>;
+
+fn account_tags(journal: &Journal) -> AccountTags<'_> {
+    journal
         .accounts
         .iter()
         .map(|decl| (decl.name.0.as_str(), decl.tags.as_slice()))
-        .collect();
-    // hledger: a posting has its own tags, its transaction's, and those
-    // declared on its account and the account's parents.
+        .collect()
+}
+
+/// Whether `posting` of `txn` carries the tag `want`. hledger: a posting has
+/// its own tags, its transaction's, and those declared on its account and
+/// the account's parents.
+fn tagged(
+    account_tags: &AccountTags<'_>,
+    txn: &ledgeline_core::model::Transaction,
+    posting: &ledgeline_core::model::Posting,
+    want: &TagWant,
+) -> bool {
+    want.hit(&posting.tags)
+        || want.hit(&txn.tags)
+        || std::iter::once(posting.account.0.as_str())
+            .chain(
+                posting
+                    .account
+                    .0
+                    .match_indices(':')
+                    .map(|(at, _)| &posting.account.0[..at]),
+            )
+            .filter_map(|name| account_tags.get(name))
+            .any(|tags| want.hit(tags))
+}
+
+fn find(journal: &Journal, selection: &Selection, filter: &Filter) -> Found {
+    let account_tags = account_tags(journal);
     let tagged = |txn: &ledgeline_core::model::Transaction,
                   posting: &ledgeline_core::model::Posting,
-                  want: &TagWant| {
-        want.hit(&posting.tags)
-            || want.hit(&txn.tags)
-            || std::iter::once(posting.account.0.as_str())
-                .chain(
-                    posting
-                        .account
-                        .0
-                        .match_indices(':')
-                        .map(|(at, _)| &posting.account.0[..at]),
-                )
-                .filter_map(|name| account_tags.get(name))
-                .any(|tags| want.hit(tags))
-    };
+                  want: &TagWant| tagged(&account_tags, txn, posting, want);
     let mut found = Found {
         accounts: selection.names(),
         total: (!selection.is_all()).then(Mixed::default),
@@ -1230,13 +1247,35 @@ impl Tool for Totals {
         let state = ctx.state.clone();
         let wanted = request.accounts.clone();
         let selection = blocking(move || select(&state.snapshot().journal, &wanted)).await?;
-        let (_, _, argv) = hledger_argv(&request.hledger_request(&plan, &selection))?;
-        let shown = format!("hledger {}", argv.join(" "));
-        let stdout = run_hledger(ctx, argv, true).await?;
-        let parsed: Json = serde_json::from_str(&stdout)
-            .map_err(|_| ToolError("hledger's answer could not be read".to_string()))?;
-        let (mut columns, rows) = datasets::from_hledger_json("balance", &parsed)
-            .ok_or_else(|| ToolError("hledger's answer had an unexpected shape".to_string()))?;
+        let (shown, mut columns, rows, total) = if cfg!(feature = "external-tools") {
+            let (_, _, argv) = hledger_argv(&request.hledger_request(&plan, &selection))?;
+            let shown = format!("hledger {}", argv.join(" "));
+            let stdout = run_hledger(ctx, argv, true).await?;
+            let parsed: Json = serde_json::from_str(&stdout)
+                .map_err(|_| ToolError("hledger's answer could not be read".to_string()))?;
+            let (columns, rows) = datasets::from_hledger_json("balance", &parsed)
+                .ok_or_else(|| ToolError("hledger's answer had an unexpected shape".to_string()))?;
+            (shown, columns, rows, datasets::balance_total(&parsed))
+        } else {
+            // No hledger here (the iOS app): the same sums, from the books in memory.
+            let state = ctx.state.clone();
+            let (plan, depth, sort) = (
+                plan.clone(),
+                request.depth,
+                request.sort_by_amount == Some(true),
+            );
+            let selection = selection.clone();
+            let (columns, rows, total) = blocking(move || {
+                native_totals::totals(&state.snapshot().journal, &plan, &selection, depth, sort)
+            })
+            .await?;
+            (
+                format!("totals {}", request.describe()),
+                columns,
+                rows,
+                Some(total),
+            )
+        };
         if plan.by != "account"
             && let Some(first) = columns.first_mut()
         {
@@ -1251,8 +1290,7 @@ impl Tool for Totals {
         } else {
             format!("accounts {}", listed(&selection.names(), 8))
         };
-        let total = datasets::balance_total(&parsed)
-            .map_or_else(|| "?".to_string(), |total| styles.mixed(&total.nonzero()));
+        let total = total.map_or_else(|| "?".to_string(), |total| styles.mixed(&total.nonzero()));
         let lead = format!(
             "{} rows by {}{}; {accounts}; {}; grand total {total}.",
             rows.len(),

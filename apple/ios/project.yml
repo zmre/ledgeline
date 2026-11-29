@@ -139,6 +139,10 @@ targets:
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         # Phase 3 (unlock with Face ID); declared now so the key is in place.
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Ledgeline uses Face ID to unlock your ledgers."
+        # The assistant (plan 49) talks to a model server the user runs on
+        # their own network (llama-server, Ollama, LM Studio on a Mac). iOS
+        # asks once, the first time the engine connects to a LAN address.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Ledgeline connects to the AI model server you set up on your own network, such as a Mac running Ollama or llama-server."
         # Most of the (large) Rust staticlib is unreachable from the FFI
         # surface; let the linker drop it.
         DEAD_CODE_STRIPPING: YES

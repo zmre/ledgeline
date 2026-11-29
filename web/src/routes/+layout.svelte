@@ -136,7 +136,7 @@
         return all.filter((s) => (s.id !== "imports" || (rulesStore.available && !native)) && (s.id !== "invoices" || accrual.enabled));
     });
     const onSettings = $derived(page.url.pathname.startsWith("/settings"));
-    const currentSection = $derived(sections.find((s) => s.active)?.label ?? (onSettings ? "Settings" : "Menu"));
+    const currentSection = $derived(sections.find((s) => s.active)?.label ?? (onSettings ? "Settings" : onAssistant ? "Assistant" : "Menu"));
 
     let reconnectOpen = $state(false);
     let storageNoticeDismissed = $state(false);
@@ -230,6 +230,7 @@
         budget: resolve("budget"),
         projections: resolve("projections"),
         reports: resolve("reports"),
+        assistant: resolve("/assistant"),
         settings: resolve("settings"),
     };
     $effect(() =>
@@ -277,6 +278,8 @@
             title: currentSection === "Menu" ? "Ledgeline" : currentSection,
             sections: [
                 ...sections.flatMap(({id, label, active}) => (id === "imports" || id === "invoices" ? [] : [{id, label, active}])),
+                // The header's assistant button, as a section: off means absent (plan 49 A1).
+                ...(assistantStatus.enabled ? [{id: "assistant" as const, label: "Assistant", active: onAssistant}] : []),
                 {id: "settings" as const, label: "Settings", active: onSettings},
             ],
         });
