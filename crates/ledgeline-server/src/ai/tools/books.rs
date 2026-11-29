@@ -459,16 +459,21 @@ fn plain_word(text: &str, what: &str, allowed: impl Fn(char) -> bool) -> Result<
 }
 
 /// hledger query terms, checked: none may start with `-` (so none can be a
-/// flag), none may hold a control character. Blank terms are dropped.
+/// flag) or `@` (hledger reads `@FILE` as an argument file, from anywhere on
+/// disk, and echoes its lines back in errors), none may hold a control
+/// character. Blank terms are dropped.
 pub(crate) fn query_terms(terms: &[String]) -> Result<Vec<String>, ToolError> {
     terms
         .iter()
         .map(|term| term.trim())
         .filter(|term| !term.is_empty())
         .map(|term| {
-            if term.starts_with('-') || term.len() > 300 || term.chars().any(char::is_control) {
+            if term.starts_with(['-', '@'])
+                || term.len() > 300
+                || term.chars().any(char::is_control)
+            {
                 Err(ToolError(format!(
-                    "query term \"{term}\" isn't allowed (it may not start with '-')"
+                    "query term \"{term}\" isn't allowed (it may not start with '-' or '@')"
                 )))
             } else {
                 Ok(term.to_string())
@@ -865,6 +870,9 @@ mod tests {
             json!({"command": "run"}),
             json!({"command": "balance", "query": ["-f", "/etc/passwd"]}),
             json!({"command": "balance", "query": ["--output-file=x"]}),
+            // An hledger argument file: its lines would become arguments.
+            json!({"command": "balance", "query": ["@/etc/hosts"]}),
+            json!({"command": "balance", "query": ["  @args.txt"]}),
             json!({"command": "balance", "period": "2026; rm"}),
             json!({"command": "balance", "pivot": "payee --file=x"}),
             json!({"command": "balance", "interval": "hourly"}),

@@ -228,6 +228,8 @@ pub(crate) struct ChatSession {
     proposals: Mutex<Vec<Proposal>>,
     /// Attachments the user added (WP9), extracted.
     attachments: Mutex<Vec<super::attach::Attachment>>,
+    /// Attachment ids handed out so far (`a1`, `a2`, …).
+    attachment_ids: AtomicU64,
 }
 
 impl ChatSession {
@@ -251,22 +253,41 @@ impl ChatSession {
             datasets: super::datasets::DatasetStore::default(),
             proposals: Mutex::default(),
             attachments: Mutex::default(),
+            attachment_ids: AtomicU64::new(0),
         }
     }
 
-    /// Keep an attachment; its id is made from the count (`a1`, `a2`, …).
+    /// Keep an attachment; its id is made from a count (`a1`, `a2`, …).
+    ///
+    /// `make` (PDF and email extraction: seconds for a large file) runs with
+    /// no lock held, so a message being sent meanwhile isn't kept waiting.
     pub(crate) fn add_attachment(
         &self,
         make: impl FnOnce(String) -> Result<super::attach::Attachment, String>,
     ) -> Result<super::attach::Attachment, String> {
+        const MAX_ATTACHMENTS: u64 = 20;
+        const FULL: &str = "a conversation holds at most 20 attachments; start a new one";
+        // Each id is taken once, even by an attachment that fails to extract.
+        let number = self.attachment_ids.fetch_add(1, Ordering::Relaxed) + 1;
+        let full = |attachments: &Vec<super::attach::Attachment>| {
+            attachments.len() as u64 >= MAX_ATTACHMENTS
+        };
+        if full(
+            &self
+                .attachments
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        ) {
+            return Err(FULL.to_string());
+        }
+        let made = make(format!("a{number}"))?;
         let mut attachments = self
             .attachments
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if attachments.len() >= 20 {
-            return Err("a conversation holds at most 20 attachments; start a new one".to_string());
+        if full(&attachments) {
+            return Err(FULL.to_string());
         }
-        let made = make(format!("a{}", attachments.len() + 1))?;
         attachments.push(made.clone());
         Ok(made)
     }

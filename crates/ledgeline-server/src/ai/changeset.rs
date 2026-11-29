@@ -148,8 +148,9 @@ pub(crate) fn history(state: &AppState) -> Result<Vec<Record>, AppError> {
 
 /// What an approval did.
 pub(crate) enum Approved {
-    /// Written; the changeset id.
-    Applied(Record),
+    /// Written; the changeset, and why it couldn't be kept for undo when it
+    /// couldn't (the write stands either way).
+    Applied(Record, Option<String>),
     /// The books changed since staging; here is the proposal staged again.
     Restaged(Staged),
 }
@@ -233,9 +234,13 @@ pub(crate) fn approve(
         undone: false,
     };
     // The change is written. If the history can't be saved, say so, but the
-    // write stands; the user can still edit it back by hand.
-    save_record(&dir, &record)?;
-    Ok(Approved::Applied(record))
+    // write stands (an `Err` here would leave the proposal open, inviting a
+    // second approval of a change already made); the user can still edit it
+    // back by hand.
+    let unkept = save_record(&dir, &record)
+        .err()
+        .map(|error| format!("The change was written, but it can't be undone from here: {error}"));
+    Ok(Approved::Applied(record, unkept))
 }
 
 /// Undo changeset `id`: restore every file it wrote, if each still holds
@@ -273,7 +278,7 @@ pub(crate) fn undo(state: &AppState, id: &str) -> Result<Record, AppError> {
             .map_err(|_| AppError::Internal("a bad path in the undo record".to_string()))?;
         match vault.read_pinned(&path, Some(64 * 1024 * 1024)) {
             Ok((bytes, revision)) if content_token(&bytes) == file.after => {
-                current.push((path, revision))
+                current.push((path, revision, bytes))
             }
             _ => changed.push(file.id.clone()),
         }
@@ -289,15 +294,35 @@ pub(crate) fn undo(state: &AppState, id: &str) -> Result<Record, AppError> {
             changed.join(", ")
         )));
     }
-    for ((path, revision), file) in current.iter().zip(&record.files) {
-        vault
-            .replace(path, file.before.as_bytes(), revision)
-            .map_err(|_| {
-                AppError::Conflict(format!(
-                    "{} changed while undoing; reload and check it",
-                    file.id
-                ))
-            })?;
+    // All or nothing: a file that fails part-way puts back the ones already
+    // restored, so the books never hold half a change (a retry would refuse
+    // them as "changed since", and they'd stay half undone).
+    let mut restored: Vec<(&VaultPath, Revision, &[u8])> = Vec::new();
+    for ((path, revision, after), file) in current.iter().zip(&record.files) {
+        match vault.replace(path, file.before.as_bytes(), revision) {
+            Ok(now) => restored.push((path, now, after.as_slice())),
+            Err(_) => {
+                let stuck: Vec<&str> = restored
+                    .into_iter()
+                    .filter(|(path, now, after)| vault.replace(path, after, now).is_err())
+                    .map(|(path, _, _)| path.as_str())
+                    .collect();
+                crate::edit_api::resync_from_disk(state, &mut guard)?;
+                return Err(AppError::Conflict(if stuck.is_empty() {
+                    format!(
+                        "{} changed while undoing, so nothing was undone; reload and check it",
+                        file.id
+                    )
+                } else {
+                    format!(
+                        "{} changed while undoing, and these files are already undone and \
+                         could not be put back: {}; reload and check them",
+                        file.id,
+                        stuck.join(", ")
+                    )
+                }));
+            }
+        }
     }
     crate::edit_api::resync_from_disk(state, &mut guard)?;
     drop(guard);

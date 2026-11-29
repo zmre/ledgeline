@@ -70,10 +70,11 @@ pub mod convert;
 pub mod date_shift;
 pub mod decimal;
 pub mod display;
-// Internal: the directory walk `rules::discovery` and `projections::discovery`
-// share. Deliberately not `pub` — the feature-specific path newtypes are the
-// public surface, and a caller that could run the raw scan could get a path out
-// of it without one.
+// The directory walk `rules::discovery` and `projections::discovery` share.
+// `pub` only for `list_books_files` (plan 49's assistant); the raw `scan`
+// stays `pub(crate)` — the feature-specific path newtypes are the public
+// surface, and a caller that could run the raw scan could get a path out of it
+// without one.
 pub mod dirscan;
 pub mod edit;
 pub mod export;

@@ -373,7 +373,8 @@ pub(crate) async fn run_turn(
             }
             return session.end_turn(TurnEnd::Done);
         }
-        for call in calls {
+        for (at, call) in calls.iter().enumerate() {
+            let call = call.clone();
             session.log(EventBody::ToolCall {
                 id: call.id.clone(),
                 name: call.name.clone(),
@@ -382,7 +383,18 @@ pub(crate) async fn run_turn(
             let run = tools::dispatch(&tools, &ctx, &call.name, call.arguments.clone());
             let result = tokio::select! {
                 biased;
-                _ = &mut cancel => return session.end_turn(TurnEnd::Cancelled),
+                _ = &mut cancel => {
+                    // Answer this call and every one after it, unrun, so the
+                    // transcript stays well formed for the next message (a
+                    // tool call with no result is refused by most servers).
+                    for unrun in &calls[at..] {
+                        session.push_message(Message::ToolResult {
+                            call_id: unrun.id.clone(),
+                            content: "error: not run; the user stopped this message".to_string(),
+                        });
+                    }
+                    return session.end_turn(TurnEnd::Cancelled);
+                }
                 result = tokio::time::timeout(TOOL_TIMEOUT, run) => result
                     .unwrap_or_else(|_| Err(tools::ToolError("the tool took too long and was stopped".to_string()))),
             };
@@ -922,6 +934,75 @@ mod tests {
                 reason: TurnEnd::Cancelled
             })
         );
+    }
+
+    /// Stops the turn while it runs, then never finishes: the user pressing
+    /// Stop during a slow tool.
+    struct Stopped;
+
+    #[async_trait]
+    impl Tool for Stopped {
+        fn name(&self) -> &'static str {
+            "stopped"
+        }
+        fn tier(&self) -> Tier {
+            Tier::Help
+        }
+        fn description(&self) -> &'static str {
+            "stopped"
+        }
+        fn schema(&self) -> Json {
+            json!({"type": "object"})
+        }
+        async fn call(&self, ctx: &ToolContext, _arguments: Json) -> Result<ToolOutput, ToolError> {
+            ctx.session.cancel();
+            std::future::pending().await
+        }
+    }
+
+    /// A turn stopped during a tool call still answers every call it made,
+    /// so the next message's transcript is one a server accepts.
+    #[tokio::test]
+    async fn a_turn_stopped_in_a_tool_answers_every_call() {
+        let provider = Arc::new(ScriptedProvider::new([ScriptedTurn::Calls(vec![
+            call("stopped"),
+            call("stopped"),
+        ])]));
+        let session = session("help", provider);
+        let (turn, cancel) = session.begin_turn().expect("idle");
+        run_turn(
+            state(),
+            session.clone(),
+            vec![Arc::new(Stopped)],
+            "sys".into(),
+            Turn {
+                number: turn,
+                text: "hi".into(),
+                images: vec![],
+                cancel,
+            },
+        )
+        .await;
+        let transcript = session.transcript();
+        let asked: Vec<String> = transcript
+            .iter()
+            .flat_map(|message| match message {
+                Message::Assistant { tool_calls, .. } => {
+                    tool_calls.iter().map(|call| call.id.clone()).collect()
+                }
+                _ => Vec::new(),
+            })
+            .collect();
+        let answered: Vec<String> = transcript
+            .iter()
+            .filter_map(|message| match message {
+                Message::ToolResult { call_id, .. } => Some(call_id.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(asked.len(), 2);
+        assert_eq!(answered, asked, "{transcript:?}");
+        assert!(!session.is_busy());
     }
 
     #[test]

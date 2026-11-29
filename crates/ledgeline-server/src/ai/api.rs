@@ -924,7 +924,7 @@ fn start_turn_with(
         String::new()
     };
     let system = prompt::system(session.tier(), &offered, &facts, rounds);
-    tokio::spawn(agent::run_turn(
+    let running = tokio::spawn(agent::run_turn(
         state.clone(),
         session.clone(),
         catalog,
@@ -936,6 +936,18 @@ fn start_turn_with(
             cancel,
         },
     ));
+    // A panic inside the turn (a tool, a provider) would skip `end_turn` and
+    // leave the conversation busy for good: end it here instead.
+    let watched = session.clone();
+    tokio::spawn(async move {
+        if running.await.is_err_and(|error| error.is_panic()) {
+            watched.log(EventBody::Error {
+                message: "Something went wrong inside Ledgeline while answering. Try again."
+                    .to_string(),
+            });
+            watched.end_turn(session::TurnEnd::Error);
+        }
+    });
     Ok(turn)
 }
 
@@ -1070,7 +1082,7 @@ async fn approve_route(
     })
     .await?;
     match outcome {
-        (changeset::Approved::Applied(record), _) => {
+        (changeset::Approved::Applied(record, unkept), _) => {
             let state_now = ProposalState::Applied {
                 changeset: record.id.clone(),
             };
@@ -1079,10 +1091,16 @@ async fn approve_route(
                 id: pid.clone(),
                 state: state_now,
             });
+            if let Some(message) = &unkept {
+                session.log(EventBody::Error {
+                    message: message.clone(),
+                });
+            }
             let updated = proposal_of(&session, &pid)?;
             Ok(no_store_json(serde_json::json!({
                 "applied": true,
                 "changeset": record.id,
+                "warning": unkept,
                 "proposal": proposal_body(&updated),
             })))
         }

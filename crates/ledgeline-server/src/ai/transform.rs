@@ -194,6 +194,21 @@ fn cell_cmp(a: &Cell, b: &Cell) -> Result<std::cmp::Ordering, TransformError> {
     })
 }
 
+/// Order `rows` by column `at`. Every cell is checked first, so the
+/// comparison never fails part-way: a comparator that answered `Equal` for
+/// some pairs and an order for others isn't a total order, and the standard
+/// sort may panic on one.
+fn sort_rows(rows: &mut Rows, at: usize, descending: bool) -> Result<(), TransformError> {
+    for row in rows.iter() {
+        quantity(&row[at])?;
+    }
+    rows.sort_by(|a, b| {
+        let order = cell_cmp(&a[at], &b[at]).unwrap_or(std::cmp::Ordering::Equal);
+        if descending { order.reverse() } else { order }
+    });
+    Ok(())
+}
+
 fn text(cell: &Cell) -> String {
     match cell {
         Cell::Empty => String::new(),
@@ -499,16 +514,7 @@ fn top_n(
     other: bool,
 ) -> Result<Rows, TransformError> {
     let at = index(columns, column)?;
-    let mut failure = None;
-    rows.sort_by(|a, b| {
-        cell_cmp(&b[at], &a[at]).unwrap_or_else(|error| {
-            failure.get_or_insert(error);
-            std::cmp::Ordering::Equal
-        })
-    });
-    if let Some(error) = failure {
-        return Err(error);
-    }
+    sort_rows(&mut rows, at, true)?;
     if !other || rows.len() <= n {
         rows.truncate(n);
         return Ok(rows);
@@ -641,17 +647,7 @@ pub(crate) fn run(source: &Dataset, steps: &[Step]) -> Result<Table, TransformEr
             }
             Step::Sort { column, descending } => {
                 let at = index(&columns, column)?;
-                let mut failure = None;
-                rows.sort_by(|a, b| {
-                    let order = cell_cmp(&a[at], &b[at]).unwrap_or_else(|error| {
-                        failure.get_or_insert(error);
-                        std::cmp::Ordering::Equal
-                    });
-                    if *descending { order.reverse() } else { order }
-                });
-                if let Some(error) = failure {
-                    return Err(error);
-                }
+                sort_rows(&mut rows, at, *descending)?;
             }
             Step::TopN { column, n, other } => {
                 rows = top_n(&columns, rows, column, (*n).clamp(1, 1000), *other)?
