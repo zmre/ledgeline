@@ -1,5 +1,6 @@
 //! Build script: keep the embedded-SPA folder (`spa/`) present and current
-//! when the `server` feature is on (the CLI alone embeds nothing).
+//! when the `server-core` feature is on (`server` and `mobile` both turn it
+//! on; the CLI alone embeds nothing).
 //!
 //! The same three cases as Ledgeline's (`crates/ledgeline-server/build.rs`,
 //! which explains why the SPA is mirrored into the crate rather than embedded
@@ -25,7 +26,7 @@ const PLACEHOLDER_INDEX: &str = "<!doctype html>\n\
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    if std::env::var_os("CARGO_FEATURE_SERVER").is_none() {
+    if std::env::var_os("CARGO_FEATURE_SERVER_CORE").is_none() {
         return;
     }
     let manifest_dir =

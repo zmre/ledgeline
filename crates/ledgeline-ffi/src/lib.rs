@@ -11,9 +11,16 @@
 //!   through the app's [`FileCoordinator`], with iCloud's not-downloaded files
 //!   reported as such — and [`SingleFileVault`] for one file opened in place,
 //!   plus the fail-fast [`iopolicy`] for dataless files.
-//! - **The app, with the `mobile` feature** ([`mobile`]): [`mobile::LedgelineApp`],
-//!   the desktop server's router run in-process behind the app's custom-scheme
-//!   handler.
+//! - **The transport, with the `transport` feature**: what any in-process
+//!   app needs and nothing app-specific — the background runtime
+//!   ([`mobile::runtime`]), custom-scheme requests in and streamed responses
+//!   out ([`mobile::transport`]), the record of what the vault could not
+//!   serve ([`mobile::tracking`]), and the shared error and refresh types
+//!   ([`MobileError`], [`RefreshOutcome`]). The invoicer's iOS crate (`invoicer-ffi`, plan 51)
+//!   builds on this without pulling in Ledgeline's server.
+//! - **The app, with the `mobile` feature** (`transport` plus Ledgeline's
+//!   server, [`mobile`]): [`mobile::LedgelineApp`], the desktop server's router
+//!   run in-process behind the app's custom-scheme handler.
 //!
 //! The UniFFI exports are Apple targets only (`target_vendor = "apple"`, so
 //! macOS too — which is where the host tests exercise them). Elsewhere the
@@ -28,9 +35,12 @@ pub mod coordinator;
 pub mod iopolicy;
 mod single_file;
 
-#[cfg(feature = "mobile")]
+/// The shared transport always; Ledgeline's app with `mobile`.
+#[cfg(feature = "transport")]
 pub mod mobile;
 
-pub use coordinated_vault::CoordinatedVault;
+pub use coordinated_vault::{CoordinatedVault, is_dataless};
 pub use coordinator::{CoordinatorError, FileCoordinator};
+#[cfg(feature = "transport")]
+pub use mobile::{Header, LedgelineResponse, MobileError, RefreshOutcome};
 pub use single_file::SingleFileVault;

@@ -2966,6 +2966,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "invoicer-ffi"
+version = "0.3.0"
+dependencies = [
+ "async-trait",
+ "futures",
+ "ledgeline-core",
+ "ledgeline-ffi",
+ "ledgeline-invoicer",
+ "ledgeline-shell",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uniffi",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3357,6 +3374,7 @@ dependencies = [
  "futures",
  "ledgeline",
  "ledgeline-core",
+ "ledgeline-shell",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

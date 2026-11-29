@@ -188,11 +188,9 @@ elif [[ ! -f "$SPA_DIR/build/index.html" ]]; then
 fi
 
 # 2. The staticlibs (release, both targets), through ios-check.sh's shims.
-# ios-check.sh builds ledgeline-ffi; LEDGELINE_IOS_CRATE / _FEATURES name the
-# crate for the invoicer (plan 51 phase 1 teaches ios-check.sh to honour them).
+# ios-check.sh builds this app's FFI crate (ledgeline-ffi or invoicer-ffi).
 start=$(date +%s)
-LEDGELINE_XCODE_DEVELOPER_DIR="$XCODE_DEV" LEDGELINE_IOS_CRATE="$FFI_CRATE" \
-    LEDGELINE_IOS_FEATURES="$FFI_FEATURES" "$PROJECT_ROOT/scripts/ios-check.sh" build
+LEDGELINE_XCODE_DEVELOPER_DIR="$XCODE_DEV" "$PROJECT_ROOT/scripts/ios-check.sh" build "$APP_NAME"
 for target in aarch64-apple-ios aarch64-apple-ios-sim; do
     echo "  $target: $(du -h "target/$target/release/$LIB" | cut -f1)"
 done

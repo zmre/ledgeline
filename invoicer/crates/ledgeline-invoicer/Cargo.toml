@@ -9,6 +9,16 @@ repository.workspace = true
 # Not on crates.io until invoicer PLAN Phase 6 (with invoicer-core).
 publish = false
 
+# The library is the whole app (`src/lib.rs`); the binary only calls
+# `run_cli`. A library so the iOS crate (`invoicer-ffi`, plan 51) can build
+# the server in-process. No doctests: the docs' code blocks are sketches of
+# wire formats and commands, never meant to compile (as in the binary).
+[lib]
+name = "ledgeline_invoicer"
+path = "src/lib.rs"
+bench = false
+doctest = false
+
 [[bin]]
 name = "ledgeline-invoicer"
 path = "src/main.rs"
@@ -16,27 +26,33 @@ path = "src/main.rs"
 [features]
 # The desktop app is the default, as Ledgeline's is (invoicer PLAN 3a):
 #
+# - `server-core` — the app's router and state with nothing that listens or
+#   watches: the `/api` routes, the SPA under `/app`, MBR's router at the
+#   root. Not useful alone; `server` and `mobile` build on it.
 # - `server` — the local HTTP server (`--server`, and the GUI's in-process
-#   one): the `/api` routes, the SPA under `/app`, MBR's router at the root,
-#   and the watcher that runs the reconciler on every journal or markdown
-#   change.
+#   one): `server-core`, plus the watcher that runs the reconciler on every
+#   journal or markdown change, and MBR's own watcher.
 # - `gui` — the wry/tao window around that server, through `ledgeline-shell`.
+# - `mobile` — `server-core` for the iOS app (plan 51 V5, `invoicer-ffi`):
+#   no socket, no `notify`, MBR without its watcher. The host calls
+#   `mobile::Served::refresh` instead (V8).
 #
 # `--no-default-features` is the CLI alone: every subcommand, no MBR, no
 # server, no window.
 default = ["gui"]
-server = [
+server-core = [
     "dep:axum",
     "dep:tokio",
     "dep:tower",
     "dep:tower-http",
-    "dep:notify",
     "dep:futures-util",
     "dep:arc-swap",
     "dep:rust-embed",
     "dep:mbr-core",
     "dep:mbr-server",
 ]
+server = ["server-core", "dep:notify", "mbr-server/watcher"]
+mobile = ["server-core"]
 gui = [
     "server",
     "ledgeline-shell/gui",
@@ -92,10 +108,11 @@ rust-embed = { version = "8", features = ["interpolate-folder-path"], optional =
 # MBR renders the notes (invoices, customers) at the server's root
 # (ARCHITECTURE §6.1). From crates.io only: a git rev can't work, because the
 # embedded JS bundles exist only in the published package (PLAN I16). Exact
-# pins: MBR's crates make no API stability promise. `watcher` keeps MBR's
-# index and live reload current as files change.
+# pins: MBR's crates make no API stability promise. Its `watcher` feature
+# (with ours, `server`) keeps MBR's index and live reload current as files
+# change; `mobile` goes without and refreshes MBR's index itself.
 mbr-core = { version = "=0.7.5", optional = true }
-mbr-server = { version = "=0.7.5", features = ["watcher"], optional = true }
+mbr-server = { version = "=0.7.5", optional = true }
 
 # The desktop window (`gui`). The same versions as ledgeline-shell's.
 wry = { version = "0.57", optional = true }

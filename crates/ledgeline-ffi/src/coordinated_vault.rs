@@ -213,6 +213,26 @@ fn dataless_probe(metadata: &std::fs::Metadata) -> Availability {
     availability_from_flags(metadata.st_flags())
 }
 
+/// Whether `metadata` (already fetched) is a dataless file's: listed with its
+/// real name and size, its content not on the device (`SF_DATALESS`).
+/// Always `false` off Apple platforms.
+///
+/// The same classification [`CoordinatedVault`] makes, for a reader that
+/// keeps its own vault over the same folder: the invoicer's MBR, whose
+/// `LocalVault` takes a probe of its own type (plan 51 V11).
+#[must_use]
+pub fn is_dataless(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        dataless_probe(metadata) == Availability::NotDownloaded
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    {
+        let _ = metadata;
+        false
+    }
+}
+
 impl Vault for CoordinatedVault {
     fn root(&self) -> &Path {
         self.local.root()

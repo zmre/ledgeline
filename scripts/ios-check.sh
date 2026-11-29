@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Type-check (or build) the iOS staticlib: `ledgeline-ffi --features mobile`
-# for aarch64-apple-ios and aarch64-apple-ios-sim.
+# Type-check (or build) the iOS staticlibs for aarch64-apple-ios and
+# aarch64-apple-ios-sim: Ledgeline's (`ledgeline-ffi --features mobile`) and
+# the invoicer's (`invoicer-ffi`, plan 51).
 #
 # Usage:
-#   scripts/ios-check.sh            cargo check, both targets
-#   scripts/ios-check.sh build      cargo build --release, both targets
-#                                   (target/<triple>/release/libledgeline_ffi.a)
+#   scripts/ios-check.sh [check|build] [ledgeline|invoicer|all]
+#     check (default)   cargo check, both targets
+#     build             cargo build --release, both targets
+#                       (target/<triple>/release/libledgeline_ffi.a,
+#                        target/<triple>/release/libinvoicer_ffi.a)
+#     the second argument picks the crate; default: all (both)
 #
 # Environment:
 #   LEDGELINE_XCODE_DEVELOPER_DIR   Xcode's Developer dir
@@ -29,16 +33,29 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 MODE="${1:-check}"
+APP="${2:-all}"
 XCODE_DEV="${LEDGELINE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 TARGETS=(aarch64-apple-ios aarch64-apple-ios-sim)
 
+usage() {
+    echo "usage: $0 [check|build] [ledgeline|invoicer|all]" >&2
+    exit 2
+}
+
 case "$MODE" in
-    check) CARGO_ARGS=(check -p ledgeline-ffi --features mobile) ;;
-    build) CARGO_ARGS=(build -p ledgeline-ffi --features mobile --release) ;;
-    *)
-        echo "usage: $0 [check|build]" >&2
-        exit 2
-        ;;
+    check) CARGO_MODE=(check) ;;
+    build) CARGO_MODE=(build --release) ;;
+    *) usage ;;
+esac
+
+# One cargo invocation per crate, not one over both: each staticlib is built
+# with the features its own app resolves (a `-p a -p b` build would unify
+# them, and Ledgeline's server would land in the invoicer's library).
+case "$APP" in
+    ledgeline) CRATES=("ledgeline-ffi --features mobile") ;;
+    invoicer) CRATES=("invoicer-ffi") ;;
+    all) CRATES=("ledgeline-ffi --features mobile" "invoicer-ffi") ;;
+    *) usage ;;
 esac
 
 has_ios_targets() {
@@ -95,22 +112,26 @@ DEVELOPER_DIR="$XCODE_DEV" exec /usr/bin/clang "\$@"
 SHIM
     chmod +x "$SHIM_DIR/clang-$target"
 
-    echo "== cargo ${CARGO_ARGS[*]} --target $target"
-    (
-        export PATH="$SHIM_DIR:$PATH"
-        export "CC_${triple_env}=$SHIM_DIR/clang-$target"
-        export "AR_${triple_env}=/usr/bin/ar"
-        export "CARGO_TARGET_$(echo "$triple_env" | tr '[:lower:]' '[:upper:]')_LINKER=$SHIM_DIR/clang-$target"
-        export IPHONEOS_DEPLOYMENT_TARGET=17.0
-        # The nix shell's RUSTFLAGS carry macOS link args that do not exist on
-        # iOS. With --target they only ever applied to target artifacts.
-        unset RUSTFLAGS
-        # The nix cc wrapper that links host build scripts refuses a DEVELOPER_DIR
-        # pointing at Xcode; drop one the caller may have exported.
-        if [[ "${DEVELOPER_DIR:-}" == /Applications/* ]]; then
-            env -u DEVELOPER_DIR cargo "${CARGO_ARGS[@]}" --target "$target"
-        else
-            cargo "${CARGO_ARGS[@]}" --target "$target"
-        fi
-    )
+    for crate in "${CRATES[@]}"; do
+        # shellcheck disable=SC2206 # the crate spec is "name [--features …]"
+        CARGO_ARGS=("${CARGO_MODE[0]}" -p $crate "${CARGO_MODE[@]:1}")
+        echo "== cargo ${CARGO_ARGS[*]} --target $target"
+        (
+            export PATH="$SHIM_DIR:$PATH"
+            export "CC_${triple_env}=$SHIM_DIR/clang-$target"
+            export "AR_${triple_env}=/usr/bin/ar"
+            export "CARGO_TARGET_$(echo "$triple_env" | tr '[:lower:]' '[:upper:]')_LINKER=$SHIM_DIR/clang-$target"
+            export IPHONEOS_DEPLOYMENT_TARGET=17.0
+            # The nix shell's RUSTFLAGS carry macOS link args that do not exist on
+            # iOS. With --target they only ever applied to target artifacts.
+            unset RUSTFLAGS
+            # The nix cc wrapper that links host build scripts refuses a DEVELOPER_DIR
+            # pointing at Xcode; drop one the caller may have exported.
+            if [[ "${DEVELOPER_DIR:-}" == /Applications/* ]]; then
+                env -u DEVELOPER_DIR cargo "${CARGO_ARGS[@]}" --target "$target"
+            else
+                cargo "${CARGO_ARGS[@]}" --target "$target"
+            fi
+        )
+    done
 done
