@@ -362,9 +362,14 @@
       #
       # Elsewhere (aarch64-linux, no hash) the placeholder stays, so the suite
       # still evaluates and runs; the two CSP tests then only print a note.
+      # The assistant's tests run hledger, and the build sandbox has no
+      # hledger on PATH. `LEDGELINE_HLEDGER` hands them one at run time; it
+      # is not `hledgerEnv`, whose compile-time path would break the tests of
+      # hledger's lookup order (prefs.rs), which expect nothing to be found.
       tests = craneLib.cargoTest (commonArgs
         // ciProfile
         // {
+          LEDGELINE_HLEDGER = "${pkgs.hledger}/bin/hledger";
           cargoArtifacts = cargoArtifactsCi;
           cargoTestExtraArgs = mobileFeature;
         }

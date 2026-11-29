@@ -1550,6 +1550,12 @@ fn materialize(editor: &JournalEditor, dir: &Path) -> Result<PathBuf, String> {
                 .read(path)
                 .map_err(|_| format!("{path} could not be read"))?,
         };
+        if let Some(include) = include_outside(&String::from_utf8_lossy(&text)) {
+            return Err(format!(
+                "{path} includes {include} by an absolute path, so hledger would check the \
+                 file on disk rather than the proposed copy"
+            ));
+        }
         let target = path.to_native(dir);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)
@@ -1559,6 +1565,35 @@ fn materialize(editor: &JournalEditor, dir: &Path) -> Result<PathBuf, String> {
             .map_err(|_| "a scratch file could not be written".to_string())?;
     }
     Ok(editor.main().to_native(dir))
+}
+
+/// The first `include` in `text` whose path is absolute or starts with `~`.
+/// The scratch copies keep include paths as written, so such an include
+/// would make hledger read the real file instead of the copy.
+fn include_outside(text: &str) -> Option<&str> {
+    const READERS: &[&str] = &[
+        "journal",
+        "timeclock",
+        "timedot",
+        "csv",
+        "ssv",
+        "tsv",
+        "rules",
+    ];
+    text.lines().find_map(|line| {
+        let rest = line
+            .strip_prefix("include")
+            .or_else(|| line.strip_prefix("!include"))?;
+        if !rest.starts_with([' ', '\t']) {
+            return None;
+        }
+        let target = rest.trim();
+        let path = target
+            .split_once(':')
+            .filter(|(reader, _)| READERS.contains(reader))
+            .map_or(target, |(_, path)| path);
+        (path.starts_with('~') || Path::new(path).is_absolute()).then_some(target)
+    })
 }
 
 /// hledger, a scratch copy of the books before and after, and a way to run
@@ -2037,6 +2072,26 @@ pub(crate) fn stage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_include_outside_the_scratch_copy_is_found() {
+        assert_eq!(include_outside("include accounts.journal\n"), None);
+        assert_eq!(include_outside("include sub/*.journal\n"), None);
+        assert_eq!(include_outside("; include /etc/x\n"), None);
+        assert_eq!(include_outside("includes /x\n"), None);
+        assert_eq!(
+            include_outside("2026-01-01 x\ninclude /books/prices.journal\n"),
+            Some("/books/prices.journal")
+        );
+        assert_eq!(
+            include_outside("include ~/prices.journal"),
+            Some("~/prices.journal")
+        );
+        assert_eq!(
+            include_outside("!include\ttimedot:/t/time.timedot"),
+            Some("timedot:/t/time.timedot")
+        );
+    }
 
     const BOOKS: &str = "commodity $1,000.00\n\n2026-03-14 Apple\n    liabilities:card  -$30.21\n    expenses:apple\n";
 

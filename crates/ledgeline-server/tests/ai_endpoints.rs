@@ -29,7 +29,9 @@ impl Tree {
         let dir = TempDir::new().expect("temp dir");
         std::fs::create_dir_all(dir.path().join("books")).unwrap();
         std::fs::write(dir.path().join("books/main.journal"), JOURNAL).unwrap();
-        let dirs = AppDirs::under(dir.path().join("app"));
+        let mut dirs = AppDirs::under(dir.path().join("app"));
+        // The Nix test build has no hledger on PATH; it passes one here.
+        dirs.hledger_bin = std::env::var_os("LEDGELINE_HLEDGER").map(std::path::PathBuf::from);
         dirs.create_all().expect("app dirs");
         let secrets = Arc::new(MemoryStore::new());
         let state = AppState::from_journal_path(dir.path().join("books/main.journal"))

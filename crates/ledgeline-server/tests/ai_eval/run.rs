@@ -74,7 +74,9 @@ impl Bench {
         std::fs::create_dir_all(&books).map_err(|e| e.to_string())?;
         std::fs::copy(task.books_path(), books.join(&task.books))
             .map_err(|e| format!("{}: {e}", task.books_path().display()))?;
-        let dirs = AppDirs::under(dir.path().join("app"));
+        let mut dirs = AppDirs::under(dir.path().join("app"));
+        // The Nix test build has no hledger on PATH; it passes one here.
+        dirs.hledger_bin = std::env::var_os("LEDGELINE_HLEDGER").map(std::path::PathBuf::from);
         dirs.create_all().map_err(|e| e.to_string())?;
         let state = AppState::from_journal_path(books.join(&task.books))
             .map_err(|e| e.to_string())?
