@@ -203,6 +203,23 @@ fn input_schema() -> Json {
             }),
             &["query", "op"]
         ),
+        variant(
+            "kind",
+            "remove_account",
+            json!({"account": text("a declared account nothing will post to after this proposal")}),
+            &["account"]
+        ),
+        variant(
+            "kind",
+            "edit_line",
+            json!({
+                "file": text("as list_files shows it"),
+                "line": {"type": "integer", "minimum": 1, "description": "the line number read_file or grep shows"},
+                "old": text("the line's text now, exactly"),
+                "new": text("its new text: a comment, blank or account directive; \"\" deletes the line")
+            }),
+            &["file", "line", "old", "new"]
+        ),
     ]);
     let terms = || json!({"type": "array", "items": {"type": "string"}, "description": "hledger query terms"});
     let invariants = json!([
@@ -313,10 +330,11 @@ pub(super) fn record(
         .checks
         .iter()
         .map(|check| {
-            let mark = match check.ok {
-                Some(true) => "pass",
-                Some(false) => "FAIL",
-                None => "not run",
+            let mark = match (check.ok, check.note) {
+                (Some(true), _) => "pass",
+                (Some(false), _) => "FAIL",
+                (None, true) => "NOTE",
+                (None, false) => "not run",
             };
             if check.detail.is_empty() {
                 format!("- {mark}: {}", check.name)
@@ -700,6 +718,7 @@ mod tests {
             ok: Some(ok),
             detail: String::new(),
             declared,
+            note: false,
         };
         assert!(next_step(true, &[check(true, false)]).starts_with("It is shown to the user"));
         // A built-in failure: the edits are wrong, whatever else failed.

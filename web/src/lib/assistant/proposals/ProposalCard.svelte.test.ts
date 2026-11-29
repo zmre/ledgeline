@@ -92,10 +92,21 @@ describe("COMPONENT ProposalCard", () => {
         expect((screen.getByTestId("proposal-approve") as HTMLButtonElement).disabled).toBe(true);
     });
 
+    it("shows a note as a note, and it doesn't stop approval", async () => {
+        const noted = proposalBody({
+            checks: [{name: "Accounts left declared but unused", ok: null, detail: "Nothing posts to equity:old.", declared: false, note: true}],
+        });
+        mount(noted, proposalItem());
+        const check = await screen.findByTestId("proposal-check");
+        expect(check.textContent).toContain("note");
+        expect(check.textContent).toContain("Nothing posts to equity:old.");
+        expect(screen.getByTestId("proposal-approve")).toBeTruthy();
+    });
+
     it("has no Approve at all when a check failed (A10), only Send back and Discard", async () => {
         const failing = proposalBody({
             approvable: false,
-            checks: [{name: "balance unchanged: expenses", ok: false, detail: "expenses:apple 2026-03: $30.21 → 0", declared: true}],
+            checks: [{name: "balance unchanged: expenses", ok: false, detail: "expenses:apple 2026-03: $30.21 → 0", declared: true, note: false}],
         });
         mount(failing, proposalItem({approvable: false, failed: ["balance unchanged: expenses"]}));
         expect((await screen.findByTestId("proposal-blocked")).textContent).toBe("A check failed, so this can't be approved.");

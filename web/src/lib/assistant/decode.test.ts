@@ -209,6 +209,14 @@ describe("UNIT assistant decode", () => {
             expect(decodeProposal(proposalBody())).toEqual(proposalBody());
         });
 
+        it("reads a note on a check, and a check saved before notes as none", () => {
+            const note = {name: "Accounts left declared but unused", ok: null, detail: "x", declared: false, note: true};
+            expect(decodeProposal({...proposalBody(), checks: [note]}).checks).toEqual([note]);
+            const old = {name: "x", ok: true, detail: "", declared: false};
+            expect(decodeProposal({...proposalBody(), checks: [old]}).checks).toEqual([{...old, note: false}]);
+            expect(() => decodeProposal({...proposalBody(), checks: [{...old, note: "yes"}]})).toThrow(/note/);
+        });
+
         it("rejects a selection that names no edit, and a check without a verdict field", () => {
             expect(() => decodeProposal({...proposalBody(), selection: [3]})).toThrow(/not an edit/);
             expect(() => decodeProposal({...proposalBody(), checks: [{name: "x", detail: "", declared: false}]})).toThrow(/ok/);

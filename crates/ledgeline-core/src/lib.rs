@@ -112,7 +112,7 @@ pub mod wire;
 
 pub use decimal::{Dec, DecError};
 pub use edit::{
-    EditError, EditOp, Fingerprint, InsertPosition, JournalEditor, format_transaction,
+    EditError, EditOp, Fingerprint, InsertPosition, JournalEditor, LineEdit, format_transaction,
     render_amount, upsert_tag,
 };
 pub use model::Journal;

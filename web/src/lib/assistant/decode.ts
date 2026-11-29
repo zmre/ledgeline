@@ -307,6 +307,8 @@ export function decodeProposal(raw: unknown, ctx = "ai proposal"): WireProposal 
                 ok: optBool(check.ok, `${ctx} checks[${i}] ok`),
                 detail: str(check.detail, `${ctx} checks[${i}] detail`),
                 declared: bool(check.declared, `${ctx} checks[${i}] declared`),
+                // Absent from proposals saved before notes existed.
+                note: check.note === undefined ? false : bool(check.note, `${ctx} checks[${i}] note`),
             };
         }),
     };

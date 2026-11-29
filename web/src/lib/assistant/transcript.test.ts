@@ -190,7 +190,7 @@ describe("UNIT applyEvents", () => {
 
         it("brings a card up to date from an approve or discard answer", () => {
             const card = applyEvents([], [staged(1, true)], "s1");
-            const failing = proposalBody({approvable: false, checks: [{name: "assertions", ok: false, detail: "x", declared: false}]});
+            const failing = proposalBody({approvable: false, checks: [{name: "assertions", ok: false, detail: "x", declared: false, note: false}]});
             expect(withProposal(card, "s1", failing)[0]).toMatchObject({approvable: false, failed: ["assertions"], revision: 1});
             expect(withProposal(card, "s1", proposalBody({state: {state: "discarded"}}))[0]).toMatchObject({state: {state: "discarded"}, approvable: false});
             expect(withProposal([], "s1", proposalBody())).toEqual([]);

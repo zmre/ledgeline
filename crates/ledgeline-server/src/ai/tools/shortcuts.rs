@@ -373,25 +373,14 @@ fn rename_account(books: &Journal, args: RenameArgs) -> Result<ProposalInput, St
             "the books have no account {from}; check the name with the accounts tool"
         ));
     }
-    // Every declared account under `from` is declared again under `to`.
-    let pairs: Vec<(String, String)> = std::iter::once((from.clone(), to.clone()))
-        .chain(
-            books
-                .accounts
-                .iter()
-                .map(|d| d.name.0.as_str())
-                .filter(|name| proposal::under(name, &from))
-                .map(|name| (name.to_string(), format!("{to}{}", &name[from.len()..]))),
-        )
-        .collect();
-    let mut edits = declarations(books, &pairs);
-    edits.push(EditInput::Bulk {
+    // The bulk rename renames the declarations under `from` in place.
+    let edits = vec![EditInput::Bulk {
         query: format!("acct:{}", regex::escape(&from)),
         op: proposal::BulkOp::RenameAccount {
             from: from.clone(),
             to: to.clone(),
         },
-    });
+    }];
     let top = |name: &str| name.split(':').next().unwrap_or_default().to_string();
     let mut invariants = vec![
         InvariantInput::TransactionCount { delta: 0 },
@@ -425,9 +414,9 @@ impl Tool for ProposeRenameAccount {
         Tier::Propose
     }
     fn description(&self) -> &'static str {
-        "Propose renaming an account (and its subaccounts) in every transaction. Ledgeline \
-         declares the new names if the books declare theirs, stages and checks the change, and \
-         shows the user a diff; nothing is written unless they approve."
+        "Propose renaming an account (and its subaccounts) in every transaction and in its \
+         account directives. Ledgeline stages and checks the change and shows the user a diff; \
+         nothing is written unless they approve."
     }
     fn schema(&self) -> Json {
         json!({
@@ -528,27 +517,16 @@ account expenses:coffee:beans  ; type: X
     }
 
     #[test]
-    fn rename_moves_subaccounts_and_declares_each() {
+    fn rename_moves_subaccounts_with_one_bulk_edit() {
         let input = rename_account(
             &books(),
             json(json!({"from": "expenses:coffee", "to": "expenses:dining:coffee"})),
         )
         .expect("built");
-        let declared: Vec<&str> = input
-            .edits
-            .iter()
-            .filter_map(|e| match e {
-                EditInput::DeclareAccount { account, .. } => Some(account.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            declared,
-            ["expenses:dining:coffee", "expenses:dining:coffee:beans"]
-        );
+        // The bulk rename renames the declarations too: nothing to declare.
         assert!(matches!(
-            input.edits.last(),
-            Some(EditInput::Bulk { query, .. }) if query == "acct:expenses:coffee"
+            input.edits.as_slice(),
+            [EditInput::Bulk { query, .. }] if query == "acct:expenses:coffee"
         ));
         assert!(
             input

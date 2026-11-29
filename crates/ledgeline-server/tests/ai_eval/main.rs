@@ -855,7 +855,7 @@ mod tests {
         let (results, facts) = evaluate(&scripted_config(), &tasks, script)
             .await
             .expect("runs");
-        assert_eq!(facts.prompt_version, Some(6), "{facts:?}");
+        assert_eq!(facts.prompt_version, Some(7), "{facts:?}");
         let by_id = |id: &str| results.iter().find(|r| r.task.id == id).expect("ran");
         for result in &results {
             let failures: Vec<&String> = result.attempts.iter().flat_map(|a| &a.failures).collect();

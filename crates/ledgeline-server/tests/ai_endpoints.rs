@@ -1182,6 +1182,146 @@ async fn a_proposal_is_staged_approved_and_undone() {
     assert_eq!(status, StatusCode::CONFLICT, "undoing twice is refused");
 }
 
+const SPLIT_MAIN: &str = "\
+include accounts.journal
+
+2026-01-01 Bought the house
+    assets:home:cost  $400,000.00
+    assets:bank
+
+2026-06-30 Revalue
+    assets:home:unrealized  $20,000.00
+    equity:unrealized:home
+
+2026-07-01 Coffee
+    expenses:coffee  $4.00
+    assets:bank
+";
+
+const SPLIT_ACCOUNTS: &str = "\
+commodity $1,000.00
+; the house, at cost plus revaluations
+account assets:home:cost  ; type: A
+account assets:home:unrealized  ; type: A
+    ; revaluations
+account equity:unrealized:home  ; type: E
+account assets:bank  ; type: A
+account expenses:coffee  ; type: X
+";
+
+#[tokio::test]
+async fn declarations_in_their_own_file_are_changed_approved_and_undone() {
+    let tree = Tree::scripted(&[
+        json!({"calls": [{"name": "propose_changes", "arguments": {
+            "title": "Drop the revaluation",
+            "rationale": "The user tracks the house at cost now.",
+            "edits": [
+                {"kind": "bulk", "query": "desc:Revalue", "op": {"op": "delete"}},
+                {"kind": "remove_account", "account": "assets:home:unrealized"},
+                {"kind": "remove_account", "account": "equity:unrealized:home"},
+                {"kind": "edit_line", "file": "accounts.journal", "line": 2,
+                 "old": "; the house, at cost plus revaluations", "new": "; the house, at cost"}
+            ]
+        }}]}),
+        json!({"text": "Proposed."}),
+    ]);
+    tree.write("books/accounts.journal", SPLIT_ACCOUNTS);
+    tree.books(SPLIT_MAIN);
+    tree.send("PUT", "/api/ai/profiles/local", Some(local_profile()))
+        .await;
+    let session = tree.open_session().await;
+    let events = tree.ask(&session, "track the house at cost").await;
+    let staged = events
+        .iter()
+        .find(|e| e["type"] == "proposal")
+        .expect("a proposal event");
+    assert_eq!(staged["approvable"], true, "{events:#?}");
+    let detail = tree.proposal(&session, "p1").await;
+    let diff = detail["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == "accounts.journal")
+        .map(|f| f["diff"].as_str().unwrap().to_string())
+        .expect("accounts.journal changes");
+    // Only the retired lines: the diff is against the file as it is.
+    assert!(diff.contains("-account assets:home:unrealized"), "{diff}");
+    assert!(!diff.contains("-account assets:bank"), "{diff}");
+    assert!(!diff.contains("-commodity"), "{diff}");
+
+    let (status, body) = tree
+        .send(
+            "POST",
+            &format!("/api/ai/sessions/{session}/proposals/p1/approve"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        tree.read("books/accounts.journal").as_deref(),
+        Some(
+            "commodity $1,000.00\n; the house, at cost\naccount assets:home:cost  ; type: A\naccount assets:bank  ; type: A\naccount expenses:coffee  ; type: X\n"
+        )
+    );
+
+    // Undo puts both files back exactly.
+    let (_, history) = tree.send("GET", "/api/ai/changesets", None).await;
+    let id = history["changesets"][0]["id"]
+        .as_str()
+        .expect("one")
+        .to_string();
+    let (status, body) = tree
+        .send("POST", &format!("/api/ai/changesets/{id}/undo"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        tree.read("books/accounts.journal").as_deref(),
+        Some(SPLIT_ACCOUNTS)
+    );
+    assert_eq!(tree.read("books/main.journal").as_deref(), Some(SPLIT_MAIN));
+}
+
+#[tokio::test]
+async fn a_change_that_empties_a_declared_account_carries_a_note() {
+    let tree = Tree::scripted(&[
+        json!({"calls": [{"name": "propose_changes", "arguments": {
+            "title": "Drop the revaluation",
+            "rationale": "Not needed.",
+            "edits": [{"kind": "bulk", "query": "desc:Revalue", "op": {"op": "delete"}}]
+        }}]}),
+        json!({"text": "Proposed."}),
+    ]);
+    tree.write("books/accounts.journal", SPLIT_ACCOUNTS);
+    tree.books(SPLIT_MAIN);
+    tree.send("PUT", "/api/ai/profiles/local", Some(local_profile()))
+        .await;
+    let session = tree.open_session().await;
+    let events = tree.ask(&session, "drop it").await;
+    let staged = events
+        .iter()
+        .find(|e| e["type"] == "proposal")
+        .expect("a proposal event");
+    assert_eq!(
+        staged["approvable"], true,
+        "a note doesn't block: {events:#?}"
+    );
+    let detail = tree.proposal(&session, "p1").await;
+    let note = detail["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["note"] == true)
+        .cloned()
+        .expect("a note");
+    assert_eq!(note["ok"], Value::Null, "{note}");
+    let text = note["detail"].as_str().unwrap();
+    assert!(
+        text.contains("assets:home:unrealized, equity:unrealized:home")
+            && text.contains("remove_account"),
+        "{text}"
+    );
+}
+
 #[tokio::test]
 async fn undo_refuses_to_clobber_newer_work() {
     let tree = Tree::scripted(&[split_proposal(json!([])), json!({"text": "ok"})]);

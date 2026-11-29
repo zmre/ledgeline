@@ -228,6 +228,8 @@ export interface ProposalCheck {
     ok: boolean | null;
     detail: string;
     declared: boolean;
+    /** Advice rather than a check (ok is null): never blocks approval. */
+    note: boolean;
 }
 
 /** One file a proposal changes, as a unified diff. */

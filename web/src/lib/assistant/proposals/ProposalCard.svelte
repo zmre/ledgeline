@@ -79,8 +79,9 @@
         target?.focus({preventScroll: true});
     }
 
-    const CHECK_LABEL = (check: ProposalCheck): string => (check.ok === true ? "pass" : check.ok === false ? "FAIL" : "not run");
-    const CHECK_BADGE = (check: ProposalCheck): string => (check.ok === true ? "badge-success" : check.ok === false ? "badge-error" : "badge-ghost");
+    const CHECK_LABEL = (check: ProposalCheck): string => (check.ok === true ? "pass" : check.ok === false ? "FAIL" : check.note ? "note" : "not run");
+    const CHECK_BADGE = (check: ProposalCheck): string =>
+        check.ok === true ? "badge-success" : check.ok === false ? "badge-error" : check.note ? "badge-warning" : "badge-ghost";
 </script>
 
 {#snippet checkList(heading: string, checks: ProposalCheck[])}

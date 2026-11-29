@@ -43,6 +43,14 @@ pub(crate) const KINDS: &[(&str, &str)] = &[
         "bulk",
         r#"{"kind": "bulk", "query": "acct:expenses:coffee", "op": {"op": "rename_account", "from": "expenses:coffee", "to": "expenses:dining:coffee"}}"#,
     ),
+    (
+        "remove_account",
+        r#"{"kind": "remove_account", "account": "equity:unrealized:home"}"#,
+    ),
+    (
+        "edit_line",
+        r#"{"kind": "edit_line", "file": "accounts.journal", "line": 37, "old": "; the house, at cost plus revaluations", "new": "; the house, as a commodity with prices"}"#,
+    ),
 ];
 
 /// Each `edit_transaction` op, with an example.
@@ -136,6 +144,14 @@ const MEANINGS: &[(&str, &str)] = &[
     (
         "bulk",
         "One operation on every transaction an hledger query matches. Use it for changes to many transactions instead of many edits.",
+    ),
+    (
+        "remove_account",
+        "Delete an account's `account` directive, with the indented comment lines under it. Refused while any posting, budget or rule would still use the account or one below it, counting this proposal's other edits. Use it for accounts a change leaves empty, e.g. after a bulk move_amount_into_price.",
+    ),
+    (
+        "edit_line",
+        "Rewrite or delete one line outside every transaction: a comment, a blank line or an `account` directive (to retype it, say). Name the file as list_files shows it, the line number read_file or grep shows, and the line's current text exactly; \"new\": \"\" deletes it. For a comment that no longer says what's true. Transactions are changed with transaction edits, never this.",
     ),
     ("op:set_description", "Set the transaction's description."),
     ("op:set_date", "Set the transaction's date (YYYY-MM-DD)."),

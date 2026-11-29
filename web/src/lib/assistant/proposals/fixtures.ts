@@ -24,9 +24,9 @@ export function proposalBody(overrides: Partial<WireProposal> = {}): WireProposa
         approvable: true,
         files: [{id: "main.journal", diff: DIFF}],
         checks: [
-            {name: "journal parses", ok: true, detail: "", declared: false},
-            {name: "hledger check", ok: null, detail: "hledger isn't available", declared: false},
-            {name: "balance unchanged: liabilities:card", ok: true, detail: "", declared: true},
+            {name: "journal parses", ok: true, detail: "", declared: false, note: false},
+            {name: "hledger check", ok: null, detail: "hledger isn't available", declared: false, note: false},
+            {name: "balance unchanged: liabilities:card", ok: true, detail: "", declared: true, note: false},
         ],
         ...overrides,
     };

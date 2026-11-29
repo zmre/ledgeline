@@ -310,6 +310,8 @@ A proposal is a list of edits of a fixed set of kinds:
 - declare an account, optionally with its type;
 - declare a commodity;
 - add `P` price lines for a commodity;
+- remove an account's declaration, described [below](#accounts-and-comments);
+- change or delete one comment, blank line or `account` line outside every transaction, described [below](#accounts-and-comments);
 - a bulk edit, described [below](#big-changes).
 
 An edit to an existing transaction names it by its position and by its date and description. If the transaction has changed since the assistant read it, the edit is refused rather than applied to the wrong entry. One proposal can hold up to 200 edits.
@@ -320,7 +322,7 @@ For the three changes asked for most, the assistant has shortcuts that take only
 
 - **Add a transaction**: the date, description and postings. An account your books don't have is refused (usually a typo) unless you asked for a new account, which is then declared.
 - **Recategorize**: the transactions, the account their postings are in now, and the one they belong in. Ledgeline finds the postings itself.
-- **Rename an account**: the old and new names. Its subaccounts move with it.
+- **Rename an account**: the old and new names. Its subaccounts move with it, and so do their `account` lines, renamed where they are.
 
 When your books declare their accounts, the shortcuts declare any new account too, with the type of the one it replaces. Each shortcut's proposal also carries the checks that should hold, such as "the number of transactions doesn't change" for a recategorize. Shortcut proposals are staged, checked and shown exactly like any other.
 
@@ -349,6 +351,8 @@ Ledgeline checks each promise by running hledger on the books before and after a
 
 When only the assistant's own promises fail, either the change or the promise is wrong, and the assistant is told to work out which. Often it's the promise: one that claims something the change alters on purpose. For example, turning a house into a priced commodity changes its market value but not its cost. The assistant may narrow or drop such a promise, but it must say why in the proposal's reason, which you see on the card.
 
+A proposal can also carry a **note**, which is advice rather than a check and never blocks approval. When a change leaves an account your books declare with nothing posted to it, the note names it, and the assistant is told to remove the declaration unless you want to keep it.
+
 Below the checks the card shows the diff for each file that would change.
 
 ### Approving
@@ -362,6 +366,16 @@ If every check passes, the card offers **Approve**, **Send back…** and **Disca
 To approve only part of a proposal, untick the edits you don't want. The button changes to **Approve 2 of 5**, say, and the edits you kept are checked again on their own before anything is written.
 
 Approving writes the files the same way the rest of Ledgeline does, only if they haven't changed on disk since they were read. If your books changed after the proposal was checked, because you edited them or a sync brought something in, Ledgeline doesn't write. It checks the proposal again against the books as they are now, and the card says: "The books changed since this was checked. It has been checked again; review it before approving."
+
+### Accounts and comments
+
+Many books keep their `account` lines, and comments about them, in a file of their own. Proposals keep those in step with the transactions:
+
+- **A renamed account is renamed where it is declared.** The `account` line keeps its place, its type and its comment. If some postings stay with the old name (a rename of only this year's transactions, say), the old line stays and the new name is declared beside it with the same type.
+- **An account nothing uses any more can have its declaration removed.** The `account` line goes, with the indented comment lines under it. Ledgeline refuses while any posting, budget or rule would still use the account or one below it, counting the proposal's other edits, so a proposal can empty an account and remove it in one go.
+- **A comment the change makes untrue can be changed or deleted.** The assistant names the file, the line number and the line's current text, which must still match. Only comments, blank lines and `account` lines can be changed this way, never a line of a transaction, an `include` or any other directive, and every transaction must come out byte for byte the same.
+
+The diff shows these files too, and all the checks apply as usual.
 
 ## Undo
 
@@ -394,6 +408,8 @@ Say your books track a house as `assets:home:cost` plus `assets:home:unrealized`
 4. a `P` price on the purchase date, so the house has a value from the start.
 
 And it promises: assets at market value unchanged at every month end, liabilities unchanged at every month end, and only `assets:home` and the unrealized equity account touched.
+
+The revaluation entries were the only postings to `assets:home:unrealized` and the unrealized equity account, so the same proposal can remove those declarations and correct the comments that describe the old way.
 
 If the assistant forgets the price on the purchase date, hledger can't value the house for the months before the first revaluation, so market-value assets change for those months. That promise fails, the card shows which months differ, and the proposal can't be approved until it is fixed. Reports at cost will change after this kind of edit. Net worth at market value is what must stay the same.
 

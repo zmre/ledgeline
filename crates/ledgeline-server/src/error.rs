@@ -215,7 +215,8 @@ impl From<EditError> for AppError {
             EditError::Unbalanced(_)
             | EditError::Unsupported(_)
             | EditError::ParseInvalidAfterEdit(_)
-            | EditError::RoundTripMismatch(_) => Self::BadRequest(message),
+            | EditError::RoundTripMismatch(_)
+            | EditError::LineRefused { .. } => Self::BadRequest(message),
             EditError::TransactionNotFound(_) | EditError::PostingNotFound { .. } => {
                 Self::NotFound(message)
             }

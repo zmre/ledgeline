@@ -154,6 +154,16 @@ pub enum EditError {
     /// well-formed journal); surfaced instead of panicking.
     #[error("internal edit error: {0}")]
     Internal(String),
+    /// [`JournalEditor::edit_lines`] refused one line: it isn't the text the
+    /// caller expected, sits inside a transaction or rule, or isn't (or would
+    /// not stay) a comment, blank line or account declaration.
+    #[error("line {line}: {reason}")]
+    LineRefused {
+        /// The 1-based line number the caller named.
+        line: usize,
+        /// Why, in words a person can act on.
+        reason: String,
+    },
 }
 
 /// What a transaction that does not balance is off by, for
@@ -545,6 +555,68 @@ impl FileBuf {
             revision,
             dirty: false,
         }
+    }
+}
+
+/// One line of a journal file to rewrite or delete, for
+/// [`JournalEditor::edit_lines`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineEdit {
+    /// The 1-based line number, in the file as it is before the edit.
+    pub line: usize,
+    /// The line's text now, without its line ending. Must match exactly.
+    pub expected: String,
+    /// The new text (one line, no line ending), or `None` to delete the line.
+    pub replacement: Option<String>,
+}
+
+/// The only kinds of line [`JournalEditor::edit_lines`] touches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LooseLine {
+    Blank,
+    /// `;`, `#` or `*` in column 1.
+    Comment,
+    /// `;` or `#` after indentation: belongs to whatever is above it.
+    IndentedComment,
+    /// `account NAME…` in column 1.
+    Account,
+}
+
+impl LooseLine {
+    fn of(text: &str) -> Option<Self> {
+        if text.trim().is_empty() {
+            return Some(Self::Blank);
+        }
+        let indented = text.starts_with([' ', '\t']);
+        let trimmed = text.trim_start();
+        match (indented, trimmed.chars().next()) {
+            (true, Some(';' | '#')) => Some(Self::IndentedComment),
+            (false, Some(';' | '#' | '*')) => Some(Self::Comment),
+            (false, _)
+                if text.strip_prefix("account").is_some_and(|rest| {
+                    rest.starts_with([' ', '\t']) && !rest.trim().is_empty()
+                }) =>
+            {
+                Some(Self::Account)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a line of this kind may be replaced by one of kind `new`.
+    fn may_become(self, new: Option<Self>) -> bool {
+        match (self, new) {
+            (_, None) => false,
+            (Self::IndentedComment, Some(new)) => new == Self::IndentedComment,
+            (_, Some(new)) => new != Self::IndentedComment,
+        }
+    }
+}
+
+fn refused(line: usize, reason: &str) -> EditError {
+    EditError::LineRefused {
+        line,
+        reason: reason.to_string(),
     }
 }
 
@@ -1135,6 +1207,241 @@ impl JournalEditor {
         candidate.insert(candidate.len_chars(), &format!("{separator}{text}\n"));
         let expected = self.journal.transactions.len();
         self.apply(&key, candidate, expected)
+    }
+
+    /// The place in [`Self::vault`] of the source file the parse recorded as
+    /// `key` ([`Transaction::source_file`], an account declaration's
+    /// `source_file`), when it is one of this journal's files.
+    #[must_use]
+    pub fn source_path(&self, key: &Path) -> Option<VaultPath> {
+        if key == self.main_key {
+            return Some(self.main.clone());
+        }
+        let path = self.vault.vault_path(key).ok()?;
+        self.sources
+            .iter()
+            .any(|(source, _)| *source == path)
+            .then_some(path)
+    }
+
+    /// The current text of the journal's source file `path`, edits included.
+    /// A file that holds only directives isn't buffered when the journal is
+    /// opened; this reads it now and keeps a buffer for it, refusing
+    /// ([`EditError::ExternalChange`]) when its bytes are no longer the ones
+    /// the parse read.
+    ///
+    /// # Errors
+    /// [`EditError::Internal`] when `path` isn't one of the journal's files;
+    /// [`EditError::ExternalChange`] or [`EditError::Io`] reading it.
+    pub fn source_text(&mut self, path: &VaultPath) -> Result<String, EditError> {
+        let key = self.buffer(path)?;
+        Ok(self.rope_for(&key)?.to_string())
+    }
+
+    /// The buffer key for source file `path`, reading it into a new buffer
+    /// when it has none yet (checked against the revision the parse read).
+    fn buffer(&mut self, path: &VaultPath) -> Result<PathBuf, EditError> {
+        if let Some((key, _)) = self.files.iter().find(|(_, file)| file.path == *path) {
+            return Ok(key.clone());
+        }
+        let known = self
+            .sources
+            .iter()
+            .find(|(source, _)| source == path)
+            .ok_or_else(|| {
+                EditError::Internal(format!("{path} is not one of the journal's files"))
+            })?
+            .1
+            .clone()
+            .ok_or(EditError::ExternalChange)?;
+        let (bytes, revision) = self.vault.read_pinned(path, None).map_err(storage_error)?;
+        if !known.fingerprint.content_matches(&revision.fingerprint) {
+            return Err(EditError::ExternalChange);
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| EditError::Internal(format!("{path} is not UTF-8 text")))?;
+        let key = if *path == self.main {
+            self.main_key.clone()
+        } else {
+            self.vault.key(path)
+        };
+        self.files
+            .insert(key.clone(), FileBuf::new(path.clone(), &text, revision));
+        Ok(key)
+    }
+
+    /// Rewrite or delete whole lines of one source file, outside every
+    /// transaction, periodic transaction and auto-posting rule, for plan 49's
+    /// account clean-up (a renamed or retired `account` directive, a comment
+    /// that no longer says what's true).
+    ///
+    /// Narrow on purpose: each line must be exactly `expected` now, and both
+    /// it and its replacement must be a comment, a blank line or an `account`
+    /// directive (top level only; an indented comment stays an indented
+    /// comment or goes). Nothing else in a file — `include`, `alias`,
+    /// `decimal-mark`, prices, `apply account` — changes what other lines mean
+    /// as quietly, so none of it is editable here. Line numbers are the file's
+    /// as it is before this call; the edits land together.
+    ///
+    /// Then the whole-journal validation every edit gets, stricter: the same
+    /// transactions byte for byte (none may change at all), and the same
+    /// periodic transactions and rules.
+    ///
+    /// # Errors
+    /// [`EditError::LineRefused`] naming the first line refused;
+    /// [`EditError::ParseInvalidAfterEdit`] when the journal would not parse;
+    /// [`EditError::Internal`] when a transaction or rule would change, or
+    /// `path` isn't one of the journal's files. On any error the books are
+    /// unchanged (the file may now be buffered, unedited).
+    pub fn edit_lines(&mut self, path: &VaultPath, edits: &[LineEdit]) -> Result<(), EditError> {
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let key = self.buffer(path)?;
+        let rope = self.rope_for(&key)?;
+        let lines = Lines::new(rope);
+        let held: Vec<(usize, usize)> = self
+            .journal
+            .transactions
+            .iter()
+            .filter(|t| t.source_file == key)
+            .map(|t| t.source_span)
+            .chain(
+                self.journal
+                    .periodic_transactions
+                    .iter()
+                    .filter(|t| t.source_file == key)
+                    .map(|t| t.source_span),
+            )
+            .chain(
+                self.journal
+                    .auto_rules
+                    .iter()
+                    .filter(|r| r.source_file == key)
+                    .map(|r| r.source_span),
+            )
+            .map(|(start, end)| (start.line as usize, end.line as usize))
+            .collect();
+        let mut sorted: Vec<&LineEdit> = edits.iter().collect();
+        sorted.sort_by_key(|edit| std::cmp::Reverse(edit.line));
+        if sorted.windows(2).any(|pair| pair[0].line == pair[1].line) {
+            let line = sorted
+                .windows(2)
+                .find(|pair| pair[0].line == pair[1].line)
+                .map_or(0, |pair| pair[0].line);
+            return Err(refused(line, "is named twice"));
+        }
+        let mut candidate = rope.clone();
+        for edit in sorted {
+            let line0 = edit
+                .line
+                .checked_sub(1)
+                .ok_or_else(|| refused(0, "lines count from 1"))?;
+            let current = lines
+                .text(line0)
+                .filter(|text| !text.is_empty())
+                .ok_or_else(|| refused(edit.line, "is past the end of the file"))?;
+            let terminator = if current.ends_with("\r\n") {
+                "\r\n"
+            } else if current.ends_with('\n') {
+                "\n"
+            } else {
+                ""
+            };
+            let current = &current[..current.len() - terminator.len()];
+            if current != edit.expected {
+                return Err(refused(
+                    edit.line,
+                    &format!("is \"{current}\", not \"{}\"", edit.expected),
+                ));
+            }
+            if held
+                .iter()
+                .any(|&(start, end)| start <= edit.line && edit.line < end.max(start + 1))
+            {
+                return Err(refused(
+                    edit.line,
+                    "is part of a transaction or rule; change those with transaction edits",
+                ));
+            }
+            let old = LooseLine::of(current).ok_or_else(|| {
+                refused(
+                    edit.line,
+                    "is not a comment, blank line or account declaration, which are the only lines that can be edited this way",
+                )
+            })?;
+            let start = lines.line_to_char(line0)?;
+            let end = lines.line_to_char(line0 + 1)?;
+            match &edit.replacement {
+                None => {
+                    candidate.remove(start..end);
+                }
+                Some(new) => {
+                    if new.chars().any(|c| c.is_control() && c != '\t') || new.len() > 500 {
+                        return Err(refused(
+                            edit.line,
+                            "the new text must be one line of at most 500 characters",
+                        ));
+                    }
+                    if !old.may_become(LooseLine::of(new)) {
+                        return Err(refused(
+                            edit.line,
+                            if old == LooseLine::IndentedComment {
+                                "an indented comment can only become another indented comment"
+                            } else {
+                                "the new text must be a comment, a blank line or an account declaration"
+                            },
+                        ));
+                    }
+                    candidate.remove(start..end);
+                    candidate.insert(start, &format!("{new}{terminator}"));
+                }
+            }
+        }
+        self.apply_untouched(&key, candidate)
+    }
+
+    /// Commit `candidate` as `key`'s text only if every transaction comes
+    /// back byte for byte, and every periodic transaction and rule says what
+    /// it said: [`edit_lines`](Self::edit_lines)' validation.
+    fn apply_untouched(&mut self, key: &Path, candidate: Rope) -> Result<(), EditError> {
+        let mut texts = self.rope_texts();
+        let mut replaced = HashMap::new();
+        let path = self.vault_path_of(key)?;
+        if let Some(old) = texts.insert(path.clone(), candidate.to_string()) {
+            replaced.insert(path, old);
+        }
+        let before = transaction_sources(&self.journal, &self.text_before(&texts, &replaced))?;
+        let reparsed = self.reparse(&texts)?;
+        let after = transaction_sources(&reparsed, &self.text_of(&texts))?;
+        let same_transactions = before.len() == after.len()
+            && before
+                .iter()
+                .zip(&after)
+                .all(|(a, b)| a.0 == b.0 && strip_terminator(a.1) == strip_terminator(b.1));
+        let periodic = |journal: &Journal| -> Vec<(String, String, usize)> {
+            journal
+                .periodic_transactions
+                .iter()
+                .map(|t| (t.description.clone(), t.comment.clone(), t.postings.len()))
+                .collect()
+        };
+        let rules = |journal: &Journal| -> Vec<(String, String, usize)> {
+            journal
+                .auto_rules
+                .iter()
+                .map(|r| (r.raw.clone(), r.comment.clone(), r.postings.len()))
+                .collect()
+        };
+        if !same_transactions
+            || periodic(&self.journal) != periodic(&reparsed)
+            || rules(&self.journal) != rules(&reparsed)
+        {
+            return Err(EditError::Internal(
+                "that line edit would change a transaction or rule".to_string(),
+            ));
+        }
+        self.commit(key, candidate, reparsed)
     }
 
     /// Delete the transaction with `index`.
@@ -6402,5 +6709,204 @@ mod append_directives_tests {
             assert!(editor.append_directives(bad).is_err(), "{bad}");
         }
         assert_eq!(editor.text(), BOOKS, "unchanged");
+    }
+}
+
+#[cfg(test)]
+mod edit_lines_tests {
+    use super::*;
+    use crate::vault::MemVault;
+
+    const MAIN: &str = "include accounts.journal\n\n2026-01-01 opening\n    assets:home:cost  $10\n    ; about the house\n    equity\n";
+    const ACCOUNTS: &str = "; the house, at cost\naccount assets:home:cost  ; type: A\n    ; bought 2019\naccount equity\n\n; unrealized gains\naccount equity:unrealized\n";
+
+    fn editor() -> (Arc<MemVault>, JournalEditor, VaultPath) {
+        let vault = Arc::new(
+            MemVault::with_root("/books")
+                .with_file("main.journal", MAIN)
+                .with_file("accounts.journal", ACCOUNTS),
+        );
+        let editor =
+            JournalEditor::open_in(vault.clone(), VaultPath::new("main.journal").expect("path"))
+                .expect("opens");
+        (
+            vault,
+            editor,
+            VaultPath::new("accounts.journal").expect("path"),
+        )
+    }
+
+    fn line(line: usize, expected: &str, replacement: Option<&str>) -> LineEdit {
+        LineEdit {
+            line,
+            expected: expected.to_string(),
+            replacement: replacement.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn a_directives_only_file_is_edited_and_saved() {
+        let (vault, mut editor, accounts) = editor();
+        assert_eq!(
+            editor.file_text(&accounts),
+            None,
+            "not buffered until asked"
+        );
+        editor
+            .edit_lines(
+                &accounts,
+                &[
+                    line(6, "; unrealized gains", None),
+                    line(7, "account equity:unrealized", None),
+                    line(
+                        2,
+                        "account assets:home:cost  ; type: A",
+                        Some("account assets:house  ; type: A"),
+                    ),
+                    line(
+                        1,
+                        "; the house, at cost",
+                        Some("; the house, as a commodity"),
+                    ),
+                ],
+            )
+            .expect("edited");
+        let expected = "; the house, as a commodity\naccount assets:house  ; type: A\n    ; bought 2019\naccount equity\n\n";
+        assert_eq!(editor.file_text(&accounts).as_deref(), Some(expected));
+        assert!(
+            editor
+                .journal()
+                .accounts
+                .iter()
+                .any(|a| a.name.0 == "assets:house")
+        );
+        assert_eq!(editor.dirty_sources(), vec![accounts.clone()]);
+        editor.save().expect("saved");
+        assert_eq!(vault.read(&accounts).expect("read"), expected.as_bytes());
+    }
+
+    #[test]
+    fn the_line_must_say_what_the_caller_read() {
+        let (_, mut editor, accounts) = editor();
+        let error = editor
+            .edit_lines(&accounts, &[line(2, "account assets:home", None)])
+            .expect_err("stale");
+        assert!(
+            error
+                .to_string()
+                .starts_with("line 2: is \"account assets:home:cost"),
+            "{error}"
+        );
+        assert!(editor.edit_lines(&accounts, &[line(99, "", None)]).is_err());
+        assert!(editor.edit_lines(&accounts, &[line(0, "", None)]).is_err());
+        assert!(
+            editor
+                .edit_lines(
+                    &accounts,
+                    &[
+                        line(1, "; the house, at cost", None),
+                        line(1, "; the house, at cost", None)
+                    ]
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn only_comments_blanks_and_account_lines_are_editable() {
+        let (_, mut editor, accounts) = editor();
+        let main = VaultPath::new("main.journal").expect("path");
+        // An include, a transaction's lines, its comment: never.
+        for (at, text) in [
+            (1, "include accounts.journal"),
+            (3, "2026-01-01 opening"),
+            (4, "    assets:home:cost  $10"),
+            (5, "    ; about the house"),
+        ] {
+            let error = editor
+                .edit_lines(&main, &[line(at, text, None)])
+                .expect_err(text);
+            assert!(
+                matches!(error, EditError::LineRefused { .. }),
+                "{text}: {error}"
+            );
+        }
+        // Nothing may become a directive that changes meaning, or a posting.
+        for new in [
+            "include /etc/passwd",
+            "alias a = b",
+            "decimal-mark ,",
+            "    assets:x  $1",
+            "2026-01-02 x",
+        ] {
+            assert!(
+                editor
+                    .edit_lines(&accounts, &[line(1, "; the house, at cost", Some(new))])
+                    .is_err(),
+                "{new}"
+            );
+        }
+        // An indented comment stays one, or goes.
+        assert!(
+            editor
+                .edit_lines(
+                    &accounts,
+                    &[line(3, "    ; bought 2019", Some("account x"))]
+                )
+                .is_err()
+        );
+        assert!(
+            editor
+                .edit_lines(
+                    &accounts,
+                    &[line(3, "    ; bought 2019", Some("    ; bought in 2019"))]
+                )
+                .is_ok()
+        );
+        assert!(
+            editor
+                .edit_lines(
+                    &accounts,
+                    &[line(1, "; the house, at cost", Some("bad\nline"))]
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_line_edit_that_would_change_a_transaction_is_refused() {
+        let main_text = "2026-01-01 opening\n    assets:a  $10\n    equity\n\n    ; loose\n";
+        let mut editor = JournalEditor::from_text("/tmp/lines.journal", main_text).expect("editor");
+        let main = editor.main().clone();
+        // Deleting the blank line would make "; loose" the transaction's comment.
+        let error = editor
+            .edit_lines(&main, &[line(4, "", None)])
+            .expect_err("changes the transaction");
+        assert!(
+            error.to_string().contains("would change a transaction"),
+            "{error}"
+        );
+        assert_eq!(editor.text(), main_text);
+    }
+
+    #[test]
+    fn a_file_changed_since_the_parse_is_not_edited() {
+        let (vault, mut editor, accounts) = editor();
+        vault.insert_file("accounts.journal", "account other\n");
+        assert!(matches!(
+            editor.edit_lines(&accounts, &[line(1, "; the house, at cost", None)]),
+            Err(EditError::ExternalChange)
+        ));
+    }
+
+    #[test]
+    fn source_paths_are_only_the_journals_own() {
+        let (_, editor, accounts) = editor();
+        assert_eq!(
+            editor.source_path(Path::new("/books/accounts.journal")),
+            Some(accounts)
+        );
+        assert_eq!(editor.source_path(Path::new("/books/other.journal")), None);
+        assert_eq!(editor.source_path(Path::new("/etc/passwd")), None);
     }
 }

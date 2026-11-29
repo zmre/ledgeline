@@ -109,6 +109,19 @@ pub(crate) enum EditInput {
     /// matches: one query and one operation for the model to get right, and
     /// Rust does the rest (§7.5).
     Bulk { query: String, op: BulkOp },
+    /// Delete an account's `account` directive and the indented comment lines
+    /// under it. Refused while any posting or rule still names the account
+    /// (or one below it).
+    RemoveAccount { account: String },
+    /// Rewrite one line outside every transaction: a comment, a blank line or
+    /// an `account` directive, named by its file (as `list_files` shows it),
+    /// line number and current text. An empty `new` deletes the line.
+    EditLine {
+        file: String,
+        line: usize,
+        old: String,
+        new: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -248,6 +261,15 @@ fn one_line(what: &str, text: &str, max: usize) -> Result<String, String> {
     Ok(text.to_string())
 }
 
+/// A whole line of a file as the model gave it, indentation kept: one line,
+/// no control characters but tabs, bounded.
+fn raw_line(what: &str, text: &str) -> Result<String, String> {
+    if text.len() > 500 || text.chars().any(|c| c.is_control() && c != '\t') {
+        return Err(format!("{what} must be one line of at most 500 characters"));
+    }
+    Ok(text.to_string())
+}
+
 fn account(text: &str) -> Result<String, String> {
     let name = one_line("an account name", text, 300)?;
     if name.is_empty() || name.contains("  ") || name.contains('\t') || name.contains(';') {
@@ -290,6 +312,8 @@ fn commodity_header(journal: &Journal) -> String {
 pub(crate) struct Ctx {
     header: String,
     known: Vec<String>,
+    /// Every account declared, by the books or by this proposal.
+    declared: std::collections::BTreeSet<String>,
 }
 
 impl Ctx {
@@ -299,17 +323,21 @@ impl Ctx {
             .iter()
             .map(|(c, _)| c.0.clone())
             .collect();
+        let mut accounts: std::collections::BTreeSet<String> =
+            books.accounts.iter().map(|d| d.name.0.clone()).collect();
         if let Ok(extra) = parse_journal(
             &format!("{}\n{declared}", commodity_header(books)),
             "declared",
         ) {
             known.extend(extra.commodity_styles.iter().map(|(c, _)| c.0.clone()));
+            accounts.extend(extra.accounts.iter().map(|d| d.name.0.clone()));
         }
         known.sort();
         known.dedup();
         Self {
             header: format!("{}\n{declared}\n", commodity_header(books)),
             known,
+            declared: accounts,
         }
     }
 }
@@ -475,6 +503,39 @@ pub(crate) struct Plan {
     /// adds each of `adds`: an error applying it names that edit.
     origin: HashMap<u32, usize>,
     add_origin: Vec<usize>,
+    /// Lines outside transactions to rewrite, each with the edit (0-based)
+    /// that asked: applied first, so line numbers are the files' as read.
+    lines: Vec<(usize, LineChange)>,
+    /// Accounts `remove_account` retires, with the edit that asked: nothing
+    /// may name them once every edit is applied.
+    retired: Vec<(usize, String)>,
+}
+
+/// One line outside every transaction that a proposal changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LineChange {
+    /// The model's own `edit_line`: `file` is relative to the books folder.
+    Text {
+        file: String,
+        line: usize,
+        old: String,
+        new: String,
+    },
+    /// Delete the `account` directive for `account` at `line` of the file
+    /// the parse recorded as `key`, and the indented comments under it.
+    Undeclare {
+        key: PathBuf,
+        line: usize,
+        account: String,
+    },
+    /// Rename the `account` directive at `line` of `key` from `from` to `to`
+    /// in place, keeping its comment.
+    Redeclare {
+        key: PathBuf,
+        line: usize,
+        from: String,
+        to: String,
+    },
 }
 
 impl Plan {
@@ -518,6 +579,49 @@ pub(crate) fn written(
 
 pub(crate) fn under(account: &str, prefix: &str) -> bool {
     account == prefix || account.starts_with(&format!("{prefix}:"))
+}
+
+/// How many postings name an account `wanted` accepts: in transactions
+/// (leaving out those in `skip`), periodic transactions (budgets, forecasts)
+/// and auto-posting rules.
+fn postings_naming(books: &Journal, wanted: impl Fn(&str) -> bool, skip: &[u32]) -> usize {
+    let transactions = books
+        .transactions
+        .iter()
+        .filter(|t| !skip.contains(&t.index.0))
+        .flat_map(|t| t.postings.iter().filter(|p| p.generated.is_none()))
+        .filter(|p| wanted(&p.account.0))
+        .count();
+    let periodic = books
+        .periodic_transactions
+        .iter()
+        .flat_map(|t| t.postings.iter())
+        .filter(|p| wanted(&p.account.0))
+        .count();
+    let rules = books
+        .auto_rules
+        .iter()
+        .flat_map(|r| r.postings.iter())
+        .filter(|p| wanted(&p.account))
+        .count();
+    transactions + periodic + rules
+}
+
+/// Declared accounts this change leaves with nothing under them: something
+/// posted to the account (or one below it) before, and nothing does after.
+pub(crate) fn left_unused(base: &Journal, staged: &Journal) -> Vec<String> {
+    let used = |journal: &Journal, name: &str| {
+        postings_naming(journal, |account| under(account, name), &[]) > 0
+    };
+    let mut names: Vec<String> = staged
+        .accounts
+        .iter()
+        .map(|d| d.name.0.clone())
+        .filter(|name| used(base, name) && !used(staged, name))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 /// The directive text for one declaration or price edit, checked by parsing.
@@ -742,6 +846,7 @@ fn expand_bulk(
                     plan.batch.insert(txn.index.0, ops);
                 }
             }
+            redeclare(books, ctx, (&from, &to), edit, plan);
         }
         BulkOp::SetTag { name, value } => {
             let op = EditOp::SetTxnTag {
@@ -805,6 +910,66 @@ fn expand_bulk(
         }
     }
     Ok(())
+}
+
+/// The declarations a bulk rename from `from` to `to` changes, after its
+/// postings are planned. A declared account the rename empties is renamed in
+/// place (or, when its new name is declared already, removed); one still used
+/// elsewhere stays, and its new name is declared beside it, typed the same.
+/// When nothing at all is left under `from`, its unused declarations move too.
+fn redeclare(books: &Journal, ctx: &Ctx, (from, to): (&str, &str), edit: usize, plan: &mut Plan) {
+    let renamed: Vec<u32> = plan
+        .origin
+        .iter()
+        .filter(|(_, n)| **n == edit)
+        .map(|(index, _)| *index)
+        .collect();
+    let vacated = postings_naming(books, |a| under(a, from), &renamed) == 0;
+    let mut seen = std::collections::BTreeSet::new();
+    for decl in books.accounts.iter().filter(|d| under(&d.name.0, from)) {
+        let name = &decl.name.0;
+        let target = format!("{to}{}", &name[from.len()..]);
+        let moved = books
+            .transactions
+            .iter()
+            .filter(|t| renamed.contains(&t.index.0))
+            .any(|t| written(t).any(|(_, p)| p.account.0 == *name));
+        if !moved && !vacated {
+            continue;
+        }
+        let line = decl.position.line as usize;
+        let key = decl.source_file.clone();
+        if postings_naming(books, |a| a == name, &renamed) == 0 {
+            plan.lines.push((
+                edit,
+                if ctx.declared.contains(&target) || !seen.insert(target.clone()) {
+                    LineChange::Undeclare {
+                        key,
+                        line,
+                        account: name.clone(),
+                    }
+                } else {
+                    LineChange::Redeclare {
+                        key,
+                        line,
+                        from: name.clone(),
+                        to: target,
+                    }
+                },
+            ));
+        } else if !ctx.declared.contains(&target) && seen.insert(target.clone()) {
+            let kind = decl
+                .tags
+                .iter()
+                .find(|(key, _)| key == "type")
+                .map(|(_, value)| value.trim())
+                .filter(|value| !value.is_empty());
+            plan.directives.push_str(&match kind {
+                Some(kind) => format!("account {target}  ; type: {kind}\n"),
+                None => format!("account {target}\n"),
+            });
+        }
+    }
 }
 
 /// Expand `edits` against `books` into editor operations, checking each.
@@ -871,6 +1036,51 @@ pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, Stri
             EditInput::Bulk { query, op } => expand_bulk(books, &ctx, (query, op), n, &mut plan),
             EditInput::AddPrices { commodity, prices } => price_currencies(&ctx, commodity, prices),
             EditInput::DeclareAccount { .. } | EditInput::DeclareCommodity { .. } => Ok(()),
+            EditInput::RemoveAccount { account: name } => account(name).and_then(|name| {
+                let found: Vec<_> = books
+                    .accounts
+                    .iter()
+                    .filter(|d| d.name.0 == name)
+                    .collect();
+                if found.is_empty() {
+                    return Err(format!(
+                        "no account directive declares {name}; the accounts tool lists the declared ones"
+                    ));
+                }
+                for decl in found {
+                    plan.lines.push((
+                        n,
+                        LineChange::Undeclare {
+                            key: decl.source_file.clone(),
+                            line: decl.position.line as usize,
+                            account: name.clone(),
+                        },
+                    ));
+                }
+                plan.retired.push((n, name));
+                Ok(())
+            }),
+            EditInput::EditLine {
+                file,
+                line,
+                old,
+                new,
+            } => (|| {
+                let file = one_line("a file", file, 300)?;
+                if file.is_empty() || *line == 0 {
+                    return Err("name the file (from list_files) and a line number from 1".to_string());
+                }
+                plan.lines.push((
+                    n,
+                    LineChange::Text {
+                        file,
+                        line: *line,
+                        old: raw_line("the old line", old)?,
+                        new: raw_line("the new line", new)?,
+                    },
+                ));
+                Ok(())
+            })(),
         };
         if let Err(error) = result {
             problems.push(entry(n, error));
@@ -908,6 +1118,8 @@ fn label(edits: &[&EditInput], n: usize, books: &Journal) -> String {
         Some(EditInput::DeclareAccount { .. }) => "declare_account".to_string(),
         Some(EditInput::DeclareCommodity { .. }) => "declare_commodity".to_string(),
         Some(EditInput::AddPrices { .. }) => "add_prices".to_string(),
+        Some(EditInput::RemoveAccount { account }) => format!("remove_account {account}"),
+        Some(EditInput::EditLine { file, line, .. }) => format!("edit_line {file}:{line}"),
         None => "an edit".to_string(),
     };
     format!("edit {} of {} ({what})", n + 1, edits.len())
@@ -956,6 +1168,7 @@ pub(crate) fn apply_edits(
 ) -> Result<Plan, String> {
     let books = editor.journal().clone();
     let plan = expand(&books, edits)?;
+    apply_lines(editor, &plan, edits, &books)?;
     editor
         .append_directives(&plan.directives)
         .map_err(|error| format!("the declarations and prices: {error}"))?;
@@ -1014,7 +1227,177 @@ pub(crate) fn apply_edits(
             .add_transaction(transaction, InsertPosition::DateOrdered)
             .map_err(|error| attributed(edits, n, &books, error))?;
     }
+    for (n, name) in &plan.retired {
+        let left = postings_naming(editor.journal(), |a| under(a, name), &[]);
+        if left > 0 {
+            return Err(attributed(
+                edits,
+                *n,
+                &books,
+                format!(
+                    "{left} posting(s) would still use {name} or an account under it; move or remove them in this proposal too (e.g. a bulk rename_account), or keep the declaration"
+                ),
+            ));
+        }
+    }
     Ok(plan)
+}
+
+/// The name an `account` directive line declares, and where it sits in the
+/// line: after `account` and its spaces, up to two spaces, a tab or the end.
+fn declared_name(line: &str) -> Option<(usize, &str)> {
+    let rest = line.strip_prefix("account")?;
+    let start = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+    if start == 0 {
+        return None;
+    }
+    let tail = &rest[start..];
+    let end = [tail.find("  "), tail.find('\t')]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(tail.len());
+    let name = tail[..end].trim_end();
+    (!name.is_empty()).then_some(("account".len() + start, name))
+}
+
+/// Line `line` (1-based) of `text`, without its line ending.
+fn line_of(text: &str, line: usize) -> Option<&str> {
+    text.split('\n')
+        .nth(line.checked_sub(1)?)
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+}
+
+/// One file's line edits, each with the edit (0-based) that asked for it.
+type FileLines = (VaultPath, Vec<(usize, ledgeline_core::LineEdit)>);
+
+/// The plan's line changes, as the editor's line edits, file by file.
+fn line_edits(editor: &mut JournalEditor, plan: &Plan) -> Result<Vec<FileLines>, (usize, String)> {
+    let mut by_file: Vec<FileLines> = Vec::new();
+    for (n, change) in &plan.lines {
+        let n = *n;
+        let fail = |message: String| (n, message);
+        let (path, line) = match change {
+            LineChange::Text { file, line, .. } => {
+                let id = file.trim().trim_start_matches("./");
+                let root = editor.main().parent().unwrap_or_default();
+                let path = root
+                    .join(id)
+                    .ok()
+                    .filter(|path| editor.source_path(&editor.vault().key(path)).as_ref() == Some(path))
+                    .ok_or_else(|| {
+                        fail(format!(
+                            "\"{id}\" is not one of the books' journal files; list_files marks the included ones"
+                        ))
+                    })?;
+                (path, *line)
+            }
+            LineChange::Undeclare { key, line, .. } | LineChange::Redeclare { key, line, .. } => {
+                let path = editor.source_path(key).ok_or_else(|| {
+                    fail("that declaration's file isn't one of the books'".to_string())
+                })?;
+                (path, *line)
+            }
+        };
+        let text = editor
+            .source_text(&path)
+            .map_err(|error| fail(error.to_string()))?;
+        let current = line_of(&text, line).unwrap_or_default().to_string();
+        let mut found: Vec<ledgeline_core::LineEdit> = Vec::new();
+        match change {
+            LineChange::Text { old, new, .. } => found.push(ledgeline_core::LineEdit {
+                line,
+                // A model's copy may lose trailing spaces; the rest must match.
+                expected: if current.trim_end() == old.trim_end() {
+                    current.clone()
+                } else {
+                    old.clone()
+                },
+                replacement: (!new.trim().is_empty()).then(|| new.clone()),
+            }),
+            LineChange::Undeclare { account, .. } => {
+                if declared_name(&current).map(|(_, name)| name) != Some(account.as_str()) {
+                    return Err(fail(format!(
+                        "line {line} no longer declares {account}; read the file again"
+                    )));
+                }
+                found.push(ledgeline_core::LineEdit {
+                    line,
+                    expected: current.clone(),
+                    replacement: None,
+                });
+                // The indented comments under a directive are its own.
+                let mut next = line + 1;
+                while let Some(under) = line_of(&text, next).filter(|l| {
+                    l.starts_with([' ', '\t']) && l.trim_start().starts_with([';', '#'])
+                }) {
+                    found.push(ledgeline_core::LineEdit {
+                        line: next,
+                        expected: under.to_string(),
+                        replacement: None,
+                    });
+                    next += 1;
+                }
+            }
+            LineChange::Redeclare { from, to, .. } => {
+                let (at, name) = declared_name(&current)
+                    .filter(|(_, name)| name == from)
+                    .ok_or_else(|| {
+                        fail(format!(
+                            "line {line} no longer declares {from}; read the file again"
+                        ))
+                    })?;
+                found.push(ledgeline_core::LineEdit {
+                    line,
+                    expected: current.clone(),
+                    replacement: Some(format!(
+                        "{}{to}{}",
+                        &current[..at],
+                        &current[at + name.len()..]
+                    )),
+                });
+            }
+        }
+        let entry = match by_file.iter().position(|(p, _)| *p == path) {
+            Some(at) => &mut by_file[at].1,
+            None => {
+                by_file.push((path, Vec::new()));
+                &mut by_file.last_mut().expect("just pushed").1
+            }
+        };
+        entry.extend(found.into_iter().map(|edit| (n, edit)));
+    }
+    Ok(by_file)
+}
+
+/// Apply the plan's line changes, all of one file's together (their line
+/// numbers are the file's as read).
+fn apply_lines(
+    editor: &mut JournalEditor,
+    plan: &Plan,
+    edits: &[&EditInput],
+    books: &Journal,
+) -> Result<(), String> {
+    let by_file =
+        line_edits(editor, plan).map_err(|(n, error)| attributed(edits, n, books, error))?;
+    for (path, changes) in by_file {
+        let lines: Vec<ledgeline_core::LineEdit> =
+            changes.iter().map(|(_, edit)| edit.clone()).collect();
+        editor.edit_lines(&path, &lines).map_err(|error| {
+            let culprit = match &error {
+                ledgeline_core::EditError::LineRefused { line, .. } => changes
+                    .iter()
+                    .find(|(_, edit)| edit.line == *line)
+                    .map(|(n, _)| *n),
+                _ => None,
+            };
+            match culprit {
+                Some(n) => attributed(edits, n, books, &error),
+                None => format!("the line edits in {path}: {error}"),
+            }
+        })?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1045,6 +1428,8 @@ pub(crate) struct Check {
     pub(crate) detail: String,
     /// Declared by the proposal (vs. built in).
     pub(crate) declared: bool,
+    /// Advice, not a check: never blocks approval (`ok` is `None`).
+    pub(crate) note: bool,
 }
 
 /// A staged proposal: what it would write and what the checks found.
@@ -1150,6 +1535,7 @@ fn untouched_check(base: &JournalEditor, staged: &JournalEditor, plan: &Plan) ->
             "a transaction the proposal doesn't name would change".to_string()
         },
         declared: false,
+        note: false,
     }
 }
 
@@ -1253,6 +1639,7 @@ fn hledger_checks(trees: &Trees) -> Vec<Check> {
             ok,
             detail,
             declared: false,
+            note: false,
         }
     })
     .collect()
@@ -1517,6 +1904,7 @@ fn invariant_check(
         ok,
         detail,
         declared: true,
+        note: false,
     }
 }
 
@@ -1547,19 +1935,32 @@ pub(crate) fn stage(
         None => (0..input.edits.len()).collect(),
     };
     let edits: Vec<&EditInput> = selection.iter().map(|&i| &input.edits[i]).collect();
-    let base = current_editor(state)?;
+    let mut base = current_editor(state)?;
     let mut staged = base.clone();
     let plan = apply_edits(&mut staged, &edits).map_err(StageError::Edits)?;
 
     let location = state.snapshot().storage();
     let root = location.as_ref().map(|l| l.root_dir());
     let redactor = Redactor::for_journal(state);
-    let files: Vec<FileChange> = staged
+    // The text each changed file has now. Never a default: undo writes it
+    // back, so a file the base editor hadn't buffered (one holding only
+    // declarations) is read, as the staged editor read it.
+    let changed: Vec<(VaultPath, String, String)> = staged
         .dirty_sources()
         .into_iter()
         .map(|path| {
-            let before = base.file_text(&path).unwrap_or_default();
-            let after = staged.file_text(&path).unwrap_or_default();
+            let before = base.source_text(&path).map_err(|error| {
+                StageError::Unavailable(format!("{path} could not be read: {error}"))
+            })?;
+            let after = staged
+                .file_text(&path)
+                .ok_or_else(|| StageError::Unavailable(format!("{path} has no staged text")))?;
+            Ok((path, before, after))
+        })
+        .collect::<Result<_, StageError>>()?;
+    let files: Vec<FileChange> = changed
+        .into_iter()
+        .map(|(path, before, after)| {
             let id = root
                 .as_ref()
                 .and_then(|root| path.as_str().strip_prefix(root.as_str()))
@@ -1589,6 +1990,7 @@ pub(crate) fn stage(
             ok: Some(true),
             detail: String::new(),
             declared: false,
+            note: false,
         },
         untouched_check(&base, &staged, &plan),
     ];
@@ -1600,6 +2002,7 @@ pub(crate) fn stage(
             ok: None,
             detail: format!("not run: {error}"),
             declared: false,
+            note: false,
         }),
     }
     checks.extend(
@@ -1607,6 +2010,22 @@ pub(crate) fn stage(
             invariant_check(invariant, trees.as_ref().ok(), &base, &staged, &styles)
         }),
     );
+    let unused = left_unused(base.journal(), staged.journal());
+    if !unused.is_empty() {
+        checks.push(Check {
+            name: "Accounts left declared but unused".to_string(),
+            ok: None,
+            detail: format!(
+                "Nothing posts to {} after this change, but the books still declare {}. Add a \
+                 remove_account edit for each unless the user wants to keep {}.",
+                unused.join(", "),
+                if unused.len() == 1 { "it" } else { "them" },
+                if unused.len() == 1 { "it" } else { "them" },
+            ),
+            declared: false,
+            note: true,
+        });
+    }
     Ok(Staged {
         files,
         checks,
@@ -1926,5 +2345,193 @@ mod tests {
         let bare = parse_journal("2026-01-01 x\n    a  5\n    b\n", "t").expect("parses");
         expand(&bare, &[&declare, &prices(&[("2026-01-01", "410000")])])
             .expect("nothing to name it in");
+    }
+
+    /// Books with their declarations in a file of their own, as many keep them.
+    fn split_books() -> (JournalEditor, VaultPath) {
+        let vault = std::sync::Arc::new(
+            ledgeline_core::vault::MemVault::with_root("/books")
+                .with_file(
+                    "main.journal",
+                    "include accounts.journal\n\n2026-01-01 Bought the house\n    assets:home:cost  $400,000.00\n    assets:bank\n\n2026-06-30 Revalue\n    assets:home:unrealized  $20,000.00\n    equity:unrealized:home\n\n2026-07-01 Coffee\n    expenses:coffee  $4.00\n    assets:bank\n",
+                )
+                .with_file(
+                    "accounts.journal",
+                    "commodity $1,000.00\n; the house, at cost plus revaluations\naccount assets:home:cost  ; type: A\naccount assets:home:unrealized  ; type: A\n    ; revaluations\naccount equity:unrealized:home  ; type: E\naccount assets:bank  ; type: A\naccount expenses:coffee  ; type: X\n",
+                ),
+        );
+        let editor = JournalEditor::open_in(vault, VaultPath::new("main.journal").expect("path"))
+            .expect("opens");
+        (editor, VaultPath::new("accounts.journal").expect("path"))
+    }
+
+    fn accounts_text(editor: &JournalEditor, accounts: &VaultPath) -> String {
+        editor.file_text(accounts).expect("buffered")
+    }
+
+    #[test]
+    fn a_rename_renames_the_declaration_where_it_is() {
+        let (mut editor, accounts) = split_books();
+        let rename = EditInput::Bulk {
+            query: "acct:expenses:coffee".into(),
+            op: BulkOp::RenameAccount {
+                from: "expenses:coffee".into(),
+                to: "expenses:dining:coffee".into(),
+            },
+        };
+        apply_edits(&mut editor, &[&rename]).expect("applies");
+        let text = accounts_text(&editor, &accounts);
+        assert!(
+            text.contains("\naccount expenses:dining:coffee  ; type: X\n"),
+            "{text}"
+        );
+        assert!(!text.contains("account expenses:coffee"), "{text}");
+        assert!(
+            !editor.text().contains("account expenses:dining"),
+            "nothing appended: {}",
+            editor.text()
+        );
+    }
+
+    #[test]
+    fn a_partial_rename_declares_the_new_name_beside_the_old() {
+        let (mut editor, accounts) = split_books();
+        let rename = EditInput::Bulk {
+            query: "acct:assets:bank date:2026-07".into(),
+            op: BulkOp::RenameAccount {
+                from: "assets:bank".into(),
+                to: "assets:checking".into(),
+            },
+        };
+        apply_edits(&mut editor, &[&rename]).expect("applies");
+        assert_eq!(
+            editor.file_text(&accounts),
+            None,
+            "the declarations file is left alone"
+        );
+        assert!(
+            editor
+                .text()
+                .ends_with("account assets:checking  ; type: A\n"),
+            "{}",
+            editor.text()
+        );
+    }
+
+    #[test]
+    fn retired_accounts_and_stale_comments_go_in_the_same_proposal() {
+        let (mut editor, accounts) = split_books();
+        let edits = [
+            EditInput::Bulk {
+                query: "desc:Revalue".into(),
+                op: BulkOp::Delete,
+            },
+            EditInput::RemoveAccount {
+                account: "assets:home:unrealized".into(),
+            },
+            EditInput::RemoveAccount {
+                account: "equity:unrealized:home".into(),
+            },
+            EditInput::EditLine {
+                file: "accounts.journal".into(),
+                line: 2,
+                old: "; the house, at cost plus revaluations ".into(),
+                new: "; the house, at cost".into(),
+            },
+        ];
+        let refs: Vec<&EditInput> = edits.iter().collect();
+        apply_edits(&mut editor, &refs).expect("applies");
+        assert_eq!(
+            accounts_text(&editor, &accounts),
+            "commodity $1,000.00\n; the house, at cost\naccount assets:home:cost  ; type: A\naccount assets:bank  ; type: A\naccount expenses:coffee  ; type: X\n"
+        );
+    }
+
+    #[test]
+    fn an_account_still_in_use_is_not_removed() {
+        let (mut editor, _) = split_books();
+        let remove = EditInput::RemoveAccount {
+            account: "assets:home:unrealized".into(),
+        };
+        let error = apply_edits(&mut editor, &[&remove]).expect_err("still used");
+        assert!(
+            error.contains("1 posting(s) would still use assets:home:unrealized"),
+            "{error}"
+        );
+        let unknown = EditInput::RemoveAccount {
+            account: "assets:boat".into(),
+        };
+        let error = apply_edits(&mut editor, &[&unknown]).expect_err("not declared");
+        assert!(
+            error.contains("no account directive declares assets:boat"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn edit_line_is_refused_outside_the_books_and_inside_transactions() {
+        let (mut editor, _) = split_books();
+        let line = |file: &str, line: usize, old: &str, new: &str| EditInput::EditLine {
+            file: file.into(),
+            line,
+            old: old.into(),
+            new: new.into(),
+        };
+        for (edit, expected) in [
+            (
+                line("../etc/passwd", 1, "root", ""),
+                "is not one of the books' journal files",
+            ),
+            (
+                line("notes.journal", 1, "x", ""),
+                "is not one of the books' journal files",
+            ),
+            (
+                line("main.journal", 4, "    assets:home:cost  $400,000.00", ""),
+                "part of a transaction",
+            ),
+            (
+                line("main.journal", 1, "include accounts.journal", ""),
+                "not a comment",
+            ),
+            (
+                line("accounts.journal", 1, "commodity $1,000.00", "; gone"),
+                "not a comment",
+            ),
+            (
+                line("accounts.journal", 2, "; something else", ""),
+                "is \"; the house",
+            ),
+        ] {
+            let error = apply_edits(&mut editor, &[&edit]).expect_err(expected);
+            assert!(error.contains(expected), "{expected}: {error}");
+            assert!(error.starts_with("edit 1 of 1 (edit_line"), "{error}");
+        }
+    }
+
+    #[test]
+    fn declarations_left_unused_are_named() {
+        let (base, _) = split_books();
+        let mut staged = base.clone();
+        let delete = EditInput::Bulk {
+            query: "desc:Revalue".into(),
+            op: BulkOp::Delete,
+        };
+        apply_edits(&mut staged, &[&delete]).expect("applies");
+        assert_eq!(
+            left_unused(base.journal(), staged.journal()),
+            ["assets:home:unrealized", "equity:unrealized:home"]
+        );
+    }
+
+    #[test]
+    fn a_declared_name_is_read_up_to_its_comment() {
+        assert_eq!(
+            declared_name("account assets:bank  ; type: A"),
+            Some((8, "assets:bank"))
+        );
+        assert_eq!(declared_name("account  my bank\t; x"), Some((9, "my bank")));
+        assert_eq!(declared_name("accounts x"), None);
+        assert_eq!(declared_name("account"), None);
     }
 }

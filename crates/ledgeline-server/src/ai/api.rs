@@ -973,6 +973,16 @@ fn edit_summary(edit: &proposal::EditInput) -> String {
         EditInput::AddPrices { commodity, prices } => {
             format!("Add {} {commodity} prices", prices.len())
         }
+        EditInput::RemoveAccount { account } => format!("Remove the declaration of {account}"),
+        EditInput::EditLine {
+            file, line, new, ..
+        } => {
+            if new.trim().is_empty() {
+                format!("Delete line {line} of {file}")
+            } else {
+                format!("Rewrite line {line} of {file}")
+            }
+        }
         EditInput::Bulk { query, op } => {
             let what = match op {
                 proposal::BulkOp::RenameAccount { from, to } => {

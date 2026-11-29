@@ -1190,3 +1190,20 @@ Not done: a full `just ai-eval` run per recommended model (the harness is built:
     triggers `STALLED_NUDGE` once a turn while rounds remain; the
     announcement is kept, a `stalled` event shows a notice, and the eval
     counts `stalls`.
+30. **Declarations and comments kept in step** (2026-11-28, prompt v7).
+    A user's house change left `account` lines for the retired accounts,
+    and comments describing the old method, in a declarations-only include:
+    no proposal could touch that file (the editor buffered only files with
+    transactions, and `append_directives` only appends). Core:
+    `JournalEditor::edit_lines` rewrites or deletes whole lines of any
+    source file, buffering a directives-only file on demand (checked
+    against the bytes the parse read). Only comments, blank lines and
+    top-level `account` lines, never inside a transaction, periodic
+    transaction or rule; each line must match its expected text; every
+    transaction must come back byte-identical and periodic transactions
+    and rules unchanged. Proposals: `remove_account` (the line plus its
+    indented comments; refused if anything still posts to it or below it
+    once all edits apply), `edit_line` (file, line, old, new; `""`
+    deletes), bulk `rename_account` renames declarations in place (or
+    declares the new name beside the old when postings stay behind), and a
+    non-blocking **note** check names declarations a change left unused.

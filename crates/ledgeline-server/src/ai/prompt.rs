@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 /// Bumped when the prompt's meaning changes, so eval results can be tied to
 /// the prompt they were measured with.
-pub(crate) const PROMPT_VERSION: u32 = 6;
+pub(crate) const PROMPT_VERSION: u32 = 7;
 
 const BASE: &str = "\
 You are the assistant built into Ledgeline, a local-first desktop app for \
@@ -61,7 +61,9 @@ fn tier_text(tier: Tier) -> &'static str {
              from one account to another) and propose_rename_account. Use \
              propose_changes for anything else; for changes to many \
              transactions, propose one bulk edit (a query plus an operation) \
-             instead of many edits. \
+             instead of many edits. When a change leaves a declared \
+             account unused, add a remove_account edit for it, and fix a \
+             comment the change makes untrue with edit_line. \
              list_files, read_file and grep show the raw files, for editing. \
              Before changing a transaction's postings, call show_transaction \
              for their 0-based positions. search_docs finds each proposal \
