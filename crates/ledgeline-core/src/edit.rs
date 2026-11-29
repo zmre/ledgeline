@@ -97,17 +97,23 @@ pub enum EditError {
     /// state changed.
     #[error("the edit would make the journal invalid and was rejected: {0}")]
     ParseInvalidAfterEdit(ParseError),
-    /// A transaction being added does not balance.
-    #[error("the transaction does not balance")]
-    Unbalanced,
+    /// A transaction being added or edited does not balance. The
+    /// [`Imbalance`] says by how much, when the check knows.
+    #[error("the transaction does not balance{0}")]
+    Unbalanced(Imbalance),
     /// A transaction being added is not supported by the formatter/write path
     /// (e.g. a posting carrying multiple commodity amounts).
     #[error("unsupported transaction for add: {0}")]
     Unsupported(String),
     /// The formatted transaction did not re-parse back to the intended one — a
-    /// formatting/round-trip guard tripped, so the edit was rejected.
-    #[error("the formatted transaction did not round-trip to the intended value")]
-    RoundTripMismatch,
+    /// formatting/round-trip guard tripped, so the edit was rejected. The
+    /// [`Mismatch`] names the first field that read back differently, when
+    /// the guard knows it.
+    #[error(
+        "the formatted transaction did not round-trip to the intended value{}",
+        .0.as_ref().map(|m| format!(": {m}")).unwrap_or_default()
+    )]
+    RoundTripMismatch(Option<Box<Mismatch>>),
     /// [`JournalEditor::add_transactions`] (the bulk path) rejected one
     /// SPECIFIC input transaction — `index` is its 0-based position in the
     /// slice the caller passed — while every other transaction in the batch
@@ -148,6 +154,117 @@ pub enum EditError {
     /// well-formed journal); surfaced instead of panicking.
     #[error("internal edit error: {0}")]
     Internal(String),
+    /// [`JournalEditor::edit_lines`] refused one line: it isn't the text the
+    /// caller expected, sits inside a transaction or rule, or isn't (or would
+    /// not stay) a comment, blank line or account declaration.
+    #[error("line {line}: {reason}")]
+    LineRefused {
+        /// The 1-based line number the caller named.
+        line: usize,
+        /// Why, in words a person can act on.
+        reason: String,
+    },
+}
+
+/// What a transaction that does not balance is off by, for
+/// [`EditError::Unbalanced`]'s message. Empty (the default) when the check
+/// could not say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Imbalance {
+    /// The transaction's date, when the failure was found journal-wide
+    /// rather than on the transaction being written.
+    pub date: Option<String>,
+    /// Each commodity whose postings do not sum to zero, with its sum,
+    /// rendered (`$5.00`).
+    pub residual: Vec<String>,
+    /// How many postings of one balancing group have no amount, when more
+    /// than one does (only one can be inferred).
+    pub elided: usize,
+}
+
+impl std::fmt::Display for Imbalance {
+    /// Empty, or `" (…)"` to follow "the transaction does not balance".
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(date) = &self.date {
+            write!(f, " (the one dated {date})")?;
+        }
+        if self.elided > 1 {
+            write!(
+                f,
+                ": {} postings have no amount, and only one per transaction can be inferred",
+                self.elided
+            )
+        } else if self.residual.is_empty() {
+            Ok(())
+        } else {
+            write!(
+                f,
+                ": its postings sum to {} instead of zero",
+                self.residual.join(" and ")
+            )
+        }
+    }
+}
+
+/// The first field of a re-parsed transaction that differs from what the
+/// edit meant, for [`EditError::RoundTripMismatch`]'s message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mismatch {
+    /// The 0-based posting position, or `None` for the header (and for the
+    /// posting count).
+    pub posting: Option<usize>,
+    /// The field (`amount`, `account`, `description`, …).
+    pub field: &'static str,
+    /// What the edit meant.
+    pub wanted: String,
+    /// What the journal read back.
+    pub got: String,
+}
+
+impl std::fmt::Display for Mismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.posting {
+            Some(at) => write!(f, "posting {at}'s {}", self.field)?,
+            None => write!(f, "the {}", self.field)?,
+        }
+        write!(
+            f,
+            " was meant to be {} but reads back as {}",
+            self.wanted, self.got
+        )
+    }
+}
+
+impl Mismatch {
+    /// `Some` when `want != got`, showing each with `show`.
+    fn of<T: PartialEq + ?Sized>(
+        posting: Option<usize>,
+        field: &'static str,
+        want: &T,
+        got: &T,
+        show: impl Fn(&T) -> String,
+    ) -> Option<Box<Self>> {
+        Self::unless(want == got, posting, field, want, got, show)
+    }
+
+    /// `Some` when `same` is false, showing each with `show`.
+    fn unless<T: ?Sized>(
+        same: bool,
+        posting: Option<usize>,
+        field: &'static str,
+        want: &T,
+        got: &T,
+        show: impl Fn(&T) -> String,
+    ) -> Option<Box<Self>> {
+        (!same).then(|| {
+            Box::new(Self {
+                posting,
+                field,
+                wanted: show(want),
+                got: show(got),
+            })
+        })
+    }
 }
 
 /// Test-only instrumentation: incremented once per whole-journal reparse
@@ -438,6 +555,68 @@ impl FileBuf {
             revision,
             dirty: false,
         }
+    }
+}
+
+/// One line of a journal file to rewrite or delete, for
+/// [`JournalEditor::edit_lines`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineEdit {
+    /// The 1-based line number, in the file as it is before the edit.
+    pub line: usize,
+    /// The line's text now, without its line ending. Must match exactly.
+    pub expected: String,
+    /// The new text (one line, no line ending), or `None` to delete the line.
+    pub replacement: Option<String>,
+}
+
+/// The only kinds of line [`JournalEditor::edit_lines`] touches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LooseLine {
+    Blank,
+    /// `;`, `#` or `*` in column 1.
+    Comment,
+    /// `;` or `#` after indentation: belongs to whatever is above it.
+    IndentedComment,
+    /// `account NAME…` in column 1.
+    Account,
+}
+
+impl LooseLine {
+    fn of(text: &str) -> Option<Self> {
+        if text.trim().is_empty() {
+            return Some(Self::Blank);
+        }
+        let indented = text.starts_with([' ', '\t']);
+        let trimmed = text.trim_start();
+        match (indented, trimmed.chars().next()) {
+            (true, Some(';' | '#')) => Some(Self::IndentedComment),
+            (false, Some(';' | '#' | '*')) => Some(Self::Comment),
+            (false, _)
+                if text.strip_prefix("account").is_some_and(|rest| {
+                    rest.starts_with([' ', '\t']) && !rest.trim().is_empty()
+                }) =>
+            {
+                Some(Self::Account)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a line of this kind may be replaced by one of kind `new`.
+    fn may_become(self, new: Option<Self>) -> bool {
+        match (self, new) {
+            (_, None) => false,
+            (Self::IndentedComment, Some(new)) => new == Self::IndentedComment,
+            (_, Some(new)) => new != Self::IndentedComment,
+        }
+    }
+}
+
+fn refused(line: usize, reason: &str) -> EditError {
+    EditError::LineRefused {
+        line,
+        reason: reason.to_string(),
     }
 }
 
@@ -778,6 +957,28 @@ impl JournalEditor {
             .collect()
     }
 
+    /// The current in-memory text of the source file at `path`, edits
+    /// included, or `None` when the editor holds no buffer for it (a file
+    /// that contributes only directives is read, never buffered). For plan
+    /// 49's proposals, which diff a staged copy against the books.
+    pub fn file_text(&self, path: &VaultPath) -> Option<String> {
+        self.files
+            .values()
+            .find(|file| file.path == *path)
+            .map(|file| file.rope.to_string())
+    }
+
+    /// The revision of the source file at `path` as last read or written, or
+    /// `None` when the editor holds no buffer for it. After a [`save`]
+    /// (Self::save), the revision of the bytes just written: what plan 49's
+    /// undo checks a file against before restoring it.
+    pub fn file_revision(&self, path: &VaultPath) -> Option<&Revision> {
+        self.files
+            .values()
+            .find(|file| file.path == *path)
+            .map(|file| &file.revision)
+    }
+
     /// The exact source text of the transaction with `index` (its
     /// `source_span`, excluding any trailing blank line) from its OWN file, or
     /// `None` if there is no such transaction. Handy for byte-identity
@@ -958,6 +1159,291 @@ impl JournalEditor {
         Ok(())
     }
 
+    /// Append directive lines (`account`, `commodity`, `P` prices…) to the end
+    /// of the main file, through the same whole-journal validation every edit
+    /// gets: the result must re-parse, every transaction must stay byte for
+    /// byte as it was, and no new imbalance may appear. `text` itself must
+    /// parse on its own with no transactions, periodic or auto-posting rules,
+    /// and may not `include` anything. For plan 49's proposals (declarations
+    /// and prices); in memory like every edit, written by [`save`](Self::save).
+    ///
+    /// # Errors
+    /// [`EditError::Unsupported`] for text that isn't only directives;
+    /// [`EditError::ParseInvalidAfterEdit`] when the journal would not parse.
+    /// On any error `self` is unchanged.
+    pub fn append_directives(&mut self, text: &str) -> Result<(), EditError> {
+        let text = text.trim_matches('\n');
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        let includes = text.lines().any(|line| {
+            let line = line.trim_start().to_ascii_lowercase();
+            line.starts_with("include") || line.starts_with("!include")
+        });
+        let alone = crate::parse::parse_journal(text, "directives").map_err(|error| {
+            EditError::Unsupported(format!("those directives don't parse: {error}"))
+        })?;
+        if includes
+            || !alone.transactions.is_empty()
+            || !alone.periodic_transactions.is_empty()
+            || !alone.auto_rules.is_empty()
+        {
+            return Err(EditError::Unsupported(
+                "only account, commodity and price directives can be added this way".to_string(),
+            ));
+        }
+        let key = self.main_key.clone();
+        let mut candidate = self.rope_for(&key)?.clone();
+        let current = candidate.to_string();
+        let separator = match (
+            current.is_empty(),
+            current.ends_with("\n\n"),
+            current.ends_with('\n'),
+        ) {
+            (true, _, _) | (_, true, _) => "",
+            (_, _, true) => "\n",
+            _ => "\n\n",
+        };
+        candidate.insert(candidate.len_chars(), &format!("{separator}{text}\n"));
+        let expected = self.journal.transactions.len();
+        self.apply(&key, candidate, expected)
+    }
+
+    /// The place in [`Self::vault`] of the source file the parse recorded as
+    /// `key` ([`Transaction::source_file`], an account declaration's
+    /// `source_file`), when it is one of this journal's files.
+    #[must_use]
+    pub fn source_path(&self, key: &Path) -> Option<VaultPath> {
+        if key == self.main_key {
+            return Some(self.main.clone());
+        }
+        let path = self.vault.vault_path(key).ok()?;
+        self.sources
+            .iter()
+            .any(|(source, _)| *source == path)
+            .then_some(path)
+    }
+
+    /// The current text of the journal's source file `path`, edits included.
+    /// A file that holds only directives isn't buffered when the journal is
+    /// opened; this reads it now and keeps a buffer for it, refusing
+    /// ([`EditError::ExternalChange`]) when its bytes are no longer the ones
+    /// the parse read.
+    ///
+    /// # Errors
+    /// [`EditError::Internal`] when `path` isn't one of the journal's files;
+    /// [`EditError::ExternalChange`] or [`EditError::Io`] reading it.
+    pub fn source_text(&mut self, path: &VaultPath) -> Result<String, EditError> {
+        let key = self.buffer(path)?;
+        Ok(self.rope_for(&key)?.to_string())
+    }
+
+    /// The buffer key for source file `path`, reading it into a new buffer
+    /// when it has none yet (checked against the revision the parse read).
+    fn buffer(&mut self, path: &VaultPath) -> Result<PathBuf, EditError> {
+        if let Some((key, _)) = self.files.iter().find(|(_, file)| file.path == *path) {
+            return Ok(key.clone());
+        }
+        let known = self
+            .sources
+            .iter()
+            .find(|(source, _)| source == path)
+            .ok_or_else(|| {
+                EditError::Internal(format!("{path} is not one of the journal's files"))
+            })?
+            .1
+            .clone()
+            .ok_or(EditError::ExternalChange)?;
+        let (bytes, revision) = self.vault.read_pinned(path, None).map_err(storage_error)?;
+        if !known.fingerprint.content_matches(&revision.fingerprint) {
+            return Err(EditError::ExternalChange);
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| EditError::Internal(format!("{path} is not UTF-8 text")))?;
+        let key = if *path == self.main {
+            self.main_key.clone()
+        } else {
+            self.vault.key(path)
+        };
+        self.files
+            .insert(key.clone(), FileBuf::new(path.clone(), &text, revision));
+        Ok(key)
+    }
+
+    /// Rewrite or delete whole lines of one source file, outside every
+    /// transaction, periodic transaction and auto-posting rule, for plan 49's
+    /// account clean-up (a renamed or retired `account` directive, a comment
+    /// that no longer says what's true).
+    ///
+    /// Narrow on purpose: each line must be exactly `expected` now, and both
+    /// it and its replacement must be a comment, a blank line or an `account`
+    /// directive (top level only; an indented comment stays an indented
+    /// comment or goes). Nothing else in a file — `include`, `alias`,
+    /// `decimal-mark`, prices, `apply account` — changes what other lines mean
+    /// as quietly, so none of it is editable here. Line numbers are the file's
+    /// as it is before this call; the edits land together.
+    ///
+    /// Then the whole-journal validation every edit gets, stricter: the same
+    /// transactions byte for byte (none may change at all), and the same
+    /// periodic transactions and rules.
+    ///
+    /// # Errors
+    /// [`EditError::LineRefused`] naming the first line refused;
+    /// [`EditError::ParseInvalidAfterEdit`] when the journal would not parse;
+    /// [`EditError::Internal`] when a transaction or rule would change, or
+    /// `path` isn't one of the journal's files. On any error the books are
+    /// unchanged (the file may now be buffered, unedited).
+    pub fn edit_lines(&mut self, path: &VaultPath, edits: &[LineEdit]) -> Result<(), EditError> {
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let key = self.buffer(path)?;
+        let rope = self.rope_for(&key)?;
+        let lines = Lines::new(rope);
+        let held: Vec<(usize, usize)> = self
+            .journal
+            .transactions
+            .iter()
+            .filter(|t| t.source_file == key)
+            .map(|t| t.source_span)
+            .chain(
+                self.journal
+                    .periodic_transactions
+                    .iter()
+                    .filter(|t| t.source_file == key)
+                    .map(|t| t.source_span),
+            )
+            .chain(
+                self.journal
+                    .auto_rules
+                    .iter()
+                    .filter(|r| r.source_file == key)
+                    .map(|r| r.source_span),
+            )
+            .map(|(start, end)| (start.line as usize, end.line as usize))
+            .collect();
+        let mut sorted: Vec<&LineEdit> = edits.iter().collect();
+        sorted.sort_by_key(|edit| std::cmp::Reverse(edit.line));
+        if sorted.windows(2).any(|pair| pair[0].line == pair[1].line) {
+            let line = sorted
+                .windows(2)
+                .find(|pair| pair[0].line == pair[1].line)
+                .map_or(0, |pair| pair[0].line);
+            return Err(refused(line, "is named twice"));
+        }
+        let mut candidate = rope.clone();
+        for edit in sorted {
+            let line0 = edit
+                .line
+                .checked_sub(1)
+                .ok_or_else(|| refused(0, "lines count from 1"))?;
+            let current = lines
+                .text(line0)
+                .filter(|text| !text.is_empty())
+                .ok_or_else(|| refused(edit.line, "is past the end of the file"))?;
+            let terminator = if current.ends_with("\r\n") {
+                "\r\n"
+            } else if current.ends_with('\n') {
+                "\n"
+            } else {
+                ""
+            };
+            let current = &current[..current.len() - terminator.len()];
+            if current != edit.expected {
+                return Err(refused(
+                    edit.line,
+                    &format!("is \"{current}\", not \"{}\"", edit.expected),
+                ));
+            }
+            if held
+                .iter()
+                .any(|&(start, end)| start <= edit.line && edit.line < end.max(start + 1))
+            {
+                return Err(refused(
+                    edit.line,
+                    "is part of a transaction or rule; change those with transaction edits",
+                ));
+            }
+            let old = LooseLine::of(current).ok_or_else(|| {
+                refused(
+                    edit.line,
+                    "is not a comment, blank line or account declaration, which are the only lines that can be edited this way",
+                )
+            })?;
+            let start = lines.line_to_char(line0)?;
+            let end = lines.line_to_char(line0 + 1)?;
+            match &edit.replacement {
+                None => {
+                    candidate.remove(start..end);
+                }
+                Some(new) => {
+                    if new.chars().any(|c| c.is_control() && c != '\t') || new.len() > 500 {
+                        return Err(refused(
+                            edit.line,
+                            "the new text must be one line of at most 500 characters",
+                        ));
+                    }
+                    if !old.may_become(LooseLine::of(new)) {
+                        return Err(refused(
+                            edit.line,
+                            if old == LooseLine::IndentedComment {
+                                "an indented comment can only become another indented comment"
+                            } else {
+                                "the new text must be a comment, a blank line or an account declaration"
+                            },
+                        ));
+                    }
+                    candidate.remove(start..end);
+                    candidate.insert(start, &format!("{new}{terminator}"));
+                }
+            }
+        }
+        self.apply_untouched(&key, candidate)
+    }
+
+    /// Commit `candidate` as `key`'s text only if every transaction comes
+    /// back byte for byte, and every periodic transaction and rule says what
+    /// it said: [`edit_lines`](Self::edit_lines)' validation.
+    fn apply_untouched(&mut self, key: &Path, candidate: Rope) -> Result<(), EditError> {
+        let mut texts = self.rope_texts();
+        let mut replaced = HashMap::new();
+        let path = self.vault_path_of(key)?;
+        if let Some(old) = texts.insert(path.clone(), candidate.to_string()) {
+            replaced.insert(path, old);
+        }
+        let before = transaction_sources(&self.journal, &self.text_before(&texts, &replaced))?;
+        let reparsed = self.reparse(&texts)?;
+        let after = transaction_sources(&reparsed, &self.text_of(&texts))?;
+        let same_transactions = before.len() == after.len()
+            && before
+                .iter()
+                .zip(&after)
+                .all(|(a, b)| a.0 == b.0 && strip_terminator(a.1) == strip_terminator(b.1));
+        let periodic = |journal: &Journal| -> Vec<(String, String, usize)> {
+            journal
+                .periodic_transactions
+                .iter()
+                .map(|t| (t.description.clone(), t.comment.clone(), t.postings.len()))
+                .collect()
+        };
+        let rules = |journal: &Journal| -> Vec<(String, String, usize)> {
+            journal
+                .auto_rules
+                .iter()
+                .map(|r| (r.raw.clone(), r.comment.clone(), r.postings.len()))
+                .collect()
+        };
+        if !same_transactions
+            || periodic(&self.journal) != periodic(&reparsed)
+            || rules(&self.journal) != rules(&reparsed)
+        {
+            return Err(EditError::Internal(
+                "that line edit would change a transaction or rule".to_string(),
+            ));
+        }
+        self.commit(key, candidate, reparsed)
+    }
+
     /// Delete the transaction with `index`.
     ///
     /// Removes the transaction's `source_span` from ITS OWN file's rope, plus any
@@ -1048,9 +1534,7 @@ impl JournalEditor {
                 "a posting carries multiple commodity amounts".to_string(),
             ));
         }
-        if !is_balanced(&txn.postings)? {
-            return Err(EditError::Unbalanced);
-        }
+        require_balanced(&txn.postings)?;
 
         let body = format_transaction(txn);
         let Placement {
@@ -1067,11 +1551,9 @@ impl JournalEditor {
         let reparsed = self.validate_with(&file_key, &candidate, expected)?;
 
         let added = locate_in_file(&candidate, &reparsed, &file_key, header_char)?;
-        if !is_balanced(&added.postings)? {
-            return Err(EditError::Unbalanced);
-        }
-        if !transactions_equivalent(txn, added) {
-            return Err(EditError::RoundTripMismatch);
+        require_balanced(&added.postings)?;
+        if let Some(difference) = transaction_difference(txn, added) {
+            return Err(EditError::RoundTripMismatch(Some(difference)));
         }
 
         self.commit(&file_key, candidate, reparsed)
@@ -1160,10 +1642,10 @@ impl JournalEditor {
                     )),
                 });
             }
-            if !is_balanced(&txn.postings)? {
+            if let Some(imbalance) = imbalance(&txn.postings)? {
                 return Err(EditError::BulkTransaction {
                     index,
-                    source: Box::new(EditError::Unbalanced),
+                    source: Box::new(EditError::Unbalanced(imbalance)),
                 });
             }
         }
@@ -1488,16 +1970,16 @@ impl JournalEditor {
                         "could not locate new transaction {batch_index} of the batch after the bulk edit"
                     ))
                 })?;
-            if !is_balanced(&located.postings)? {
+            if let Some(imbalance) = imbalance(&located.postings)? {
                 return Err(EditError::BulkTransaction {
                     index: batch_index,
-                    source: Box::new(EditError::Unbalanced),
+                    source: Box::new(EditError::Unbalanced(imbalance)),
                 });
             }
-            if !transactions_equivalent(&inputs[batch_index], located) {
+            if let Some(difference) = transaction_difference(&inputs[batch_index], located) {
                 return Err(EditError::BulkTransaction {
                     index: batch_index,
-                    source: Box::new(EditError::RoundTripMismatch),
+                    source: Box::new(EditError::RoundTripMismatch(Some(difference))),
                 });
             }
             new_reparsed_indices.push(reparsed_index);
@@ -1593,7 +2075,7 @@ impl JournalEditor {
             || updated.date != rebuilt.date
             || updated.date2 != rebuilt.date2
         {
-            return Err(EditError::RoundTripMismatch);
+            return Err(EditError::RoundTripMismatch(None));
         }
 
         self.commit(&source_file, candidate, reparsed)
@@ -1651,7 +2133,7 @@ impl JournalEditor {
             || updated.date != rebuilt.date
             || updated.date2 != rebuilt.date2
         {
-            return Err(EditError::RoundTripMismatch);
+            return Err(EditError::RoundTripMismatch(None));
         }
 
         self.commit(&source_file, candidate, reparsed)
@@ -1738,8 +2220,14 @@ impl JournalEditor {
             .find(|t| t.index == index)
             .and_then(|t| t.postings.get(posting_index))
             .ok_or_else(|| EditError::Internal("edited posting not found after reparse".into()))?;
-        if updated.account.0 != new_account {
-            return Err(EditError::RoundTripMismatch);
+        if let Some(difference) = Mismatch::of(
+            Some(posting_index),
+            "account",
+            new_account,
+            updated.account.0.as_str(),
+            quoted,
+        ) {
+            return Err(EditError::RoundTripMismatch(Some(difference)));
         }
 
         self.commit(&source_file, candidate, reparsed)
@@ -1782,9 +2270,7 @@ impl JournalEditor {
                 "a posting carries multiple commodity amounts".to_string(),
             ));
         }
-        if !is_balanced(&txn.postings)? {
-            return Err(EditError::Unbalanced);
-        }
+        require_balanced(&txn.postings)?;
         let (source_file, start, end) = {
             let existing = self
                 .find_transaction(index)
@@ -1807,11 +2293,9 @@ impl JournalEditor {
         // that line IN ITS FILE and apply the same balance + round-trip guards as
         // an add.
         let replaced = locate_in_file(&candidate, &reparsed, &source_file, start)?;
-        if !is_balanced(&replaced.postings)? {
-            return Err(EditError::Unbalanced);
-        }
-        if !transactions_equivalent(txn, replaced) {
-            return Err(EditError::RoundTripMismatch);
+        require_balanced(&replaced.postings)?;
+        if let Some(difference) = transaction_difference(txn, replaced) {
+            return Err(EditError::RoundTripMismatch(Some(difference)));
         }
 
         self.commit(&source_file, candidate, reparsed)
@@ -3411,6 +3895,10 @@ struct Expected {
 impl Expected {
     /// Hold `parsed` (the reparse of the rewrite of `original`) to the ops.
     fn check(&self, original: &Transaction, parsed: &Transaction) -> Result<(), EditError> {
+        let mismatch = |difference: Option<Box<Mismatch>>| match difference {
+            Some(difference) => Err(EditError::RoundTripMismatch(Some(difference))),
+            None => Ok(()),
+        };
         if self.restored {
             let written = Transaction {
                 postings: parsed
@@ -3421,97 +3909,168 @@ impl Expected {
                     .collect(),
                 ..parsed.clone()
             };
-            if !is_balanced(&parsed.postings)? {
-                return Err(EditError::Unbalanced);
-            }
-            if !transactions_equivalent(&self.model, &written) || self.model.tags != parsed.tags {
-                return Err(EditError::RoundTripMismatch);
-            }
-            return Ok(());
+            require_balanced(&parsed.postings)?;
+            return mismatch(
+                transaction_difference(&self.model, &written)
+                    .or_else(|| Mismatch::of(None, "tags", &self.model.tags, &parsed.tags, debug)),
+            );
         }
         if self.replaced {
-            if !is_balanced(&parsed.postings)? {
-                return Err(EditError::Unbalanced);
-            }
-            if !transactions_equivalent(&self.model, parsed) {
-                return Err(EditError::RoundTripMismatch);
-            }
+            require_balanced(&parsed.postings)?;
+            mismatch(transaction_difference(&self.model, parsed))?;
         } else {
             // A surgical edit moves nothing it did not name: every header
             // field and posting reads back as the model says, which is the
             // original wherever no op touched it.
-            let model = &self.model;
-            let header_kept = parsed.date == model.date
-                && parsed.date2 == model.date2
-                && parsed.status == model.status
-                && parsed.code == model.code
-                && parsed.description == model.description;
-            let postings_kept = parsed.postings.len() == model.postings.len()
-                && model.postings.iter().zip(&parsed.postings).enumerate().all(
-                    |(at, (want, got))| {
-                        if self.rendered.contains(&at) {
-                            return want.account == got.account
-                                && want.ptype == got.ptype
-                                && want.status == got.status
-                                && want.elided == got.elided
-                                && (want.amounts.is_empty()
-                                    || amounts_equivalent(&want.amounts, &got.amounts))
-                                && sorted_tags(&want.tags) == sorted_tags(&got.tags)
-                                && assertions_equivalent(
-                                    want.balance_assertion.as_ref(),
-                                    got.balance_assertion.as_ref(),
-                                );
-                        }
-                        let comment_kept = match self.tagged_postings.get(&at) {
-                            Some(names) => {
-                                comment_without_tags(&want.comment, names)
-                                    == comment_without_tags(&got.comment, names)
-                                    && sorted_tags(&want.tags) == sorted_tags(&got.tags)
-                            }
-                            None => want.comment == got.comment,
-                        };
-                        want.account == got.account
-                            && want.ptype == got.ptype
-                            && want.status == got.status
-                            && want.amounts == got.amounts
-                            && want.elided == got.elided
-                            && comment_kept
-                            && assertions_equivalent(
-                                want.balance_assertion.as_ref(),
-                                got.balance_assertion.as_ref(),
-                            )
-                    },
-                );
-            let untouched = |txn: &'_ Transaction| -> Vec<(String, String)> {
-                txn.tags
-                    .iter()
-                    .filter(|(name, _)| !self.tags.iter().any(|(asked, _)| asked == name))
-                    .cloned()
-                    .collect()
-            };
-            let tags_kept = if self.added_tags.is_empty() {
-                untouched(original) == untouched(parsed)
-            } else {
-                let mut want = untouched(original);
-                want.extend(self.added_tags.iter().cloned());
-                sorted_tags(&want) == sorted_tags(&untouched(parsed))
-            };
-            if !header_kept || !postings_kept || !tags_kept {
-                return Err(EditError::RoundTripMismatch);
-            }
+            mismatch(
+                header_difference(&self.model, parsed)
+                    .or_else(|| posting_count_difference(&self.model, parsed))
+                    .or_else(|| self.postings_difference(parsed))
+                    .or_else(|| self.tags_difference(original, parsed)),
+            )?;
         }
-        let tags_read_back = self.tags.iter().all(|(name, value)| {
-            let found = parsed.tags.iter().find(|(tag, _)| tag == name);
-            found.map(|(_, v)| v.as_str()) == value.as_deref()
+        let tags_read_back = self.tags.iter().find_map(|(name, value)| {
+            let found = parsed
+                .tags
+                .iter()
+                .find(|(tag, _)| tag == name)
+                .map(|(_, v)| v.as_str());
+            Mismatch::of(None, "tag", &value.as_deref(), &found, |value| {
+                value.map_or_else(|| "absent".to_string(), |v| format!("{name}:{v}"))
+            })
         });
-        let comment_read_back = self
-            .comment
-            .as_ref()
-            .is_none_or(|lines| comment_free_text(&parsed.comment) == *lines);
-        if tags_read_back && comment_read_back {
-            Ok(())
+        let comment_read_back = self.comment.as_ref().and_then(|lines| {
+            Mismatch::of(
+                None,
+                "comment",
+                lines,
+                &comment_free_text(&parsed.comment),
+                debug,
+            )
+        });
+        mismatch(tags_read_back.or(comment_read_back))
+    }
+
+    /// A surgical edit's first posting that reads back differently from the
+    /// model: a rendered one by value, any other exactly.
+    fn postings_difference(&self, parsed: &Transaction) -> Option<Box<Mismatch>> {
+        // A [`EditOp::ReplacePostings`] may change what the elided leg is
+        // inferred to be (a split that moves money, or a posting in another
+        // commodity): it is still elided, and the reparse inferred it, so its
+        // amount is the parser's to say. Whether the result balances is
+        // checked on its own ([`check_no_new_imbalance`]).
+        let inferred_may_move = !self.rendered.is_empty();
+        self.model
+            .postings
+            .iter()
+            .zip(&parsed.postings)
+            .enumerate()
+            .find_map(|(at, (want, got))| {
+                let at_ = Some(at);
+                let common = Mismatch::of(
+                    at_,
+                    "account",
+                    want.account.0.as_str(),
+                    got.account.0.as_str(),
+                    quoted,
+                )
+                .or_else(|| Mismatch::of(at_, "type", &want.ptype, &got.ptype, debug))
+                .or_else(|| Mismatch::of(at_, "status", &want.status, &got.status, debug))
+                .or_else(|| {
+                    Mismatch::of(at_, "elision", &want.elided, &got.elided, |e| {
+                        if *e {
+                            "no amount (inferred)"
+                        } else {
+                            "a written amount"
+                        }
+                        .to_string()
+                    })
+                })
+                .or_else(|| assertion_difference(at, want, got));
+                if self.rendered.contains(&at) {
+                    return common
+                        .or_else(|| {
+                            Mismatch::unless(
+                                want.amounts.is_empty()
+                                    || amounts_equivalent(&want.amounts, &got.amounts),
+                                at_,
+                                "amount",
+                                want.amounts.as_slice(),
+                                got.amounts.as_slice(),
+                                amounts_text,
+                            )
+                        })
+                        .or_else(|| {
+                            Mismatch::of(
+                                at_,
+                                "tags",
+                                &sorted_tags(&want.tags),
+                                &sorted_tags(&got.tags),
+                                debug,
+                            )
+                        });
+                }
+                let comment = match self.tagged_postings.get(&at) {
+                    Some(names) => Mismatch::of(
+                        at_,
+                        "comment",
+                        &comment_without_tags(&want.comment, names),
+                        &comment_without_tags(&got.comment, names),
+                        debug,
+                    )
+                    .or_else(|| {
+                        Mismatch::of(
+                            at_,
+                            "tags",
+                            &sorted_tags(&want.tags),
+                            &sorted_tags(&got.tags),
+                            debug,
+                        )
+                    }),
+                    None => Mismatch::of(
+                        at_,
+                        "comment",
+                        want.comment.as_str(),
+                        got.comment.as_str(),
+                        quoted,
+                    ),
+                };
+                let amount = if inferred_may_move && want.elided && got.elided {
+                    None
+                } else {
+                    Mismatch::of(
+                        at_,
+                        "amount",
+                        want.amounts.as_slice(),
+                        got.amounts.as_slice(),
+                        amounts_text,
+                    )
+                };
+                common.or(amount).or(comment)
+            })
+    }
+
+    /// The transaction's tags no op named must read back as before (plus
+    /// any an [`EditOp::AddTxnTagValue`] added).
+    fn tags_difference(
+        &self,
+        original: &Transaction,
+        parsed: &Transaction,
+    ) -> Option<Box<Mismatch>> {
+        let untouched = |txn: &'_ Transaction| -> Vec<(String, String)> {
+            txn.tags
+                .iter()
+                .filter(|(name, _)| !self.tags.iter().any(|(asked, _)| asked == name))
+                .cloned()
+                .collect()
+        };
+        let mut want = untouched(original);
+        want.extend(self.added_tags.iter().cloned());
+        let got = untouched(parsed);
+        if self.added_tags.is_empty() {
+            Mismatch::of(None, "tags", &want, &got, debug)
         } else {
-            Err(EditError::RoundTripMismatch)
+            Mismatch::of(None, "tags", &sorted_tags(&want), &sorted_tags(&got), debug)
         }
     }
 }
@@ -3662,9 +4221,7 @@ fn rewrite_transaction(
                         "a posting carries multiple commodity amounts".to_string(),
                     ));
                 }
-                if !is_balanced(&body.postings)? {
-                    return Err(EditError::Unbalanced);
-                }
+                require_balanced(&body.postings)?;
                 text = with_line_terminator(&format_transaction(body), terminator);
                 expected.model = (**body).clone();
                 // What the reparse will say: a posting written with no amount
@@ -5037,15 +5594,15 @@ fn check_no_new_imbalance(
     };
     // Reaching here means the edit itself introduced an unsummable amount:
     // refuse it, as unbalanced-or-unprovable.
-    let introduced = introduced.map_err(|_| EditError::Unbalanced)?;
-    for key in introduced {
-        match existing.iter().position(|known| *known == key) {
+    let introduced = introduced.map_err(|_| EditError::Unbalanced(Imbalance::default()))?;
+    for (key, imbalance) in introduced {
+        match existing.iter().position(|(known, _)| *known == key) {
             Some(at) => {
                 existing.swap_remove(at);
             }
             // `Unbalanced` rather than a new variant: the server matches
             // `EditError` exhaustively, and this is precisely what it means.
-            None => return Err(EditError::Unbalanced),
+            None => return Err(EditError::Unbalanced(imbalance)),
         }
     }
     Ok(())
@@ -5055,19 +5612,30 @@ fn check_no_new_imbalance(
 /// text. Keying on the text rather than the index is what survives the
 /// renumbering an insert or delete causes, so a pre-existing failure is still
 /// recognised as the same one afterwards.
-fn imbalance_keys(journal: &Journal, sources: &[TxnSource<'_>]) -> Result<Vec<String>, EditError> {
+///
+/// Each key comes with what that transaction is off by, for the message.
+fn imbalance_keys(
+    journal: &Journal,
+    sources: &[TxnSource<'_>],
+) -> Result<Vec<(String, Imbalance)>, EditError> {
     check_transaction_balances(journal)?
         .into_iter()
         .map(|failure| {
             let (file, text) = sources.get(failure.transaction_index).ok_or_else(|| {
                 EditError::Internal("a balance failure named an unknown transaction".into())
             })?;
-            Ok(format!(
+            let key = format!(
                 "{}\u{0}{:?}\u{0}{}",
                 file.display(),
                 failure.group,
                 strip_terminator(text)
-            ))
+            );
+            let imbalance = Imbalance {
+                date: Some(failure.transaction_date.clone()),
+                residual: failure.residual.iter().map(render_amount).collect(),
+                elided: 0,
+            };
+            Ok((key, imbalance))
         })
         .collect()
 }
@@ -5085,30 +5653,60 @@ fn imbalance_keys(journal: &Journal, sources: &[TxnSource<'_>]) -> Result<Vec<St
 /// group where every posting has an amount balances iff every commodity's
 /// cost-adjusted total is zero.
 fn is_balanced(postings: &[Posting]) -> Result<bool, DecError> {
+    Ok(imbalance(postings)?.is_none())
+}
+
+/// [`is_balanced`], saying what is off when the postings don't balance: the
+/// group's elided postings when there are several, else each commodity's
+/// non-zero sum (in the style of the first amount that contributed to it).
+fn imbalance(postings: &[Posting]) -> Result<Option<Imbalance>, DecError> {
     for ptype in [PostingType::Regular, PostingType::BalancedVirtual] {
         let group: Vec<&Posting> = postings.iter().filter(|p| p.ptype == ptype).collect();
         let elided = group.iter().filter(|p| p.amounts.is_empty()).count();
         if elided > 1 {
-            return Ok(false);
+            return Ok(Some(Imbalance {
+                elided,
+                ..Imbalance::default()
+            }));
         }
         if elided == 1 {
             continue;
         }
-        let mut sums: Vec<(Commodity, Dec)> = Vec::new();
+        let mut sums: Vec<(Commodity, Dec, &AmountStyle)> = Vec::new();
         for posting in &group {
             for amount in &posting.amounts {
                 let (commodity, quantity) = amount_contribution(amount)?;
-                match sums.iter_mut().find(|(c, _)| *c == commodity) {
-                    Some((_, total)) => *total = total.add(quantity)?,
-                    None => sums.push((commodity, quantity)),
+                let style = amount
+                    .cost
+                    .as_ref()
+                    .map_or(&amount.style, |cost| &cost.amount.style);
+                match sums.iter_mut().find(|(c, _, _)| *c == commodity) {
+                    Some((_, total, _)) => *total = total.add(quantity)?,
+                    None => sums.push((commodity, quantity, style)),
                 }
             }
         }
-        if sums.iter().any(|(_, total)| !total.is_zero()) {
-            return Ok(false);
+        let residual: Vec<String> = sums
+            .iter()
+            .filter(|(_, total, _)| !total.is_zero())
+            .map(|(commodity, total, style)| render_priced(commodity, *total, style))
+            .collect();
+        if !residual.is_empty() {
+            return Ok(Some(Imbalance {
+                residual,
+                ..Imbalance::default()
+            }));
         }
     }
-    Ok(true)
+    Ok(None)
+}
+
+/// [`EditError::Unbalanced`], saying by how much, unless `postings` balance.
+fn require_balanced(postings: &[Posting]) -> Result<(), EditError> {
+    match imbalance(postings)? {
+        Some(imbalance) => Err(EditError::Unbalanced(imbalance)),
+        None => Ok(()),
+    }
 }
 
 /// A posting amount's contribution to the transaction balance: its cost value in
@@ -5149,22 +5747,116 @@ fn amount_contribution(amount: &Amount) -> Result<(Commodity, Dec), DecError> {
 /// formatter turning `[budget:env]` into `budget:env`; it cannot catch a request
 /// model that never carried the brackets in the first place, because by then
 /// `Regular` *is* the intent. That half has to be fixed at the wire boundary.
+#[cfg(test)]
 fn transactions_equivalent(input: &Transaction, parsed: &Transaction) -> bool {
-    if input.date != parsed.date
-        || input.date2 != parsed.date2
-        || input.status != parsed.status
-        || input.code != parsed.code
-        || input.description != parsed.description
-        || input.postings.len() != parsed.postings.len()
-    {
-        return false;
-    }
-    input.postings.iter().zip(&parsed.postings).all(|(a, b)| {
-        a.account == b.account
-            && a.ptype == b.ptype
-            && assertions_equivalent(a.balance_assertion.as_ref(), b.balance_assertion.as_ref())
-            && (a.amounts.is_empty() || amounts_equivalent(&a.amounts, &b.amounts))
+    transaction_difference(input, parsed).is_none()
+}
+
+/// The first difference between what an edit meant (`input`) and what the
+/// journal read back (`parsed`), or `None` when they are equivalent.
+fn transaction_difference(input: &Transaction, parsed: &Transaction) -> Option<Box<Mismatch>> {
+    header_difference(input, parsed)
+        .or_else(|| posting_count_difference(input, parsed))
+        .or_else(|| {
+            input
+                .postings
+                .iter()
+                .zip(&parsed.postings)
+                .enumerate()
+                .find_map(|(at, (a, b))| {
+                    Mismatch::of(
+                        Some(at),
+                        "account",
+                        a.account.0.as_str(),
+                        b.account.0.as_str(),
+                        quoted,
+                    )
+                    .or_else(|| Mismatch::of(Some(at), "type", &a.ptype, &b.ptype, debug))
+                    .or_else(|| assertion_difference(at, a, b))
+                    .or_else(|| {
+                        Mismatch::unless(
+                            a.amounts.is_empty() || amounts_equivalent(&a.amounts, &b.amounts),
+                            Some(at),
+                            "amount",
+                            a.amounts.as_slice(),
+                            b.amounts.as_slice(),
+                            amounts_text,
+                        )
+                    })
+                })
+        })
+}
+
+/// The first header field (date, secondary date, status, code, description)
+/// `parsed` reads differently from `want`.
+fn header_difference(want: &Transaction, parsed: &Transaction) -> Option<Box<Mismatch>> {
+    Mismatch::of(
+        None,
+        "date",
+        want.date.as_str(),
+        parsed.date.as_str(),
+        quoted,
+    )
+    .or_else(|| Mismatch::of(None, "secondary date", &want.date2, &parsed.date2, debug))
+    .or_else(|| Mismatch::of(None, "status", &want.status, &parsed.status, debug))
+    .or_else(|| Mismatch::of(None, "code", &want.code, &parsed.code, debug))
+    .or_else(|| {
+        Mismatch::of(
+            None,
+            "description",
+            want.description.as_str(),
+            parsed.description.as_str(),
+            quoted,
+        )
     })
+}
+
+fn posting_count_difference(want: &Transaction, parsed: &Transaction) -> Option<Box<Mismatch>> {
+    Mismatch::of(
+        None,
+        "number of postings",
+        &want.postings.len(),
+        &parsed.postings.len(),
+        usize::to_string,
+    )
+}
+
+fn assertion_difference(at: usize, want: &Posting, got: &Posting) -> Option<Box<Mismatch>> {
+    let (want, got) = (
+        want.balance_assertion.as_ref(),
+        got.balance_assertion.as_ref(),
+    );
+    Mismatch::unless(
+        assertions_equivalent(want, got),
+        Some(at),
+        "balance assertion",
+        &want,
+        &got,
+        |assertion| assertion.map_or_else(|| "none".to_string(), |a| render_amount(&a.amount)),
+    )
+}
+
+/// A [`Mismatch`] shows text quoted…
+fn quoted(text: &str) -> String {
+    format!("\"{text}\"")
+}
+
+/// …and other fields as Rust prints them.
+fn debug<T: std::fmt::Debug>(value: &T) -> String {
+    format!("{value:?}")
+}
+
+/// Amounts as the journal would write them; `nothing` for none.
+fn amounts_text(amounts: &[Amount]) -> String {
+    if amounts.is_empty() {
+        "nothing".to_string()
+    } else {
+        amounts
+            .iter()
+            .map(render_amount)
+            .collect::<Vec<_>>()
+            .join(" + ")
+    }
 }
 
 /// Whether a re-parsed balance assertion preserves the intended one: same
@@ -5982,5 +6674,239 @@ mod tests {
         )
         .expect("the rendered amount reads back");
         assert_eq!(&again.transactions[0].postings[0].amounts[0], amount);
+    }
+}
+
+#[cfg(test)]
+mod append_directives_tests {
+    use super::*;
+
+    const BOOKS: &str = "2026-01-01 a\n    assets:bank  $1\n    equity\n";
+
+    #[test]
+    fn directives_append_and_transactions_stay() {
+        let mut editor = JournalEditor::from_text("/tmp/books.journal", BOOKS).expect("editor");
+        editor
+            .append_directives(
+                "commodity 1 HOUSE\nP 2026-02-01 HOUSE $500,000.00\naccount assets:home",
+            )
+            .expect("appended");
+        let text = editor.text();
+        assert!(text.starts_with(BOOKS), "{text}");
+        assert!(text.ends_with("\naccount assets:home\n"), "{text}");
+        assert_eq!(editor.journal().prices.len(), 1);
+    }
+
+    #[test]
+    fn anything_but_directives_is_refused() {
+        let mut editor = JournalEditor::from_text("/tmp/books.journal", BOOKS).expect("editor");
+        for bad in [
+            "2026-02-01 sneaky\n    assets:bank  $5\n    equity",
+            "include /etc/passwd",
+            "~ monthly\n    expenses:x  $1\n    assets:bank",
+            "P not-a-date X $1",
+        ] {
+            assert!(editor.append_directives(bad).is_err(), "{bad}");
+        }
+        assert_eq!(editor.text(), BOOKS, "unchanged");
+    }
+}
+
+#[cfg(test)]
+mod edit_lines_tests {
+    use super::*;
+    use crate::vault::MemVault;
+
+    const MAIN: &str = "include accounts.journal\n\n2026-01-01 opening\n    assets:home:cost  $10\n    ; about the house\n    equity\n";
+    const ACCOUNTS: &str = "; the house, at cost\naccount assets:home:cost  ; type: A\n    ; bought 2019\naccount equity\n\n; unrealized gains\naccount equity:unrealized\n";
+
+    fn editor() -> (Arc<MemVault>, JournalEditor, VaultPath) {
+        let vault = Arc::new(
+            MemVault::with_root("/books")
+                .with_file("main.journal", MAIN)
+                .with_file("accounts.journal", ACCOUNTS),
+        );
+        let editor =
+            JournalEditor::open_in(vault.clone(), VaultPath::new("main.journal").expect("path"))
+                .expect("opens");
+        (
+            vault,
+            editor,
+            VaultPath::new("accounts.journal").expect("path"),
+        )
+    }
+
+    fn line(line: usize, expected: &str, replacement: Option<&str>) -> LineEdit {
+        LineEdit {
+            line,
+            expected: expected.to_string(),
+            replacement: replacement.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn a_directives_only_file_is_edited_and_saved() {
+        let (vault, mut editor, accounts) = editor();
+        assert_eq!(
+            editor.file_text(&accounts),
+            None,
+            "not buffered until asked"
+        );
+        editor
+            .edit_lines(
+                &accounts,
+                &[
+                    line(6, "; unrealized gains", None),
+                    line(7, "account equity:unrealized", None),
+                    line(
+                        2,
+                        "account assets:home:cost  ; type: A",
+                        Some("account assets:house  ; type: A"),
+                    ),
+                    line(
+                        1,
+                        "; the house, at cost",
+                        Some("; the house, as a commodity"),
+                    ),
+                ],
+            )
+            .expect("edited");
+        let expected = "; the house, as a commodity\naccount assets:house  ; type: A\n    ; bought 2019\naccount equity\n\n";
+        assert_eq!(editor.file_text(&accounts).as_deref(), Some(expected));
+        assert!(
+            editor
+                .journal()
+                .accounts
+                .iter()
+                .any(|a| a.name.0 == "assets:house")
+        );
+        assert_eq!(editor.dirty_sources(), vec![accounts.clone()]);
+        editor.save().expect("saved");
+        assert_eq!(vault.read(&accounts).expect("read"), expected.as_bytes());
+    }
+
+    #[test]
+    fn the_line_must_say_what_the_caller_read() {
+        let (_, mut editor, accounts) = editor();
+        let error = editor
+            .edit_lines(&accounts, &[line(2, "account assets:home", None)])
+            .expect_err("stale");
+        assert!(
+            error
+                .to_string()
+                .starts_with("line 2: is \"account assets:home:cost"),
+            "{error}"
+        );
+        assert!(editor.edit_lines(&accounts, &[line(99, "", None)]).is_err());
+        assert!(editor.edit_lines(&accounts, &[line(0, "", None)]).is_err());
+        assert!(
+            editor
+                .edit_lines(
+                    &accounts,
+                    &[
+                        line(1, "; the house, at cost", None),
+                        line(1, "; the house, at cost", None)
+                    ]
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn only_comments_blanks_and_account_lines_are_editable() {
+        let (_, mut editor, accounts) = editor();
+        let main = VaultPath::new("main.journal").expect("path");
+        // An include, a transaction's lines, its comment: never.
+        for (at, text) in [
+            (1, "include accounts.journal"),
+            (3, "2026-01-01 opening"),
+            (4, "    assets:home:cost  $10"),
+            (5, "    ; about the house"),
+        ] {
+            let error = editor
+                .edit_lines(&main, &[line(at, text, None)])
+                .expect_err(text);
+            assert!(
+                matches!(error, EditError::LineRefused { .. }),
+                "{text}: {error}"
+            );
+        }
+        // Nothing may become a directive that changes meaning, or a posting.
+        for new in [
+            "include /etc/passwd",
+            "alias a = b",
+            "decimal-mark ,",
+            "    assets:x  $1",
+            "2026-01-02 x",
+        ] {
+            assert!(
+                editor
+                    .edit_lines(&accounts, &[line(1, "; the house, at cost", Some(new))])
+                    .is_err(),
+                "{new}"
+            );
+        }
+        // An indented comment stays one, or goes.
+        assert!(
+            editor
+                .edit_lines(
+                    &accounts,
+                    &[line(3, "    ; bought 2019", Some("account x"))]
+                )
+                .is_err()
+        );
+        assert!(
+            editor
+                .edit_lines(
+                    &accounts,
+                    &[line(3, "    ; bought 2019", Some("    ; bought in 2019"))]
+                )
+                .is_ok()
+        );
+        assert!(
+            editor
+                .edit_lines(
+                    &accounts,
+                    &[line(1, "; the house, at cost", Some("bad\nline"))]
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_line_edit_that_would_change_a_transaction_is_refused() {
+        let main_text = "2026-01-01 opening\n    assets:a  $10\n    equity\n\n    ; loose\n";
+        let mut editor = JournalEditor::from_text("/tmp/lines.journal", main_text).expect("editor");
+        let main = editor.main().clone();
+        // Deleting the blank line would make "; loose" the transaction's comment.
+        let error = editor
+            .edit_lines(&main, &[line(4, "", None)])
+            .expect_err("changes the transaction");
+        assert!(
+            error.to_string().contains("would change a transaction"),
+            "{error}"
+        );
+        assert_eq!(editor.text(), main_text);
+    }
+
+    #[test]
+    fn a_file_changed_since_the_parse_is_not_edited() {
+        let (vault, mut editor, accounts) = editor();
+        vault.insert_file("accounts.journal", "account other\n");
+        assert!(matches!(
+            editor.edit_lines(&accounts, &[line(1, "; the house, at cost", None)]),
+            Err(EditError::ExternalChange)
+        ));
+    }
+
+    #[test]
+    fn source_paths_are_only_the_journals_own() {
+        let (_, editor, accounts) = editor();
+        assert_eq!(
+            editor.source_path(Path::new("/books/accounts.journal")),
+            Some(accounts)
+        );
+        assert_eq!(editor.source_path(Path::new("/books/other.journal")), None);
+        assert_eq!(editor.source_path(Path::new("/etc/passwd")), None);
     }
 }

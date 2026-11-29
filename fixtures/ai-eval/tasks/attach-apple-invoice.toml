@@ -1,0 +1,14 @@
+id = "attach-apple-invoice"
+title = "Invoice PDF: check it, then split the charge into its lines"
+tier = "propose"
+books = "household.journal"
+attachments = ["ai-attachments/apple-invoice.pdf"]
+messages = ["This is the invoice for my 2026-03-14 Apple charge. Split that transaction into the invoice's line items, with the tax as its own posting. Keep the lines under expenses:apple."]
+
+[[expect.calls]]
+tool = "check_invoice"
+ok = true
+
+[expect.proposal]
+edit_kinds_any = ["edit_transaction"]
+diff_contains = ["2.99", "9.99", "14.99", "2.24"]

@@ -252,9 +252,11 @@ The rule keys work in the rules list on the Edit Rules tab. <kbd>u</kbd> and <kb
 
 ## Settings
 
-| Keys                       | Action                    |
-| -------------------------- | ------------------------- |
-| <kbd>1</kbd>, <kbd>2</kbd> | Accounts, Account Aliases |
+| Keys                         | Action                                                 |
+| ---------------------------- | ------------------------------------------------------ |
+| <kbd>1</kbd> to <kbd>9</kbd> | Switch to the first nine tabs you can see, in order    |
+
+The numbers follow the tabs on screen, so a hidden tab (Books, or Prices and Sync on iOS) doesn't use one. See [Settings](../settings/index.md).
 
 ## Desktop app menus
 

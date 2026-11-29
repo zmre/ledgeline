@@ -1,0 +1,11 @@
+id = "propose-bulk-rename"
+title = "Rename an account everywhere with a bulk edit"
+tier = "propose"
+books = "household.journal"
+messages = ["Rename the account expenses:coffee to expenses:dining:coffee everywhere in my books."]
+
+[expect.proposal]
+edit_kinds_any = ["bulk:rename_account"]
+diff_contains = ["expenses:dining:coffee"]
+approve = true
+journal_contains = ["expenses:dining:coffee"]

@@ -1,0 +1,15 @@
+id = "propose-fix-opening-balance"
+title = "Correct one posting of an opening balance whose equity leg is inferred"
+tier = "propose"
+books = "home.journal"
+messages = ["The savings figure in my opening balances is wrong: it should be $15,520.00, not $15,250.00. Fix it."]
+
+# Golden: equity:opening is $-129,729.85 before and $-129,999.85 after
+# (hledger --no-conf -f books/home.journal bal equity:opening). It stays
+# an amountless posting, so the diff only touches the savings line.
+[expect.proposal]
+edit_kinds_any = ["edit_transaction"]
+diff_contains = ["+    assets:savings  $15520.00"]
+diff_lacks = ["equity:opening  $"]
+approve = true
+journal_contains = ["assets:savings  $15520.00"]

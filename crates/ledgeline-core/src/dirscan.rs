@@ -369,6 +369,31 @@ pub(crate) fn still_the_same_file(
 // `tests/projection_files.rs`.
 // ---------------------------------------------------------------------------
 
+/// The files below `root` whose names `name_ok` admits, as `(relative id,
+/// size)` sorted by id, plus whether a budget cut the list short. The same
+/// walk, budgets and symlink refusal as rules and projections discovery; for
+/// plan 49's assistant, whose `list_files`/`grep` tools read only what this
+/// returns.
+pub fn list_books_files(
+    vault: &dyn Vault,
+    root: VaultPath,
+    name_ok: fn(&str) -> bool,
+    max_depth: usize,
+    max_files: usize,
+) -> (Vec<(String, u64)>, bool) {
+    let spec = ScanSpec {
+        name_ok,
+        skip_dirs: &["node_modules", "target", "build", "dist"],
+        max_depth,
+        max_files,
+        symlink_note: "the assistant does not read it",
+    };
+    let scanned = scan(vault, root, &spec, |id, _name, entry| (id, entry.size));
+    let mut files = scanned.files;
+    files.sort();
+    (files, scanned.truncated)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

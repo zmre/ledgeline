@@ -1,0 +1,149 @@
+; Invented household books for `just ai-eval` (plan 49 §10). No real data.
+; Golden numbers in ../tasks/*.toml were derived by running hledger on this
+; file; change it and re-derive them.
+
+commodity $1,000.00
+
+account assets:checking        ; type: C
+account assets:savings         ; type: C
+account liabilities:card       ; type: L
+account equity:opening         ; type: E
+account income:salary          ; type: R
+account expenses:groceries     ; type: X
+account expenses:dining        ; type: X
+account expenses:rent          ; type: X
+account expenses:utilities     ; type: X
+account expenses:apple         ; type: X
+account expenses:shopping      ; type: X
+account expenses:coffee        ; type: X
+account expenses:transport     ; type: X
+
+2026-01-01 Opening balances
+    assets:checking         $4,200.00
+    assets:savings         $12,500.00
+    liabilities:card         -$310.40
+    equity:opening
+
+2026-01-02 Acme Corp payroll
+    assets:checking         $3,850.00
+    income:salary
+
+2026-01-03 Maple Property rent
+    expenses:rent           $1,650.00
+    assets:checking
+
+2026-01-06 Whole Harvest
+    expenses:groceries        $142.18
+    liabilities:card
+
+2026-01-09 Bean There
+    expenses:coffee             $6.75
+    liabilities:card
+
+2026-01-12 City Power
+    expenses:utilities         $88.42
+    assets:checking
+
+2026-01-15 Corner Market
+    expenses:groceries         $37.60
+    liabilities:card
+
+2026-01-18 Pasta Place
+    expenses:dining            $54.30
+    liabilities:card
+
+2026-01-21 Whole Harvest
+    expenses:groceries        $118.95
+    liabilities:card
+
+2026-01-25 Metro Transit
+    expenses:transport         $40.00
+    assets:checking
+
+2026-01-28 Card payment
+    liabilities:card          $310.40
+    assets:checking
+
+2026-02-02 Acme Corp payroll
+    assets:checking         $3,850.00
+    income:salary
+
+2026-02-03 Maple Property rent
+    expenses:rent           $1,650.00
+    assets:checking
+
+2026-02-05 Whole Harvest
+    expenses:groceries        $156.07
+    liabilities:card
+
+2026-02-08 Bean There
+    expenses:coffee             $5.25
+    liabilities:card
+
+2026-02-11 City Power
+    expenses:utilities         $93.17
+    assets:checking
+
+2026-02-14 Pasta Place
+    expenses:dining            $78.90
+    liabilities:card
+
+2026-02-17 Corner Market
+    expenses:groceries         $22.48
+    liabilities:card
+
+2026-02-22 Whole Harvest
+    expenses:groceries        $131.29
+    liabilities:card
+
+2026-02-25 Metro Transit
+    expenses:transport         $40.00
+    assets:checking
+
+2026-02-27 Card payment
+    liabilities:card          $359.01
+    assets:checking
+
+2026-03-02 Acme Corp payroll
+    assets:checking         $3,850.00
+    income:salary
+
+2026-03-03 Maple Property rent
+    expenses:rent           $1,650.00
+    assets:checking
+
+2026-03-04 Whole Harvest
+    expenses:groceries        $164.33
+    liabilities:card
+
+2026-03-07 Example Shop
+    expenses:shopping          $64.04
+    liabilities:card
+
+2026-03-10 Bean There
+    expenses:coffee             $7.10
+    liabilities:card
+
+2026-03-11 City Power
+    expenses:utilities         $79.86
+    assets:checking
+
+2026-03-14 Apple
+    expenses:apple             $30.21
+    liabilities:card
+
+2026-03-16 Corner Market
+    expenses:groceries         $41.12
+    liabilities:card
+
+2026-03-20 Transfer to savings
+    assets:savings          $1,000.00
+    assets:checking
+
+2026-03-21 Whole Harvest
+    expenses:groceries        $127.54
+    liabilities:card
+
+2026-03-25 Metro Transit
+    expenses:transport         $40.00
+    assets:checking

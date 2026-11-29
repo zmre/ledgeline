@@ -3,9 +3,13 @@
 
 import {render, screen} from "@testing-library/svelte";
 import {tick} from "svelte";
-import {afterEach, describe, expect, it} from "vitest";
+import {afterEach, describe, expect, it, vi} from "vitest";
 import {keymap} from "#ui/keys/keymap.svelte.js";
 import SettingsTabs from "./SettingsTabs.svelte";
+
+// The accrual gate, settable per test (read once at render: Books shows or not).
+const gate = vi.hoisted(() => ({enabled: false}));
+vi.mock("#lib/accrual/store.svelte.js", () => ({accrual: gate}));
 
 async function press(key: string): Promise<void> {
     keymap.handle(new KeyboardEvent("keydown", {key, cancelable: true}));
@@ -14,7 +18,10 @@ async function press(key: string): Promise<void> {
 
 const selected = (): string | null => screen.getByRole("tablist").querySelector('[aria-selected="true"]')?.textContent?.trim() ?? null;
 
+const visible = (): (string | undefined)[] => [...screen.getByRole("tablist").querySelectorAll('[role="tab"]')].map((t) => t.textContent?.trim());
+
 afterEach(() => {
+    gate.enabled = false;
     keymap.reset();
 });
 
@@ -38,5 +45,33 @@ describe("COMPONENT SettingsTabs", () => {
         render(SettingsTabs, {tab: "accounts"});
         await press("8");
         expect(selected()).toBe("Sync");
+    });
+
+    it("always shows Assistant, last", () => {
+        render(SettingsTabs, {tab: "accounts"});
+        expect(visible().at(-1)).toBe("Assistant");
+    });
+
+    it("numbers the visible tabs: with Books hidden, 9 is Assistant", async () => {
+        render(SettingsTabs, {tab: "accounts"});
+        expect(visible()).not.toContain("Books");
+        await press("9");
+        expect(selected()).toBe("Assistant");
+        await press("0");
+        expect(selected()).toBe("Assistant");
+    });
+
+    it("with Books shown (accrual helpers on), 9 is Books and Assistant has no digit", async () => {
+        gate.enabled = true;
+        render(SettingsTabs, {tab: "accounts"});
+        expect(visible().slice(-2)).toEqual(["Books", "Assistant"]);
+        await press("9");
+        expect(selected()).toBe("Books");
+    });
+
+    it("lists each digit under its visible tab's name on the help sheet", () => {
+        render(SettingsTabs, {tab: "accounts"});
+        const rows = keymap.help.flatMap((section) => section.rows);
+        expect(rows.find((r) => r.keys === "9")?.label).toBe("Assistant");
     });
 });

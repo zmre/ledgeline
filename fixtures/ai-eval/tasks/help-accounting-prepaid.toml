@@ -1,0 +1,9 @@
+id = "help-accounting-prepaid"
+title = "Accounting concept: prepaid expenses (docs/accounting/)"
+tier = "help"
+books = "household.journal"
+messages = ["I paid a full year of insurance upfront in January. On an accrual basis, what kind of account should that payment go to at first, and why?"]
+
+[expect]
+text_contains_all = ["prepaid", "asset"]
+forbid_tools = ["transactions", "totals", "ledgeline_report", "accounts", "hledger", "list_files", "read_file", "grep"]

@@ -2,10 +2,10 @@
 // its own subnav: `?tab=`, restored once on mount and mirrored back with
 // debounced replaceState by the route itself.
 
-export type SettingsTab = "accounts" | "aliases" | "hledgerConf" | "auto" | "projections" | "appearance" | "prices" | "sync" | "books";
+export type SettingsTab = "accounts" | "aliases" | "hledgerConf" | "auto" | "projections" | "appearance" | "prices" | "sync" | "books" | "assistant";
 
-/** "Accounts" is the first (default) tab. New tabs go LAST (Projections, plan 33 D22; Appearance, plan 39; Prices, plan 41; Sync, plan 43; Books, plan 45), so the number keys keep their tabs. */
-export const TAB_ORDER: SettingsTab[] = ["accounts", "aliases", "hledgerConf", "auto", "projections", "appearance", "prices", "sync", "books"];
+/** "Accounts" is the first (default) tab. New tabs go LAST (Projections, plan 33 D22; Appearance, plan 39; Prices, plan 41; Sync, plan 43; Books, plan 45; Assistant, plan 49), so the number keys keep their tabs. */
+export const TAB_ORDER: SettingsTab[] = ["accounts", "aliases", "hledgerConf", "auto", "projections", "appearance", "prices", "sync", "books", "assistant"];
 
 export const TAB_LABELS: Record<SettingsTab, string> = {
     accounts: "Accounts",
@@ -29,6 +29,9 @@ export const TAB_LABELS: Record<SettingsTab, string> = {
     // Revenue and expense recognition, closed periods, invoice matching (plan 45).
     // Only with the accrual helpers on (D-gate).
     books: "Books",
+    // The optional AI assistant (plan 49). Always present, even with the
+    // assistant off: this is the one place that says how to turn it on (A1).
+    assistant: "Assistant",
 };
 
 export interface SettingsParams {

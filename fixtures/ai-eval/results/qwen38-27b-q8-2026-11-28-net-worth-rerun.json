@@ -1,0 +1,101 @@
+{
+  "harness": 5,
+  "date": "2026-11-28",
+  "ledgelineVersion": "0.3.0",
+  "promptVersion": 6,
+  "model": {
+    "kind": "openai-compatible",
+    "model": "qwen38-27b-q8",
+    "network": "local",
+    "capabilities": {
+      "tools": true,
+      "vision": true,
+      "contextWindow": 262144
+    }
+  },
+  "machine": "AMD Strix Halo, 128 GB, Linux; llama.cpp llama-server b12756 (router)",
+  "toolRounds": 10,
+  "runs": 2,
+  "timeoutSecs": 300,
+  "summary": {
+    "tasks": 1,
+    "tasksAllPassed": 1,
+    "attempts": 2,
+    "attemptsPassed": 2,
+    "skipped": 0,
+    "toolCalls": 2,
+    "emptyReplies": 0,
+    "refusedCalls": 0,
+    "stepLimits": 0,
+    "stalls": 0,
+    "promptTokens": 18176,
+    "completionTokens": 779,
+    "modelMs": 138834,
+    "completionTokensPerSecond": 5.6,
+    "durationMs": 138929
+  },
+  "tasks": [
+    {
+      "id": "read-net-worth",
+      "title": "Net worth via ledgeline_report",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 86592,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 9088,
+          "completionTokens": 406,
+          "modelMs": 86547,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "net_worth"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your net worth is **$21,420.04** — as of the latest entry in your books (2026-03-25; there are no transactions after that).\n\n| | Amount |\n|---|---:|\n| Assets: checking | $8,749.14 |\n| Assets: savings | $13,500.00 |\n| **Total assets** | **$22,249.14** |\n| Liabilities: card | −$829.10 |\n| **Net worth** | **$21,420.04** |\n\nIt's been steady since March — up from $18,101.40 in January and $19,774.24 in February."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 52337,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 9088,
+          "completionTokens": 373,
+          "modelMs": 52287,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "net_worth"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your net worth is **$21,420.04** (as of your latest entry, 2026-03-25):\n\n| | Amount |\n|---|---:|\n| Assets: checking | $8,749.14 |\n| Assets: savings | $13,500.00 |\n| Liabilities: card | −$829.10 |\n| **Net worth** | **$21,420.04** |\n\nIt's been flat since March — up from $18,101.40 in January and $19,774.24 in February."
+        }
+      ]
+    }
+  ]
+}

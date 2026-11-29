@@ -191,3 +191,19 @@ pub(crate) fn sync_settings(state: &AppState) -> SyncSettings {
         remind_days: whole("manualRemindDays", 35),
     }
 }
+
+/// The global `ui-prefs.toml` as text, `None` when there is none
+/// ([`prefs::global_text`]). For the assistant's `[ai]` profiles (plan 49).
+#[cfg(feature = "ai")]
+pub(crate) fn global_text(state: &AppState) -> Result<Option<String>, AppError> {
+    Ok(prefs::global_text(&context(state))?)
+}
+
+/// Rewrite the global `ui-prefs.toml` with `edit` ([`prefs::edit_global_text`]).
+#[cfg(feature = "ai")]
+pub(crate) fn edit_global_text(
+    state: &AppState,
+    edit: impl Fn(&str) -> Result<String, AppError>,
+) -> Result<(), AppError> {
+    prefs::edit_global_text(&context(state), edit)
+}

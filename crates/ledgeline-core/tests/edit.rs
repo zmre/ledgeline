@@ -356,7 +356,7 @@ fn add_unbalanced_transaction_is_rejected() {
     let err = editor
         .add_transaction(&bad, InsertPosition::Append)
         .unwrap_err();
-    assert!(matches!(err, EditError::Unbalanced));
+    assert!(matches!(err, EditError::Unbalanced(_)));
     assert_eq!(editor.text(), before);
     assert_eq!(editor.transaction_count(), 3);
 }
@@ -422,7 +422,7 @@ commodity 1.000,00 EUR
     let err = editor
         .add_transaction(&bad, InsertPosition::Append)
         .unwrap_err();
-    assert!(matches!(err, EditError::RoundTripMismatch));
+    assert!(matches!(err, EditError::RoundTripMismatch(_)));
     assert_eq!(editor.text(), before);
 }
 
@@ -574,7 +574,7 @@ fn set_description_rejects_semicolon_and_leaves_state() {
     let before = editor.text();
     // A ';' would parse as a comment, so the description would not round-trip.
     let err = editor.set_description(Tindex(1), "A ; sneaky").unwrap_err();
-    assert!(matches!(err, EditError::RoundTripMismatch));
+    assert!(matches!(err, EditError::RoundTripMismatch(_)));
     assert_eq!(editor.text(), before);
 }
 
@@ -832,7 +832,7 @@ fn replace_transaction_unbalanced_is_rejected_and_leaves_state() {
         ],
     );
     let err = editor.replace_transaction(Tindex(2), &bad).unwrap_err();
-    assert!(matches!(err, EditError::Unbalanced));
+    assert!(matches!(err, EditError::Unbalanced(_)));
     assert_eq!(editor.text(), before);
 }
 
@@ -1123,7 +1123,7 @@ fn unbalanced_replace_on_included_txn_leaves_all_files_unchanged() {
         ],
     );
     let err = editor.replace_transaction(Tindex(2), &bad).unwrap_err();
-    assert!(matches!(err, EditError::Unbalanced));
+    assert!(matches!(err, EditError::Unbalanced(_)));
     // Rejected in memory; save writes nothing new (no dirty files).
     editor.save().unwrap();
 

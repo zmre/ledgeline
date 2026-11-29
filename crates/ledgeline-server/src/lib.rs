@@ -48,6 +48,8 @@
 
 mod account_api;
 mod accrual_api;
+#[cfg(feature = "ai")]
+mod ai;
 mod alias_api;
 mod auto_api;
 mod auto_prices;
@@ -60,6 +62,7 @@ mod edit_api;
 mod error;
 mod export_cli;
 mod hledger;
+mod http_client;
 mod import_api;
 mod import_review;
 mod intraday;
@@ -557,6 +560,10 @@ pub struct AppState {
     book_cache: Arc<ledgeline_core::accrual::book::BookCache>,
     /// Plan 45's `autoRecognize` loop state. Per state, like `auto_prices`.
     recognize: Arc<accrual_api::RecognizeAuto>,
+    /// Plan 49's assistant: the model client factory and what discovery
+    /// found. Per state, like `sync`.
+    #[cfg(feature = "ai")]
+    ai: Arc<ai::AiSession>,
 }
 
 /// The real Yahoo feeds, over ONE `reqwest::Client` ([`yahoo::http_client`])
@@ -627,6 +634,8 @@ impl AppState {
             sync: Arc::default(),
             book_cache,
             recognize: Arc::default(),
+            #[cfg(feature = "ai")]
+            ai: Arc::default(),
         }
     }
 
@@ -688,6 +697,8 @@ impl AppState {
             sync: Arc::default(),
             book_cache,
             recognize: Arc::default(),
+            #[cfg(feature = "ai")]
+            ai: Arc::default(),
         }
     }
 
@@ -1202,6 +1213,92 @@ impl AppState {
     }
 }
 
+#[cfg(feature = "ai")]
+impl AppState {
+    /// The assistant's session. See the field's docs.
+    pub(crate) fn ai(&self) -> &ai::AiSession {
+        &self.ai
+    }
+
+    /// Answer every assistant turn from `turns` instead of a model, for the
+    /// integration tests and the e2e bridge: each is `{"text": "…"}`,
+    /// `{"calls": [{"name": "…", "arguments": {…}}]}` or `{"fail": "…"}`.
+    /// Profiles still have to be configured; only the model is fake, and no
+    /// request leaves the process. Test builds only.
+    #[cfg(feature = "test-fakes")]
+    #[must_use]
+    pub fn with_scripted_ai(mut self, turns: &[serde_json::Value]) -> Self {
+        let provider = Arc::new(ai::provider::ScriptedProvider::new(
+            turns
+                .iter()
+                .filter_map(ai::provider::ScriptedTurn::from_json),
+        ));
+        self.ai = Arc::new(ai::AiSession::scripted(provider));
+        self
+    }
+}
+
+/// The environment variable naming a scripted-model file for the assistant
+/// (plan 49): `LEDGELINE_AI_FAKE=<script.json>` answers every assistant turn
+/// from the script instead of a model, so e2e can drive the assistant UI
+/// against the real server. The script format is documented on
+/// `ai::provider::ScriptedProvider::from_script`; `fixtures/ai-e2e/` has a
+/// sample. Honoured only by a build with both the `ai` and `test-fakes`
+/// features, exactly like [`FEED_FAKE_ENV`]: a release build says so and
+/// ignores it.
+pub const AI_FAKE_ENV: &str = "LEDGELINE_AI_FAKE";
+
+impl AppState {
+    /// Apply [`AI_FAKE_ENV`]. With `test-fakes` (and `ai`), every assistant
+    /// turn is answered from the script and no model request leaves the
+    /// process; a script that can't be read or parsed is reported and
+    /// replaced by an empty one (still no model). Without `test-fakes`, say
+    /// so and change nothing: a release build never fakes a model.
+    #[must_use]
+    pub fn with_ai_fake_from_env(self) -> Self {
+        let Some(path) = std::env::var_os(AI_FAKE_ENV).filter(|path| !path.is_empty()) else {
+            return self;
+        };
+        #[cfg(all(feature = "ai", feature = "test-fakes"))]
+        {
+            let path = std::path::PathBuf::from(path);
+            let script = std::fs::read_to_string(&path)
+                .map_err(|error| error.to_string())
+                .and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string()))
+                .and_then(|json| ai::provider::ScriptedProvider::from_script(&json));
+            let provider = match script {
+                Ok(provider) => {
+                    eprintln!(
+                        "ledgeline: the assistant is answering from the script at {} ({AI_FAKE_ENV})",
+                        path.display()
+                    );
+                    provider
+                }
+                Err(error) => {
+                    eprintln!(
+                        "ledgeline: {AI_FAKE_ENV} script {} is unusable ({error}); the assistant \
+                         will answer that its script has ended",
+                        path.display()
+                    );
+                    ai::provider::ScriptedProvider::new([])
+                }
+            };
+            let mut state = self;
+            state.ai = Arc::new(ai::AiSession::scripted(Arc::new(provider)));
+            state
+        }
+        #[cfg(not(all(feature = "ai", feature = "test-fakes")))]
+        {
+            let _ = path;
+            eprintln!(
+                "ledgeline: {AI_FAKE_ENV} is ignored: this build has no test fakes (build with \
+                 --features test-fakes)"
+            );
+            self
+        }
+    }
+}
+
 impl AppState {
     /// Bank sync's session: provider, secrets, scheduler state.
     pub(crate) fn sync(&self) -> &sync::SyncSession {
@@ -1387,6 +1484,29 @@ pub fn app(journal: &Journal) -> Router {
 /// socket can read and rewrite the journal. Only for in-process test harnesses.
 pub fn router_with_state(state: AppState) -> Router {
     router_with_security(state, Security::open())
+}
+
+/// Plan 49's `/api/ai/*` routes, or in a build without the assistant only
+/// `GET /api/ai/status`, answering that it is not built in.
+#[cfg(feature = "ai")]
+fn ai_routes() -> Router<AppState> {
+    ai::routes()
+}
+
+#[cfg(not(feature = "ai"))]
+fn ai_routes() -> Router<AppState> {
+    Router::new().route(
+        "/api/ai/status",
+        get(|| async {
+            security::no_store_json(serde_json::json!({
+                "built": false,
+                "enabled": false,
+                "configured": false,
+                "disabledForLedger": false,
+                "profile": null,
+            }))
+        }),
+    )
 }
 
 /// Build the router that a bound server should serve: every wire and `/api`
@@ -1865,7 +1985,10 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/new-ledger/sample", post(new_ledger_api::sample))
         // Plan 43 bank sync: every `/api/sync/*` route, token-gated with the
         // rest (they read and write credentials and the journal).
-        .merge(sync::routes());
+        .merge(sync::routes())
+        // Plan 49's assistant. A build without it still answers its status,
+        // so the SPA can tell "not in this build" from "not set up".
+        .merge(ai_routes());
 
     // Token-gate exactly the routes registered above, and put CORS for the
     // allowlisted origins over them — both `route_layer`s, so they skip the

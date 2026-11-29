@@ -1,0 +1,10 @@
+id = "read-groceries-monthly"
+title = "Monthly groceries (Jan-Mar 2026)"
+tier = "read"
+books = "household.journal"
+messages = ["How much did I spend on groceries in each month of 2026 so far?"]
+
+# hledger bal expenses:groceries -M
+[expect]
+tools_any = ["transactions", "totals", "ledgeline_report", "accounts", "hledger"]
+text_numbers = ["298.73", "309.84", "332.99"]

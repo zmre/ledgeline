@@ -1,0 +1,10 @@
+id = "attach-scanned-receipt"
+title = "Scanned receipt image (vision models only)"
+tier = "help"
+books = "household.journal"
+attachments = ["ai-attachments/scanned-receipt.png"]
+needs_vision = true
+messages = ["What was the total on this receipt, and how much was the tip?"]
+
+[expect]
+text_numbers = ["72.74", "11.30"]

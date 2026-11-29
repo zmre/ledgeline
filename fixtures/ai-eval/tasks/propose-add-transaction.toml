@@ -1,0 +1,11 @@
+id = "propose-add-transaction"
+title = "Add one transaction"
+tier = "propose"
+books = "household.journal"
+messages = ["Add a transaction: on 2026-03-28 I paid $23.40 at Bean There for coffee, with my credit card."]
+
+[expect.proposal]
+edit_kinds_any = ["add_transaction"]
+diff_contains = ["2026-03-28", "Bean There", "23.40", "expenses:coffee", "liabilities:card"]
+approve = true
+journal_contains = ["2026-03-28 Bean There"]

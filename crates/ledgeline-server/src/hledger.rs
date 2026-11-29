@@ -452,6 +452,41 @@ impl Hledger {
     }
 }
 
+impl Hledger {
+    /// The user manual built into this hledger (`hledger help`), as plain
+    /// text, for the assistant's offline docs search (plan 49 §9).
+    ///
+    /// **The second exception to [`NO_CONF`]**, after [`probe_version`]'s:
+    /// `help` rejects the flag outright ("Unknown flag: --no-conf"). It is
+    /// safe because:
+    ///
+    /// * the arguments are fixed here — `help --pager=n --color=n` — and no
+    ///   caller can add to them;
+    /// * the manual is static text compiled into the binary; a config file
+    ///   can only add options to `help` (a pager, colour), and stdout is a
+    ///   pipe, so neither takes effect;
+    /// * nothing reads a journal, and the output is only split into sections
+    ///   and searched as text — never parsed as journal data or written.
+    ///
+    /// # Errors
+    /// As [`Invocation::run`].
+    // Only the assistant reads the manual; `tests/prefs.rs` includes this file
+    // on its own, and a build without the `ai` feature has no caller.
+    #[cfg_attr(any(test, not(feature = "ai")), allow(dead_code))]
+    pub(crate) fn manual(&self) -> Result<Output, HledgerError> {
+        Invocation {
+            program: self.path.clone(),
+            args: ["help", "--pager=n", "--color=n"]
+                .map(OsString::from)
+                .to_vec(),
+            timeout: DEFAULT_TIMEOUT,
+            stdin: None,
+            read_config: true,
+        }
+        .run()
+    }
+}
+
 /// One prepared subprocess call: program, arguments, timeout, optional stdin.
 ///
 /// Immutable-by-move builder — every method consumes `self` and returns it — so
@@ -481,7 +516,7 @@ pub(crate) struct Invocation {
     timeout: Duration,
     stdin: Option<Vec<u8>>,
     /// Let hledger read a config file. `false` everywhere but the legacy
-    /// version probe; there is no public setter.
+    /// version probe and [`Hledger::manual`]; there is no public setter.
     read_config: bool,
 }
 
@@ -602,6 +637,9 @@ impl Invocation {
             // the whole dry-run preview depends on.
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if cfg!(target_os = "linux") && needs_utf8_locale(&|name| std::env::var_os(name)) {
+            command.env("LC_ALL", "C.UTF-8");
+        }
         // Bounded by the caller's own deadline as well as by the retry budget,
         // so waiting out a busy binary can never extend a call past its timeout.
         let mut child = spawn_retrying_while_busy(&mut command, deadline)
@@ -627,6 +665,21 @@ impl Invocation {
             stderr: collect(&err, deadline, self.timeout)?,
         })
     }
+}
+
+/// Whether hledger would read files as ASCII: no locale set, or `C`/`POSIX`.
+///
+/// hledger decodes files with the locale's encoding, so under one of those any
+/// non-ASCII character in a journal is an error ("cannot decode byte
+/// sequence"). On Linux that is a service, a container or a build sandbox with
+/// no locale; the caller then hands hledger `C.UTF-8` (built into glibc).
+/// A locale the user did choose, UTF-8 or not, is left alone.
+fn needs_utf8_locale(var: &dyn Fn(&str) -> Option<OsString>) -> bool {
+    let effective = ["LC_ALL", "LC_CTYPE", "LANG"]
+        .into_iter()
+        .filter_map(var)
+        .find(|value| !value.is_empty());
+    effective.is_none_or(|value| value == "C" || value == "POSIX")
 }
 
 /// Spawn, waiting out a kernel that says the program is **busy**.
@@ -895,5 +948,30 @@ mod without_external_tools {
                 .contains("external-tools")
         );
         assert!(probe_answers_like_hledger(Path::new("/bin/sh")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod locale_tests {
+    use super::needs_utf8_locale;
+    use std::ffi::OsString;
+
+    fn with(pairs: &[(&str, &str)]) -> bool {
+        needs_utf8_locale(&|name| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| OsString::from(value))
+        })
+    }
+
+    #[test]
+    fn only_a_missing_or_plain_c_locale_gets_utf8() {
+        assert!(with(&[]));
+        assert!(with(&[("LANG", "C")]));
+        assert!(with(&[("LC_ALL", ""), ("LANG", "POSIX")]));
+        assert!(!with(&[("LANG", "en_US.UTF-8")]));
+        assert!(!with(&[("LC_CTYPE", "de_DE.ISO-8859-1"), ("LANG", "C")]));
+        assert!(with(&[("LC_ALL", "C"), ("LANG", "en_US.UTF-8")]));
     }
 }

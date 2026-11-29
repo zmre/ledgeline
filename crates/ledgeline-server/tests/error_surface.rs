@@ -422,7 +422,7 @@ async fn patching_a_missing_transaction_is_a_404() {
 }
 
 /// An unbalanced replace is rejected with the editor's own sentence, which the
-/// edit popup shows.
+/// edit popup shows, saying by how much.
 #[tokio::test]
 async fn an_unbalanced_transaction_is_a_400_from_the_editor() {
     let body = json!({
@@ -434,7 +434,10 @@ async fn an_unbalanced_transaction_is_a_400_from_the_editor() {
     });
     assert_eq!(
         editing("POST", "/api/transactions", Some(body)).await,
-        expect(StatusCode::BAD_REQUEST, "the transaction does not balance")
+        expect(
+            StatusCode::BAD_REQUEST,
+            "the transaction does not balance: its postings sum to $-8.99 instead of zero"
+        )
     );
 }
 

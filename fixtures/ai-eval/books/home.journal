@@ -1,0 +1,48 @@
+; Invented books for `just ai-eval` (plan 49 §10): a home carried at cost
+; with revaluation entries, the shape plan 49 §7.5 converts to a commodity
+; with prices. No real data. Golden numbers in ../tasks/propose-home-*.toml
+; and propose-fix-opening-balance.toml were derived by running hledger on
+; this file; change it and re-derive them.
+
+commodity $1,000.00
+
+account assets:checking            ; type: C
+account assets:savings             ; type: C
+account assets:home:cost           ; type: A
+account assets:home:unrealized     ; type: A
+account liabilities:mortgage       ; type: L
+account liabilities:card           ; type: L
+account equity:opening             ; type: E
+account equity:unrealized          ; type: E
+account income:salary              ; type: R
+account expenses:groceries         ; type: X
+account expenses:interest          ; type: X
+
+2025-01-01 Opening balances
+    assets:checking             $3,400.00
+    assets:savings             $15,250.00
+    assets:home:cost          $410,000.00
+    liabilities:mortgage     $-298,500.00
+    liabilities:card             $-420.15
+    equity:opening
+
+2025-01-02 Acme Corp payroll
+    assets:checking             $4,100.00
+    income:salary
+
+2025-01-05 Mortgage payment
+    liabilities:mortgage          $950.00
+    expenses:interest           $1,150.00
+    assets:checking
+
+2025-01-11 Whole Harvest
+    expenses:groceries            $163.27
+    liabilities:card
+
+2025-06-30 Revalue home to market estimate
+    assets:home:unrealized     $12,000.00
+    equity:unrealized
+
+2025-12-31 Revalue home to market estimate
+    assets:home:unrealized      $6,500.00
+    equity:unrealized

@@ -18,16 +18,25 @@
     // Books (plan 45) exists only with the accrual helpers on (D-gate): no tab, no number key.
     const tabs = $derived(accrual.enabled ? hosted : hosted.filter((t) => t !== "books"));
 
+    // Digits 1–9 number the VISIBLE tabs, in strip order, so the key you read
+    // off the strip is the key you press: with Books hidden, 9 is Assistant.
+    // The layer registers once (see registerKeys), so each digit is a slot
+    // that reads `tabs` when pressed, and its help label reads it too.
     registerKeys({
         id: "settings-tabs",
         priority: PRIORITY.page,
-        // Over every hosted tab, Books last: its digit is simply disabled while the helpers are off.
-        bindings: hosted.map((t, at) => ({
+        bindings: Array.from({length: 9}, (_, at) => ({
             keys: String(at + 1),
-            label: TAB_LABELS[t],
+            get label() {
+                const t = tabs[at];
+                return t === undefined ? "" : TAB_LABELS[t];
+            },
             group: "Settings" as const,
-            enabled: () => t !== "books" || accrual.enabled,
-            run: () => (tab = t),
+            enabled: () => tabs[at] !== undefined,
+            run: () => {
+                const t = tabs[at];
+                if (t !== undefined) tab = t;
+            },
         })),
     });
 </script>

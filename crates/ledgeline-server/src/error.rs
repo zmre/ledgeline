@@ -212,10 +212,11 @@ impl From<EditError> for AppError {
         let message = error.to_string();
         match error {
             EditError::ExternalChange => Self::Conflict(message),
-            EditError::Unbalanced
+            EditError::Unbalanced(_)
             | EditError::Unsupported(_)
             | EditError::ParseInvalidAfterEdit(_)
-            | EditError::RoundTripMismatch => Self::BadRequest(message),
+            | EditError::RoundTripMismatch(_)
+            | EditError::LineRefused { .. } => Self::BadRequest(message),
             EditError::TransactionNotFound(_) | EditError::PostingNotFound { .. } => {
                 Self::NotFound(message)
             }
@@ -352,7 +353,7 @@ mod tests {
             StatusCode::CONFLICT
         );
         assert_eq!(
-            AppError::from(EditError::Unbalanced).status(),
+            AppError::from(EditError::Unbalanced(Default::default())).status(),
             StatusCode::BAD_REQUEST
         );
         assert_eq!(

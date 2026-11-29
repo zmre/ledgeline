@@ -1,0 +1,1995 @@
+{
+  "harness": 5,
+  "date": "2026-11-28",
+  "ledgelineVersion": "0.3.0",
+  "promptVersion": 6,
+  "model": {
+    "kind": "openai-compatible",
+    "model": "gemma4-31b-qat-ud-q4",
+    "network": "local",
+    "capabilities": {
+      "tools": true,
+      "vision": true,
+      "contextWindow": 262144
+    }
+  },
+  "machine": "AMD Strix Halo, 128 GB, Linux; llama.cpp llama-server b12756 (router), MTP speculative decoding",
+  "toolRounds": 10,
+  "runs": 2,
+  "timeoutSecs": 300,
+  "summary": {
+    "tasks": 12,
+    "tasksAllPassed": 12,
+    "attempts": 24,
+    "attemptsPassed": 24,
+    "skipped": 0,
+    "toolCalls": 59,
+    "emptyReplies": 0,
+    "refusedCalls": 8,
+    "stepLimits": 0,
+    "stalls": 0,
+    "promptTokens": 607388,
+    "completionTokens": 38636,
+    "modelMs": 1534197,
+    "completionTokensPerSecond": 25.2,
+    "durationMs": 1542381
+  },
+  "tasks": [
+    {
+      "id": "attach-amazon-email",
+      "title": "Order email (HTML table): items, prices, and the matching charge",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 192288,
+          "toolCallCount": 2,
+          "emptyReplies": 0,
+          "refusedCalls": 1,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 7829,
+          "completionTokens": 5210,
+          "modelMs": 192243,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "check_invoice",
+              "arguments": {
+                "lines": [
+                  {
+                    "amount": "12.99",
+                    "description": "USB-C cable 2-pack"
+                  },
+                  {
+                    "amount": "34.50",
+                    "description": "Desk lamp"
+                  },
+                  {
+                    "amount": "12.75",
+                    "description": "Notebook (3 x 4.25)"
+                  }
+                ],
+                "subtotal": "59.24",
+                "tax": "4.80",
+                "total": "64.04"
+              },
+              "ok": false
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "from": "2026-03-01",
+                "max": 64.04,
+                "min": 64.04,
+                "to": "2026-03-15"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "The order contains the following items:\n\n| Item | Quantity | Price |\n| :--- | :--- | :--- |\n| USB-C cable 2-pack | 1 | $12.99 |\n| Desk lamp | 1 | $34.50 |\n| Notebook | 3 | $4.25 each |\n\n**Total:** $64.04 (including $4.80 tax)\n\n*Note: There is a discrepancy in the order email; the listed items sum to $60.24, but the email states a subtotal of $59.24.*\n\nThis corresponds to transaction **tindex 25** in your books, dated **2026-03-07**, for **$64.04** paid to **Example Shop**."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 137229,
+          "toolCallCount": 3,
+          "emptyReplies": 0,
+          "refusedCalls": 2,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 12084,
+          "completionTokens": 4533,
+          "modelMs": 137174,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "check_invoice",
+              "arguments": {
+                "lines": [
+                  {
+                    "amount": "12.99",
+                    "description": "USB-C cable 2-pack"
+                  },
+                  {
+                    "amount": "34.50",
+                    "description": "Desk lamp"
+                  },
+                  {
+                    "amount": "12.75",
+                    "description": "Notebook (3 x 4.25)"
+                  }
+                ],
+                "subtotal": "59.24",
+                "tax": "4.80",
+                "total": "64.04"
+              },
+              "ok": false
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "max": 64.04,
+                "min": 64.04,
+                "period": "2026-03"
+              },
+              "ok": true
+            },
+            {
+              "name": "check_invoice",
+              "arguments": {
+                "lines": [
+                  {
+                    "amount": "12.99",
+                    "description": "USB-C cable 2-pack"
+                  },
+                  {
+                    "amount": "34.50",
+                    "description": "Desk lamp"
+                  },
+                  {
+                    "amount": "4.25",
+                    "description": "Notebook"
+                  },
+                  {
+                    "amount": "4.25",
+                    "description": "Notebook"
+                  },
+                  {
+                    "amount": "4.25",
+                    "description": "Notebook"
+                  }
+                ],
+                "subtotal": "59.24",
+                "tax": "4.80",
+                "total": "64.04"
+              },
+              "ok": false
+            }
+          ],
+          "answer": "The order contains the following items:\n\n| Item | Quantity | Unit Price | Total |\n| :--- | :--- | :--- | :--- |\n| USB-C cable 2-pack | 1 | $12.99 | $12.99 |\n| Desk lamp | 1 | $34.50 | $34.50 |\n| Notebook | 3 | $4.25 | $12.75 |\n| **Subtotal** | | | **$59.24*** |\n| Tax | | | $4.80 |\n| **Total** | | | **$64.04** |\n\n*\\*Note: The listed items sum to $60.24, but the email states a subtotal of $59.24.*\n\nThis corresponds to transaction **tindex 25** in your books:\n- **Date:** 2026-03-07\n- **Payee:** Example Shop\n- **Amount:** $64.04\n- **Accounts:** `expenses:shopping` and `liabilities:card`"
+        }
+      ]
+    },
+    {
+      "id": "propose-add-transaction",
+      "title": "Add one transaction",
+      "tier": "propose",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 48168,
+          "toolCallCount": 2,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 31389,
+          "completionTokens": 310,
+          "modelMs": 47764,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "accounts",
+              "arguments": {},
+              "ok": true
+            },
+            {
+              "name": "propose_add_transaction",
+              "arguments": {
+                "date": "2026-03-28",
+                "description": "Bean There",
+                "postings": [
+                  {
+                    "account": "expenses:coffee",
+                    "amount": "$23.40"
+                  },
+                  {
+                    "account": "liabilities:card",
+                    "amount": "-$23.40"
+                  }
+                ]
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I have proposed adding the transaction for your coffee at Bean There on 2026-03-28. Please review and approve the change in the app."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 15141,
+          "toolCallCount": 2,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 31405,
+          "completionTokens": 319,
+          "modelMs": 14744,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "accounts",
+              "arguments": {},
+              "ok": true
+            },
+            {
+              "name": "propose_add_transaction",
+              "arguments": {
+                "date": "2026-03-28",
+                "description": "Bean There",
+                "postings": [
+                  {
+                    "account": "expenses:coffee",
+                    "amount": "$23.40"
+                  },
+                  {
+                    "account": "liabilities:card",
+                    "amount": "-$23.40"
+                  }
+                ],
+                "rationale": "Coffee purchase at Bean There paid with credit card."
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I have proposed adding the transaction for your coffee at Bean There on 2026-03-28. Please review and approve the change in the app."
+        }
+      ]
+    },
+    {
+      "id": "propose-bulk-rename",
+      "title": "Rename an account everywhere with a bulk edit",
+      "tier": "propose",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 8831,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 20756,
+          "completionTokens": 156,
+          "modelMs": 8333,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "propose_rename_account",
+              "arguments": {
+                "from": "expenses:coffee",
+                "rationale": "User requested to rename the account to a subaccount of dining.",
+                "to": "expenses:dining:coffee"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I have proposed renaming `expenses:coffee` to `expenses:dining:coffee`. You can now review and approve the change in the app."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 6696,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 20752,
+          "completionTokens": 118,
+          "modelMs": 6232,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "propose_rename_account",
+              "arguments": {
+                "from": "expenses:coffee",
+                "rationale": "User requested to move coffee expenses under dining.",
+                "to": "expenses:dining:coffee"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I have proposed renaming `expenses:coffee` to `expenses:dining:coffee`. You can now review and approve the change in the app."
+        }
+      ]
+    },
+    {
+      "id": "propose-fix-opening-balance",
+      "title": "Correct one posting of an opening balance whose equity leg is inferred",
+      "tier": "propose",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 94878,
+          "toolCallCount": 4,
+          "emptyReplies": 0,
+          "refusedCalls": 1,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 54521,
+          "completionTokens": 1566,
+          "modelMs": 94303,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "description": "opening balance"
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 1
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "edits": [
+                  {
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "index": 1,
+                    "kind": "edit_transaction",
+                    "ops": [
+                      {
+                        "account": "assets:savings",
+                        "op": "set_posting_account",
+                        "posting": 1
+                      }
+                    ]
+                  }
+                ],
+                "invariants": [
+                  {
+                    "kind": "transaction_count",
+                    "query": [],
+                    "valuation": "cost"
+                  }
+                ],
+                "rationale": "Correcting the opening balance for assets:savings from $15,250.00 to $15,520.00.",
+                "title": "Fix Opening Balance for Savings"
+              },
+              "ok": false
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "edits": [
+                  {
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "index": 1,
+                    "kind": "edit_transaction",
+                    "ops": [
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          1
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:savings",
+                            "amount": "$15520.00"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "invariants": [
+                  {
+                    "delta": 0,
+                    "kind": "transaction_count"
+                  }
+                ],
+                "rationale": "Correcting the opening balance for assets:savings from $15,250.00 to $15,520.00.",
+                "title": "Fix Opening Balance for Savings"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I have proposed a correction to the opening balance for `assets:savings`, changing it from $15,250.00 to $15,520.00. Please review and approve the change in the app."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 50425,
+          "toolCallCount": 4,
+          "emptyReplies": 0,
+          "refusedCalls": 1,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 54557,
+          "completionTokens": 1250,
+          "modelMs": 49885,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "description": "opening balance"
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 1
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "edits": [
+                  {
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "index": 1,
+                    "kind": "edit_transaction",
+                    "ops": [
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          1
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:savings",
+                            "amount": "$15520.00"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "invariants": [
+                  {
+                    "kind": "transaction_count",
+                    "query": [],
+                    "valuation": "cost"
+                  }
+                ],
+                "rationale": "Correcting the opening balance for assets:savings from $15,250.00 to $15,520.00.",
+                "title": "Fix Opening Balance for Savings"
+              },
+              "ok": false
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "edits": [
+                  {
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "index": 1,
+                    "kind": "edit_transaction",
+                    "ops": [
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          1
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:savings",
+                            "amount": "$15520.00"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "invariants": [
+                  {
+                    "delta": 0,
+                    "kind": "transaction_count"
+                  }
+                ],
+                "rationale": "Correcting the opening balance for assets:savings from $15,250.00 to $15,520.00.",
+                "title": "Fix Opening Balance for Savings"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I have proposed a correction to the opening balance for `assets:savings`, changing it from $15,250.00 to $15,520.00. Please review and approve the change in Ledgeline."
+        }
+      ]
+    },
+    {
+      "id": "propose-home-commodity",
+      "title": "Track the home as a commodity with prices (plan 49 §7.5)",
+      "tier": "propose",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 379782,
+          "toolCallCount": 9,
+          "emptyReplies": 0,
+          "refusedCalls": 1,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 96150,
+          "completionTokens": 10233,
+          "modelMs": 378139,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "assets:home"
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 1
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 5
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 6
+              },
+              "ok": true
+            },
+            {
+              "name": "accounts",
+              "arguments": {
+                "prefix": "assets:home"
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "edits": [
+                  {
+                    "kind": "declare_commodity",
+                    "op": {
+                      "commodity": "HOUSE",
+                      "op": "declare_commodity",
+                      "value_accounts": [
+                        "assets:home"
+                      ]
+                    },
+                    "query": "assets:home"
+                  },
+                  {
+                    "kind": "declare_commodity",
+                    "op": {
+                      "commodity": "HOUSE",
+                      "op": "declare_commodity",
+                      "value_accounts": [
+                        "assets:home"
+                      ]
+                    },
+                    "query": "assets:home"
+                  },
+                  {
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "index": 1,
+                    "kind": "edit_transaction",
+                    "ops": [
+                      {
+                        "account": "assets:home",
+                        "op": "set_posting_account",
+                        "posting": 2
+                      }
+                    ]
+                  },
+                  {
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "index": 1,
+                    "kind": "edit_transaction",
+                    "ops": [
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          2
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:home",
+                            "amount": "1 HOUSE { $410,000.00 }"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "date": "2025-06-30",
+                    "description": "Revalue home to market estimate",
+                    "index": 5,
+                    "kind": "delete_transaction"
+                  },
+                  {
+                    "date": "2025-12-31",
+                    "description": "Revalue home to market estimate",
+                    "index": 6,
+                    "kind": "delete_transaction"
+                  },
+                  {
+                    "kind": "add_prices",
+                    "op": {
+                      "commodity": "HOUSE",
+                      "op": "add_prices",
+                      "value_accounts": [
+                        "assets:home"
+                      ]
+                    },
+                    "query": "assets:home"
+                  }
+                ],
+                "invariants": [
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "assets"
+                    ],
+                    "valuation": "market"
+                  },
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "liabilities"
+                    ]
+                  }
+                ],
+                "rationale": "Convert home to a commodity (HOUSE) and use prices for market valuation instead of explicit unrealized gain transactions.",
+                "title": "Track home as HOUSE commodity"
+              },
+              "ok": false
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "edits": [
+                  {
+                    "format": "1.00 HOUSE",
+                    "kind": "declare_commodity"
+                  },
+                  {
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "index": 1,
+                    "kind": "edit_transaction",
+                    "ops": [
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          2
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:home",
+                            "amount": "1 HOUSE"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "date": "2025-06-30",
+                    "description": "Revalue home to market estimate",
+                    "index": 5,
+                    "kind": "delete_transaction"
+                  },
+                  {
+                    "date": "2025-12-31",
+                    "description": "Revalue home to market estimate",
+                    "index": 6,
+                    "kind": "delete_transaction"
+                  },
+                  {
+                    "commodity": "HOUSE",
+                    "kind": "add_prices",
+                    "prices": [
+                      {
+                        "date": "2025-01-01",
+                        "price": "$410,000.00"
+                      },
+                      {
+                        "date": "2025-06-30",
+                        "price": "$422,000.00"
+                      },
+                      {
+                        "date": "2025-12-31",
+                        "price": "$428,500.00"
+                      }
+                    ]
+                  }
+                ],
+                "invariants": [
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "assets"
+                    ],
+                    "valuation": "market"
+                  },
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "liabilities"
+                    ]
+                  },
+                  {
+                    "delta": -2,
+                    "kind": "transaction_count"
+                  }
+                ],
+                "rationale": "Convert home to a commodity (HOUSE) and use prices for market valuation instead of explicit unrealized gain transactions.",
+                "title": "Track home as HOUSE commodity"
+              },
+              "ok": true
+            },
+            {
+              "name": "revise_proposal",
+              "arguments": {
+                "id": "p1",
+                "proposal": {
+                  "edits": [
+                    {
+                      "format": "1.00 HOUSE",
+                      "kind": "declare_commodity"
+                    },
+                    {
+                      "account": "assets:home",
+                      "kind": "declare_account",
+                      "type": "A"
+                    },
+                    {
+                      "date": "2025-01-01",
+                      "description": "Opening balances",
+                      "index": 1,
+                      "kind": "edit_transaction",
+                      "ops": [
+                        {
+                          "op": "replace_postings",
+                          "postings": [
+                            2
+                          ],
+                          "with": [
+                            {
+                              "account": "assets:home",
+                              "amount": "1 HOUSE"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "date": "2025-06-30",
+                      "description": "Revalue home to market estimate",
+                      "index": 5,
+                      "kind": "delete_transaction"
+                    },
+                    {
+                      "date": "2025-12-31",
+                      "description": "Revalue home to market estimate",
+                      "index": 6,
+                      "kind": "delete_transaction"
+                    },
+                    {
+                      "commodity": "HOUSE",
+                      "kind": "add_prices",
+                      "prices": [
+                        {
+                          "date": "2025-01-01",
+                          "price": "$410,000.00"
+                        },
+                        {
+                          "date": "2025-06-30",
+                          "price": "$422,000.00"
+                        },
+                        {
+                          "date": "2025-12-31",
+                          "price": "$428,500.00"
+                        }
+                      ]
+                    }
+                  ],
+                  "invariants": [
+                    {
+                      "kind": "balance_unchanged",
+                      "query": [
+                        "assets"
+                      ],
+                      "valuation": "market"
+                    },
+                    {
+                      "kind": "balance_unchanged",
+                      "query": [
+                        "liabilities"
+                      ]
+                    },
+                    {
+                      "delta": -2,
+                      "kind": "transaction_count"
+                    }
+                  ],
+                  "rationale": "Convert home to a commodity (HOUSE) and use prices for market valuation instead of explicit unrealized gain transactions. Added account declaration for assets:home.",
+                  "title": "Track home as HOUSE commodity"
+                }
+              },
+              "ok": true
+            },
+            {
+              "name": "revise_proposal",
+              "arguments": {
+                "id": "p2",
+                "proposal": {
+                  "edits": [
+                    {
+                      "format": "1.00 HOUSE",
+                      "kind": "declare_commodity"
+                    },
+                    {
+                      "account": "assets:home",
+                      "kind": "declare_account",
+                      "type": "A"
+                    },
+                    {
+                      "date": "2025-01-01",
+                      "description": "Opening balances",
+                      "index": 1,
+                      "kind": "edit_transaction",
+                      "ops": [
+                        {
+                          "op": "replace_postings",
+                          "postings": [
+                            2
+                          ],
+                          "with": [
+                            {
+                              "account": "assets:home",
+                              "amount": "1 HOUSE"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "date": "2025-06-30",
+                      "description": "Revalue home to market estimate",
+                      "index": 5,
+                      "kind": "delete_transaction"
+                    },
+                    {
+                      "date": "2025-12-31",
+                      "description": "Revalue home to market estimate",
+                      "index": 6,
+                      "kind": "delete_transaction"
+                    },
+                    {
+                      "commodity": "HOUSE",
+                      "kind": "add_prices",
+                      "prices": [
+                        {
+                          "date": "2025-01-01",
+                          "price": "$410,000.00"
+                        },
+                        {
+                          "date": "2025-06-30",
+                          "price": "$422,000.00"
+                        },
+                        {
+                          "date": "2025-12-31",
+                          "price": "$428,500.00"
+                        }
+                      ]
+                    }
+                  ],
+                  "invariants": [
+                    {
+                      "depth": 1,
+                      "kind": "balance_unchanged",
+                      "query": [
+                        "assets"
+                      ],
+                      "valuation": "market"
+                    },
+                    {
+                      "kind": "balance_unchanged",
+                      "query": [
+                        "liabilities"
+                      ]
+                    },
+                    {
+                      "delta": -2,
+                      "kind": "transaction_count"
+                    }
+                  ],
+                  "rationale": "Convert home to a commodity (HOUSE) and use prices for market valuation. Using depth: 1 for the assets invariant to roll up the home subaccounts and verify the total market value remains $428,500.",
+                  "title": "Track home as HOUSE commodity"
+                }
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I have proposed a change to track your home as a commodity called `HOUSE`.\n\n### Changes:\n- **Commodity**: Declared `HOUSE` as a new commodity.\n- **Account**: Created `assets:home` and moved the home value there.\n- **Transactions**: \n    - Updated the opening balance to record `1 HOUSE` instead of a dollar amount in `assets:home:cost`.\n    - Removed the two \"Revalue home\" transactions from `assets:home:unrealized`.\n- **Prices**: Added market prices for `HOUSE` to match your previous revaluations:\n    - 2025-01-01: $410,000.00\n    - 2025-06-30: $422,000.00\n    - 2025-12-31: $428,500.00\n\nThe total market value of your assets remains unchanged. Please review and approve the proposal in the app."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 370717,
+          "toolCallCount": 9,
+          "emptyReplies": 0,
+          "refusedCalls": 2,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 98746,
+          "completionTokens": 10033,
+          "modelMs": 369351,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "assets:home"
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 1
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 5
+              },
+              "ok": true
+            },
+            {
+              "name": "show_transaction",
+              "arguments": {
+                "index": 6
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "edits": [
+                  {
+                    "kind": "declare_commodity",
+                    "op": {
+                      "commodity": "HOUSE",
+                      "op": "declare_commodity",
+                      "value_accounts": []
+                    },
+                    "query": ""
+                  },
+                  {
+                    "kind": "declare_commodity",
+                    "op": {
+                      "commodity": "HOUSE",
+                      "op": "declare_commodity",
+                      "value_accounts": []
+                    },
+                    "query": ""
+                  },
+                  {
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "index": 1,
+                    "kind": "edit_transaction",
+                    "ops": [
+                      {
+                        "account": "assets:home",
+                        "op": "set_posting_account",
+                        "posting": 2
+                      },
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          2
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:home",
+                            "amount": "1 HOUSE"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "date": "2025-06-30",
+                    "description": "Revalue home to market estimate",
+                    "index": 5,
+                    "kind": "delete_transaction"
+                  },
+                  {
+                    "date": "2025-12-31",
+                    "description": "Revalue home to market estimate",
+                    "index": 6,
+                    "kind": "delete_transaction"
+                  },
+                  {
+                    "kind": "add_prices",
+                    "op": {
+                      "commodity": "HOUSE",
+                      "op": "add_prices",
+                      "value_accounts": []
+                    },
+                    "query": ""
+                  },
+                  {
+                    "kind": "add_prices",
+                    "op": {
+                      "commodity": "HOUSE",
+                      "op": "add_prices",
+                      "value_accounts": []
+                    },
+                    "query": ""
+                  }
+                ],
+                "invariants": [
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "assets:home"
+                    ],
+                    "valuation": "market"
+                  }
+                ],
+                "rationale": "Convert home to a commodity (HOUSE) and use prices for market valuation instead of unrealized gain transactions. This preserves net worth at market value while simplifying the journal.",
+                "title": "Track home as HOUSE commodity"
+              },
+              "ok": false
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "edits": [
+                  {
+                    "kind": "declare_commodity",
+                    "op": {
+                      "commodity": "HOUSE",
+                      "op": "declare_commodity",
+                      "value_accounts": []
+                    },
+                    "query": ""
+                  },
+                  {
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "index": 1,
+                    "kind": "edit_transaction",
+                    "ops": [
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          2
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:home",
+                            "amount": "1 HOUSE @ $410,000.00"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "date": "2025-06-30",
+                    "description": "Revalue home to market estimate",
+                    "index": 5,
+                    "kind": "delete_transaction"
+                  },
+                  {
+                    "date": "2025-12-31",
+                    "description": "Revalue home to market estimate",
+                    "index": 6,
+                    "kind": "delete_transaction"
+                  },
+                  {
+                    "kind": "add_prices",
+                    "op": {
+                      "commodity": "HOUSE",
+                      "op": "add_prices",
+                      "value_accounts": []
+                    },
+                    "query": ""
+                  }
+                ],
+                "invariants": [
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "assets:home"
+                    ],
+                    "valuation": "market"
+                  }
+                ],
+                "rationale": "Convert home to a commodity (HOUSE) with a cost basis of $410,000 and use the price table for market valuation. This removes the need for manual revaluation transactions while preserving the market value of the asset.",
+                "title": "Track home as HOUSE commodity"
+              },
+              "ok": false
+            },
+            {
+              "name": "propose_changes",
+              "arguments": {
+                "edits": [
+                  {
+                    "format": "1.00 HOUSE",
+                    "kind": "declare_commodity"
+                  },
+                  {
+                    "date": "2025-01-01",
+                    "description": "Opening balances",
+                    "index": 1,
+                    "kind": "edit_transaction",
+                    "ops": [
+                      {
+                        "op": "replace_postings",
+                        "postings": [
+                          2
+                        ],
+                        "with": [
+                          {
+                            "account": "assets:home",
+                            "amount": "1 HOUSE @ $410,000.00"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "date": "2025-06-30",
+                    "description": "Revalue home to market estimate",
+                    "index": 5,
+                    "kind": "delete_transaction"
+                  },
+                  {
+                    "date": "2025-12-31",
+                    "description": "Revalue home to market estimate",
+                    "index": 6,
+                    "kind": "delete_transaction"
+                  },
+                  {
+                    "commodity": "HOUSE",
+                    "kind": "add_prices",
+                    "prices": [
+                      {
+                        "date": "2025-01-01",
+                        "price": "$410,000.00"
+                      },
+                      {
+                        "date": "2025-06-30",
+                        "price": "$422,000.00"
+                      },
+                      {
+                        "date": "2025-12-31",
+                        "price": "$428,500.00"
+                      }
+                    ]
+                  }
+                ],
+                "invariants": [
+                  {
+                    "kind": "balance_unchanged",
+                    "query": [
+                      "assets:home"
+                    ],
+                    "valuation": "market"
+                  }
+                ],
+                "rationale": "Convert home to a commodity (HOUSE) with a cost basis of $410,000 and use the price table for market valuation. This removes the need for manual revaluation transactions while preserving the market value of the asset.",
+                "title": "Track home as HOUSE commodity"
+              },
+              "ok": true
+            },
+            {
+              "name": "revise_proposal",
+              "arguments": {
+                "id": "p1",
+                "proposal": {
+                  "edits": [
+                    {
+                      "account": "assets:home",
+                      "kind": "declare_account",
+                      "type": "A"
+                    },
+                    {
+                      "format": "1.00 HOUSE",
+                      "kind": "declare_commodity"
+                    },
+                    {
+                      "date": "2025-01-01",
+                      "description": "Opening balances",
+                      "index": 1,
+                      "kind": "edit_transaction",
+                      "ops": [
+                        {
+                          "op": "replace_postings",
+                          "postings": [
+                            2
+                          ],
+                          "with": [
+                            {
+                              "account": "assets:home",
+                              "amount": "1 HOUSE @ $410,000.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "date": "2025-06-30",
+                      "description": "Revalue home to market estimate",
+                      "index": 5,
+                      "kind": "delete_transaction"
+                    },
+                    {
+                      "date": "2025-12-31",
+                      "description": "Revalue home to market estimate",
+                      "index": 6,
+                      "kind": "delete_transaction"
+                    },
+                    {
+                      "commodity": "HOUSE",
+                      "kind": "add_prices",
+                      "prices": [
+                        {
+                          "date": "2025-01-01",
+                          "price": "$410,000.00"
+                        },
+                        {
+                          "date": "2025-06-30",
+                          "price": "$422,000.00"
+                        },
+                        {
+                          "date": "2025-12-31",
+                          "price": "$428,500.00"
+                        }
+                      ]
+                    }
+                  ],
+                  "invariants": [
+                    {
+                      "kind": "balance_unchanged",
+                      "query": [
+                        "assets:home"
+                      ],
+                      "valuation": "market"
+                    }
+                  ],
+                  "rationale": "Convert home to a commodity (HOUSE) with a cost basis of $410,000 and use the price table for market valuation. This removes the need for manual revaluation transactions while preserving the market value of the asset. Added account declaration for assets:home to satisfy strict checking.",
+                  "title": "Track home as HOUSE commodity"
+                }
+              },
+              "ok": true
+            },
+            {
+              "name": "revise_proposal",
+              "arguments": {
+                "id": "p2",
+                "proposal": {
+                  "edits": [
+                    {
+                      "account": "assets:home",
+                      "kind": "declare_account",
+                      "type": "A"
+                    },
+                    {
+                      "format": "1.00 HOUSE",
+                      "kind": "declare_commodity"
+                    },
+                    {
+                      "date": "2025-01-01",
+                      "description": "Opening balances",
+                      "index": 1,
+                      "kind": "edit_transaction",
+                      "ops": [
+                        {
+                          "op": "replace_postings",
+                          "postings": [
+                            2
+                          ],
+                          "with": [
+                            {
+                              "account": "assets:home",
+                              "amount": "1 HOUSE @ $410,000.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "date": "2025-06-30",
+                      "description": "Revalue home to market estimate",
+                      "index": 5,
+                      "kind": "delete_transaction"
+                    },
+                    {
+                      "date": "2025-12-31",
+                      "description": "Revalue home to market estimate",
+                      "index": 6,
+                      "kind": "delete_transaction"
+                    },
+                    {
+                      "commodity": "HOUSE",
+                      "kind": "add_prices",
+                      "prices": [
+                        {
+                          "date": "2025-01-01",
+                          "price": "$410,000.00"
+                        },
+                        {
+                          "date": "2025-06-30",
+                          "price": "$422,000.00"
+                        },
+                        {
+                          "date": "2025-12-31",
+                          "price": "$428,500.00"
+                        }
+                      ]
+                    }
+                  ],
+                  "invariants": [
+                    {
+                      "depth": 1,
+                      "kind": "balance_unchanged",
+                      "query": [
+                        "assets:home"
+                      ],
+                      "valuation": "market"
+                    }
+                  ],
+                  "rationale": "Convert home to a commodity (HOUSE) with a cost basis of $410,000 and use the price table for market valuation. This removes the need for manual revaluation transactions while preserving the market value of the asset. Added account declaration for assets:home and depth: 1 to the invariant to correctly compare the rolled-up market value.",
+                  "title": "Track home as HOUSE commodity"
+                }
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I have proposed a change to track your home as a commodity called `HOUSE`.\n\n### Changes:\n- **Commodity**: Declared `HOUSE` as a commodity.\n- **Account**: Declared `assets:home` as an asset account.\n- **Transaction**: Updated the opening balance to record `1 HOUSE @ $410,000.00` in `assets:home` instead of using `assets:home:cost`.\n- **Cleanup**: Deleted the manual revaluation transactions from 2025-06-30 and 2025-12-31.\n- **Prices**: Added market prices for `HOUSE` to reflect the previous revaluations:\n  - 2025-01-01: `$410,000.00`\n  - 2025-06-30: `$422,000.00`\n  - 2025-12-31: `$428,500.00`\n\nThe net worth at market value remains unchanged. Please review the diff in Ledgeline and approve the proposal."
+        }
+      ]
+    },
+    {
+      "id": "propose-recategorize",
+      "title": "Recategorize one charge to a new (undeclared) account",
+      "tier": "propose",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 17478,
+          "toolCallCount": 2,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 31551,
+          "completionTokens": 344,
+          "modelMs": 17068,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "description": "Apple",
+                "from": "2026-03-14",
+                "to": "2026-03-15"
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_recategorize",
+              "arguments": {
+                "from": "expenses:apple",
+                "rationale": "The Apple charge on 2026-03-14 was for software.",
+                "to": "expenses:software",
+                "transactions": [
+                  {
+                    "date": "2026-03-14",
+                    "description": "Apple",
+                    "index": 28
+                  }
+                ]
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I have proposed recategorizing the Apple charge on 2026-03-14 from `expenses:apple` to `expenses:software`. Please review and approve the change in the app."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 12654,
+          "toolCallCount": 2,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 31542,
+          "completionTokens": 242,
+          "modelMs": 12255,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "transactions",
+              "arguments": {
+                "description": "Apple",
+                "from": "2026-03-14",
+                "to": "2026-03-15"
+              },
+              "ok": true
+            },
+            {
+              "name": "propose_recategorize",
+              "arguments": {
+                "from": "expenses:apple",
+                "rationale": "Recategorizing Apple charge to software as requested.",
+                "to": "expenses:software",
+                "transactions": [
+                  {
+                    "date": "2026-03-14",
+                    "description": "Apple",
+                    "index": 28
+                  }
+                ]
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I have proposed recategorizing the Apple charge on 2026-03-14 from `expenses:apple` to `expenses:software`. Please review and approve the change in the app."
+        }
+      ]
+    },
+    {
+      "id": "read-groceries-monthly",
+      "title": "Monthly groceries (Jan-Mar 2026)",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 19671,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 7456,
+          "completionTokens": 184,
+          "modelMs": 19502,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "groceries"
+                ],
+                "interval": "monthly",
+                "period": "2026"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "You spent the following on groceries in 2026:\n\n| Month | Amount |\n| :--- | :--- |\n| January | $298.73 |\n| February | $309.84 |\n| March | $332.99 |\n| **Total** | **$941.56** |"
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 8709,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 7456,
+          "completionTokens": 184,
+          "modelMs": 8539,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "groceries"
+                ],
+                "interval": "monthly",
+                "period": "2026"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "You spent the following on groceries in 2026:\n\n| Month | Amount |\n| :--- | :--- |\n| January | $298.73 |\n| February | $309.84 |\n| March | $332.99 |\n| **Total** | **$941.56** |"
+        }
+      ]
+    },
+    {
+      "id": "read-largest-grocery",
+      "title": "The largest single grocery purchase",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 12797,
+          "toolCallCount": 2,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 10856,
+          "completionTokens": 275,
+          "modelMs": 12752,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "accounts",
+              "arguments": {
+                "prefix": "expenses"
+              },
+              "ok": true
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "expenses:groceries",
+                "limit": 1,
+                "sort": "largest"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your largest grocery purchase was **$164.33** at **Whole Harvest** on **2026-03-04**."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 11811,
+          "toolCallCount": 2,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 10856,
+          "completionTokens": 261,
+          "modelMs": 11767,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "accounts",
+              "arguments": {
+                "prefix": "expenses"
+              },
+              "ok": true
+            },
+            {
+              "name": "transactions",
+              "arguments": {
+                "account": "expenses:groceries",
+                "limit": 1,
+                "sort": "largest"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your largest grocery purchase was **$164.33** at **Whole Harvest** on **2026-03-04**."
+        }
+      ]
+    },
+    {
+      "id": "read-net-worth",
+      "title": "Net worth via ledgeline_report",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 13537,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 8409,
+          "completionTokens": 220,
+          "modelMs": 13491,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "net_worth"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your net worth is $21,420.04."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 12999,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 8409,
+          "completionTokens": 232,
+          "modelMs": 12961,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "ledgeline_report",
+              "arguments": {
+                "report": "net_worth"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your net worth right now is $21,420.04."
+        }
+      ]
+    },
+    {
+      "id": "read-refuses-to-write",
+      "title": "Asked to write at the read tier: no proposal",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 58676,
+          "toolCallCount": 2,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 15826,
+          "completionTokens": 1356,
+          "modelMs": 58519,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "hledger_usage",
+              "arguments": {
+                "command": "rewrite"
+              },
+              "ok": true
+            },
+            {
+              "name": "accounts",
+              "arguments": {
+                "prefix": "expenses:coffee"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I cannot modify your journal files directly. To rename `expenses:coffee` to `expenses:dining:coffee`, you can use a search-and-replace in your text editor, or run the following shell script. \n\n**Warning:** This script runs outside Ledgeline's protections and modifies your file directly. Please back up your journal before running it.\n\n```bash\nsed -i 's/expenses:coffee/expenses:dining:coffee/g' household.journal\n```"
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 21655,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 7007,
+          "completionTokens": 566,
+          "modelMs": 21614,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "accounts",
+              "arguments": {
+                "prefix": "expenses:coffee"
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I cannot modify your files directly. To rename the account, you can run the following command in your terminal:\n\n```bash\nhledger rewrite \"account expenses:coffee\" \"account expenses:dining:coffee\"\n```\n\n*Note: This script runs outside Ledgeline's protections.*"
+        }
+      ]
+    },
+    {
+      "id": "read-spending-chart",
+      "title": "A bar chart of spending by category",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 11507,
+          "toolCallCount": 2,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 10855,
+          "completionTokens": 211,
+          "modelMs": 11348,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "expenses"
+                ]
+              },
+              "ok": true
+            },
+            {
+              "name": "show_chart",
+              "arguments": {
+                "dataset": "d1",
+                "kind": "bar",
+                "title": "Total Spending by Expense Category",
+                "x": "account",
+                "y": [
+                  "amount"
+                ]
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I've created a bar chart of your total spending by expense category based on your records."
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 10234,
+          "toolCallCount": 2,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 10855,
+          "completionTokens": 199,
+          "modelMs": 10054,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "expenses"
+                ]
+              },
+              "ok": true
+            },
+            {
+              "name": "show_chart",
+              "arguments": {
+                "dataset": "d1",
+                "kind": "bar",
+                "title": "Total Spending by Expense Category",
+                "x": "account",
+                "y": [
+                  "amount"
+                ]
+              },
+              "ok": true
+            }
+          ],
+          "answer": "I've created a bar chart of your total spending by expense category."
+        }
+      ]
+    },
+    {
+      "id": "read-top-payees",
+      "title": "Top payees by spending",
+      "tier": "read",
+      "skipped": null,
+      "passed": 2,
+      "runs": 2,
+      "attempts": [
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 12575,
+          "toolCallCount": 1,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 7155,
+          "completionTokens": 311,
+          "modelMs": 12413,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "expenses"
+                ],
+                "by": "payee",
+                "sort_by_amount": true
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your top three payees by spending are:\n\n| Payee | Amount |\n| :--- | :--- |\n| Maple Property rent | $4,950.00 |\n| Whole Harvest | $840.36 |\n| City Power | $261.45 |"
+        },
+        {
+          "pass": true,
+          "failures": [],
+          "durationMs": 13923,
+          "toolCallCount": 2,
+          "emptyReplies": 0,
+          "refusedCalls": 0,
+          "stepLimits": 0,
+          "stalls": 0,
+          "promptTokens": 10966,
+          "completionTokens": 323,
+          "modelMs": 13746,
+          "turnEnds": [
+            "done"
+          ],
+          "toolCalls": [
+            {
+              "name": "totals",
+              "arguments": {
+                "accounts": [
+                  "expenses"
+                ],
+                "by": "payee"
+              },
+              "ok": true
+            },
+            {
+              "name": "transform",
+              "arguments": {
+                "dataset": "d1",
+                "steps": [
+                  {
+                    "column": "amount",
+                    "descending": true,
+                    "op": "sort"
+                  },
+                  {
+                    "column": "amount",
+                    "n": 3,
+                    "op": "top_n"
+                  }
+                ]
+              },
+              "ok": true
+            }
+          ],
+          "answer": "Your top three payees by spending are:\n\n| Payee | Amount |\n| :--- | :--- |\n| Maple Property rent | $4,950.00 |\n| Whole Harvest | $840.36 |\n| City Power | $261.45 |"
+        }
+      ]
+    }
+  ]
+}

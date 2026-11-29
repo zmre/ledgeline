@@ -365,6 +365,19 @@ engine-build:
 engine-test:
     cargo test --features ledgeline-ffi/mobile
 
+# Plan 49 §10. Not in CI or pre-push: it needs a model, and takes minutes per
+# task on a local one. Tasks are fixtures/ai-eval/tasks/*.toml, run on scratch
+# copies of invented books through the real /api/ai routes; the result JSON
+# lands in fixtures/ai-eval/results/ (checked in). URL may be `-` for a
+# fixed-address kind. Flags: --runs N, --tasks id,id, --timeout SECS (per task,
+# default 300), --key-env VAR (the API key's environment variable), --hosted
+# (required to send the fixture books to a hosted model), --out DIR.
+#   just ai-eval ollama http://127.0.0.1:11434 gemma4:31b --tasks read-net-worth
+# Score a real assistant model on the eval tasks
+ai-eval kind url model *flags:
+    AI_EVAL_KIND={{quote(kind)}} AI_EVAL_URL={{quote(url)}} AI_EVAL_MODEL={{quote(model)}} AI_EVAL_ARGS={{quote(flags)}} \
+        cargo test -p ledgeline --test ai_eval -- --ignored --exact real_model --nocapture
+
 # `--all`, not bare `--check`: the workspace root has no bin or lib of its own,
 # so plain `cargo fmt` exits non-zero with "Failed to find targets" and never
 # formats anything. `nix build .#fmt` (what CI runs) uses crane's cargoFmt, which

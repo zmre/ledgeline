@@ -132,6 +132,33 @@ export default defineConfig({
             url: "http://127.0.0.1:5092/",
             reuseExistingServer: false,
         },
+        // :5091 is spoken for: accrual.e2e.ts's fixme'd "no recognition.journal" engine.
+        {
+            // The assistant engine (plan 49, e2e/assistant.e2e.ts): sample.journal
+            // in a SCRATCH COPY (target/e2e-ai/, gitignored) staged fresh on every
+            // run, because approving a proposal writes to the journal. The model
+            // is LEDGELINE_AI_FAKE's script (fixtures/ai-e2e/script.json), keyed
+            // by the user's message, so no request leaves the machine; it needs
+            // a `--features test-fakes` build (`just e2e` makes one), and CI's
+            // Nix binary has none, so the spec skips when $LEDGELINE_BIN is set.
+            //
+            // LEDGELINE_CONFIG_DIR is a scratch folder beside the copy: undo's
+            // changeset records and the recents list are written there, never
+            // in the developer's own config. (Profiles stay in the engine's
+            // memory: LEDGELINE_UI_PREFS_IN_BROWSER keeps them out of
+            // ui-prefs.toml.) LEDGELINE_FEED_FAKE is here only for its in-memory
+            // secret store, so reading a profile's key never touches the
+            // developer's keychain; no spec here syncs.
+            command: `rm -rf ../target/e2e-ai && mkdir -p ../target/e2e-ai/config && cp ../fixtures/sample.journal ../target/e2e-ai/ && exec ${process.env.LEDGELINE_BIN ?? "../target/debug/ledgeline"} --server ../target/e2e-ai/sample.journal --port 5090 --allow-origin http://localhost:4173`,
+            env: {
+                ...ENGINE_ENV,
+                LEDGELINE_AI_FAKE: "../fixtures/ai-e2e/script.json",
+                LEDGELINE_CONFIG_DIR: "../target/e2e-ai/config",
+                LEDGELINE_FEED_FAKE: "../fixtures/feeds/fake-bridge",
+            },
+            url: "http://127.0.0.1:5090/",
+            reuseExistingServer: false,
+        },
         {command: "bun run build && bun run preview", port: 4173},
     ],
     // With multiple webServers playwright does not infer baseURL from `port`.

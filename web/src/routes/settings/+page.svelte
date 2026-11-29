@@ -25,6 +25,7 @@
     import {defaultSettingsParams, paramsToSearch, searchToParams, type SettingsParams} from "#lib/settings/params.js";
     import SettingsTabs from "#lib/settings/ui/SettingsTabs.svelte";
     import SyncSettingsPanel from "#lib/sync/ui/SyncSettingsPanel.svelte";
+    import AssistantSettingsPanel from "#lib/assistant/ui/AssistantSettingsPanel.svelte";
     import {isNative} from "#ui/native/detect.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {loadJournalWhenReady} from "#lib/stores/serverWatch.svelte.js";
@@ -88,6 +89,9 @@
         <PricesSettingsPanel />
     {:else if params.tab === "sync" && !isNative()}
         <SyncSettingsPanel />
+    {:else if params.tab === "assistant"}
+        <!-- Plan 49: always here; says when the assistant is off and how to turn it on (A1). -->
+        <AssistantSettingsPanel />
     {:else if params.tab === "books"}
         <!-- Plan 45: the panel itself says when the helpers are off (a restored ?tab=books). -->
         <AccrualSettingsPanel />

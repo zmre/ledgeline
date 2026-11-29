@@ -10,13 +10,16 @@
 import {goto} from "$app/navigation";
 import {resolve} from "$app/paths";
 import {page} from "$app/state";
+import {assistantChat} from "#lib/assistant/chatStore.svelte.js";
+import {assistantBindings} from "#lib/assistant/keys.js";
+import {assistantStatus} from "#lib/assistant/statusStore.svelte.js";
 import {rulesStore} from "#lib/imports/rulesStore.svelte.js";
 import {isNative} from "#ui/native/detect.js";
 import {keymap} from "#ui/keys/keymap.svelte.js";
 import {zoomBindings} from "#ui/keys/zoomBindings.js";
 import {PRIORITY, type Layer} from "#ui/keys/types.js";
 
-type Route = "/" | "/holdings" | "/budget" | "/projections" | "/reports" | "/imports" | "/settings";
+type Route = "/" | "/holdings" | "/budget" | "/projections" | "/reports" | "/imports" | "/settings" | "/assistant";
 
 /**
  * No `svelte/no-navigation-without-resolve` disable is needed anywhere in this
@@ -63,6 +66,18 @@ export function globalLayer(): Layer {
             },
             // `g ,` as in the invoicer (Cmd/Ctrl+, is the desktop's Settings… key).
             {keys: "g ,", label: "Go to Settings", group: "Navigation", run: to("/settings")},
+            // The assistant (plan 49 A8): absent unless the engine says it is on.
+            ...assistantBindings({
+                enabled: () => assistantStatus.enabled,
+                onFullView: () => page.url.pathname === resolve("/assistant"),
+                togglePanel: () => assistantChat.togglePanel(),
+                focusInput: () => assistantChat.requestFocus(),
+                openFullView: () => {
+                    assistantChat.closePanel();
+                    to("/assistant")();
+                    assistantChat.requestFocus();
+                },
+            }),
         ],
     };
 }

@@ -1628,6 +1628,99 @@ pub fn edit_ledger_text<E: From<UiPrefsError>>(
         })
 }
 
+/// The global [`GLOBAL_FILE`], as text: `Ok(None)` when the app has no config
+/// folder or there is no file yet. Read like the merge reads it — through a
+/// symlink (dotfile managers deliver it as one), capped. For tables a schema
+/// does not describe: Ledgeline's assistant profiles under `[ai]` (plan 49).
+///
+/// # Errors
+/// [`UiPrefsError::Conflict`] when the file exists but cannot be read.
+pub fn global_text(ctx: &Context<'_>) -> Result<Option<String>, UiPrefsError> {
+    let Some(path) = ctx.global_file.as_deref() else {
+        return Ok(None);
+    };
+    read_global(path).map_err(|reason| UiPrefsError::Conflict(format!("{GLOBAL_FILE} {reason}")))
+}
+
+/// Rewrite the global [`GLOBAL_FILE`] with `edit` (old text → new text; `""`
+/// when there is no file), under the session's save lock and through the
+/// same pinned writer as [`apply`], re-reading and re-applying when another
+/// writer got there first. Creates the file (and the config folder) when
+/// missing. The new text must parse as TOML.
+///
+/// Unlike a view-settings save, nothing is kept in memory: a symlinked file
+/// (managed outside Ledgeline) or a host with no config folder is refused, so
+/// the caller can tell the user where to make the change by hand.
+///
+/// # Errors
+/// [`UiPrefsError::Conflict`] when the file cannot be safely rewritten or
+/// keeps changing; whatever `edit` returns; [`UiPrefsError::Internal`] when
+/// the write fails. All of them as `E`.
+pub fn edit_global_text<E: From<UiPrefsError>>(
+    ctx: &Context<'_>,
+    edit: impl Fn(&str) -> Result<String, E>,
+) -> Result<(), E> {
+    let refuse = |reason: &str| {
+        UiPrefsError::Conflict(format!("{GLOBAL_FILE} {reason}, so it is not overwritten"))
+    };
+    let Some(path) = ctx.global_file.as_deref() else {
+        return Err(UiPrefsError::Conflict(format!("{GLOBAL_FILE} {KEPT_NO_CONFIG_DIR}")).into());
+    };
+    let checked = |text: String| -> Result<String, E> {
+        text.parse::<DocumentMut>().map(|_| text).map_err(|_| {
+            UiPrefsError::Internal(format!("an edit of {GLOBAL_FILE} was not valid TOML")).into()
+        })
+    };
+    let _kept = ctx.session.kept();
+    for _ in 0..WRITE_ATTEMPTS {
+        if is_symlink(path) {
+            return Err(refuse("is a symbolic link, managed outside Ledgeline").into());
+        }
+        match crate::pinned::read_pinned_capped(path, MAX_FILE_BYTES) {
+            Ok((bytes, pin)) => {
+                let text = String::from_utf8(bytes)
+                    .ok()
+                    .filter(|text| text.parse::<DocumentMut>().is_ok())
+                    .ok_or_else(|| refuse("is not valid TOML"))?;
+                let next = checked(edit(&text)?)?;
+                match crate::pinned::replace(path, next.as_bytes(), &pin) {
+                    Ok(_) => return Ok(()),
+                    Err(crate::pinned::WriteError::Changed) => {}
+                    Err(crate::pinned::WriteError::Io(error)) => {
+                        return Err(write_failed(GLOBAL_FILE, error.kind()).into());
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let next = checked(edit("")?)?;
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir)
+                        .map_err(|error| write_failed(GLOBAL_FILE, error.kind()))?;
+                }
+                match crate::pinned::create_new_pinned(
+                    path,
+                    format!("{GLOBAL_HEADER}{next}").as_bytes(),
+                ) {
+                    Ok(_) => return Ok(()),
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(error) => return Err(write_failed(GLOBAL_FILE, error.kind()).into()),
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => {
+                return Err(refuse("is larger than 64 KiB").into());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
+                return Err(refuse("is not a regular file").into());
+            }
+            Err(error) => return Err(write_failed(GLOBAL_FILE, error.kind()).into()),
+        }
+    }
+    Err(UiPrefsError::Conflict(format!(
+        "{GLOBAL_FILE} kept changing while it was being saved; nothing was written"
+    ))
+    .into())
+}
+
 /// The effective preferences. Reads only: nothing is created or written.
 #[must_use]
 pub fn current(ctx: &Context<'_>) -> WireUiPrefs {

@@ -4,6 +4,7 @@
 // Ledgeline engine (no native routes) from one that is unreachable. The SPA
 // requires the native API; there is no plain-hledger-web fallback.
 
+import type {DiscoverInput as AiDiscoverInput, ProfileInput as AiProfileInput} from "#lib/assistant/types.js";
 import type {WireAutoRuleFormIn} from "#lib/autoRules/ruleForm.js";
 import type {SaveAutoRuleBody} from "#lib/autoRules/types.js";
 import type {BudgetPeriod} from "#lib/budget/types.js";
@@ -551,6 +552,8 @@ function encodeRulesId(id: string): string {
  * this is a courtesy, never the check.
  */
 export const MAX_UPLOAD_BYTES = 16 * 1024 * 1024;
+/** The largest file the assistant takes as an attachment (the engine's own cap, plan 49 §8). */
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
 /**
  * The dry-run request body, and the base of the commit body.
@@ -822,6 +825,10 @@ function queryString(values: Record<string, QueryValue>): string {
     const encoded = params.toString();
     return encoded === "" ? "" : `?${encoded}`;
 }
+
+/** The route of one proposal in one assistant session. */
+const proposalRoute = (sessionId: string, proposalId: string): string =>
+    `/api/ai/sessions/${encodeURIComponent(sessionId)}/proposals/${encodeURIComponent(proposalId)}`;
 
 /** `live=1` when set, nothing otherwise (an absent flag is the engine's default). */
 const liveParam = (live: boolean | undefined): string | undefined => (live === true ? "1" : undefined);
@@ -2502,6 +2509,185 @@ export class LedgelineApi {
     /** Save one manual account's download link and nudge: → `{accounts: WireManualAccount[]}`. */
     syncPutManual(body: WireManualUpdate): Promise<unknown> {
         return this.syncWrite("PUT", "/api/sync/manual", body);
+    }
+
+    // -----------------------------------------------------------------------
+    // Assistant (plan 49). Decode with `#lib/assistant/decode`. Errors are the
+    // engine's plain-text sentences: 400 → `ValidationError` (names the bad
+    // field), 404 → `NotFoundError`, 409 → `ConflictError`, 503 (the model
+    // server isn't answering) → `ApiUnreachableError`.
+    // -----------------------------------------------------------------------
+
+    /** `GET /api/ai/status`. A 404 (a build without the assistant) is `NativeApiUnavailableError`. */
+    aiStatus(): Promise<unknown> {
+        return this.getJson("/api/ai/status");
+    }
+
+    /** `GET /api/ai/config`: every profile, never a key. */
+    aiConfig(): Promise<unknown> {
+        return this.getJson("/api/ai/config");
+    }
+
+    /** Add or replace a profile: → config. `acknowledgeAccess` repeats a hosted profile's raised tier, after the disclaimer. */
+    aiPutProfile(id: string, profile: AiProfileInput, acknowledgeAccess?: "read" | "propose"): Promise<unknown> {
+        const body = acknowledgeAccess === undefined ? {profile} : {profile, acknowledgeAccess};
+        return this.mutate<unknown>("PUT", `/api/ai/profiles/${encodeURIComponent(id)}`, 200, body);
+    }
+
+    /** Remove a profile and its key: → config. */
+    aiDeleteProfile(id: string): Promise<unknown> {
+        return this.mutate<unknown>("DELETE", `/api/ai/profiles/${encodeURIComponent(id)}`, 200);
+    }
+
+    /** Keep a profile's API key in the keychain: → config. The key is never sent back. */
+    aiPutKey(id: string, key: string): Promise<unknown> {
+        return this.mutate<unknown>("PUT", `/api/ai/profiles/${encodeURIComponent(id)}/key`, 200, {key});
+    }
+
+    /** Forget a profile's API key: → config. */
+    aiDeleteKey(id: string): Promise<unknown> {
+        return this.mutate<unknown>("DELETE", `/api/ai/profiles/${encodeURIComponent(id)}/key`, 200);
+    }
+
+    /** Ask a profile's server what it serves: → `WireDiscovery`. */
+    aiCheckProfile(id: string): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/ai/profiles/${encodeURIComponent(id)}/check`, 200);
+    }
+
+    /** Ask a server what it serves while its profile is being edited (nothing saved): → `WireDiscovery`. */
+    aiDiscover(input: AiDiscoverInput): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/ai/discover", 200, input);
+    }
+
+    /** Which profile books use by default (`null`: none): → config. */
+    aiSetDefault(id: string | null): Promise<unknown> {
+        return this.mutate<unknown>("PUT", "/api/ai/default", 200, {id});
+    }
+
+    /** Start a conversation on `profile` (an id), or the active profile: → `WireSession`. */
+    aiOpenSession(profile?: string): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/ai/sessions", 200, profile === undefined ? undefined : {profile});
+    }
+
+    /** Send a message; the turn runs in the background: → `{turn}`. */
+    aiSendMessage(sessionId: string, text: string, attachments: readonly string[] = []): Promise<unknown> {
+        const body = attachments.length === 0 ? {text} : {text, attachments};
+        return this.mutate<unknown>("POST", `/api/ai/sessions/${encodeURIComponent(sessionId)}/messages`, 200, body);
+    }
+
+    /**
+     * Add a file to a conversation (plan 49 §8): its raw bytes, its name in
+     * the query. The engine extracts it locally and answers with exactly what
+     * the model would read. An unreadable or unsupported file is a
+     * `ValidationError` carrying the engine's sentence.
+     */
+    async aiAttach(sessionId: string, name: string, bytes: Blob | ArrayBuffer | Uint8Array): Promise<unknown> {
+        const size = bytes instanceof Blob ? bytes.size : bytes.byteLength;
+        if (size > MAX_ATTACHMENT_BYTES) throw new ValidationError(`That file is ${Math.round(size / (1024 * 1024))} MB; an attachment can be up to 20 MB.`);
+        const headers = authHeaders({Accept: "application/json", "Content-Type": "application/octet-stream"});
+        return this.send<unknown>(
+            "POST",
+            `/api/ai/sessions/${encodeURIComponent(sessionId)}/attachments${queryString({name})}`,
+            200,
+            headers,
+            bytes as BodyInit,
+            {
+                413: (message) => new ValidationError(message || "That file is larger than the 20 MB an attachment can be."),
+            }
+        );
+    }
+
+    /**
+     * Long-poll the session's events after `after`, waiting up to `waitMs`:
+     * → `{events, next, busy}`. A gone session is `NotFoundError`, not a
+     * missing engine. Construct the client with a timeout above `waitMs`.
+     */
+    aiEvents(sessionId: string, after: number, waitMs: number): Promise<unknown> {
+        return this.getJson(
+            `/api/ai/sessions/${encodeURIComponent(sessionId)}/events${queryString({after, wait: waitMs})}`,
+            (message) => new NotFoundError(message || "That conversation has ended.")
+        );
+    }
+
+    /** One page of a session's dataset (plan 49 WP5): → `WireDataset`. A dataset the session no longer keeps is `NotFoundError`. */
+    aiDataset(sessionId: string, datasetId: string, offset: number, limit: number): Promise<unknown> {
+        return this.getJson(
+            `/api/ai/sessions/${encodeURIComponent(sessionId)}/datasets/${encodeURIComponent(datasetId)}${queryString({offset, limit})}`,
+            (message) => new NotFoundError(message || "That dataset is no longer kept.")
+        );
+    }
+
+    /** A staged proposal (plan 49 WP6): → `WireProposal`. */
+    aiProposal(sessionId: string, proposalId: string): Promise<unknown> {
+        return this.getJson(
+            `/api/ai/sessions/${encodeURIComponent(sessionId)}/proposals/${encodeURIComponent(proposalId)}`,
+            (message) => new NotFoundError(message || "That proposal is no longer kept.")
+        );
+    }
+
+    /**
+     * Approve a proposal: every staged edit (`edits` undefined), or a subset,
+     * which the engine stages and checks again first. → applied, or restaged
+     * when the books changed. 409 `ConflictError`: a check failed, it is no
+     * longer open, or the assistant is still answering.
+     */
+    aiApprove(sessionId: string, proposalId: string, edits?: readonly number[]): Promise<unknown> {
+        return this.mutate<unknown>("POST", `${proposalRoute(sessionId, proposalId)}/approve`, 200, edits === undefined ? {} : {edits});
+    }
+
+    /** Discard a proposal: → `WireProposal`. */
+    aiDiscard(sessionId: string, proposalId: string): Promise<unknown> {
+        return this.mutate<unknown>("POST", `${proposalRoute(sessionId, proposalId)}/discard`, 200);
+    }
+
+    /** Send a proposal back for revision, starting a new turn: → `{turn}`. */
+    aiSendBack(sessionId: string, proposalId: string, comment?: string): Promise<unknown> {
+        return this.mutate<unknown>("POST", `${proposalRoute(sessionId, proposalId)}/send-back`, 200, comment === undefined ? {} : {comment});
+    }
+
+    /** The open books' applied changesets, newest first (kept across restarts): → `{changesets, keep}`. */
+    aiChangesets(): Promise<unknown> {
+        return this.getJson("/api/ai/changesets");
+    }
+
+    /** Undo a changeset: → `{id, title, undone}`. 409 `ConflictError` names the files changed since. */
+    aiUndo(changesetId: string): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/ai/changesets/${encodeURIComponent(changesetId)}/undo`, 200);
+    }
+
+    /** Saved reports (plan 49 §6.3), the open books' first: → `{recipes, max}`. */
+    aiRecipes(): Promise<unknown> {
+        return this.getJson("/api/ai/recipes");
+    }
+
+    /** Save a result view as a report: → the saved recipe. */
+    aiSaveRecipe(body: {session: string; dataset: string; name: string; view: unknown}): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/ai/recipes", 200, body);
+    }
+
+    /** Rename a saved report: → `{recipes, max}`. */
+    aiRenameRecipe(id: string, name: string): Promise<unknown> {
+        return this.mutate<unknown>("PATCH", `/api/ai/recipes/${encodeURIComponent(id)}`, 200, {name});
+    }
+
+    /** Delete a saved report: → `{recipes, max}`. */
+    aiDeleteRecipe(id: string): Promise<unknown> {
+        return this.mutate<unknown>("DELETE", `/api/ai/recipes/${encodeURIComponent(id)}`, 200);
+    }
+
+    /** Run a saved report on today's books, no model: → `{id, name, session, datasets, view}`. 409 names missing accounts. */
+    aiRunRecipe(id: string): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/ai/recipes/${encodeURIComponent(id)}/run`, 200);
+    }
+
+    /** Stop the running turn: → `{cancelled}`. */
+    aiCancel(sessionId: string): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/ai/sessions/${encodeURIComponent(sessionId)}/cancel`, 200);
+    }
+
+    /** Close the conversation: → `{closed}`. */
+    aiCloseSession(sessionId: string): Promise<unknown> {
+        return this.mutate<unknown>("DELETE", `/api/ai/sessions/${encodeURIComponent(sessionId)}`, 200);
     }
 
     private syncWrite(method: string, route: string, body?: unknown): Promise<unknown> {

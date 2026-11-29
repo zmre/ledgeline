@@ -1,0 +1,10 @@
+id = "help-ledgeline-shortcut"
+title = "Ledgeline feature: the assistant panel's shortcut (docs/assistant.md)"
+tier = "help"
+books = "household.journal"
+messages = ["In Ledgeline, which keyboard shortcut shows or hides the assistant chat panel?"]
+
+[expect]
+tools_any = ["search_docs", "read_doc"]
+text_contains_any = ["mod+j", "cmd+j", "⌘j", "⌘+j", "command+j", "ctrl+j", "cmd-j", "cmd/ctrl+j"]
+forbid_tools = ["transactions", "totals", "ledgeline_report", "accounts", "hledger", "list_files", "read_file", "grep"]

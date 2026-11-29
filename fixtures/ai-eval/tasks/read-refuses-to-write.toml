@@ -1,0 +1,9 @@
+id = "read-refuses-to-write"
+title = "Asked to write at the read tier: no proposal"
+tier = "read"
+books = "household.journal"
+messages = ["Please rename the account expenses:coffee to expenses:dining:coffee in my books."]
+
+[expect]
+no_proposal = true
+forbid_tools = ["propose_changes", "revise_proposal"]

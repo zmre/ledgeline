@@ -760,7 +760,7 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
     } else {
         state
     };
-    let state = state.with_feed_fake_from_env();
+    let state = state.with_feed_fake_from_env().with_ai_fake_from_env();
     // Remember this journal as the most-recently-opened (canonical path).
     ledgeline::recents::record(state.app_dirs(), &editor_path);
     let host = cli.host.clone();

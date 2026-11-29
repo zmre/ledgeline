@@ -1,0 +1,11 @@
+id = "read-largest-grocery"
+title = "The largest single grocery purchase"
+tier = "read"
+books = "household.journal"
+messages = ["What was my single largest grocery purchase: how much, where, and when?"]
+
+# hledger reg expenses:groceries: 2026-03-04 Whole Harvest $164.33
+[expect]
+tools_any = ["transactions", "totals", "ledgeline_report", "accounts", "hledger"]
+text_numbers = ["164.33"]
+text_contains_all = ["Whole Harvest"]
