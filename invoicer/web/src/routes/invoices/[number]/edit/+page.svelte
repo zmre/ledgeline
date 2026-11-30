@@ -17,7 +17,11 @@
      transaction; saving a sent invoice re-books it. Delete draft… removes a
      draft's file; both it and Void say what happens to time billed on the
      invoice (plan 46 T10): a delete releases it, a void asks Release (the
-     default) or Mark not billed. -->
+     default) or Mark not billed.
+
+     `?do=send|void|delete` (a swipe on the invoice list's card, plan 51
+     phase 4) opens that step's confirmation once the invoice is in, as its
+     button would, and only where the button shows. -->
 <script lang="ts">
     import {onDestroy, onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
@@ -36,6 +40,7 @@
     import {InvoiceEditor} from "#lib/invoiceEditor.svelte.js";
     import {localToday, pageUrl, statusLabel, type TemplateEntry} from "#lib/invoices.js";
     import {errorText, friendlyMessage} from "#lib/labels.js";
+    import {EDITOR_STEPS, requestedStep} from "#lib/rowSwipes.js";
     import AddCustomerDialog from "#lib/components/AddCustomerDialog.svelte";
     import BillGrid from "#lib/components/BillGrid.svelte";
     import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
@@ -215,6 +220,27 @@
             {keys: "R", label: "Re-book…", group: "Invoice editor", enabled: () => saved() && editor.status === "sent", run: () => void ask("rebook")},
             {keys: "V", label: "Void…", group: "Invoice editor", enabled: saved, run: () => void ask("void")},
         ],
+    });
+
+    // A list card's swipe asked for a step: once the invoice is in and saved,
+    // drop the parameter (so Back or a reload doesn't ask again), then open
+    // the step's confirmation where its button would. A step the invoice
+    // doesn't offer (a sent invoice's Send…) is dropped without a word: the
+    // card offered it from a list that was out of date.
+    let handlingStep = false;
+    $effect(() => {
+        const step = requestedStep(page.url.searchParams, EDITOR_STEPS);
+        if (step === null || handlingStep || editor.number !== number || !saved()) return;
+        handlingStep = true;
+        untrack(() => {
+            void goto(resolve("/invoices/[number]/edit", {number}), {replace: true, reset: false})
+                .then(() => {
+                    if (step === "void") void ask("void");
+                    else if (editor.status === "draft" && step === "send") void ask("send");
+                    else if (editor.status === "draft" && step === "delete") deleting = true;
+                })
+                .finally(() => (handlingStep = false));
+        });
     });
 
     const accrual = $derived(editor.books?.basis !== "cash");

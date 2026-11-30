@@ -12,9 +12,13 @@
      right.
 
      Keyboard (PLAN 5k): Shift+P exports the PDF, as the button does; a
-     prompt it raises takes focus, on its first choice. -->
+     prompt it raises takes focus, on its first choice.
+
+     `start` = "share" (the invoice list card's Share…, plan 51 phase 4):
+     once, Share… the current PDF as the app's menu does, or with none (or no
+     share sheet) Export PDF as Shift+P does, so the Share… button follows. -->
 <script lang="ts">
-    import {tick} from "svelte";
+    import {tick, untrack} from "svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {registerNativeActions, registerNativeOverlay} from "#ui/native/bridge.svelte.js";
     import {
@@ -46,6 +50,9 @@
         onOpenFile: (destination: Destination, file: string) => void;
         onOpenPortal: () => void;
         onCopyText: (label: string, text: string) => void;
+        /** A step asked for from elsewhere, run once; `onStarted` says it ran. */
+        start?: "share" | null;
+        onStarted?: () => void;
     }
 
     let {
@@ -60,6 +67,8 @@
         onOpenFile,
         onOpenPortal,
         onCopyText,
+        start = null,
+        onStarted,
     }: Props = $props();
 
     /** The prompt on screen, if any. */
@@ -115,6 +124,24 @@
         onShare(target.destination, target.file, anchorOf(button.getBoundingClientRect()));
     }
 
+    /** Share… the current PDF with no button to anchor to (an iPad's popover points at the top right: the app's menu). */
+    function shareCurrent(): void {
+        if (target !== null) onShare(target.destination, target.file, {x: window.innerWidth - 44, y: 0, width: 44, height: 1});
+    }
+
+    /** `start` already ran: once per ask, though the URL drops it only after a navigation. */
+    let started = false;
+    $effect(() => {
+        if (start === null) started = false;
+        if (start !== "share" || busy || started) return;
+        started = true;
+        untrack(() => {
+            onStarted?.();
+            if (caps.share && target !== null) shareCurrent();
+            else if (caps.pdf && delivery.status !== null) void exportFromKeys();
+        });
+    });
+
     const copyFields = $derived(
         [
             {label: "Number", value: delivery.copy.number},
@@ -139,9 +166,7 @@
                       id: "share",
                       label: "Share…",
                       icon: "square.and.arrow.up",
-                      run: () => {
-                          if (target !== null) onShare(target.destination, target.file, {x: window.innerWidth - 44, y: 0, width: 44, height: 1});
-                      },
+                      run: shareCurrent,
                   },
               ]
             : []),

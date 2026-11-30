@@ -15,15 +15,21 @@
      one Bill… opens the draft it makes. Shift+B is Bill all…, from either
      tab; `startBillAll` (the New menu's Bill time…) starts it once the lists
      are in, then says so (`onBillAllStarted`). Read again whenever a file
-     changes. -->
+     changes.
+
+     On a touch-only device a period's row (and Everything unbilled) also
+     swipes right for its Bill… (plan 51 phase 4): the same dialog the
+     button opens, which asks before it writes anything. -->
 <script lang="ts" module>
     /** The page's two tabs. */
     export type BillingTab = "bill" | "pay";
 </script>
 
 <script lang="ts">
-    import {onMount, tick, untrack} from "svelte";
+    import {onMount, tick, untrack, type Snippet} from "svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import SwipeCard from "#ui/components/swipe/SwipeCard.svelte";
+    import {touchOnly} from "#ui/components/swipe/touch.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
@@ -211,9 +217,27 @@
         ],
     });
 
+    /** A period row: swipe right on a touch-only device opens its Bill…, as the row's button. */
+    const swipeBill = (id: string, target: BillTarget, ariaLabel: string) => ({
+        id,
+        leading: {label: "Bill…", tone: "success" as const, ariaLabel, testid: "unbilled-swipe-bill", run: () => (billing = target)},
+    });
+
     const entriesFor = (key: "customer" | "person", value: string): string =>
         entriesHref(new URLSearchParams({period: "all", [key]: value, ...(key === "customer" ? {billed: "unbilled"} : {})}).toString());
 </script>
+
+<!-- A period's row: a swipe card on a touch-only device, else as it was (no
+     clipping box, so the button's focus ring shows whole). -->
+{#snippet swipeRow(swipe: ReturnType<typeof swipeBill>, content: Snippet)}
+    {#if touchOnly()}
+        <SwipeCard id={swipe.id} enabled leading={swipe.leading}>
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-base-100 py-0.5">{@render content()}</div>
+        </SwipeCard>
+    {:else}
+        <div class="flex flex-wrap items-center justify-between gap-2">{@render content()}</div>
+    {/if}
+{/snippet}
 
 {#snippet toPay(l: Lists)}
     <section class="flex flex-col gap-2" aria-label="To pay" data-testid="unbilled-to-pay">
@@ -387,32 +411,41 @@
                                             </p>
                                             <ul class="flex flex-col gap-1">
                                                 {#each c.periods as p (p.from)}
-                                                    <li class="flex flex-wrap items-center justify-between gap-2" data-testid="unbilled-period">
-                                                        <span class="text-sm"
-                                                            >{periodLabel(p.from, p.to)} · {p.quantity.text} · {p.entries === 1
-                                                                ? "1 entry"
-                                                                : `${p.entries} entries`}</span
-                                                        >
-                                                        <button
-                                                            type="button"
-                                                            class="btn btn-outline btn-xs"
-                                                            onclick={() => (billing = {customer: c.customer, name: customerName(c), from: p.from, to: p.to})}
-                                                            aria-label="Bill {customerName(c)}, {periodLabel(p.from, p.to)}…"
-                                                            data-testid="unbilled-bill">Bill…</button
-                                                        >
+                                                    {@const target = {customer: c.customer, name: customerName(c), from: p.from, to: p.to}}
+                                                    {@const label = `Bill ${customerName(c)}, ${periodLabel(p.from, p.to)}…`}
+                                                    <li data-testid="unbilled-period">
+                                                        {#snippet period()}
+                                                            <span class="text-sm"
+                                                                >{periodLabel(p.from, p.to)} · {p.quantity.text} · {p.entries === 1
+                                                                    ? "1 entry"
+                                                                    : `${p.entries} entries`}</span
+                                                            >
+                                                            <button
+                                                                type="button"
+                                                                class="btn btn-outline btn-xs"
+                                                                onclick={() => (billing = target)}
+                                                                aria-label={label}
+                                                                data-testid="unbilled-bill">Bill…</button
+                                                            >
+                                                        {/snippet}
+                                                        {@render swipeRow(swipeBill(`to-bill:${c.customer}:${p.from}`, target, label), period)}
                                                     </li>
                                                 {/each}
                                                 {#if everything(c)}
-                                                    <li class="flex flex-wrap items-center justify-between gap-2" data-testid="unbilled-everything">
-                                                        <span class="text-sm">Everything unbilled, to {dayMonthYear(c.newest)} · {c.quantity.text}</span>
-                                                        <button
-                                                            type="button"
-                                                            class="btn btn-ghost btn-xs"
-                                                            onclick={() =>
-                                                                (billing = {customer: c.customer, name: customerName(c), from: c.oldest, to: c.newest})}
-                                                            aria-label="Bill all of {customerName(c)}'s unbilled time…"
-                                                            data-testid="unbilled-bill-everything">Bill…</button
-                                                        >
+                                                    {@const target = {customer: c.customer, name: customerName(c), from: c.oldest, to: c.newest}}
+                                                    {@const label = `Bill all of ${customerName(c)}'s unbilled time…`}
+                                                    <li data-testid="unbilled-everything">
+                                                        {#snippet all()}
+                                                            <span class="text-sm">Everything unbilled, to {dayMonthYear(c.newest)} · {c.quantity.text}</span>
+                                                            <button
+                                                                type="button"
+                                                                class="btn btn-ghost btn-xs"
+                                                                onclick={() => (billing = target)}
+                                                                aria-label={label}
+                                                                data-testid="unbilled-bill-everything">Bill…</button
+                                                            >
+                                                        {/snippet}
+                                                        {@render swipeRow(swipeBill(`to-bill:${c.customer}:all`, target, label), all)}
                                                     </li>
                                                 {/if}
                                             </ul>

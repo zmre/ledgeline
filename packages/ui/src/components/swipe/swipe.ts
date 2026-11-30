@@ -1,12 +1,13 @@
-// Swipe actions on the narrow journal's cards (plan 42 phase 3): the pure
+// Swipe actions on touch list cards (Ledgeline plan 42 phase 3, the
+// journal's narrow cards; plan 51 phase 4, the invoicer's lists): the pure
 // arithmetic, so the thresholds are tested by calling functions rather than by
-// a finger. `swipeAction.svelte.ts` feeds pointer events through these.
+// a finger. `SwipeCard.svelte` feeds pointer events through these.
 //
 // A card follows a horizontal drag:
-//   - LEFT reveals the trailing actions (Edit, Delete); let go past
-//     `openAt` of their width and they stay open, else the card springs back.
-//   - RIGHT is the leading action (mark reviewed, else edit); let go past
-//     `commitAt` and it runs, else the card springs back.
+//   - LEFT reveals the trailing actions (the journal's Edit, Delete); let go
+//     past `openAt` of their width and they stay open, else the card springs back.
+//   - RIGHT is the leading action (the journal's mark reviewed, else edit);
+//     let go past `commitAt` and it runs, else the card springs back.
 // Nothing moves until the drag has gone `slop` px and is clearly sideways
 // (`axisRatio`); a mostly vertical drag is left to the page's scroll, which
 // `touch-action: pan-y` hands to the browser in the first place.
@@ -97,4 +98,8 @@ export interface SwipeAction {
     tone: "success" | "info" | "error" | "neutral";
     run: () => void;
     testid?: string;
+    /** What VoiceOver reads for a revealed button when `label` alone is too terse ("Void invoice 1005"). */
+    ariaLabel?: string;
+    /** Destroys or reverses something (after its own confirmation): a tap ticks the warning haptic. */
+    destructive?: boolean;
 }

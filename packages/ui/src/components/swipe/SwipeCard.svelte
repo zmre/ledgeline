@@ -1,8 +1,14 @@
 <script lang="ts">
-    // A narrow journal card that answers a finger (plan 42 phase 3): swipe left
-    // reveals the trailing actions, swipe right runs the leading one, and a
-    // long press runs `onLongPress` (the journal's: Edit). The thresholds are `swipe.ts`'s; this
-    // only feeds them pointer events.
+    // A list card that answers a finger (Ledgeline plan 42 phase 3; shared with
+    // the invoicer's lists, plan 51 phase 4): swipe left reveals the trailing
+    // actions, swipe right runs the leading one, and a long press runs
+    // `onLongPress` (the journal's: Edit). The thresholds are `swipe.ts`'s;
+    // this only feeds them pointer events. One card is open at a time
+    // (`swipeOpen`), across every list.
+    //
+    // The gestures are shortcuts: every action must also be on the item's own
+    // page or menu. The leading action's band is `aria-hidden`; the revealed
+    // buttons are real buttons, reachable while the card is open.
     //
     // Touch and pen only: a mouse has the card's tap and the desktop table.
     // `touch-action: pan-y` hands vertical drags to the browser before any
@@ -26,8 +32,8 @@
         SWIPE_DEFAULTS,
         type SwipeAction,
         type SwipeAxis,
-    } from "./swipe";
-    import {swipeOpen} from "./swipeOpen.svelte";
+    } from "#ui/components/swipe/swipe.js";
+    import {swipeOpen, type SwipeId} from "#ui/components/swipe/swipeOpen.svelte.js";
 
     let {
         id,
@@ -38,9 +44,9 @@
         class: className = "",
         children,
     }: {
-        /** The card's transaction index: which card `swipeOpen` names. */
-        id: number;
-        /** Read-only journals swipe nothing. */
+        /** The card's key in its list (the journal's transaction index): which card `swipeOpen` names. */
+        id: SwipeId;
+        /** Off: nothing swipes (a read-only journal, a desktop table's row). */
         enabled: boolean;
         /** Swipe right. */
         leading?: SwipeAction | null;
@@ -132,6 +138,8 @@
         }
         let next = dragOffset(base, dx, config);
         if (leading === null) next = Math.min(next, 0);
+        // Nothing to reveal: a swipe left goes nowhere (a void invoice, a To bill period).
+        if (trailing.length === 0) next = Math.max(next, 0);
         if (leading !== null && crossedCommit(offset, next, config)) haptic("light");
         const dt = Math.max(1, event.timeStamp - last.t);
         velocity = (event.clientX - last.x) / dt;
@@ -145,7 +153,8 @@
         if (!dragging) return;
         dragging = false;
         swallowClick = true;
-        const end = cancelled ? (base < 0 ? "open" : "close") : settle(offset, velocity, config);
+        const settled = cancelled ? (base < 0 ? "open" : "close") : settle(offset, velocity, config);
+        const end = settled === "open" && trailing.length === 0 ? "close" : settled;
         if (end === "commit" && leading !== null) {
             haptic("success");
             leading.run();
@@ -179,6 +188,7 @@
     function runTrailing(action: SwipeAction): void {
         swipeOpen.set(null);
         offset = 0;
+        if (action.destructive === true) haptic("warning");
         action.run();
     }
 </script>
@@ -199,6 +209,7 @@
                         type="button"
                         class={["flex-1 text-sm font-medium", TONE[action.tone]]}
                         onclick={() => runTrailing(action)}
+                        aria-label={action.ariaLabel}
                         data-testid={action.testid}>{action.label}</button
                     >
                 {/each}

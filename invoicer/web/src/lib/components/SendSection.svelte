@@ -13,7 +13,20 @@
     import type {Anchor, Delivery, Destination, Exported} from "#lib/delivery.js";
     import SendPanel from "./SendPanel.svelte";
 
-    let {number, reload = 0, onChanged}: {number: string; reload?: number; onChanged?: () => void} = $props();
+    let {
+        number,
+        reload = 0,
+        onChanged,
+        start = null,
+        onStarted,
+    }: {
+        number: string;
+        reload?: number;
+        onChanged?: () => void;
+        /** A step to run once the delivery is in (the invoice page's `?do=share`); `onStarted` says it ran. */
+        start?: "share" | null;
+        onStarted?: () => void;
+    } = $props();
 
     let delivery = $state<Delivery | null>(null);
     let exported = $state<Exported | null>(null);
@@ -109,6 +122,8 @@
         {onOpenFile}
         {onOpenPortal}
         {onCopyText}
+        {start}
+        {onStarted}
     />
 {:else if error !== null}
     <div class="alert text-sm alert-error" role="alert" data-testid="send-error">{error}</div>

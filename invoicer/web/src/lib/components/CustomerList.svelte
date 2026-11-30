@@ -10,13 +10,19 @@
      empty list says nothing matches and offers Clear filters.
      Keyboard (PLAN 5k): `j`/`k` move a row cursor, Enter or `o` opens the
      customer, `g g`/`G` jump to the ends, Escape drops it; `s` sorts by the
-     next sortable column and `S` flips the order. -->
+     next sortable column and `S` flips the order.
+
+     `cards` (touch-only, below `md`: plan 51 phase 4) shows two-line cards
+     instead of the table; with `onStep` they swipe (#lib/rowSwipes.ts):
+     right for New invoice, left for Edit and Email, a long press opens. -->
 <script lang="ts">
+    import SwipeCard from "#ui/components/swipe/SwipeCard.svelte";
     import {balanceText, lastPaymentText, type CustomerRow} from "#lib/customers.js";
     import {CURSOR_ROW, rowKeys} from "#lib/keys/rowKeys.svelte.js";
     import {sortKeys} from "#lib/keys/sortKeys.js";
     import type {SortDir} from "#lib/listQuery.js";
     import {rowClick} from "#lib/rows.js";
+    import {customerSwipe, swipeActions, type CustomerStep} from "#lib/rowSwipes.js";
     import EmptyState from "./EmptyState.svelte";
     import SortHeader from "./SortHeader.svelte";
 
@@ -29,6 +35,8 @@
         onSort,
         filtered = false,
         onClear,
+        cards = false,
+        onStep,
     }: {
         customers: CustomerRow[];
         href: (row: CustomerRow) => string;
@@ -41,16 +49,21 @@
         onSort?: (column: string) => void;
         filtered?: boolean;
         onClear?: () => void;
+        /** Cards instead of the table (touch, narrow). */
+        cards?: boolean;
+        /** A card's swipe chose `step` for `row`; without it the cards don't swipe. */
+        onStep?: (row: CustomerRow, step: CustomerStep) => void;
     } = $props();
 
     let tableEl = $state<HTMLTableElement | null>(null);
+    let cardsEl = $state<HTMLUListElement | null>(null);
     const cursor = rowKeys<CustomerRow>({
         id: "customer-list",
         group: "Customers",
         noun: "customer",
         items: () => customers,
         keyOf: (row) => row.path,
-        root: () => tableEl,
+        root: () => (cards ? cardsEl : tableEl),
         open: () => onOpen,
         extra: sortKeys({group: "Customers", columns: ["name", "owed", "overdue", "last-payment"], shown: () => shown, onSort: () => onSort}),
     });
@@ -80,6 +93,42 @@
         testid="customer-list-empty"
         actionTestid="customer-list-new"
     />
+{:else if cards}
+    <ul class="flex flex-col gap-2" bind:this={cardsEl} aria-label="Customers" data-testid="customer-cards">
+        {#each customers as row, at (row.path)}
+            {@const swipe = swipeActions(customerSwipe(row), (step) => onStep?.(row, step), "customer-swipe")}
+            <li data-cursor={cursor.index === at ? "" : undefined} data-testid="customer-card" data-path={row.path}>
+                <SwipeCard id={row.path} enabled={onStep !== undefined} leading={swipe.leading} trailing={swipe.trailing} onLongPress={swipe.onLongPress}>
+                    <!-- The pointer's shortcut, as a row's; the name's link is the keyboard's and VoiceOver's way in. -->
+                    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                    <div
+                        class="flex cursor-pointer flex-col gap-1 rounded-box px-3 py-2 {row.account.overdue > 0
+                            ? 'bg-error/10'
+                            : 'bg-base-200'} {cursor.index === at ? CURSOR_ROW : ''}"
+                        onclick={(event) => rowClick(event, onOpen === undefined ? undefined : () => onOpen(row))}
+                    >
+                        <div class="flex min-w-0 items-baseline gap-2">
+                            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page passes `href` built with resolve() -->
+                            <a class="min-w-0 link truncate font-medium link-hover" href={href(row)} data-row-link>{row.title}</a>
+                            <span class="shrink-0 text-xs text-base-content/60">{row.kind === "person" ? "Person" : "Organization"}</span>
+                            <span class="ml-auto shrink-0 whitespace-nowrap tabular-nums">
+                                {#if row.account.balance.length === 0}<span class="text-base-content/60">—</span>{:else}{balanceText(row.account)}{/if}
+                            </span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-base-content/70">
+                            <span class="min-w-0 truncate">{row.billing.email ?? "No billing email"}</span>
+                            <span class="ml-auto flex items-center gap-2 whitespace-nowrap">
+                                <span class="tabular-nums">{row.invoices} {row.invoices === 1 ? "invoice" : "invoices"}</span>
+                                {#if row.account.overdue > 0}
+                                    <span class="badge badge-sm badge-error" data-testid="overdue-badge">{row.account.overdue} overdue</span>
+                                {/if}
+                            </span>
+                        </div>
+                    </div>
+                </SwipeCard>
+            </li>
+        {/each}
+    </ul>
 {:else}
     <div class="overflow-x-auto rounded-box border border-base-300">
         <table class="table table-sm" bind:this={tableEl} data-testid="customer-list">
