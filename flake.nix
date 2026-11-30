@@ -47,8 +47,8 @@
     git-hooks,
     ...
   }:
-    # aarch64-darwin, aarch64-linux, x86_64-linux. No Intel Macs since 0.4.0:
-    # nixpkgs 26.11 dropped x86_64-darwin.
+  # aarch64-darwin, aarch64-linux, x86_64-linux. No Intel Macs since 0.4.0:
+  # nixpkgs 26.11 dropped x86_64-darwin.
     flake-utils.lib.eachDefaultSystem (system: let
       overlays = [(import rust-overlay)];
       pkgs = import nixpkgs {inherit system overlays;};
