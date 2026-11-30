@@ -59,12 +59,8 @@ use serde_json::{Value, json};
 use crate::{flows, starters};
 
 /// Ledgeline's sample journal: the very file `ledgeline-server` embeds for
-/// "Try with sample data" and the iOS sample (`SAMPLE_JOURNAL` there), so
-/// the two samples can't drift. Read from that crate's folder rather than
-/// copied (this crate is never published; flake.nix keeps the file in the
-/// Rust source).
-pub const SAMPLE_JOURNAL: &str =
-    include_str!("../../../../crates/ledgeline-server/src/sample.journal");
+/// "Try with sample data" and the iOS sample, so the two samples can't drift.
+pub use ledgeline_core::SAMPLE_JOURNAL;
 
 /// The sample's main journal, relative to its folder.
 pub const MAIN_FILE: &str = "books.journal";

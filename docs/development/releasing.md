@@ -14,19 +14,20 @@ notarization says no.
 
 ## What ships
 
-Three DMGs, built by a three-leg matrix and attached to one GitHub Release with
-one `SHA256SUMS.txt` covering all of them:
+Two DMGs, built by a two-leg matrix and attached to one GitHub Release with
+one `SHA256SUMS.txt` covering both, plus five crates on crates.io (see
+[Publishing to crates.io](#publishing-to-cratesio)):
 
 | DMG                                   | App                       | Built from (`flake.nix`) |
 |---------------------------------------|---------------------------|--------------------------|
 | `Ledgeline-X.Y.Z-arm64.dmg`           | `Ledgeline.app`           | `macApp`                 |
-| `Ledgeline-X.Y.Z-x86_64.dmg`          | `Ledgeline.app`           | `macApp`                 |
 | `LedgelineInvoicer-X.Y.Z-arm64.dmg`   | `Ledgeline Invoicer.app`  | `invoicerMacApp`         |
 
-Ledgeline Invoicer ships for Apple Silicon only (invoicer PLAN I18). Both apps
-are assembled by the same `mkMacApp` and signed with the same Developer ID
-certificate and notary key; nothing about signing is per-app. The release job
-fails unless all three DMGs, and their checksums, are there.
+Both are Apple Silicon only. Intel Macs were dropped in 0.4.0 (see
+[No Intel build](#no-intel-build)). Both apps are assembled by the same
+`mkMacApp` and signed with the same Developer ID certificate and notary key;
+nothing about signing is per-app. The release job fails unless both DMGs, and
+their checksums, are there.
 
 Each app is:
 
@@ -39,12 +40,7 @@ Each app is:
 - **Signed and notarized**, with the ticket stapled into *both* the app and the
   DMG — so a downloaded copy opens normally, including offline.
 
-### Two DMGs, not a universal binary
-
-`lipo -create` over the two `ledgelineWithSpa` binaries would give one fatter
-download, but it needs both slices on one runner — and the bundle is per-arch
-anyway, `hledger` included. Two independent matrix legs are simpler, and each
-user downloads only what they need.
+### The matrix
 
 The matrix is the only place the app and the architecture are named:
 
@@ -54,74 +50,23 @@ matrix:
   include:
     - {app: ledgeline, appName: Ledgeline, exe: ledgeline, flakeAttr: macApp,
        dmgPrefix: Ledgeline, arch: arm64,  nixSystem: aarch64-darwin}
-    - {app: ledgeline, appName: Ledgeline, exe: ledgeline, flakeAttr: macApp,
-       dmgPrefix: Ledgeline, arch: x86_64, nixSystem: x86_64-darwin}
     - {app: invoicer, appName: Ledgeline Invoicer, exe: ledgeline-invoicer,
        flakeAttr: invoicerMacApp, dmgPrefix: LedgelineInvoicer,
        arch: arm64, nixSystem: aarch64-darwin}
 ```
 
-Everything downstream reads the matrix entry, so retiring Intel is deleting
-one entry (and its name from the release job's list of expected DMGs).
+Everything downstream reads the matrix entry. The job builds
+`.#packages.<nixSystem>.<flakeAttr>` and asserts `lipo -archs` on every
+Mach-O in the bundle, so a DMG is always the architecture its name claims.
 
-### Every leg runs on Apple Silicon; Intel goes through Rosetta
+### No Intel build
 
-There is no Intel runner, and there cannot be one:
-
-```
-Error: Determinate Nix Installer no longer supports macOS on Intel.
-Please migrate to Apple Silicon, and use Nix's built-in Rosetta support
-to build for Intel.
-```
-
-`macos-15-intel` still exists as a GitHub runner, but nothing can install Nix
-on it, and this pipeline is `nix build` end to end. So the x86_64 leg runs on
-`macos-15` with `extra-platforms = x86_64-darwin` in `nix.conf` and Rosetta
-2 installed, and builds `.#packages.x86_64-darwin.macApp` explicitly.
-
-Two consequences worth internalising:
-
-- **Name the system, never `.#macApp`.** The bare attribute resolves against
-  the *runner's* system, which is now aarch64-darwin on both legs — so it would
-  quietly produce a second arm64 bundle, sign it, notarize it, and publish it
-  as `-x86_64.dmg`. The job asserts `lipo -archs` on both Mach-Os for exactly
-  this reason; that assertion is the thing standing between you and a DMG that
-  cannot launch for the users it is named after.
-- **The x86_64 leg is slow.** Its rustc runs emulated. Everything from nixpkgs
-  substitutes as a prebuilt x86_64-darwin binary, so what is actually emulated
-  is our own crates — bounded, and not pushed to Cachix afterwards: nothing
-  else substitutes an Intel closure, and its GBs would evict main's layers.
-
-This is also the arrangement that *outlives* the Intel runner: when GitHub
-retires x86_64 macOS hardware, an arm64 runner can still emit an Intel DMG.
-
-### The Intel leg is on a separate nixpkgs, and it has an expiry date
-
-**Nixpkgs 26.11 — what `nixos-unstable` now is — dropped `x86_64-darwin`
-entirely.** Not "fails to build": it refuses to *evaluate*, with
-
-```
-error: Nixpkgs 26.11 has dropped support for x86_64-darwin.
-```
-
-So the Intel leg cannot use the same nixpkgs as everything else. `flake.nix`
-carries a second input, `nixpkgs-x86-darwin`, pinned to `nixpkgs-26.05-darwin`
-— the last release that supports Intel Macs, security-fixed until the end of
-2026 — and `hostNixpkgs` selects it for that one system. No other system sees
-it.
-
-Three dates bound this, and none of them are ours to move:
-
-| | |
-| --- | --- |
-| Determinate dropped its Intel macOS installer | already done |
-| Nixpkgs 26.05 security fixes end | end of 2026 |
-| GitHub retires its last x86_64 macOS runner | Fall 2027 |
-| Apple stopped selling Intel Macs | 2023 |
-
-When the Intel leg goes, delete the `nixpkgs-x86-darwin` input, `hostNixpkgs`,
-the `x86_64-darwin` entries in `spaNodeModulesHashes` and `hledgerAsset`, and
-the matrix line. Nothing else is Intel-aware.
+0.3.x shipped an x86_64 Ledgeline DMG, built on an Apple Silicon runner under
+Rosetta (no Intel runner can install Nix) from a second nixpkgs input pinned
+to 26.05, because nixpkgs 26.11 refuses to evaluate on `x86_64-darwin`. 26.05
+stops receiving fixes at the end of 2026, so 0.4.0 dropped the leg, the
+`nixpkgs-x86-darwin` input and every `x86_64-darwin` pin. An Intel Mac can
+still `cargo install` either app.
 
 ### Re-pinning `spaNodeModulesHashes` after a JS dependency bump
 
@@ -134,37 +79,18 @@ only be generated on the platform it describes**:
 spaNodeModulesHashes = {
   aarch64-darwin = "sha256-…";   # your Mac, or the arm64 runner
   x86_64-linux   = "sha256-…";   # the CI `build` job
-  x86_64-darwin  = "sha256-…";   # an Apple Silicon Mac under Rosetta
 };
 ```
 
-Any change to a workspace `package.json` or `bun.lock` invalidates **all three
-at once**. `just repin-spa-hashes` re-pins every one this machine can build: on
-an Apple Silicon Mac that is aarch64-darwin natively and x86_64-darwin under
-Rosetta 2 (`--option extra-platforms x86_64-darwin`, which the Nix daemon only
-honours for a user in `trusted-users`), plus x86_64-linux on a remote Linux
-store. Whatever it cannot build comes back as a failure from CI or a release
-dry run.
+Any change to a workspace `package.json` or `bun.lock` invalidates **both at
+once**. `just repin-spa-hashes` re-pins every one this machine can build: on a
+Mac that is aarch64-darwin natively, plus x86_64-linux on a remote Linux store.
+`just spa-hash-check` (part of pre-push) fails when `bun.lock` moved and the
+pins did not.
 
 Nothing catches a stale entry except building it, which is why the CI `build`
-job builds `linuxDist` and the release matrix builds both Macs. Every system
+job builds `linuxDist` and the release matrix builds the Mac. Every system
 with an entry above is built by something.
-
-**Never find out about the x86_64-darwin one from a tag.** The `release` job
-needs *every* leg, so a hash mismatch there fails the whole release — after
-the arm64 legs have already signed, notarized and stapled, which spends
-notarization round trips and leaves a tag with no GitHub Release.
-`scripts/release.sh check vX.Y.Z` fails when `bun.lock` or `bunfig.toml`
-changed since the commit that set the x86_64-darwin pin (plain `check`, which CI
-runs on every PR, only warns), so run it before tagging. Re-pin locally as above,
-or, without Rosetta, use a dry run: a `workflow_dispatch` run with **dry_run**
-checked builds and packages every leg and stops before signing, so it surfaces
-the hash for free:
-
-1. Actions → Release → Run workflow, `dry_run` checked.
-2. The x86_64 leg fails; copy the `got: sha256-…` value out of its log.
-3. Put it in `spaNodeModulesHashes.x86_64-darwin`, commit, re-run the dry run.
-4. All three legs green → tag for real.
 
 ## Cutting a release
 
@@ -299,94 +225,84 @@ where to look first, and the entitlements plist goes in `assets/`.
 
 ## Publishing to crates.io
 
-The `publish` job runs after the DMG job on every tag and pushes both crates, so
-non-Mac users can install with:
+The `publish` job runs after the GitHub Release on every tag and pushes five
+crates, so non-Mac users (and Intel Macs) can install either app:
 
 ```sh
-# Headless — serves the UI over HTTP. Open the http://127.0.0.1:PORT/#token=…
-# URL it prints in your own browser; the page itself never carries the token.
+# Ledgeline, headless — serves the UI over HTTP. Open the
+# http://127.0.0.1:PORT/#token=… URL it prints in your own browser; the page
+# itself never carries the token.
 cargo install ledgeline --no-default-features --features watcher,external-tools
 
-# With the desktop window. Needs webkitgtk-4.1, gtk3, libsoup-3 and libxdo
-# (Debian/Ubuntu: libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev).
+# Ledgeline with the desktop window. On Linux needs webkitgtk-4.1, gtk3,
+# libsoup-3 and libxdo (Debian/Ubuntu: libwebkit2gtk-4.1-dev libgtk-3-dev
+# libsoup-3.0-dev libxdo-dev).
 cargo install ledgeline
+
+# Ledgeline Invoicer, headless (no PDF export): `ledgeline-invoicer --server`.
+cargo install ledgeline-invoicer --no-default-features --features server
+
+# Ledgeline Invoicer with the desktop window (the same Linux libraries).
+cargo install ledgeline-invoicer
 ```
 
-Three crates go up: `ledgeline` (the binary, in `crates/ledgeline-server/`),
-`ledgeline-core` (the engine it depends on) and `ledgeline-shell` (the
-desktop/server shell it shares with the invoicer). The package name and the
-directory name differ on purpose — cargo does not tie them together, and
-`ledgeline` is what a user types. Core and the shell have to be published even
-though nobody installs them directly: `cargo publish` rejects a package whose
-dependency is not on the registry, so they go first, core then shell.
+| Crate                     | Directory                          | What it is                                   |
+|---------------------------|------------------------------------|----------------------------------------------|
+| `ledgeline-core`          | `crates/ledgeline-core/`           | The engine both apps use                     |
+| `ledgeline-shell`         | `crates/ledgeline-shell/`          | The desktop/server shell both apps use       |
+| `ledgeline`               | `crates/ledgeline-server/`         | Ledgeline (the binary)                       |
+| `ledgeline-invoicer-core` | `invoicer/crates/invoicer-core/`   | The invoicer's documents and booking engine  |
+| `ledgeline-invoicer`      | `invoicer/crates/ledgeline-invoicer/` | Ledgeline Invoicer (the binary)           |
+
+Package and directory names differ on purpose: cargo does not tie them
+together, and the package name is what a user types. `invoicer-core` is
+`ledgeline-invoicer-core` on the registry (still `invoicer_core` in code) so
+every name starts with `ledgeline`, which is what the CI token is scoped to.
+The libraries have to be published even though nobody installs them directly:
+`cargo publish` rejects a package whose dependency is not on the registry.
+
+`scripts/publish-crates.sh` stages both real SPAs (`.#spaBuild`,
+`.#invoicerSpaBuild`) into their crates, refuses build.rs's placeholder, and
+publishes all five in ONE `cargo publish`, which (cargo 1.90+) packages and
+verify-builds every crate before uploading any. CI runs it with `--dry-run` in
+the release workflow's `crates-dry-run` job on every run, dry or tagged, and
+for real in `publish`. `release` needs `crates-dry-run`, so a crate that will
+not package fails before the GitHub Release exists. `just package-crates`
+rehearses the packaging locally.
 
 ### The one secret
 
 `CARGO_REGISTRY_TOKEN` — from <https://crates.io/settings/tokens>.
 
 **Until that secret exists the publish step skips with a notice and the job still
-passes**, so tagging works today and starts publishing the day you add it. It
-runs *after* the DMG job on purpose: a crates.io release cannot be withdrawn,
-only yanked, so publishing before the DMG is known good would permanently attach
-a version number to a release that never shipped.
+passes.** It runs *after* the DMGs on purpose: a crates.io release cannot be
+withdrawn, only yanked, so publishing before the DMGs are known good would
+permanently attach a version number to a release that never shipped.
 
-Scope the CI token to **`publish-update`**, restricted to `ledgeline`,
-`ledgeline-core` and `ledgeline-shell`. That is deliberately not enough to create a crate: a token that
-can `publish-new` can claim *any* unclaimed name on crates.io, and this one lives
-in a CI system that runs on every tag.
+The token is scoped to the crate pattern `ledgeline*`, with **`publish-new`**
+and **`publish-update`**. `publish-new` is what lets a release introduce a
+crate: without it, 0.3.0's publish uploaded `ledgeline-core` and then got a 403
+on the new `ledgeline-shell`, half-published. The pattern keeps it from
+claiming names outside the project. A new crate whose name does not start with
+`ledgeline` would hit the same 403, so name it to fit.
 
-### Bootstrapping a name, once
+### Recovering a half-finished publish
 
-`ledgeline-shell` joined after `ledgeline` and `ledgeline-core` were already on
-the registry: it needs this bootstrap (and adding to the CI token's crate list)
-before the first release that depends on it, or that release's publish step
-fails at `cargo publish -p ledgeline-shell`.
-
-`publish-update` cannot make the first upload — the crate has to exist first. So
-the very first version of each crate is published by hand, from a machine, with a
-`publish-new` token that is then deleted. Everything after that is CI's job.
-
-This is the one release that is *not* driven by a tag, and the SPA is the trap:
-`crates/ledgeline-server/spa/` is git-ignored, so a crate packaged without the
-step below ships a UI that is a single line of placeholder text — at a version
-number that can never be reused.
+A rerun of the failed `publish` job can't finish it: the script publishes the
+crates that already went up first, and cargo stops at "already exists". Finish
+from a checkout of the tag instead: stage both SPAs exactly as
+`scripts/publish-crates.sh` does, then `cargo publish` only the crates still
+missing, with `--allow-dirty` (the staged `spa/` folders are git-ignored by
+design):
 
 ```sh
-scripts/release.sh check                 # every version reference agrees
-
-# 1. Build the real SPA and stage it where `include` will pick it up.
-#    This is exactly what the workflow's "stage it into the crate" step does.
-cd web && bun run build && cd ..
-rm -rf crates/ledgeline-server/spa
-mkdir -p crates/ledgeline-server/spa
-cp -R web/build/. crates/ledgeline-server/spa/
-
-# 2. Prove it is the real UI, not build.rs's placeholder.
-grep -q "SPA not built" crates/ledgeline-server/spa/index.html \
-  && { echo "PLACEHOLDER — do not publish"; exit 1; }
-
-# 3. Publish. One command: cargo (1.90+) packages and verify-builds all three
-#    before uploading any, then uploads core, shell, ledgeline in that order.
-#    `--allow-dirty` because `spa/` is git-ignored by design.
-export CARGO_REGISTRY_TOKEN=<a publish-new token>
-cargo publish -p ledgeline-core -p ledgeline-shell -p ledgeline --allow-dirty
+git worktree add ../ledgeline-vX.Y.Z vX.Y.Z && cd ../ledgeline-vX.Y.Z
+# stage .#spaBuild → crates/ledgeline-server/spa and
+# .#invoicerSpaBuild → invoicer/crates/ledgeline-invoicer/spa, and check
+# neither index.html says "SPA not built"
+cargo publish --dry-run -p <missing> … --allow-dirty
+cargo publish -p <missing> … --allow-dirty
 ```
-
-Steps 1–3 are what `scripts/publish-crates.sh` does (it builds the SPA with
-Nix rather than bun), and what CI runs: with `--dry-run` in the release
-workflow's `crates-dry-run` job on every run, dry or tagged, and for real in
-`publish`. `release` needs `crates-dry-run`, so a crate that will not package
-fails before the GitHub Release exists.
-
-Then **revoke the `publish-new` token** at
-<https://crates.io/settings/tokens> and add the `publish-update` one to Actions.
-
-Note what this costs: the version you publish by hand is spent. If you hand-publish
-`0.1.0`, the next *tagged* release must be `0.2.0` — a tag at `v0.1.0` would reach
-`cargo publish` and fail with "crate version already uploaded", after the DMG had
-already been built and released. Either hand-publish the current version and move
-the tag up, or hand-publish and tag the same version knowing the publish job will
-fail loudly on that one run.
 
 ### What makes the crate publishable
 
@@ -411,10 +327,7 @@ Worth knowing, because it is easy to undo by accident:
 Rehearse the whole thing locally without publishing anything:
 
 ```sh
-cd web && bun run build && cd ..     # populate web/build so build.rs mirrors it
-# the iOS crate and the invoicer binary are publish = false
-cargo package --workspace --exclude ledgeline-ffi --exclude ledgeline-invoicer --allow-dirty
-tar tzf target/package/ledgeline-[0-9]*.crate | grep -c '/spa/'   # expect ~76
+just package-crates   # builds both SPAs, packages the five crates, counts each crate's spa/ files
 ```
 
 ## Bumping the bundled hledger

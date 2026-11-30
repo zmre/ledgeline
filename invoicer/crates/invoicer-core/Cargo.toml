@@ -1,12 +1,18 @@
 [package]
-name = "invoicer-core"
+# `ledgeline-` on crates.io (the CI token is scoped to `ledgeline*`, and the
+# bare name says nothing about whose invoicer it is); still `invoicer_core`
+# in code.
+name = "ledgeline-invoicer-core"
 description = "Ledgeline Invoicer core: invoice documents, the bill-table engine and the booking bridge."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+keywords = ["hledger", "invoicing", "accounting", "invoice", "finance"]
+categories = ["finance"]
+# Published (since 0.4.0) only because `ledgeline-invoicer` depends on it:
+# crates.io rejects a package whose dependency is not on the registry.
 # See ledgeline-core: benches are named explicitly below.
 autobenches = false
 
@@ -66,4 +72,5 @@ path = "benches/documents.rs"
 harness = false
 
 [lib]
+name = "invoicer_core"
 bench = false

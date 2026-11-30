@@ -6,8 +6,23 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-# Not on crates.io until invoicer PLAN Phase 6 (with invoicer-core).
-publish = false
+keywords = ["hledger", "invoicing", "accounting", "invoice", "finance"]
+categories = ["command-line-utilities", "finance"]
+
+# On crates.io since 0.4.0 (invoicer PLAN I19, lifted), so Linux and Windows
+# can `cargo install ledgeline-invoicer`. An EXPLICIT allowlist for the same
+# reason as Ledgeline's (crates/ledgeline-server/Cargo.toml): `spa/` is the
+# built invoicer SPA, git-ignored, which cargo's default packaging would
+# drop. scripts/publish-crates.sh stages the real one in and refuses
+# build.rs's placeholder. `templates/` is `include_str!`ed by the starters.
+# `tests/` and `examples/` stay out: they read the repo's fixtures.
+include = [
+    "src/**/*",
+    "spa/**/*",
+    "templates/**/*",
+    "build.rs",
+    "Cargo.toml",
+]
 
 # The library is the whole app (`src/lib.rs`); the binary only calls
 # `run_cli`. A library so the iOS crate (`invoicer-ffi`, plan 51) can build
@@ -67,7 +82,7 @@ gui = [
 ]
 
 [dependencies]
-invoicer-core = { workspace = true }
+ledgeline-invoicer-core = { workspace = true }
 ledgeline-core = { workspace = true }
 # Opening the books the way Ledgeline does: the positional journal, then
 # `$LEDGELINE_FIXTURE`, then recents (`ledgeline_shell::recents`, through the
@@ -82,9 +97,6 @@ clap = { version = "4", features = ["derive"] }
 toml = "1"
 # Aligned human output by display width. Already in Cargo.lock.
 unicode-width = "0.2"
-# The temporary PDF folder on a shared `/tmp` (SEC-7): a private, randomly
-# named folder. Already in Cargo.lock (a dev-dependency here, and MBR's).
-tempfile = "3"
 # Today's local date, the default for `new --date` and "overdue". The same
 # features as ledgeline-server's, so no crate is added.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -127,6 +139,13 @@ mbr-markdown-browser = { version = "=0.7.5", default-features = false, features 
 
 # Share… and Copy file (`gui`, macOS): `NSSharingServicePicker` and a file
 # URL on the general pasteboard. The same objc2 crates tao and MBR link.
+# The temporary PDF folder on a shared `/tmp` (SEC-7): a private, randomly
+# named folder (`pdf::private_temp_dir`, unix but not macOS, which has a
+# per-user temp folder). Already in Cargo.lock (a dev-dependency here, and
+# MBR's).
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+tempfile = "3"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", optional = true }
 objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [

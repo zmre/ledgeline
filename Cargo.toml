@@ -40,9 +40,10 @@ itertools = "0.15"
 ledgeline-core = { path = "crates/ledgeline-core", version = "0.3.0" }
 # The same arrangement for the shell `ledgeline` (and the invoicer) build on.
 ledgeline-shell = { path = "crates/ledgeline-shell", version = "0.3.0" }
-# And for `ledgeline-invoicer` on invoicer-core (invoicer PLAN L7). Both are
-# `publish = false` until invoicer Phase 6, but the version is kept in step now.
-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.3.0" }
+# And for `ledgeline-invoicer` on invoicer-core (invoicer PLAN L7), published
+# as `ledgeline-invoicer-core`. Both are on crates.io since 0.4.0 (invoicer
+# PLAN I19, lifted).
+ledgeline-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.3.0" }
 
 # Plan 30: hledger queries (`= QUERY` auto-posting rules) are case-insensitive
 # infix regular expressions. `regex` is BurntSushi's, pure Rust (so it builds

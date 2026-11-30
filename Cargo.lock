@@ -2946,25 +2946,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "invoicer-core"
-version = "0.3.0"
-dependencies = [
- "criterion",
- "csv",
- "ledgeline-core",
- "proptest",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "toml 1.2.3+spec-1.1.0",
- "toml_edit 0.25.21+spec-1.1.0",
- "unicode-width",
- "url",
- "yaml-rust2",
-]
-
-[[package]]
 name = "invoicer-ffi"
 version = "0.3.0"
 dependencies = [
@@ -3387,8 +3368,8 @@ dependencies = [
  "clap",
  "futures-util",
  "http-body-util",
- "invoicer-core",
  "ledgeline-core",
+ "ledgeline-invoicer-core",
  "ledgeline-shell",
  "mbr-core",
  "mbr-markdown-browser",
@@ -3410,6 +3391,25 @@ dependencies = [
  "tower-http 0.7.1",
  "unicode-width",
  "wry",
+]
+
+[[package]]
+name = "ledgeline-invoicer-core"
+version = "0.3.0"
+dependencies = [
+ "criterion",
+ "csv",
+ "ledgeline-core",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
+ "toml_edit 0.25.21+spec-1.1.0",
+ "unicode-width",
+ "url",
+ "yaml-rust2",
 ]
 
 [[package]]

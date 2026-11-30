@@ -17,7 +17,7 @@ Ledgeline reads the journal itself and reproduces hledger's numbers exactly, wit
 
 ## Install
 
-**macOS.** Download the `.dmg` for your Mac from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). Use `arm64` for Apple silicon and `x86_64` for Intel. The app is signed and notarized. Drag it to Applications. [Ledgeline Invoicer](invoicer/index.md), the optional invoicing app, is a separate download on the same page: `LedgelineInvoicer-<version>-arm64.dmg`, for Apple silicon only.
+**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). The app is signed and notarized. Drag it to Applications. [Ledgeline Invoicer](invoicer/index.md), the optional invoicing app, is a separate download on the same page: `LedgelineInvoicer-<version>-arm64.dmg`. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
 
 **Nix (macOS and Linux).** Run it straight from the flake:
 
@@ -27,7 +27,7 @@ nix run --accept-flake-config github:zmre/ledgeline -- ~/finance/2026.journal
 
 `--accept-flake-config` lets Nix download prebuilt binaries from the project's cache instead of compiling. On macOS, `nix build github:zmre/ledgeline` produces `result/Applications/Ledgeline.app`, which you can open or copy to Applications. The Nix package holds both apps, so `nix build` also gives you `Ledgeline Invoicer.app`, and `nix profile install` installs both. See [Getting it](invoicer/index.md#getting-it) for running the invoicer.
 
-**Cargo.** Without Nix, install from crates.io:
+**Cargo (Linux, Windows, Intel Macs).** Without Nix, install from crates.io:
 
 ```sh
 cargo install ledgeline                                                       # desktop window; on Linux needs webkitgtk-4.1, gtk3, libsoup-3 and libxdo

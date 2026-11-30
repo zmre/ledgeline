@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
-# Publish ledgeline-core, ledgeline-shell and ledgeline to crates.io.
+# Publish ledgeline-core, ledgeline-shell, ledgeline,
+# ledgeline-invoicer-core and ledgeline-invoicer to crates.io.
 #
-#   scripts/publish-crates.sh --dry-run   package and verify-build all three
+#   scripts/publish-crates.sh --dry-run   package and verify-build all five
 #   scripts/publish-crates.sh             ...and upload them
 #
 # Used by release.yml for both: the `crates-dry-run` job (every run, dry or
 # tagged) and the `publish` job (tags only, after the GitHub Release). One
 # script, so the rehearsal is the same command as the real thing.
 #
-# # Why one `cargo publish` and not three
+# # Why one `cargo publish` and not one per crate
 #
 # Since cargo 1.90, `cargo publish -p a -p b -p c` packages every selected
 # crate and verify-builds each against a local overlay of the others BEFORE
 # uploading any of them. Three separate calls uploaded core and shell first,
 # so a `ledgeline` that failed its verify build left them on the registry
 # (yank-only, never deletable) while `cargo install ledgeline` still gave the
-# previous version. Uploads go in dependency order: core, shell, ledgeline.
+# previous version. Uploads go in dependency order: core, shell, then the
+# apps (ledgeline-invoicer-core before ledgeline-invoicer).
 #
 # # The SPA
 #
@@ -29,9 +31,11 @@
 # by design, so cargo would otherwise refuse to package it. Run from a clean
 # checkout (CI's is a tag) so nothing else can be dirty.
 #
-# The invoicer's crates (`invoicer-core`, `ledgeline-invoicer`) and
-# `ledgeline-ffi` are `publish = false` and are not selected here (invoicer
-# PLAN I19).
+# Both apps embed a SPA this way: Ledgeline's (`.#spaBuild`) and the
+# invoicer's (`.#invoicerSpaBuild`, in `invoicer/crates/ledgeline-invoicer/spa/`).
+#
+# The FFI crates (`ledgeline-ffi`, `invoicer-ffi`) are `publish = false` and
+# are not selected here: they exist to be linked into the iOS apps.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -45,28 +49,33 @@ case "${1:-}" in
   *) echo "usage: $0 [--dry-run]" >&2; exit 2 ;;
 esac
 
-spa=crates/ledgeline-server/spa
+# stage <nix attr> <crate spa dir>: build one SPA and stage it into a crate.
+stage() {
+  local attr=$1 spa=$2 index=$2/index.html
+  echo "==> Building .#$attr and staging it into $spa"
+  nix build -L ".#$attr" -o "result-$attr"
+  rm -rf "$spa"
+  mkdir -p "$spa"
+  cp -RL "result-$attr/." "$spa/"
+  chmod -R u+w "$spa"
 
-echo "==> Building the SPA and staging it into $spa"
-nix build -L .#spaBuild -o result-spa
-rm -rf "$spa"
-mkdir -p "$spa"
-cp -RL result-spa/. "$spa/"
-chmod -R u+w "$spa"
+  if [ ! -f "$index" ]; then
+    echo "error: $index is missing" >&2
+    exit 1
+  fi
+  if grep -q "SPA not built" "$index"; then
+    echo "error: the staged SPA in $spa is the build.rs PLACEHOLDER, not the real UI." >&2
+    echo "  Publishing this would ship a crate whose entire UI is an error page." >&2
+    exit 1
+  fi
+  echo "Staged SPA looks real ($(find "$spa" -type f | wc -l | tr -d ' ') files)."
+}
 
-index=$spa/index.html
-if [ ! -f "$index" ]; then
-  echo "error: $index is missing" >&2
-  exit 1
-fi
-if grep -q "SPA not built" "$index"; then
-  echo "error: the staged SPA is the build.rs PLACEHOLDER, not the real UI." >&2
-  echo "  Publishing this would ship a crate whose entire UI is an error page." >&2
-  exit 1
-fi
-echo "Staged SPA looks real ($(find "$spa" -type f | wc -l | tr -d ' ') files)."
+stage spaBuild crates/ledgeline-server/spa
+stage invoicerSpaBuild invoicer/crates/ledgeline-invoicer/spa
 
 echo "==> cargo publish $mode"
 # shellcheck disable=SC2086 # $mode is empty or one word
 nix develop path:. --command cargo publish $mode \
-  -p ledgeline-core -p ledgeline-shell -p ledgeline --allow-dirty
+  -p ledgeline-core -p ledgeline-shell -p ledgeline \
+  -p ledgeline-invoicer-core -p ledgeline-invoicer --allow-dirty

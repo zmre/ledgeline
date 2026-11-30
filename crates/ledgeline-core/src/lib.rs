@@ -120,6 +120,14 @@ pub use model::Journal;
 pub use parse::{ParseError, parse_journal};
 pub use reports::ReportError;
 
+/// Ledgeline's sample journal, `fixtures/sample.journal` byte for byte (a
+/// ledgeline-server test pins it). It lives here, in the engine every app
+/// depends on, so Ledgeline's "Try with sample data", the iOS sample and the
+/// invoicer's sample books embed one file and can't drift, and so each
+/// published crate carries it (a crates.io package can't reach a sibling's
+/// folder).
+pub const SAMPLE_JOURNAL: &str = include_str!("sample.journal");
+
 /// Parse `text` and serialize its transactions to the hledger-compatible JSON
 /// array in one step.
 ///
