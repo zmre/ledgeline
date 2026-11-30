@@ -2,8 +2,9 @@
 // fine pointer, the invoice and customer lists are cards that swipe
 // (packages/ui's SwipeCard, the map in #lib/rowSwipes.ts), and a step that
 // needs a page's dialog opens it there through `?do=`. Every dialog is
-// cancelled, so this only reads: it runs in the "pages" project, over the
-// accrual fixture as invoices.e2e.ts (105 sent and open, 108 a draft).
+// cancelled, so this only reads. Its own "swipe" project runs before
+// "pages", whose invoices.e2e sends the draft 108 for good; over the accrual
+// fixture as invoices.e2e.ts (105 sent and open, 108 a draft).
 //
 // The suite's own browser (Chromium: CI installs no other) with mobile
 // emulation (`isMobile` + `hasTouch`, as Playwright's phone devices), which
