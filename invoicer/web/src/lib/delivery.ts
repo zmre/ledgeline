@@ -11,7 +11,7 @@ export interface Capabilities {
     share: boolean;
     copy_file: boolean;
     open_url: boolean;
-    /** Open an exported PDF in the default viewer (the window, macOS). */
+    /** Open an exported PDF in the default viewer (the window). */
     open_file: boolean;
 }
 

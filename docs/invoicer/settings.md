@@ -147,7 +147,7 @@ Each is a folder or note inside your books folder, written from the books folder
 | Accrual or cash | Whether these books count income when you invoice it, or when you're paid. Set in Ledgeline. |
 | Closed through  | Entries on or before this day are kept as they are. Set in Ledgeline.                        |
 
-These two belong to Ledgeline, so the invoicer only shows them. **Open in Ledgeline** opens these books there, on macOS with Ledgeline installed. See [Accrual or cash](booking.md#accrual-or-cash).
+These two belong to Ledgeline, so the invoicer only shows them. **Open in Ledgeline** opens these books there, in the desktop app with Ledgeline installed. See [Accrual or cash](booking.md#accrual-or-cash).
 
 ### Wording
 

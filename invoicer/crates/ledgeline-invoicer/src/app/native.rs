@@ -92,21 +92,24 @@ impl std::fmt::Debug for NativeRequest {
 pub struct Capabilities {
     /// Print a page to PDF.
     pub pdf: bool,
-    /// Share… (`NSSharingServicePicker`).
+    /// Share… (`NSSharingServicePicker`, macOS).
     pub share: bool,
-    /// Copy file (a file URL on the pasteboard).
+    /// Copy file (a file URL on the pasteboard on macOS, `CF_HDROP` on
+    /// Windows).
     pub copy_file: bool,
     /// Open a URL in the user's browser. Without it the SPA opens it itself
     /// (a browser tab under `--server`).
     pub open_url: bool,
     /// Open an exported PDF, or a document in the books folder, in the
-    /// default viewer, or show any other file in Finder (`open`, macOS).
+    /// default viewer, or show any other file in the file manager (the
+    /// window: `open` on macOS, the shell on Windows, `xdg-open` on Linux).
     pub open_file: bool,
-    /// Choose a file with the system's open dialog (the window, macOS): the
+    /// Choose a file with the system's open dialog (the window): the
     /// contract picker (customers, Phase 4 feedback J5).
     pub pick_file: bool,
-    /// Open these books in Ledgeline (the window, macOS: Launch Services
-    /// by Ledgeline's bundle id): the dashboard's recognition due.
+    /// Open these books in Ledgeline (the window: Launch Services by
+    /// bundle id on macOS, its executable elsewhere): the dashboard's
+    /// recognition due.
     pub open_ledgeline: bool,
 }
 
@@ -151,7 +154,7 @@ pub trait Native: Send + Sync {
     fn pick_file(&self, start: &std::path::Path, title: &str) -> Result<Option<PathBuf>, String>;
 
     /// Open the main journal `journal` (already vetted: the open books') in
-    /// Ledgeline. Blocks until Launch Services answers: call it off the
+    /// Ledgeline. May block until Launch Services answers: call it off the
     /// async runtime.
     ///
     /// # Errors

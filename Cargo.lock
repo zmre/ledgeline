@@ -3366,6 +3366,7 @@ dependencies = [
  "axum",
  "chrono",
  "clap",
+ "dunce",
  "futures-util",
  "http-body-util",
  "ledgeline-core",
@@ -3390,6 +3391,7 @@ dependencies = [
  "tower",
  "tower-http 0.7.1",
  "unicode-width",
+ "windows-sys 0.61.2",
  "wry",
 ]
 

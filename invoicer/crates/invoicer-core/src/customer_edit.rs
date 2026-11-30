@@ -326,20 +326,41 @@ pub(crate) fn link_safe_title(title: &str, noun: &str) -> Result<String, String>
     Ok(title.to_string())
 }
 
-/// The file name for a title: characters file systems refuse become `-`.
+/// The file name for a title: characters file systems refuse become `-`,
+/// dots and spaces at either end go (Windows drops trailing ones), and a
+/// Windows device name gets a `-` ([`avoid_device_name`]).
 pub(crate) fn file_stem(title: &str) -> String {
-    title
+    let cleaned = title
         .chars()
         .map(|c| {
-            if matches!(c, ':' | '*' | '?' | '"' | '<' | '>') || c.is_control() {
+            if matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|' | '/' | '\\') || c.is_control() {
                 '-'
             } else {
                 c
             }
         })
-        .collect::<String>()
-        .trim_matches(|c: char| c == '.' || c.is_whitespace())
-        .to_string()
+        .collect::<String>();
+    avoid_device_name(cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace()))
+}
+
+/// Windows' reserved device names: a file whose name is one of these, with
+/// or without an extension (`CON`, `nul.md`), can't be made there.
+const DEVICE_NAMES: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// `stem` (a file name without its `.md`), with a `-` after its first part
+/// when that part (up to the first dot, trailing spaces ignored, any case)
+/// is a Windows device name: `Con` → `Con-`, `aux.notes` → `aux-.notes`.
+/// Anything else is unchanged.
+pub(crate) fn avoid_device_name(stem: &str) -> String {
+    let base = stem.split('.').next().unwrap_or_default().trim_end();
+    if DEVICE_NAMES.iter().any(|d| d.eq_ignore_ascii_case(base)) {
+        format!("{base}-{}", &stem[base.len()..])
+    } else {
+        stem.to_string()
+    }
 }
 
 fn clean_labelled(

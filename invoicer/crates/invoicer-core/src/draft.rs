@@ -212,6 +212,17 @@ fn fill_pattern(pattern: &str, date: &str, customer: &str, number: &str) -> Stri
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A filled filename as a markdown file: `.md` added unless it ends in it
+/// (any case), and a Windows device name avoided (`CON` → `CON-.md`).
+fn with_md(filename: &str) -> String {
+    let split = filename.len().saturating_sub(3);
+    let (stem, ext) = match filename.get(split..) {
+        Some(ext) if ext.eq_ignore_ascii_case(".md") => (&filename[..split], ext),
+        _ => (filename, ".md"),
+    };
+    format!("{}{ext}", crate::customer_edit::avoid_device_name(stem))
+}
+
 /// A number as frontmatter writes it: a YAML integer when it reads back the
 /// same (`105`), else text (`"0042"`, `2026-0042`).
 pub(crate) fn number_value(number: &InvoiceNumber) -> Value {
@@ -403,11 +414,7 @@ pub fn render(
         &bill_to.name,
         number.as_str(),
     );
-    let filename = if filename.to_ascii_lowercase().ends_with(".md") {
-        filename
-    } else {
-        format!("{filename}.md")
-    };
+    let filename = with_md(&filename);
     let path = dir
         .join(&filename)
         .ok()
