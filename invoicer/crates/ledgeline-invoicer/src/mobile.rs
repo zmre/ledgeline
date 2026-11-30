@@ -24,6 +24,7 @@ use ledgeline_shell::AppDirs;
 use ledgeline_shell::security::{self, AccessToken, Security};
 
 use crate::app::books::{OpenBooks, OpenFailure};
+use crate::app::refresh::opening_not_downloaded;
 use crate::app::{APP, AppState, Unopened, router};
 
 pub use crate::app::native::{
@@ -66,21 +67,40 @@ impl Served {
     /// Must run inside a tokio runtime (MBR spawns its scan on it), on a
     /// thread that may block (the books are read).
     ///
+    /// A note, template, catalog or time file that is not downloaded does
+    /// not keep the books from opening (V11): it is missing from them until
+    /// a refresh finds it downloaded, its download is requested now, and
+    /// [`Self::downloading`] names it. `ledgeline.toml` and MBR's `.mbr/`
+    /// do, as the journal does: the books would open wrong without them.
+    ///
     /// # Errors
-    /// Why the books can't be opened.
+    /// Why the books can't be opened; with the files that weren't downloaded
+    /// when that is why (their downloads requested).
     pub fn open(
         vault: Arc<dyn Vault>,
         main: VaultPath,
         app_dirs: AppDirs,
         native: Option<Arc<dyn Native>>,
         mbr_probe: Option<MbrProbe>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, OpenRefused> {
         let (books, unopened) = match open_books(&vault, &main, mbr_probe) {
             Ok(books) => (Some(books), None),
-            Err(OpenFailure {
-                message,
-                in_settings: Some(problem),
-            }) => {
+            Err(failure) => {
+                let waiting = opening_not_downloaded(&*vault);
+                if !waiting.is_empty() {
+                    vault.request_download(&waiting);
+                    return Err(OpenRefused {
+                        message: failure.message,
+                        not_downloaded: waiting.iter().map(ToString::to_string).collect(),
+                    });
+                }
+                let OpenFailure {
+                    message,
+                    in_settings: Some(problem),
+                } = failure
+                else {
+                    return Err(OpenRefused::because(failure.message));
+                };
                 eprintln!("{}: the books didn't open: {message}", APP.log_prefix);
                 (
                     None,
@@ -90,13 +110,12 @@ impl Served {
                     }),
                 )
             }
-            Err(failure) => return Err(failure.message),
         };
         let state = AppState::with_native(books, app_dirs, native);
         if let Some(unopened) = unopened {
             state.set_unopened(unopened);
         }
-        let token = AccessToken::generate().map_err(|e| e.to_string())?;
+        let token = AccessToken::generate().map_err(|e| OpenRefused::because(e.to_string()))?;
         // No port: the gate's cookie is named for port 0, and never stored
         // anyway (V7).
         let router = router(
@@ -148,6 +167,23 @@ impl Served {
             .unwrap_or_else(|| "Books".to_string())
     }
 
+    /// The books' files not on the device yet, relative to the books
+    /// folder: listed, needed, their downloads requested, and not in the
+    /// books until a [`Self::refresh`] finds them downloaded.
+    #[must_use]
+    pub fn downloading(&self) -> Vec<String> {
+        self.state
+            .books()
+            .map(|books| {
+                books
+                    .downloading()
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Pick up what changed in the books folder (see
     /// [`crate::app::refresh`]'s docs): on foreground, pull-to-refresh, and
     /// after the app's own writes. Books that didn't open because of their
@@ -172,6 +208,15 @@ impl Served {
         match reopened {
             Ok(books) => self.state.replace_books(books),
             Err(failure) => {
+                let waiting = opening_not_downloaded(&*self.vault);
+                if !waiting.is_empty() {
+                    // Not a problem in the settings: they aren't here yet.
+                    self.vault.request_download(&waiting);
+                    refreshed.kind = RefreshKind::Pending;
+                    refreshed.not_downloaded = waiting.iter().map(ToString::to_string).collect();
+                    refreshed.mbr_changed = false;
+                    return refreshed;
+                }
                 if let Some(problem) = failure.in_settings {
                     self.state.set_unopened(Unopened {
                         journal: self.vault.key(&self.main),
@@ -190,6 +235,32 @@ impl Served {
     #[must_use]
     pub fn root(&self) -> &Path {
         self.vault.root()
+    }
+}
+
+/// Why [`Served::open`] refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenRefused {
+    /// Why, in words.
+    pub message: String,
+    /// The files that kept the books from opening because they are not
+    /// downloaded (`ledgeline.toml`, `.mbr/`), relative to the books folder;
+    /// their downloads are requested. Empty for any other failure.
+    pub not_downloaded: Vec<String>,
+}
+
+impl OpenRefused {
+    fn because(message: String) -> Self {
+        Self {
+            message,
+            not_downloaded: Vec::new(),
+        }
+    }
+}
+
+impl std::fmt::Display for OpenRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
     }
 }
 

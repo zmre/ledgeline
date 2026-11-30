@@ -66,7 +66,11 @@ final class InvoicerEngine: Engine {
     }
 
     var openLogDetail: String {
-        "(\(self.app.booksName()))"
+        "(\(self.app.booksName()) notDownloaded=\(self.app.notDownloaded().count))"
+    }
+
+    var pendingDownloads: Int {
+        self.app.notDownloaded().count
     }
 }
 

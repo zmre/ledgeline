@@ -20,6 +20,7 @@
     import {appLayer} from "#lib/keys/appKeys.js";
     import {INVOICER_KEY_GROUPS} from "#lib/keys/groups.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
+    import DownloadingNotice from "#lib/components/DownloadingNotice.svelte";
     import type {NewChoice} from "#lib/components/NewMenu.svelte";
     import Sidebar from "#lib/components/Sidebar.svelte";
     import {libraryGroup, sectionLinks, type NavHrefs, type NavInput, type SidebarLink} from "#lib/nav.js";
@@ -235,6 +236,7 @@
         </Sidebar>
     {/if}
     <main class="app-main min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4 md:p-6">
+        <DownloadingNotice paths={books?.downloading} provider={books?.downloadingFrom} />
         {@render children()}
     </main>
 </div>

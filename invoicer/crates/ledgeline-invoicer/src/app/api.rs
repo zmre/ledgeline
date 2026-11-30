@@ -207,6 +207,68 @@ impl From<PreviewError> for ApiError {
 
 pub(crate) type ApiResult = Result<Response, ApiError>;
 
+/// The cloud provider a books folder syncs with, when its location gives it
+/// away (MBR's rule for its "Downloading" page): iCloud Drive's `Mobile
+/// Documents` on iOS and macOS, the File Provider folders macOS names after
+/// the provider. A third-party provider on iOS lives in an anonymous
+/// container: `None`, and the notice just says "Downloading".
+fn cloud_provider(root: &std::path::Path) -> Option<&'static str> {
+    root.components().find_map(|component| {
+        let name = component.as_os_str().to_str()?;
+        match name {
+            "Mobile Documents" => Some("iCloud"),
+            _ if name == "Dropbox" || name.starts_with("Dropbox-") => Some("Dropbox"),
+            _ if name.starts_with("GoogleDrive-") => Some("Google Drive"),
+            _ if name.starts_with("OneDrive-") => Some("OneDrive"),
+            _ if name.starts_with("Box-") => Some("Box"),
+            _ => None,
+        }
+    })
+}
+
+/// `503` `downloading` while notes of the books are not on the device yet
+/// (plan 51 V11): a document the index doesn't have could hold the number a
+/// new invoice would take, and a Send needs the company's and the
+/// customer's notes. `what` names the action for the message. Their
+/// downloads are already requested; the SPA's notice says so.
+pub(crate) fn wait_for_downloads(books: &OpenBooks, what: &str) -> Result<(), ApiError> {
+    let notes = books.downloading_notes();
+    let count = match notes.len() {
+        0 => return Ok(()),
+        1 => "a note".to_string(),
+        n => format!("{n} notes"),
+    };
+    Err(still_downloading(
+        &notes,
+        &format!("{count} of these books are still downloading; {what} once they're here"),
+    ))
+}
+
+/// [`wait_for_downloads`] for the time book: `503` `downloading` while a
+/// time file is not on the device, rather than the roll-up's "does not
+/// parse" (which names the file by its full local path).
+pub(crate) fn wait_for_time_downloads(books: &OpenBooks) -> Result<(), ApiError> {
+    let files: Vec<_> = books
+        .downloading()
+        .into_iter()
+        .filter(|path| books.is_time_file(&books.vault().key(path)))
+        .collect();
+    if files.is_empty() {
+        return Ok(());
+    }
+    Err(still_downloading(
+        &files,
+        "the time files are still downloading; the time book opens once they're here",
+    ))
+}
+
+fn still_downloading(paths: &[ledgeline_core::vault::VaultPath], message: &str) -> ApiError {
+    ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "downloading", message).with(
+        "downloading",
+        Value::Array(paths.iter().map(|p| Value::String(p.to_string())).collect()),
+    )
+}
+
 /// Run `f` over the open books on the blocking pool (it locks the session
 /// and may read files), answering its JSON with `status`: the one helper
 /// every route that reads the books uses. `409` when no books are open.
@@ -328,6 +390,14 @@ async fn books(State(state): State<AppState>, Query(params): Query<BooksParams>)
             // (booked in the journal, no file) or `start`.
             "nextNumberAfter": next.after,
             "nextNumberSource": next.source.as_str(),
+            // Files listed but not downloaded yet (the iOS app, V11): the
+            // books open without them, so the SPA says they're coming.
+            "downloading": books
+                .downloading()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+            "downloadingFrom": cloud_provider(books.vault().root()),
         }))
     })
     .await
@@ -608,4 +678,28 @@ async fn pin_ui_pref(
 /// `POST /api/session`: the cookie MBR's pages need.
 async fn session(Extension(gate): Extension<Arc<MbrGate>>) -> Response {
     gate.session_response()
+}
+
+#[cfg(test)]
+mod cloud_tests {
+    use super::cloud_provider;
+    use std::path::Path;
+
+    #[test]
+    fn the_provider_is_told_from_the_folders_location() {
+        let at = |p: &str| cloud_provider(Path::new(p));
+        assert_eq!(
+            at("/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/Books"),
+            Some("iCloud")
+        );
+        assert_eq!(
+            at("/Users/me/Library/CloudStorage/Dropbox-Personal/Books"),
+            Some("Dropbox")
+        );
+        assert_eq!(at("/Users/me/Documents/Books"), None);
+        assert_eq!(
+            at("/private/var/mobile/Containers/Shared/AppGroup/X/File Provider Storage/Books"),
+            None
+        );
+    }
 }

@@ -86,7 +86,8 @@ pub(crate) struct FolderDiff {
     /// Files added, changed or removed (hidden folders aside), and
     /// downloaded now: what can be applied.
     pub(crate) changed: Vec<VaultPath>,
-    /// Every file listed but not downloaded now, changed or not.
+    /// Every file listed but not downloaded now, changed or not (`.mbr/`'s
+    /// too: MBR's configuration and templates).
     pub(crate) not_downloaded: Vec<VaultPath>,
     /// Whether anything under `.mbr/` moved.
     pub(crate) mbr_changed: bool,
@@ -111,6 +112,15 @@ impl FolderStamp {
         Self { files, mbr }
     }
 
+    /// Every file listed but not downloaded, `.mbr/`'s included.
+    pub(crate) fn not_downloaded(&self) -> impl Iterator<Item = &VaultPath> {
+        self.files
+            .iter()
+            .chain(&self.mbr)
+            .filter(|(_, stamp)| stamp.not_downloaded)
+            .map(|(path, _)| path)
+    }
+
     /// What moved from `self` to `now`.
     pub(crate) fn diff(&self, now: &Self) -> FolderDiff {
         let changed = now
@@ -125,12 +135,7 @@ impl FolderStamp {
                     .cloned(),
             )
             .collect();
-        let not_downloaded = now
-            .files
-            .iter()
-            .filter(|(_, stamp)| stamp.not_downloaded)
-            .map(|(path, _)| path.clone())
-            .collect();
+        let not_downloaded = now.not_downloaded().cloned().collect();
         FolderDiff {
             changed,
             not_downloaded,
@@ -180,6 +185,9 @@ fn walk(
 pub(crate) struct RefreshState {
     /// `None` until the first look ([`OpenBooks::open_in`] seeds it).
     stamp: Mutex<Option<FolderStamp>>,
+    /// The needed files not downloaded at the last look (open or refresh),
+    /// by path.
+    pending: Mutex<Vec<VaultPath>>,
     running: tokio::sync::Mutex<()>,
 }
 
@@ -187,6 +195,18 @@ impl RefreshState {
     /// Start from `stamp`: the folder as the books opened over it.
     pub(crate) fn seed(&self, stamp: FolderStamp) {
         *self.stamp.lock().unwrap_or_else(PoisonError::into_inner) = Some(stamp);
+    }
+
+    /// The needed files not downloaded at the last look.
+    pub(crate) fn pending(&self) -> Vec<VaultPath> {
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn set_pending(&self, needed: Vec<VaultPath>) {
+        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = needed;
     }
 }
 
@@ -282,26 +302,12 @@ impl OpenBooks {
         let diff = before.diff(&now);
         let journal_files = self.session().journal_files();
         let is_journal = |path: &Path| journal_files.iter().any(|f| f == path);
-        let settings = VaultPath::new(SETTINGS_FILE).ok();
 
-        // The not-downloaded files the books read; the rest (a PDF, an
-        // image) the app never needs here.
-        let needed: Vec<VaultPath> = diff
-            .not_downloaded
-            .iter()
-            .filter(|path| {
-                let local = self.vault.key(path);
-                is_journal(&local)
-                    || is_markdown(&local)
-                    || is_html(&local)
-                    || settings.as_ref() == Some(*path)
-                    || self.is_time_file(&local)
-            })
-            .cloned()
-            .collect();
+        let needed = self.needed(&diff.not_downloaded);
         if !needed.is_empty() {
             self.vault.request_download(&needed);
         }
+        self.refresh.set_pending(needed.clone());
         let journal_pending = needed.iter().any(|p| is_journal(&self.vault.key(p)));
 
         let mut changed: Vec<PathBuf> = diff.changed.iter().map(|p| self.vault.key(p)).collect();
@@ -332,6 +338,29 @@ impl OpenBooks {
         }
     }
 
+    /// Of the `not_downloaded` files, those the books read: the journal and
+    /// its includes, every note and template, `ledgeline.toml`, the time
+    /// files and MBR's `.mbr/`. The rest (a kept PDF, an image) the app only
+    /// hands on, and the system downloads it then.
+    pub(crate) fn needed(&self, not_downloaded: &[VaultPath]) -> Vec<VaultPath> {
+        let journal_files = self.session().journal_files();
+        let settings = VaultPath::new(SETTINGS_FILE).ok();
+        let mbr = VaultPath::new(MBR_DIR).ok();
+        not_downloaded
+            .iter()
+            .filter(|path| {
+                let local = self.vault.key(path);
+                journal_files.contains(&local)
+                    || is_markdown(&local)
+                    || is_html(&local)
+                    || settings.as_ref() == Some(*path)
+                    || mbr.as_ref().is_some_and(|dir| path.starts_with(dir))
+                    || self.is_time_file(&local)
+            })
+            .cloned()
+            .collect()
+    }
+
     /// `path` relative to the books folder (a file outside it, by its
     /// name), as the change events name files: never a full local path.
     fn relative(&self, path: &Path) -> String {
@@ -352,6 +381,8 @@ pub(crate) struct EmbeddedMbr {
     /// The configuration the current server was built from.
     applied: Mutex<MbrConfig>,
     probe: Option<AvailabilityProbe>,
+    /// The books' vault, which MBR's download requests go through.
+    downloads: Arc<dyn Vault>,
 }
 
 impl EmbeddedMbr {
@@ -361,15 +392,19 @@ impl EmbeddedMbr {
     ///
     /// # Errors
     /// When MBR's server can't start (a template that doesn't parse).
+    /// `downloads`: the books' vault, through which MBR asks for the files
+    /// it finds not downloaded (MBR's own vault can't).
     pub(crate) fn start(
         config: MbrConfig,
         probe: Option<AvailabilityProbe>,
+        downloads: Arc<dyn Vault>,
     ) -> Result<Self, String> {
-        let server = build(&config, probe)?;
+        let server = build(&config, probe, &downloads)?;
         Ok(Self {
             current: Arc::new(ArcSwap::from_pointee(server)),
             applied: Mutex::new(config),
             probe,
+            downloads,
         })
     }
 
@@ -426,7 +461,7 @@ impl EmbeddedMbr {
         if same {
             return server.reload_templates();
         }
-        match build(&config, self.probe) {
+        match build(&config, self.probe, &self.downloads) {
             Ok(next) => {
                 self.current.store(Arc::new(next));
                 *self.applied.lock().unwrap_or_else(PoisonError::into_inner) = config;
@@ -441,12 +476,22 @@ impl EmbeddedMbr {
 }
 
 /// A server for `config` over its root, read through MBR's own vault on
-/// `std::fs` (V11), with `probe` classifying not-downloaded files.
-fn build(config: &MbrConfig, probe: Option<AvailabilityProbe>) -> Result<Server, String> {
+/// `std::fs` (V11), with `probe` classifying not-downloaded files and their
+/// downloads asked for through `downloads` ([`MbrVault`]).
+fn build(
+    config: &MbrConfig,
+    probe: Option<AvailabilityProbe>,
+    downloads: &Arc<dyn Vault>,
+) -> Result<Server, String> {
     let vault = mbr_core::vault::LocalVault::new(&config.root_dir);
     let vault = match probe {
         Some(probe) => vault.with_availability_probe(probe),
         None => vault,
+    };
+    let vault = MbrVault {
+        local: vault,
+        probed: probe.is_some(),
+        downloads: Arc::clone(downloads),
     };
     let server_config = ServerConfig {
         embedded: Some(EmbeddedStorage {
@@ -456,6 +501,182 @@ fn build(config: &MbrConfig, probe: Option<AvailabilityProbe>) -> Result<Server,
         ..ServerConfig::from(config)
     };
     Server::init(server_config).map_err(|e| format!("starting MBR: {e}"))
+}
+
+/// MBR's vault in the app: its own `LocalVault` on `std::fs` (V11), with
+/// what an app's cloud folder needs that `LocalVault` lacks.
+///
+/// - **Download requests reach the app.** MBR asks for a note or template it
+///   finds not downloaded (`request_download`), which `LocalVault` ignores;
+///   here they go through the books' vault to the app's file coordinator,
+///   so MBR's "Downloading" page (and its retry) is not waiting in vain.
+/// - **No read of a not-downloaded file.** MBR scans on rayon's threads,
+///   which don't fail fast as the runtime's do (ledgeline-ffi's
+///   `iopolicy`): a read there would block the scan on the download, and
+///   the refresh waits for the scan. A file the probe calls not downloaded
+///   is refused at once, `NotDownloaded`, as the books' own vault refuses
+///   it, and its download is requested.
+#[derive(Debug)]
+struct MbrVault {
+    local: mbr_core::vault::LocalVault,
+    /// Whether `local` has a probe (Apple): without one, no file is ever
+    /// not downloaded and no read is checked.
+    probed: bool,
+    downloads: Arc<dyn Vault>,
+}
+
+impl MbrVault {
+    fn forward(&self, paths: &[mbr_core::vault::VaultPath]) {
+        let paths: Vec<VaultPath> = paths
+            .iter()
+            .filter_map(|p| VaultPath::new(p.as_str()).ok())
+            .collect();
+        if !paths.is_empty() {
+            self.downloads.request_download(&paths);
+        }
+    }
+
+    /// Refuse a read of a file known not to be here (see the type docs).
+    fn require_local(
+        &self,
+        path: &mbr_core::vault::VaultPath,
+    ) -> Result<(), mbr_core::vault::VaultError> {
+        use mbr_core::vault::Vault as _;
+        if self.probed
+            && self.local.availability(path) == mbr_core::vault::Availability::NotDownloaded
+        {
+            self.forward(std::slice::from_ref(path));
+            return Err(mbr_core::vault::VaultError::NotDownloaded {
+                path: path.to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+impl mbr_core::vault::Vault for MbrVault {
+    fn root(&self) -> &Path {
+        self.local.root()
+    }
+
+    fn stat(
+        &self,
+        path: &mbr_core::vault::VaultPath,
+    ) -> Result<Option<mbr_core::vault::Entry>, mbr_core::vault::VaultError> {
+        self.local.stat(path)
+    }
+
+    fn list_dir(
+        &self,
+        dir: &mbr_core::vault::VaultPath,
+    ) -> Result<Vec<mbr_core::vault::Entry>, mbr_core::vault::VaultError> {
+        self.local.list_dir(dir)
+    }
+
+    fn canonicalize(
+        &self,
+        path: &mbr_core::vault::VaultPath,
+    ) -> Result<mbr_core::vault::VaultPath, mbr_core::vault::VaultError> {
+        self.local.canonicalize(path)
+    }
+
+    fn read(
+        &self,
+        path: &mbr_core::vault::VaultPath,
+    ) -> Result<Vec<u8>, mbr_core::vault::VaultError> {
+        self.require_local(path)?;
+        self.local.read(path)
+    }
+
+    fn read_prefix(
+        &self,
+        path: &mbr_core::vault::VaultPath,
+        max_len: usize,
+    ) -> Result<Vec<u8>, mbr_core::vault::VaultError> {
+        self.require_local(path)?;
+        self.local.read_prefix(path, max_len)
+    }
+
+    fn read_range(
+        &self,
+        path: &mbr_core::vault::VaultPath,
+        offset: u64,
+        len: usize,
+    ) -> Result<Vec<u8>, mbr_core::vault::VaultError> {
+        self.require_local(path)?;
+        self.local.read_range(path, offset, len)
+    }
+
+    fn availability(&self, path: &mbr_core::vault::VaultPath) -> mbr_core::vault::Availability {
+        self.local.availability(path)
+    }
+
+    fn write_atomic(
+        &self,
+        path: &mbr_core::vault::VaultPath,
+        bytes: &[u8],
+    ) -> Result<(), mbr_core::vault::VaultError> {
+        self.local.write_atomic(path, bytes)
+    }
+
+    fn create_dir_all(
+        &self,
+        path: &mbr_core::vault::VaultPath,
+    ) -> Result<(), mbr_core::vault::VaultError> {
+        self.local.create_dir_all(path)
+    }
+
+    fn remove_file(
+        &self,
+        path: &mbr_core::vault::VaultPath,
+    ) -> Result<(), mbr_core::vault::VaultError> {
+        self.local.remove_file(path)
+    }
+
+    fn rename(
+        &self,
+        from: &mbr_core::vault::VaultPath,
+        to: &mbr_core::vault::VaultPath,
+    ) -> Result<(), mbr_core::vault::VaultError> {
+        self.local.rename(from, to)
+    }
+
+    fn request_download(&self, paths: &[mbr_core::vault::VaultPath]) {
+        self.forward(paths);
+    }
+
+    fn local_path(&self, path: &mbr_core::vault::VaultPath) -> Option<PathBuf> {
+        self.local.local_path(path)
+    }
+
+    fn is_read_only(&self, path: &mbr_core::vault::VaultPath) -> bool {
+        self.local.is_read_only(path)
+    }
+
+    fn mounts(&self) -> Vec<mbr_core::vault::Mount> {
+        self.local.mounts()
+    }
+}
+
+/// The files that keep the books from opening while they are not
+/// downloaded, beyond the journal (which the books' vault reports itself):
+/// `ledgeline.toml` and MBR's `.mbr/`. Looked for only once an open has
+/// failed: a stamp of the folder.
+#[cfg_attr(
+    not(feature = "mobile"),
+    allow(dead_code, reason = "the iOS app's open (`mobile::Served`)")
+)]
+pub(crate) fn opening_not_downloaded(vault: &dyn Vault) -> Vec<VaultPath> {
+    let settings = VaultPath::new(SETTINGS_FILE).ok();
+    let mbr = VaultPath::new(MBR_DIR).ok();
+    FolderStamp::take(vault)
+        .not_downloaded()
+        .filter(|path| {
+            settings.as_ref() == Some(*path)
+                || mbr.as_ref().is_some_and(|dir| path.starts_with(dir))
+        })
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]

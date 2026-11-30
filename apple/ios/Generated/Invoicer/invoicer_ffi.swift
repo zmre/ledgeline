@@ -583,6 +583,15 @@ public protocol InvoicerAppProtocol: AnyObject, Sendable {
     func mainFile()  -> String
     
     /**
+     * The books' files that are not on the device yet (their downloads
+     * requested), relative to the books folder: notes, templates or time
+     * files the books open without and read in once a [`Self::refresh`]
+     * finds them downloaded. Non-empty right after an open: refresh again
+     * shortly, as after a [`RefreshOutcome::Pending`].
+     */
+    func notDownloaded()  -> [String]
+    
+    /**
      * Pick up changes made outside the app: on foreground, pull-to-refresh,
      * or after a provider finished a download. Cheap when nothing changed
      * (one listing per folder, the journal compared by content).
@@ -757,6 +766,21 @@ open func handle(method: String, url: String, headers: [Header], body: Data)asyn
 open func mainFile() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_invoicer_ffi_fn_method_invoicerapp_main_file(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The books' files that are not on the device yet (their downloads
+     * requested), relative to the books folder: notes, templates or time
+     * files the books open without and read in once a [`Self::refresh`]
+     * finds them downloaded. Non-empty right after an open: refresh again
+     * shortly, as after a [`RefreshOutcome::Pending`].
+     */
+open func notDownloaded() -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_invoicer_ffi_fn_method_invoicerapp_not_downloaded(
             self.uniffiCloneHandle(),$0
     )
 })
@@ -2501,6 +2525,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_invoicer_ffi_checksum_method_invoicerapp_main_file() != 40117) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_not_downloaded() != 6868) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_invoicer_ffi_checksum_method_invoicerapp_refresh() != 50119) {
