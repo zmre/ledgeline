@@ -5,9 +5,10 @@
 // cancelled, so this only reads: it runs in the "pages" project, over the
 // accrual fixture as invoices.e2e.ts (105 sent and open, 108 a draft).
 //
-// WebKit with mobile emulation (`isMobile` + `hasTouch`, as Playwright's
-// iPhone devices) has no fine pointer, as a phone has none: the setup this
-// was checked by hand in (2026-11-29). A finger is synthetic pointer events
+// The suite's own browser (Chromium: CI installs no other) with mobile
+// emulation (`isMobile` + `hasTouch`, as Playwright's phone devices), which
+// reports no fine pointer, as a phone has none. Checked by hand in WebKit
+// too (2026-11-29); pinning WebKit here failed CI, which has no WebKit. A finger is synthetic pointer events
 // with `pointerType: "touch"` (Playwright's touchscreen only taps); the
 // gesture arithmetic is packages/ui's swipe.test.ts.
 
@@ -16,7 +17,7 @@ import {API_TOKEN} from "../playwright.config";
 
 const FIXED_NOW = new Date(2026, 10, 17, 12, 0, 0); // local 2026-11-17, the fixture's clock
 
-test.use({browserName: "webkit", viewport: {width: 393, height: 852}, hasTouch: true, isMobile: true});
+test.use({viewport: {width: 393, height: 852}, hasTouch: true, isMobile: true});
 
 async function visit(page: Page, path: string): Promise<void> {
     await page.clock.setFixedTime(FIXED_NOW);
