@@ -770,22 +770,22 @@ fn release_own_console() {
     }
 }
 
-/// Windows' "open" verb on `url`, which hands it to the default app for its
-/// scheme. `ShellExecuteW` rather than `cmd /C start`: no shell parses the
-/// URL, so an `&` in a query string is just a character.
+/// Windows' "open" verb on `target` (a URL or a file path), which hands it
+/// to the default app for it. `ShellExecuteW` rather than `cmd /C start`: no
+/// shell parses it, so an `&` in a query string is just a character.
+///
+/// # Errors
+/// When Windows can't start an app for it.
 #[cfg(target_os = "windows")]
-fn shell_open(url: &str) -> std::io::Result<()> {
+pub fn shell_open(target: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt as _;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-    let wide = |text: &str| -> Vec<u16> {
-        std::ffi::OsStr::new(text)
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect()
+    let wide = |text: &std::ffi::OsStr| -> Vec<u16> {
+        text.encode_wide().chain(std::iter::once(0)).collect()
     };
-    let (verb, target) = (wide("open"), wide(url));
+    let (verb, target) = (wide("open".as_ref()), wide(target.as_ref()));
     // SAFETY: `verb` and `target` are NUL-terminated UTF-16 buffers that
     // outlive the call; the null window, parameters and directory are the
     // documented "none" values.
