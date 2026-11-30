@@ -315,10 +315,20 @@ mod tests {
             .filter_map(|path| path.parent())
             .flat_map(|dir| {
                 spellings(dir).flat_map(|spelling| {
+                    // `hide_prefix` also hides the native separator's form
+                    // (`books\` on Windows), which the old redaction missed.
+                    let native = (std::path::MAIN_SEPARATOR != '/').then(|| {
+                        (
+                            format!("{spelling}{}", std::path::MAIN_SEPARATOR),
+                            String::new(),
+                        )
+                    });
                     [
                         (format!("{spelling}/"), String::new()),
                         (spelling, ".".to_string()),
                     ]
+                    .into_iter()
+                    .chain(native)
                 })
             });
         files

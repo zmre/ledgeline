@@ -590,7 +590,8 @@ jobs:
         run: cargo clippy --locked --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --all-targets -- -D warnings
 
       - name: Tests
-        run: cargo test --locked --workspace --exclude ledgeline-ffi --exclude invoicer-ffi
+        # `--no-fail-fast`: one red test binary shouldn't hide the next.
+        run: cargo test --locked --no-fail-fast --workspace --exclude ledgeline-ffi --exclude invoicer-ffi
 
   # TypeScript / SvelteKit side: build the SPA and run its unit + type checks.
   # This job deliberately runs vitest with NO live engine, which is what proves
