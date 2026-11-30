@@ -2,8 +2,8 @@
 
 Status (2026-11-29): phases 1–3 built and installed on Patrick's iPhone;
 sample books (V14) built; phase 4's horizontal-overflow sweep done (393 /
-744 pt at 100–200 %, `invoicer/web/e2e/narrow.e2e.ts`); swipe actions and
-the 1024 pt sweep still to do. Spikes: S1 = invoicer-ffi's tests; S2 holds
+744 pt at 100–200 %, `invoicer/web/e2e/narrow.e2e.ts`); swipe actions
+built (see the phase 4 swipe build log); the 1024 pt sweep still to do. Spikes: S1 = invoicer-ffi's tests; S2 holds
 (MBR frames render with the injected token); S3 = a bookmark does NOT
 resolve across apps, so "Allow access" (V3) is the normal path; S4 (PDF on
 the device) built, not yet compared with the desktop's. Not for the App
@@ -282,3 +282,68 @@ Built on branch `2026-11-29-invoicer-sample` (V14).
   injected bearer token, so V7 holds. Not checked: whether WebKit keeps a
   custom-scheme cookie (V7 makes it moot). The sample entry asks for Face ID
   like every entry (`requireUnlock` defaults on), Ledgeline's sample too.
+
+## Phase 4 swipe build log (2026-11-29)
+
+Built on branch `2026-11-29-invoicer-swipe`: the same gesture vocabulary as
+Ledgeline's journal cards (plan 42 phase 3).
+
+- **Shared machinery** moved from `web/src/lib/journal/` to
+  `packages/ui/src/components/swipe/`: `swipe.ts` (thresholds, pure; its
+  tests moved with it), `swipeOpen.svelte.ts` (one card open at a time,
+  across every list; ids are now `string | number`), `SwipeCard.svelte`
+  (leading action, trailing buttons, long press, haptics) and `touch.ts`
+  (`touchOnly()` = no `any-pointer: fine`; `swipeCards()` = touch-only and
+  below `md`). Additions, none of which Ledgeline's journal uses, so it is
+  unchanged: `SwipeAction.ariaLabel` (VoiceOver's reading of a revealed
+  button), `SwipeAction.destructive` (a tap ticks the `warning` haptic), and
+  a card with no trailing actions no longer opens leftward.
+  `testing/swipe.ts` is a synthetic finger for component tests.
+- **Cards, not swiped tables**: the invoice and customer tables scroll
+  sideways on a phone, and a row can't both scroll the table and swipe. So
+  on a touch-only device below `md` those two lists render two-line cards
+  (the number / name stays the card's one link, a tap opens it, the cursor
+  keys still work); with a mouse, or at `md` and up (an iPad), the tables
+  are as before and nothing swipes.
+- **How a step runs**: every swipe action is something the row's page
+  already does, reached the way that page reaches it. A step needing a
+  dialog or panel navigates with `?do=<step>` (as the New menu's `?new=1`);
+  the page drops the parameter (replace), then opens its own confirmation.
+  The map is `invoicer/web/src/lib/rowSwipes.ts` (pure, tested per status).
+
+| List              | Row                         | Swipe right                         | Swipe left reveals                           | Long press |
+|-------------------|-----------------------------|-------------------------------------|----------------------------------------------|------------|
+| Invoices          | draft                       | Send… (editor's Send dialog)        | Edit, Delete… (editor's Delete draft dialog) | Edit       |
+| Invoices          | sent, owed (open/partly/overdue) | Share… (invoice page's Send panel)  | Edit, Void… (editor's Void dialog)           | Edit       |
+| Invoices          | sent, paid                  | Open                                | Edit, Share…, Void…                          | Edit       |
+| Invoices          | void                        | Open                                | nothing                                      | Open       |
+| Invoices          | no status                   | Open                                | Edit                                         | Edit       |
+| Customers         | any                         | New invoice (`/new?customer=`)      | Edit (`?do=edit`), Email (`?do=email`, only with a billing email) | Open |
+| To bill           | a period / Everything unbilled | Bill… (the row's own dialog)     | nothing                                      | none       |
+
+  Share… shares the current PDF through the app's share sheet as the menu's
+  Share… does; with no PDF yet, or no share sheet (a browser), it runs
+  Export PDF as Shift+P does, and Share… follows from the panel. Void… is
+  offered on sent invoices only (the editor also offers it on drafts, where
+  Delete draft… is the swipe's choice).
+- **Haptics**: as Ledgeline's, light on crossing the commit line and on a
+  long press, success when the leading action runs; warning when a
+  destructive revealed button (Void…, Delete…) is tapped.
+- **Skipped**: Dashboard (its recent invoices are a sideways-scrolling row
+  of cards, so a swipe would fight the scroll; its figures are links);
+  time entries (a table with pick boxes, an inline editor and visible
+  Edit/Delete buttons per row: it would need a card layout of its own;
+  revisit if the phone audit wants one); To pay, catalog, snippets,
+  templates (no single obvious, safe step).
+- **Accessibility**: every action is also on the item's page and in the
+  app's menu (`edit`, `send`, `void`, `delete-draft`, `export-pdf`, `share`,
+  `new-invoice-for-customer`, `email`); the revealed buttons carry labels
+  such as "Void invoice 1005"; the leading band is `aria-hidden`.
+- **Checked**: unit and component tests (packages/ui, invoicer/web, web);
+  by hand in mobile WebKit (393 pt, no fine pointer, native markers) against
+  the sample books: cards, reveal, one open at a time, Void… and Send…
+  dialogs, long press, tap, customer Edit and New invoice, To bill's Bill…,
+  no sideways scroll. `invoicer/web/e2e/swipe.e2e.ts` (WebKit, read-only,
+  "pages" project) not yet run. Not checked: a real finger on the device,
+  and Share… through the real share sheet.
+

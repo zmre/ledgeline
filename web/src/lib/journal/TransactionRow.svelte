@@ -33,8 +33,8 @@
     import RunningCells from "./RunningCells.svelte";
     import StatusBadge from "./StatusBadge.svelte";
     import StatusCell from "./StatusCell.svelte";
-    import SwipeCard from "./SwipeCard.svelte";
-    import type {SwipeAction} from "./swipe";
+    import SwipeCard from "#ui/components/swipe/SwipeCard.svelte";
+    import type {SwipeAction} from "#ui/components/swipe/swipe.js";
     import {txnModal} from "./edit/modalState.svelte";
     import {rowActions} from "./rowAction.svelte";
     import {formatAmount} from "#lib/domain/money.js";

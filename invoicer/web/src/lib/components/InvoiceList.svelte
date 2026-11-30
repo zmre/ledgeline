@@ -13,13 +13,24 @@
 
      Keyboard (PLAN 5k): `j`/`k` move a row cursor (a ring, the row's link
      focused), Enter or `o` opens it, `g g`/`G` jump to the ends, Escape drops
-     it; with `onSort`, `s` sorts by the next column and `S` flips the order. -->
+     it; with `onSort`, `s` sorts by the next column and `S` flips the order.
+
+     `cards` (the page's call: a touch-only device below `md`, plan 51 phase
+     4) shows two-line cards instead of the table, which would otherwise
+     scroll sideways on a phone and so couldn't be swiped. With `onStep` each
+     card swipes (#lib/rowSwipes.ts picks the actions by status): right for
+     its next step, left for Edit and the rest, a long press to edit. The
+     number stays the card's one link and a tap opens it, as a row. The
+     column sort is the table's headers' (and `s`/`S`); the cards keep the
+     order the URL asks for. -->
 <script lang="ts">
+    import SwipeCard from "#ui/components/swipe/SwipeCard.svelte";
     import {kindLabel, type InvoiceEntry} from "#lib/invoices.js";
     import {CURSOR_ROW, rowKeys} from "#lib/keys/rowKeys.svelte.js";
     import {sortKeys} from "#lib/keys/sortKeys.js";
     import type {SortDir} from "#lib/listQuery.js";
     import {rowClick} from "#lib/rows.js";
+    import {invoiceSwipe, swipeActions, type InvoiceStep} from "#lib/rowSwipes.js";
     import EmptyState from "./EmptyState.svelte";
     import SortHeader from "./SortHeader.svelte";
     import StatusBadge from "./StatusBadge.svelte";
@@ -33,6 +44,8 @@
         onSort,
         filtered = false,
         onClear,
+        cards = false,
+        onStep,
     }: {
         invoices: InvoiceEntry[];
         href: (doc: InvoiceEntry) => string;
@@ -45,6 +58,10 @@
         /** A filter narrows the list: empty means "nothing matches", not "no invoices yet". */
         filtered?: boolean;
         onClear?: () => void;
+        /** Cards instead of the table (touch, narrow). */
+        cards?: boolean;
+        /** A card's swipe chose `step` for `doc`; without it the cards don't swipe. */
+        onStep?: (doc: InvoiceEntry, step: InvoiceStep) => void;
     } = $props();
 
     const COLUMNS: {column: string; label: string; align?: "right"}[] = [
@@ -57,13 +74,14 @@
     ];
 
     let tableEl = $state<HTMLTableElement | null>(null);
+    let cardsEl = $state<HTMLUListElement | null>(null);
     const cursor = rowKeys<InvoiceEntry>({
         id: "invoice-list",
         group: "Invoices",
         noun: "invoice",
         items: () => invoices,
         keyOf: (doc) => doc.path,
-        root: () => tableEl,
+        root: () => (cards ? cardsEl : tableEl),
         open: () => onOpen,
         extra: sortKeys({
             group: "Invoices",
@@ -90,6 +108,50 @@
         testid="invoice-list-empty"
         actionTestid="invoice-list-new"
     />
+{:else if cards}
+    <ul class="flex flex-col gap-2" bind:this={cardsEl} aria-label="Invoices" data-testid="invoice-cards">
+        {#each invoices as doc, at (doc.path)}
+            {@const kind = kindLabel(doc.doc_type)}
+            {@const swipe = swipeActions(invoiceSwipe(doc), (step) => onStep?.(doc, step), "invoice-swipe")}
+            <li data-cursor={cursor.index === at ? "" : undefined} data-testid="invoice-card" data-number={doc.number}>
+                <SwipeCard id={doc.path} enabled={onStep !== undefined} leading={swipe.leading} trailing={swipe.trailing} onLongPress={swipe.onLongPress}>
+                    <!-- The pointer's shortcut, as a row's; the number's link is the keyboard's and VoiceOver's way in. -->
+                    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                    <div
+                        class="flex cursor-pointer flex-col gap-1 rounded-box px-3 py-2 {doc.overdue ? 'bg-error/10' : 'bg-base-200'} {cursor.index === at
+                            ? CURSOR_ROW
+                            : ''}"
+                        data-overdue={doc.overdue ? "true" : undefined}
+                        onclick={(event) => rowClick(event, onOpen === undefined ? undefined : () => onOpen(doc))}
+                    >
+                        <div class="flex min-w-0 items-baseline gap-2">
+                            <span class="shrink-0 font-medium whitespace-nowrap">
+                                <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page passes `href` built with resolve() -->
+                                <a class="link link-hover" href={href(doc)} data-row-link>{doc.number ?? doc.title}</a>
+                                {#if kind !== null}<span class="ml-1 text-xs text-base-content/60">{kind}</span>{/if}
+                            </span>
+                            <span class="min-w-0 truncate">{doc.invoicee.name ?? "—"}</span>
+                            <span class="ml-auto shrink-0 font-medium whitespace-nowrap tabular-nums">{doc.total ?? "—"}</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-base-content/70">
+                            <span class="whitespace-nowrap tabular-nums">{doc.date ?? "—"}</span>
+                            {#if doc.due_date !== null}
+                                <span class="whitespace-nowrap tabular-nums {doc.overdue ? 'font-medium text-error-text' : ''}">due {doc.due_date}</span>
+                            {/if}
+                            <span class="ml-auto flex items-center gap-1">
+                                <StatusBadge {doc} />
+                                {#if doc.problems.errors > 0}
+                                    <span class="badge badge-outline badge-xs badge-error"
+                                        >{doc.problems.errors} {doc.problems.errors === 1 ? "error" : "errors"}</span
+                                    >
+                                {/if}
+                            </span>
+                        </div>
+                    </div>
+                </SwipeCard>
+            </li>
+        {/each}
+    </ul>
 {:else}
     <div class="overflow-x-auto rounded-box border border-base-300">
         <table class="table table-sm" bind:this={tableEl} data-testid="invoice-list">

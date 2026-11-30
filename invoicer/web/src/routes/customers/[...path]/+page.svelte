@@ -27,7 +27,11 @@
      address or supplier ID, `j`/`k`/`o` walk the invoices; each is also a
      button. While editing, Cmd/Ctrl+S saves and Escape cancels (from a
      field too, once a list in it is closed), asking first when something is
-     unsaved. Focus goes back to Edit after a save or Cancel. -->
+     unsaved. Focus goes back to Edit after a save or Cancel.
+
+     `?do=edit` / `?do=email` (a swipe on the customer list's card, plan 51
+     phase 4) does what Edit or Email does once the customer is in, then
+     leaves the URL. -->
 <script lang="ts">
     import {onMount, tick, untrack} from "svelte";
     import {goto} from "$app/navigation";
@@ -70,6 +74,7 @@
     } from "#lib/customers.js";
     import {pageUrl, type InvoiceEntry, type TemplateEntry} from "#lib/invoices.js";
     import {fieldList, friendlyMessage} from "#lib/labels.js";
+    import {CUSTOMER_STEPS, requestedStep} from "#lib/rowSwipes.js";
     import CustomerAccount from "#lib/components/CustomerAccount.svelte";
     import CustomerCardHeader from "#lib/components/CustomerCardHeader.svelte";
     import CustomerFormView from "#lib/components/CustomerForm.svelte";
@@ -280,6 +285,24 @@
             const text = value();
             if (text !== null) void copyValue(text, what);
         },
+    });
+
+    // A list card's swipe asked for Edit or Email: once the customer is in,
+    // drop the parameter (so Back or a reload doesn't do it again), then do
+    // what the button does. Email without an address is dropped.
+    let handlingStep = false;
+    $effect(() => {
+        const step = requestedStep(page.url.searchParams, CUSTOMER_STEPS);
+        if (step === null || handlingStep || !viewing() || formEl === null) return;
+        handlingStep = true;
+        untrack(() => {
+            void goto(resolve("/customers/[...path]", {path: key}), {replace: true, reset: false})
+                .then(() => {
+                    if (step === "edit") startEditing();
+                    else if (hasEmail()) act("action-email");
+                })
+                .finally(() => (handlingStep = false));
+        });
     });
 
     registerKeys({

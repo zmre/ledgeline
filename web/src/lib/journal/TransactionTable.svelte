@@ -56,8 +56,8 @@
     import {calendarFits, monthOf} from "./calendarModel";
     import {markReviewed} from "#lib/review/markReviewed.js";
     import {belowMd} from "#ui/ui/appWidth.svelte.js";
-    import type {SwipeAction} from "./swipe";
-    import {swipeOpen} from "./swipeOpen.svelte";
+    import type {SwipeAction} from "#ui/components/swipe/swipe.js";
+    import {swipeOpen} from "#ui/components/swipe/swipeOpen.svelte.js";
     import RecognitionGroupRow from "./RecognitionGroupRow.svelte";
     import {recognitionExpand} from "./recognitionExpand.svelte";
     import TransactionRow from "./TransactionRow.svelte";

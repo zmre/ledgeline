@@ -155,7 +155,7 @@ month.
 ### Phase 3: native gestures + lock — done (2026-11-13)
 
 Done: swipe/long-press on cards (`journal/SwipeCard.svelte`, thresholds in
-`swipe.ts`, mark-reviewed in `review/markReviewed.ts`); left-edge swipe =
+`swipe.ts`; both moved to packages/ui's `components/swipe/` by plan 51 phase 4, mark-reviewed in `review/markReviewed.ts`); left-edge swipe =
 the bar's back (`EdgeSwipe` in Shared/Views/BooksScreen.swift, light haptic); pinch =
 one UI-scale step per 1.25× (`PinchSteps.swift`, saved like desktop zoom);
 `AppLock.swift` asks on open and after > 5 min in the background (cover

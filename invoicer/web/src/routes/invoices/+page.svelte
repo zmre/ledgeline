@@ -3,13 +3,18 @@
      `customer`, `from`, `to`, `aged`, `paid_from`, `paid_to`, `q`, `sort`,
      `dir`). The URL is the
      state: a link opens the same list, a reload keeps it, Back and Forward
-     step through it. Again whenever a file changes on disk (live reload). -->
+     step through it. Again whenever a file changes on disk (live reload).
+
+     On a touch-only phone the rows are swipe cards (plan 51 phase 4): each
+     step goes to the page that already does it, a dialog's step with
+     `?do=<step>` (#lib/rowSwipes.ts), so the page asks as it always does. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import {swipeCards} from "#ui/components/swipe/touch.js";
     import type {DataView} from "#ui/ui/dataView.js";
     import {fetchInvoices} from "#lib/api.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
@@ -29,6 +34,7 @@
     } from "#lib/listQuery.js";
     import InvoiceFilters from "#lib/components/InvoiceFilters.svelte";
     import InvoiceList from "#lib/components/InvoiceList.svelte";
+    import type {InvoiceStep} from "#lib/rowSwipes.js";
 
     const query = $derived(parseInvoiceQuery(page.url.searchParams));
     const queryString = $derived(invoiceQueryString(query));
@@ -90,6 +96,16 @@
 
     const openInvoice = (doc: InvoiceEntry): Promise<void> => goto(resolve("/invoices/[number]", {number: doc.number ?? doc.path}));
     const invoiceHref = (doc: InvoiceEntry): string => resolve("/invoices/[number]", {number: doc.number ?? doc.path});
+
+    /** A card's swipe: the step on the page that does it (its dialog's through `?do=`). */
+    function runStep(doc: InvoiceEntry, step: InvoiceStep): void {
+        const number = doc.number ?? doc.path;
+        const view = resolve("/invoices/[number]", {number});
+        const editor = resolve("/invoices/[number]/edit", {number});
+        const target = step === "open" ? view : step === "edit" ? editor : step === "share" ? `${view}?do=share` : `${editor}?do=${step}`;
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- both paths are resolve()d; only the query is added
+        void goto(target);
+    }
 
     /** Quick jump (S3): the invoice numbered `text`, or the only one the search finds. */
     async function jump(text: string): Promise<void> {
@@ -157,6 +173,8 @@
                 onSort={(column) => setQuery(sortInvoicesBy(query, column as InvoiceSort))}
                 {filtered}
                 onClear={() => setQuery(clearInvoiceFilters(query))}
+                cards={swipeCards()}
+                onStep={runStep}
             />
         {/snippet}
     </AsyncSection>

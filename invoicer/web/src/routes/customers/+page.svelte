@@ -1,13 +1,19 @@
 <!-- The customer list (invoicer PLAN 4b, 5b): `GET /api/customers` filtered
      and sorted by the server from the page's URL query (S2: `owes`,
      `overdue`, `kind`, `q`, `sort`, `dir`), so a filtered list can be linked
-     and survives a reload. Again whenever a file changes on disk. -->
+     and survives a reload. Again whenever a file changes on disk.
+
+     On a touch-only phone the rows are swipe cards (plan 51 phase 4): New
+     invoice goes to New with the customer chosen (as the customer page's
+     button), Edit and Email to the customer's page with `?do=`, which does
+     what its own button does. -->
 <script lang="ts">
     import {untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import {swipeCards} from "#ui/components/swipe/touch.js";
     import type {DataView} from "#ui/ui/dataView.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import {fetchCustomers, routeParam, type CustomerRow} from "#lib/customers.js";
@@ -24,6 +30,7 @@
     } from "#lib/listQuery.js";
     import CustomerFilters from "#lib/components/CustomerFilters.svelte";
     import CustomerList from "#lib/components/CustomerList.svelte";
+    import type {CustomerStep} from "#lib/rowSwipes.js";
 
     const query = $derived(parseCustomerQuery(page.url.searchParams));
     const queryString = $derived(customerQueryString(query));
@@ -73,6 +80,18 @@
 
     const customerHref = (row: CustomerRow): string => resolve("/customers/[...path]", {path: routeParam(row.path)});
     const openCustomer = (row: CustomerRow): Promise<void> => goto(resolve("/customers/[...path]", {path: routeParam(row.path)}));
+
+    /** A card's swipe: the step where the customer's page does it. */
+    function runStep(row: CustomerRow, step: CustomerStep): void {
+        const target =
+            step === "new-invoice"
+                ? `${resolve("/new")}?customer=${encodeURIComponent(row.title)}`
+                : step === "open"
+                  ? customerHref(row)
+                  : `${customerHref(row)}?do=${step}`;
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- the paths are resolve()d; only the query is added
+        void goto(target);
+    }
 
     /** Enter in the search: the customer, when the search leaves only one. */
     async function jump(text: string): Promise<void> {
@@ -128,6 +147,8 @@
                 onSort={(column) => setQuery(sortCustomersBy(query, column as CustomerSort))}
                 {filtered}
                 onClear={() => setQuery(clearCustomerFilters(query))}
+                cards={swipeCards()}
+                onStep={runStep}
             />
         {/snippet}
     </AsyncSection>
