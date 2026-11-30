@@ -3428,6 +3428,7 @@ dependencies = [
  "muda",
  "objc2-core-foundation",
  "objc2-core-services",
+ "png",
  "rfd",
  "rust-embed",
  "serde",
@@ -3440,6 +3441,8 @@ dependencies = [
  "tower-http 0.7.1",
  "url",
  "webkit2gtk",
+ "webview2-com",
+ "windows-core",
  "windows-sys 0.61.2",
  "wry",
 ]
