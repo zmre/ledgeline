@@ -239,6 +239,18 @@ final class BooksStore {
     /// is turned into a bookmark of this app's own. A stale bookmark is
     /// re-saved. No bookmark that resolves is `BooksAccessError.needsAccess`
     /// (or the own bookmark's own failure).
+    /// Keeps `location` where the bookmark last resolved: the other app's
+    /// "Allow access" picker opens there (V3, `SavedBooks.savedFolder`), and
+    /// entries migrated from before the App Group had none. `url` is the
+    /// granted folder (`.folder`) or the journal itself (`.file`).
+    private func recordLocation(of entry: SavedBooks, at url: URL) {
+        let journal = entry.scope == .folder ? url.appending(path: entry.mainFile) : url
+        let location = journal.standardizedFileURL.path(percentEncoded: false)
+        guard location != entry.location else { return }
+        Log.info("ledger \(entry.id): location recorded")
+        self.update(entry.id) { $0.location = location }
+    }
+
     func access(_ entry: SavedBooks) async throws -> ScopedAccess {
         if entry.scope == .sample {
             guard let sample = config.sample else { throw BooksAccessError.needsAccess(entry.name) }
@@ -256,6 +268,7 @@ final class BooksStore {
                     Log.info("bookmark stale for ledger \(entry.id); refreshed")
                     self.update(entry.id) { $0.bookmarks[self.bundleID] = fresh }
                 }
+                self.recordLocation(of: entry, at: access.url)
                 self.unresolvable.remove(entry.id)
                 return access
             } catch {
@@ -272,6 +285,7 @@ final class BooksStore {
                 if let mine = try? await Self.makeBookmark(access.url) {
                     self.update(entry.id) { $0.bookmarks[self.bundleID] = mine }
                 }
+                self.recordLocation(of: entry, at: access.url)
                 self.unresolvable.remove(entry.id)
                 return access
             } catch {
