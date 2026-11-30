@@ -21,6 +21,7 @@ enum InvoicerSectionID: String, CaseIterable {
     case catalog = "catalog"
     case snippets = "snippets"
     case templates = "templates"
+    case timeAccounts = "time-accounts"
     case settings = "settings"
 
     /// The menu's icon for a section.
@@ -34,6 +35,7 @@ enum InvoicerSectionID: String, CaseIterable {
         case .catalog: "shippingbox"
         case .snippets: "text.quote"
         case .templates: "doc.richtext"
+        case .timeAccounts: "list.bullet.indent"
         case .settings: "gearshape"
         }
     }

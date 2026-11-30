@@ -55,7 +55,18 @@ describe("UNIT the native menu's sections", () => {
     it("are the sidebar's sections in its order, Settings last, with the contract's ids", () => {
         const sections = sectionsAt("/app/");
         expect(sections.map((s) => s.id)).toEqual([...INVOICER_SECTION_IDS]);
-        expect(sections.map((s) => s.label)).toEqual(["Home", "Invoices", "To bill", "Time", "Customers", "Catalog", "Snippets", "Templates", "Settings"]);
+        expect(sections.map((s) => s.label)).toEqual([
+            "Home",
+            "Invoices",
+            "To bill",
+            "Time",
+            "Customers",
+            "Catalog",
+            "Snippets",
+            "Templates",
+            "Time accounts",
+            "Settings",
+        ]);
         expect(sections.map((s) => s.href)).toEqual([
             "/app/",
             "/app/invoices",
@@ -65,13 +76,14 @@ describe("UNIT the native menu's sections", () => {
             "/app/catalog",
             "/app/snippets",
             "/app/templates",
+            "/app/time/accounts",
             "/app/settings",
         ]);
     });
 
-    it("leave out a sidebar link that is no section (Time accounts), and one the sidebar doesn't show", () => {
+    it("include Time accounts (no Time page links to it), and leave out one the sidebar doesn't show", () => {
         const {links, groups, settings} = sidebarAt("/app/time/accounts");
-        expect(nativeSections(links, groups, settings).some((s) => (s.id as string) === "time-accounts")).toBe(false);
+        expect(nativeSections(links, groups, settings).find((s) => s.id === "time-accounts")?.active).toBe(true);
         // Were the sidebar to drop To bill and Time, so would the menu.
         const fewer = links.filter((l) => l.id !== "to-bill" && l.id !== "time");
         expect(nativeSections(fewer, groups, settings).map((s) => s.id)).toEqual([
@@ -81,6 +93,7 @@ describe("UNIT the native menu's sections", () => {
             "catalog",
             "snippets",
             "templates",
+            "time-accounts",
             "settings",
         ]);
     });
@@ -96,7 +109,7 @@ describe("UNIT the native menu's sections", () => {
         expect(active("/app/templates/plain")).toEqual(["templates"]);
         expect(active("/app/time/track")).toEqual(["time"]);
         expect(active("/app/settings")).toEqual(["settings"]);
-        expect(active("/app/time/accounts")).toEqual([]);
+        expect(active("/app/time/accounts")).toEqual(["time-accounts"]);
         expect(active("/app/new")).toEqual([]);
     });
 

@@ -135,7 +135,7 @@ describe("COMPONENT the root layout in the app", () => {
         expect(api().navigate("invoices")).toBe(true);
         expect(nav.goto).toHaveBeenCalledTimes(2);
         expect(api().navigate("journal")).toBe(false);
-        expect(api().navigate("time-accounts")).toBe(false);
+        expect(api().navigate("notes")).toBe(false);
     });
 
     it("follows a New choice's link, and re-reads everything on refresh()", () => {

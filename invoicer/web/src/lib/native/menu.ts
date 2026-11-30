@@ -19,10 +19,22 @@ import type {TrackState} from "#lib/time/types.js";
 /**
  * Every section the invoicer's menu can show, in menu order. These ARE the
  * sidebar's link ids (lib/nav.ts), so a section is simply a sidebar link
- * whose id is listed here; the Library's Time accounts is not one (Time's own
- * pages reach it). Spelled out in Swift too: change both together.
+ * whose id is listed here. Time accounts is one: no Time page links to it,
+ * so without the sidebar it would be unreachable. Spelled out in Swift too:
+ * change both together.
  */
-export const INVOICER_SECTION_IDS = ["home", "invoices", "to-bill", "time", "customers", "catalog", "snippets", "templates", "settings"] as const;
+export const INVOICER_SECTION_IDS = [
+    "home",
+    "invoices",
+    "to-bill",
+    "time",
+    "customers",
+    "catalog",
+    "snippets",
+    "templates",
+    "time-accounts",
+    "settings",
+] as const;
 export type InvoicerSectionId = (typeof INVOICER_SECTION_IDS)[number];
 
 export function isInvoicerSectionId(id: string): id is InvoicerSectionId {
@@ -57,7 +69,7 @@ export function nativeSections(links: readonly SidebarLink[], groups: readonly S
 
 /**
  * The native bar's title: the current sidebar link's name (a section, or
- * one that is not, such as Time accounts), else `fallback` (the page's own
+ * one that is not), else `fallback` (the page's own
  * name, for pages outside every section: New invoice, a note).
  */
 export function nativeTitle(links: readonly SidebarLink[], groups: readonly SidebarGroup[], settings: SidebarLink | null, fallback: string): string {
