@@ -438,6 +438,7 @@ pub(crate) async fn send(
     let today = today(body.today.as_deref())?;
     let books = state.open_books()?;
     blocking(StatusCode::OK, move || {
+        super::api::wait_for_downloads(&books, "send it")?;
         let mut session = books.session();
         let doc_number = session
             .find(&number)

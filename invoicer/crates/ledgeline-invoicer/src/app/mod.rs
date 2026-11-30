@@ -15,7 +15,9 @@
 //!
 //! Every response passes the shell's Host guard and security headers. The
 //! open books ([`books::OpenBooks`]) are swapped whole on File → Open, MBR
-//! server included; the watcher ([`watch`]) feeds the reconciler.
+//! server included; the watcher (`watch`, the `server` feature) feeds the
+//! reconciler. Without one (the iOS app, `crate::mobile`), the host's
+//! refresh (`refresh`) finds what changed and feeds it the same way.
 
 pub(crate) mod api;
 pub(crate) mod books;
@@ -34,11 +36,15 @@ pub(crate) mod native;
 pub(crate) mod pdf;
 pub(crate) mod prefs;
 pub(crate) mod preview;
+#[cfg(any(feature = "mobile", test))]
+pub(crate) mod refresh;
+#[cfg(feature = "server")]
 mod serve;
 pub(crate) mod settings;
 pub(crate) mod settings_wire;
 pub(crate) mod templates;
 pub(crate) mod time;
+#[cfg(feature = "server")]
 pub(crate) mod watch;
 
 use std::path::PathBuf;
@@ -89,9 +95,11 @@ pub(crate) static APP: AppIdentity = AppIdentity {
 /// `--server`'s default port. Ledgeline's e2e uses 5099 and 4173, so the
 /// invoicer's (5199, and 4273 for the SPA's vite server) let both suites run
 /// side by side.
+#[cfg(feature = "server")]
 pub(crate) const DEFAULT_SERVER_PORT: u16 = 5199;
 
 /// The default bind address.
+#[cfg(feature = "server")]
 pub(crate) const DEFAULT_HOST: &str = "127.0.0.1";
 
 /// Where the SPA is mounted (`paths.base` in `invoicer/web/vite.config.ts`).
@@ -103,6 +111,7 @@ pub(crate) const SPA_BASE: &str = "/app";
 struct SpaAssets;
 
 /// What the app was asked to do: the server's half of the command line.
+#[cfg(feature = "server")]
 #[derive(Debug, Clone)]
 pub(crate) struct AppArgs {
     /// The journal to open, already resolved (JOURNAL, `-f`, the fixture
@@ -118,6 +127,7 @@ pub(crate) struct AppArgs {
 ///
 /// # Errors
 /// A message for `main` to print.
+#[cfg(feature = "server")]
 pub(crate) fn run(args: &AppArgs) -> Result<(), String> {
     let app_dirs = AppDirs::from_env();
     #[cfg(feature = "gui")]
@@ -207,8 +217,9 @@ impl AppState {
             .ok_or_else(|| api::no_books(self.unopened().as_deref()))
     }
 
-    /// Put `books` in place of whatever was open.
-    #[cfg(feature = "gui")]
+    /// Put `books` in place of whatever was open (File → Open; on iOS, a
+    /// refresh that opens books whose settings had kept them closed).
+    #[cfg(any(feature = "gui", feature = "mobile"))]
     pub(crate) fn replace_books(&self, books: Arc<OpenBooks>) {
         self.inner.unopened.store(None);
         self.inner.books.store(Some(books));
@@ -323,6 +334,8 @@ mod library_tests;
 mod mbr_csp_tests;
 #[cfg(test)]
 mod payments_tests;
+#[cfg(test)]
+mod refresh_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]

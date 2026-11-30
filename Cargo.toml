@@ -9,6 +9,7 @@ members = [
     "crates/ledgeline-ffi",
     "invoicer/crates/invoicer-core",
     "invoicer/crates/ledgeline-invoicer",
+    "invoicer/crates/invoicer-ffi",
 ]
 resolver = "3"
 

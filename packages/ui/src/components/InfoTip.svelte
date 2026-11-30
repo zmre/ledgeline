@@ -2,8 +2,19 @@
      short paragraph, and an optional formula line in monospace.
 
      It opens on hover, on focus, and on tap or click, which keeps it open
-     until the button loses focus. Escape hides it, even under the pointer,
-     until the next hover, focus or tap. The content is a real element,
+     until the button loses focus, the same button is tapped again, or the
+     user presses anywhere else. Escape hides it, even under the pointer,
+     until the next hover, focus or tap.
+
+     # Touch (the iOS apps, plan 51)
+
+     A tap fires an emulated `mouseenter` with no `mouseleave` until something
+     else is hovered, and WebKit on iOS does not focus a tapped button, so
+     "until it loses focus" never came: the tip stuck, and every other (i)
+     tapped stuck beside it. So hover counts only for a real mouse
+     (`pointerType === "mouse"`), a tap on the open tip's own button closes
+     it, and while it is open a press anywhere outside the button closes it
+     (which also closes one tip when another (i) is tapped). The content is a real element,
      referenced by `aria-describedby`, so a screen reader announces it when the
      button is focused; `data-tip` text, which this replaced, lived in CSS and
      was never announced. It stays in the DOM while closed (just `hidden`), so
@@ -88,6 +99,20 @@
         };
     });
 
+    // While open, a press anywhere but the button closes it (see "Touch").
+    // Capture phase, so a handler that stops propagation can't keep it open.
+    $effect(() => {
+        if (!open) return;
+        const onPress = (event: PointerEvent): void => {
+            if (trigger !== undefined && event.target instanceof Node && trigger.contains(event.target)) return;
+            hovered = false;
+            pinned = false;
+            dismissed = true;
+        };
+        document.addEventListener("pointerdown", onPress, true);
+        return () => document.removeEventListener("pointerdown", onPress, true);
+    });
+
     function onkeydown(event: KeyboardEvent): void {
         if (event.key === "Escape") dismissed = true;
     }
@@ -100,11 +125,14 @@
         class="inline-flex cursor-help items-center text-base-content/50 hover:text-base-content"
         aria-label="About {label}"
         aria-describedby="{id}-tip"
-        onmouseenter={() => {
+        onpointerenter={(event) => {
+            if (event.pointerType !== "mouse") return;
             hovered = true;
             dismissed = false;
         }}
-        onmouseleave={() => (hovered = false)}
+        onpointerleave={(event) => {
+            if (event.pointerType === "mouse") hovered = false;
+        }}
         onfocus={() => {
             focused = true;
             dismissed = false;
@@ -114,6 +142,13 @@
             pinned = false;
         }}
         onclick={() => {
+            // A second tap on an open tip closes it (touch has no hover to
+            // leave); on a mouse the tip stays while the pointer is over it.
+            if (open && pinned && !hovered) {
+                pinned = false;
+                dismissed = true;
+                return;
+            }
             pinned = true;
             dismissed = false;
         }}

@@ -284,7 +284,7 @@
                 <input
                     {id}
                     type="text"
-                    class="input w-40 input-sm"
+                    class="input w-40 max-w-full input-sm"
                     value={text(key)}
                     disabled={readOnly}
                     oninput={(e) => editor.set(key, e.currentTarget.value.trim() === "" ? null : e.currentTarget.value.trim())}
@@ -336,7 +336,7 @@
                 <input
                     {id}
                     type="text"
-                    class="input w-48 input-sm"
+                    class="input w-48 max-w-full input-sm"
                     value={text(key)}
                     disabled={readOnly}
                     oninput={(e) => editor.set(key, agingBuckets(e.currentTarget.value) ?? e.currentTarget.value)}

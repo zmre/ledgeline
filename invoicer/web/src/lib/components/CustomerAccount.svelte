@@ -77,42 +77,45 @@
 </script>
 
 {#snippet invoiceTable(docs: InvoiceEntry[], testid: string, rowTestid: string)}
-    <table class="table table-sm" data-testid={testid}>
-        <thead>
-            <tr class="text-xs font-medium text-muted">
-                <th class="pl-0">Number</th>
-                <th class="hidden sm:table-cell">Date</th>
-                <th>Due</th>
-                <th class="text-right">Total</th>
-                <th class="pr-0">Status</th>
-            </tr>
-        </thead>
-        <tbody>
-            {#each docs as doc (doc.path)}
-                <tr
-                    class="cursor-pointer hover:bg-base-200 {cursorPath === doc.path ? CURSOR_ROW : ''}"
-                    data-cursor={cursorPath === doc.path ? "" : undefined}
-                    data-testid={rowTestid}
-                    data-number={doc.number}
-                    onclick={(e) => rowClick(e, doc)}
-                >
-                    <td class="pl-0 font-medium whitespace-nowrap">
-                        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page passes `invoiceHref` built with resolve() -->
-                        <a class="link link-hover" href={invoiceHref(doc.number ?? doc.path)} data-row-link>{doc.number ?? doc.title}</a>
-                    </td>
-                    <td class="hidden whitespace-nowrap tabular-nums sm:table-cell" title={doc.date ?? undefined}
-                        >{doc.date === null ? "—" : shortDate(doc.date)}</td
-                    >
-                    <td class="whitespace-nowrap tabular-nums" title={doc.due_date ?? undefined}>
-                        {doc.due_date === null ? "—" : shortDate(doc.due_date)}
-                        {#if doc.overdue}<span class="ml-1 badge badge-xs badge-error">Overdue</span>{/if}
-                    </td>
-                    <td class="text-right whitespace-nowrap tabular-nums">{doc.total ?? "—"}</td>
-                    <td class="pr-0"><StatusBadge {doc} /></td>
+    <!-- Its own sideways scroll at a phone's width and zoom, never the page's (J12). -->
+    <div class="overflow-x-auto">
+        <table class="table table-sm" data-testid={testid}>
+            <thead>
+                <tr class="text-xs font-medium text-muted">
+                    <th class="pl-0">Number</th>
+                    <th class="hidden sm:table-cell">Date</th>
+                    <th>Due</th>
+                    <th class="text-right">Total</th>
+                    <th class="pr-0">Status</th>
                 </tr>
-            {/each}
-        </tbody>
-    </table>
+            </thead>
+            <tbody>
+                {#each docs as doc (doc.path)}
+                    <tr
+                        class="cursor-pointer hover:bg-base-200 {cursorPath === doc.path ? CURSOR_ROW : ''}"
+                        data-cursor={cursorPath === doc.path ? "" : undefined}
+                        data-testid={rowTestid}
+                        data-number={doc.number}
+                        onclick={(e) => rowClick(e, doc)}
+                    >
+                        <td class="pl-0 font-medium whitespace-nowrap">
+                            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page passes `invoiceHref` built with resolve() -->
+                            <a class="link link-hover" href={invoiceHref(doc.number ?? doc.path)} data-row-link>{doc.number ?? doc.title}</a>
+                        </td>
+                        <td class="hidden whitespace-nowrap tabular-nums sm:table-cell" title={doc.date ?? undefined}
+                            >{doc.date === null ? "—" : shortDate(doc.date)}</td
+                        >
+                        <td class="whitespace-nowrap tabular-nums" title={doc.due_date ?? undefined}>
+                            {doc.due_date === null ? "—" : shortDate(doc.due_date)}
+                            {#if doc.overdue}<span class="ml-1 badge badge-xs badge-error">Overdue</span>{/if}
+                        </td>
+                        <td class="text-right whitespace-nowrap tabular-nums">{doc.total ?? "—"}</td>
+                        <td class="pr-0"><StatusBadge {doc} /></td>
+                    </tr>
+                {/each}
+            </tbody>
+        </table>
+    </div>
 {/snippet}
 
 <section class="flex flex-col gap-3" data-testid="customer-account" bind:this={root}>

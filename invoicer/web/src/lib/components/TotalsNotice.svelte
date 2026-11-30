@@ -5,6 +5,7 @@
      re-books it. A void one is history: no button. Presentational: the page
      does the call. -->
 <script lang="ts">
+    import {registerNativeOverlay} from "#ui/native/bridge.svelte.js";
     import type {Mismatch} from "#lib/invoices.js";
 
     interface Props {
@@ -20,6 +21,11 @@
     let {number, status, items, busy = false, error = null, onRecalculate}: Props = $props();
 
     let confirming = $state(false);
+    // The app's back button answers the re-book question with Cancel (plan 51).
+    registerNativeOverlay(
+        () => confirming,
+        () => (confirming = false)
+    );
 </script>
 
 {#if items.length > 0}

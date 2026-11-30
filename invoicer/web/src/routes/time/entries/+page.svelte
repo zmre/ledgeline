@@ -318,7 +318,7 @@
             onClear={() => setQuery(clearFilters(query))}
         >
             {#snippet options()}
-                <div class="join" role="group" aria-label="Show">
+                <div class="join max-w-full overflow-x-auto" role="group" aria-label="Show">
                     {#each ["day", "week", "account"] as const as group (group)}
                         <button
                             type="button"

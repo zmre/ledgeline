@@ -21,6 +21,8 @@
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {registerNativeActions} from "#ui/native/bridge.svelte.js";
+    import {PAGE_NEW_ORDER} from "#lib/native/menu.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import {unsavedGuard} from "#lib/unsavedGuard.svelte.js";
     import type {GridForm} from "#lib/editor.js";
@@ -234,6 +236,21 @@
     });
 
     onFilesChanged(() => void refresh());
+
+    // The iOS app's menu (plan 51): Save and Discard while something is
+    // unsaved, and New item in place (over the New menu's link here).
+    registerNativeActions(() =>
+        table === null || saving || !dirty
+            ? []
+            : [
+                  ...(ownProblems.length === 0 ? [{id: "save", label: "Save", icon: "square.and.arrow.down", run: () => void save()}] : []),
+                  {id: "discard", label: "Discard changes", icon: "arrow.uturn.backward", run: discard},
+              ]
+    );
+    registerNativeActions(
+        () => (list === null || saving ? [] : [{id: "new-catalog-item", label: "New catalog item", icon: "shippingbox", run: () => void newItem()}]),
+        {order: PAGE_NEW_ORDER}
+    );
 </script>
 
 <svelte:head>

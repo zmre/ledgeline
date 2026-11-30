@@ -14,6 +14,38 @@ in-process, linked as a static library. The app's web view loads
 core's router. There's no socket and no port. The Swift ↔ Rust contract is in
 `crates/ledgeline-ffi/README.md`; the page ↔ Swift bridge is in plan 42.
 
+The Swift is split so the invoicer's app (plan 51) can share it:
+
+- `apple/ios/Shared/` is the shell: the scheme handler, the native bridge,
+  the saved-books list and its App Group storage, the session, the list and
+  ledger screens, Face ID, pinch, share sheet and pickers. It never names
+  `LedgelineApp`; it talks to an `Engine` (`Shared/Model/Engine.swift`).
+- `apple/ios/Ledgeline/` is Ledgeline's own: the `App` entry,
+  `LedgelineShell.swift` (the `LedgelineApp` adapter, the sample and the
+  `ShellConfig`: scheme, start page, names, icons) and
+  `LedgelineSections.swift` (the section ids the bridge contract test reads).
+- `apple/ios/Invoicer/` is the invoicer's: its `App` entry, `InvoicerShell.swift`
+  (the `InvoicerApp` adapter, its sample and its `ShellConfig`) and the native
+  host.
+
+Each app has its own sample, listed on its first launch and rewritten on every
+open, so it is always fresh and dated to this month. Ledgeline's is the sample
+journal (`sample_journal()`). The invoicer's **Sample books** are that same
+journal plus a small side business: a company note, four customers, a
+catalog, a payment snippet, eight invoices (paid, part paid against a deposit,
+voided and reissued, overdue, not yet due, a draft) and a week of unbilled
+time. Rust makes them through the invoicer's own code, every date relative to
+the device's today (`write_sample_books()`, `ledgeline_invoicer::sample`).
+
+Both apps are in the App Group `group.com.zmre.ledgeline`
+(`Ledgeline/Ledgeline.entitlements`). The saved list lives in the group's
+defaults and the config folder (`ui-prefs.toml`) in the group container, so
+both apps share them. Bookmarks are per app: an entry this app has no grant
+for shows "Allow access". On its first launch after the update, Ledgeline
+copies its old list and config folder into the group once and leaves the old
+copies in place. Without the group (a build signed without it), the app falls
+back to its own list and folder, and the log says so.
+
 You need macOS with Xcode 26, the Nix dev shell (it carries the iOS Rust
 targets), and `bun`.
 
@@ -27,9 +59,11 @@ targets), and `bun`.
 | `just ios-device` | Builds a signed Release app for a device. |
 | `just ios-install` | Installs the last device build on `$LEDGELINE_IOS_DEVICE` and launches it. |
 
-Each recipe calls `apple/ios/build.sh <mode>`, and the modes are `rust`, `build`,
-`run`, `device`, `install` and `test`. The script's header lists its
-environment variables. The ones you'll use most:
+Each recipe calls `apple/ios/build.sh [--app ledgeline|invoicer] <mode>`, and
+the modes are `rust`, `build`, `run`, `device`, `install` and `test`.
+`--app` defaults to `ledgeline`; `--app invoicer` builds the invoicer's app
+(`invoicer-ffi`, `apple/ios/Generated/Invoicer/`). The script's header
+lists its environment variables. The ones you'll use most:
 
 - `LEDGELINE_IOS_DEVICE=<udid>`: the phone to build for and install on. Get
   the UDID from `xcrun devicectl list devices`. A development profile needs a
@@ -71,7 +105,8 @@ aren't committed.
 - `simctl` can't tap. In Debug builds,
   `SIMCTL_CHILD_LEDGELINE_OPEN_SAMPLE=1 xcrun simctl launch booted
   com.zmre.ledgeline.ios` opens the sample ledger at launch, which helps
-  with screenshots. Two more Debug-only variables go with it:
+  with screenshots (`com.zmre.ledgeline.invoicer.ios` opens the invoicer's
+  sample books). Two more Debug-only variables go with it:
   `SIMCTL_CHILD_LEDGELINE_START_PATH="/reports?tab=bs"` opens that route
   first, and `SIMCTL_CHILD_LEDGELINE_DEBUG_JS='…'` runs a script about 1.5 s
   after the first load, for example to click a button or open the problems
@@ -82,7 +117,13 @@ aren't committed.
   `position: fixed` near the top has to use `--ll-top-inset` (`app.css`).
 - App logs go to stderr under `simctl launch --console-pty` and to the
   unified log (subsystem `com.zmre.ledgeline.ios`). Logging never writes
-  journal contents.
+  journal contents. At launch the log says whether the App Group container
+  resolved (`app group: …`) and what the migration copied.
+- `xcrun simctl openurl booted "ledgeline-app://open?books=<id>"` tests the
+  invoicer's Open in Ledgeline link, after a tap on the system's "Open in
+  Ledgeline?" prompt. Without a tap, in Debug builds:
+  `SIMCTL_CHILD_LEDGELINE_OPEN_URL="ledgeline-app://open?books=<id>"`. The id
+  is the saved entry's, from the group's defaults.
 - Opening a ledger asks for Face ID or the passcode (per-ledger, on by
   default). A simulator with a passcode shows the passcode sheet. To use
   Face ID instead, enroll it with `xcrun simctl spawn booted notifyutil -s

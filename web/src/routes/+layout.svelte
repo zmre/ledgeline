@@ -27,6 +27,7 @@
         publishPage,
         registerNativeActions,
         registerNativeOverlay,
+        SECTION_IDS,
         type NativeAction,
         type SectionId,
     } from "#ui/native/bridge.svelte.js";
@@ -234,6 +235,7 @@
     };
     $effect(() =>
         installNativeBridge({
+            sections: SECTION_IDS,
             navigate: (id) => {
                 // eslint-disable-next-line svelte/no-navigation-without-resolve -- every value in sectionHrefs IS a resolve() of its route
                 if (page.url.pathname !== sectionHrefs[id]) void goto(sectionHrefs[id]);

@@ -35,8 +35,9 @@ dataless-file handling) and `scripts/ios-check.sh` (cross-compile shims).
 | Web              | SwiftUI `WebView`/`WebPage` (iOS 26), `URLSchemeHandler` for `ledgeline://localhost/`       |
 | SPA assets       | embedded in the staticlib (rust-embed); **release** profile only (debug reads `spa/` from disk) |
 | Min iOS          | 26.0; `TARGETED_DEVICE_FAMILY` 1,2; bundle id `com.zmre.ledgeline.ios`; team `X2SAY6ACE6`  |
-| Build driver     | `apple/ios/build.sh {rust,build,run,device,install}` + `just ios-*` recipes                  |
-| Saved ledgers    | `UserDefaults` JSON list of `{id, name, mainFile, bookmark}`; caches in `Caches/ledgers/<id>` |
+| Swift            | `apple/ios/Shared/` (the shell, shared with the invoicer: plan 51 V4) + `apple/ios/Ledgeline/` (entry, `LedgelineEngine` + `LedgelineShell.config`, `NativeSectionID`) |
+| Build driver     | `apple/ios/build.sh [--app ledgeline\|invoicer] {rust,build,run,device,install,test}` + `just ios-*` recipes |
+| Saved ledgers    | App Group `group.com.zmre.ledgeline` defaults: JSON list of `{id, name, scope, mainFile, bookmarks: {bundleID: data}, location, requireUnlock, owner}`, shared with the invoicer (plan 51 V2/V3; migrated once from the old `UserDefaults.standard` list); config dir (`ui-prefs.toml`) in the group container; caches per app in `Caches/ledgers/<id>` |
 
 ## The native bridge contract (JS ↔ Swift)
 
@@ -154,8 +155,8 @@ month.
 ### Phase 3: native gestures + lock — done (2026-11-13)
 
 Done: swipe/long-press on cards (`journal/SwipeCard.svelte`, thresholds in
-`swipe.ts`, mark-reviewed in `review/markReviewed.ts`); left-edge swipe =
-the bar's back (`EdgeSwipe` in LedgerScreen.swift, light haptic); pinch =
+`swipe.ts`; both moved to packages/ui's `components/swipe/` by plan 51 phase 4, mark-reviewed in `review/markReviewed.ts`); left-edge swipe =
+the bar's back (`EdgeSwipe` in Shared/Views/BooksScreen.swift, light haptic); pinch =
 one UI-scale step per 1.25× (`PinchSteps.swift`, saved like desktop zoom);
 `AppLock.swift` asks on open and after > 5 min in the background (cover
 stays up with Unlock / Ledgers), per-ledger "Require Face ID" in the

@@ -15,7 +15,10 @@
 
      Keyboard (PLAN 5k): `e` edits it; Shift+P exports its PDF (SendPanel); `a`
      applies a payment (cash books, a sent invoice not paid in full); `u`
-     updates a sent invoice from your company when its details have changed. -->
+     updates a sent invoice from your company when its details have changed.
+
+     `?do=share` (the invoice list card's Share…, plan 51 phase 4) shares its
+     PDF from the Send panel once that is in, then leaves the URL. -->
 <script lang="ts">
     import {onMount} from "svelte";
     import {goto} from "$app/navigation";
@@ -23,6 +26,7 @@
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import type {DataView} from "#ui/ui/dataView.js";
     import {ensureSession, fetchInvoice, fetchInvoiceBooks, fetchTemplates, chooseTemplate, recalculate, updateFromCompany} from "#lib/api.js";
     import {kindLabel, mismatches, pageUrl, previewUrl, type InvoiceBooks, type InvoiceDetail, type TemplateEntry} from "#lib/invoices.js";
@@ -37,8 +41,14 @@
     import ApplyPaymentDialog from "#lib/components/ApplyPaymentDialog.svelte";
     import {errorText} from "#lib/labels.js";
     import {canApplyPayment, paymentOutcome, type PaymentResult} from "#lib/payments.js";
+    import {requestedStep, VIEW_STEPS} from "#lib/rowSwipes.js";
 
     const number = $derived(page.params.number ?? "");
+    /** A list card's step for the Send panel; the URL drops it once the panel has run it. */
+    const startStep = $derived(requestedStep(page.url.searchParams, VIEW_STEPS));
+    function stepStarted(): void {
+        void goto(resolve("/invoices/[number]", {number}), {replace: true, reset: false});
+    }
 
     const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
 
@@ -230,6 +240,16 @@
             .then(() => (sessionReady = true))
             .catch((e: unknown) => (sessionError = asError(e)));
     });
+
+    // The iOS app's menu (plan 51): what the keys above do, while they would;
+    // the Send panel adds Export PDF and Share….
+    registerNativeActions(() => [
+        ...(detail !== null ? [{id: "edit", label: "Edit", icon: "pencil", run: () => void goto(resolve("/invoices/[number]/edit", {number}))}] : []),
+        ...(canApplyPayment(books) && !applying ? [{id: "apply-payment", label: "Apply a payment…", icon: "creditcard", run: openApplyPayment}] : []),
+        ...(detail?.status === "sent" && detail.company_changed && editing === null
+            ? [{id: "update-from-company", label: "Update from your company…", icon: "building.2", run: () => (confirmingCompany = true)}]
+            : []),
+    ]);
 </script>
 
 <svelte:head>
@@ -263,7 +283,7 @@
 
             <!-- Top to bottom, each full width (Patrick, 2026-11-23): sending, the
                  invoice as wide as the page allows, then the books with room for their tables. -->
-            <SendSection {number} reload={sendReload} onChanged={() => refreshAll(number)} />
+            <SendSection {number} reload={sendReload} onChanged={() => refreshAll(number)} start={startStep} onStarted={stepStarted} />
 
             <section class="flex min-w-0 flex-col gap-2" aria-label="The invoice">
                 <CompanyNotice

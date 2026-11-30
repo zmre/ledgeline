@@ -143,10 +143,15 @@
                 formula={command.text}
             />
         </h2>
-        <div class="flex flex-wrap items-center gap-2">
-            <label class="flex items-center gap-1.5 text-xs whitespace-nowrap text-base-content/70"
+        <div class="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+            <label class="flex max-w-full min-w-0 items-center gap-1.5 text-xs whitespace-nowrap text-base-content/70"
                 >Split by
-                <select class="select select-xs" value={split} onchange={(event) => onSplit(event.currentTarget.value as Split)} data-testid="time-dash-split">
+                <select
+                    class="select min-w-0 select-xs"
+                    value={split}
+                    onchange={(event) => onSplit(event.currentTarget.value as Split)}
+                    data-testid="time-dash-split"
+                >
                     {#each SPLITS as s (s)}
                         {#if s !== "person" || !hidePerson || split === "person"}
                             <option value={s}>{SPLIT_LABELS[s]}</option>

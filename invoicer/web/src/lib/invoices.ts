@@ -109,6 +109,10 @@ export interface BooksInfo {
     nextNumberAfter?: string | null;
     /** Where `nextNumberAfter` is. */
     nextNumberSource?: NumberSource;
+    /** Files listed but not downloaded yet (the iOS app, plan 51 V11), books-relative: the books opened without them. */
+    downloading?: string[];
+    /** The cloud provider the books folder is in ("iCloud"), when its location says; null otherwise. */
+    downloadingFrom?: string | null;
 }
 
 /** Where a proposed number's predecessor is: a document, only the journal, or none yet (`[invoicer] number-start`). */

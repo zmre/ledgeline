@@ -8,6 +8,7 @@
      jsdom); Escape closes it. -->
 <script lang="ts">
     import {onMount} from "svelte";
+    import {registerNativeOverlay} from "#ui/native/bridge.svelte.js";
     import {fetchFiles, kindLabel, pickFile, type FileCandidate, type FileList} from "#lib/customers.js";
     import {errorText} from "#lib/labels.js";
 
@@ -28,6 +29,12 @@
         load?: () => Promise<FileList>;
         pick?: () => Promise<FileCandidate | null>;
     } = $props();
+
+    // The app's back button closes it, as Escape does (plan 51).
+    registerNativeOverlay(
+        () => true,
+        () => onClose()
+    );
 
     /** The most candidates listed at once: type to narrow. */
     const SHOWN = 50;

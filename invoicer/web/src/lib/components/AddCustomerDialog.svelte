@@ -5,6 +5,7 @@
      customers page edits everything else. -->
 <script lang="ts">
     import {modalKeys} from "#lib/keys/modalKeys.svelte.js";
+    import {registerNativeOverlay} from "#ui/native/bridge.svelte.js";
     import {untrack} from "svelte";
     import {createCustomer, emptyForm, newCustomerFields, type ContactKind, type CustomerSaved} from "#lib/customers.js";
     import {errorText} from "#lib/labels.js";
@@ -21,6 +22,11 @@
 
     // While open, the page beneath has no keys (PLAN 5k, Y8).
     modalKeys("add-customer-dialog");
+    // The app's back button cancels, as Escape does (plan 51).
+    registerNativeOverlay(
+        () => true,
+        () => onCancel()
+    );
 
     // Starts as what was typed in the combobox; the user may change it here.
     let name = $state(untrack(() => initial));
@@ -70,7 +76,7 @@
             <label class="flex flex-col gap-1 text-sm"
                 >Name <input class="input input-sm" bind:value={name} required use:focus data-testid="add-customer-name" /></label
             >
-            <fieldset class="flex gap-4 text-sm">
+            <fieldset class="flex min-w-0 flex-wrap gap-x-4 gap-y-2 text-sm">
                 <legend class="sr-only">Kind</legend>
                 <label class="flex items-center gap-2"><input type="radio" class="radio radio-sm" bind:group={kind} value="organization" /> Organization</label>
                 <label class="flex items-center gap-2"><input type="radio" class="radio radio-sm" bind:group={kind} value="person" /> Person</label>

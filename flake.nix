@@ -332,6 +332,10 @@
       # router behind `LedgelineApp::handle`) is linted and tested on every
       # host too; without it only the crate's storage half compiles. It adds
       # no third-party crate the server does not already pull in.
+      # The invoicer's iOS crate (`invoicer-ffi`, plan 51) needs no flag: its
+      # in-process server (`ledgeline-invoicer/mobile`, ledgeline-ffi's
+      # `transport`) is always on, and both are subsets of what the workspace
+      # pass already builds.
       clippy = craneLib.cargoClippy (commonArgs
         // ciProfile
         // {

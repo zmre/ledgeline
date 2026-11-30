@@ -85,7 +85,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 id="{uid}-title" class="text-lg font-semibold">{title}</h2>
                 {@render header?.()}
-                <div class="ml-auto flex gap-2">
+                <div class="ml-auto flex flex-wrap justify-end gap-2">
                     {#if showCancel}
                         <button type="button" class="btn btn-ghost btn-sm" onclick={onCancel} disabled={busy} data-testid="{testid}-cancel"
                             >{cancelLabel}</button

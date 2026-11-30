@@ -54,6 +54,8 @@ vi.mock("#lib/uiPrefs.svelte.js", async (original) => {
     return {...real, uiPrefs};
 });
 
+import {currentActions, resetNativeBridge} from "#ui/native/bridge.svelte.js";
+import {NATIVE_CLASS} from "#ui/native/detect.js";
 import {noteChange} from "#lib/changes.svelte.js";
 import {EditorApiError} from "#lib/editorApi.js";
 import {listenForKeys, press} from "#lib/testing/keys.js";
@@ -113,6 +115,24 @@ describe("COMPONENT the Settings page", () => {
         await fireEvent.click(screen.getByTestId("settings-discard"));
         expect(screen.queryByTestId("settings-save")).toBeNull();
         expect((screen.getByTestId("input-dso-days") as HTMLInputElement).value).toBe("90");
+    });
+
+    it("offers Save and Discard changes in the iOS app's menu, only while something is unsaved", async () => {
+        document.documentElement.classList.add(NATIVE_CLASS);
+        resetNativeBridge();
+        try {
+            await mount();
+            expect(currentActions()).toEqual([]);
+            await edit("input-dso-days", "60");
+            await waitFor(() => expect(currentActions().map((a) => a.id)).toEqual(["save", "discard"]));
+            currentActions()[1].run();
+            await tick();
+            expect(currentActions()).toEqual([]);
+            expect((screen.getByTestId("input-dso-days") as HTMLInputElement).value).toBe("90");
+        } finally {
+            document.documentElement.classList.remove(NATIVE_CLASS);
+            resetNativeBridge();
+        }
     });
 
     it("saves with ⌘/Ctrl+S, from a field too", async () => {

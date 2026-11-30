@@ -1,10 +1,12 @@
 // The customer list, mounted: a row per customer with what it owes, overdue
 // flagged, its last payment, and a click anywhere opening it.
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
-import {describe, expect, it, vi} from "vitest";
+import {afterEach, describe, expect, it, vi} from "vitest";
 import CustomerList from "./CustomerList.svelte";
 import {row} from "./customerFixtures.js";
 import {listenForKeys, press} from "#lib/testing/keys.js";
+import {swipeOpen} from "#ui/components/swipe/swipeOpen.svelte.js";
+import {swipe, swipeLayer} from "#ui/testing/swipe.js";
 
 const href = (r: {path: string}) => `/app/customers/${r.path.replace(/\.md$/, "")}`;
 
@@ -109,5 +111,47 @@ describe("COMPONENT CustomerList keys (PLAN 5k)", () => {
         // The last sortable column wraps to the first.
         await press("s");
         expect(onSort).toHaveBeenLastCalledWith("name");
+    });
+});
+
+// Touch-only, below `md` (plan 51 phase 4): cards that swipe.
+describe("COMPONENT CustomerList cards", () => {
+    afterEach(() => swipeOpen.set(null));
+
+    const noEmail = () =>
+        row({
+            path: "customers/Fabrikam.md",
+            title: "Fabrikam",
+            billing: {note: "customers/Fabrikam.md", name: "Fabrikam", email: null, phone: null, address: null},
+        });
+
+    it("swipes right for New invoice, left for Edit and Email (when there is an address)", async () => {
+        const onStep = vi.fn();
+        render(CustomerList, {href, newHref: "/app/customers/new", customers: [row({}), noEmail()], cards: true, onStep});
+        const [contoso, fabrikam] = screen.getAllByTestId("customer-card");
+        expect(
+            within(contoso)
+                .getAllByRole("link")
+                .map((a) => a.textContent)
+        ).toEqual(["Contoso"]);
+
+        await swipe(swipeLayer(within(contoso).getByRole("link")), 50, 250);
+        expect(onStep).toHaveBeenLastCalledWith(expect.objectContaining({title: "Contoso"}), "new-invoice");
+
+        await swipe(swipeLayer(within(contoso).getByRole("link")), 300, 50);
+        expect(
+            within(contoso)
+                .getAllByRole("button")
+                .map((b) => b.textContent)
+        ).toEqual(["Edit", "Email"]);
+        await fireEvent.click(within(contoso).getByRole("button", {name: "Email Contoso"}));
+        expect(onStep).toHaveBeenLastCalledWith(expect.objectContaining({title: "Contoso"}), "email");
+
+        await swipe(swipeLayer(within(fabrikam).getByRole("link")), 300, 50);
+        expect(
+            within(fabrikam)
+                .getAllByRole("button")
+                .map((b) => b.textContent)
+        ).toEqual(["Edit"]);
     });
 });

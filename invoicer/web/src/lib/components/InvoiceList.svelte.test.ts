@@ -1,10 +1,12 @@
 // The invoice list, mounted: every row links to its invoice, overdue due
 // dates stand out, and an empty books folder offers New invoice.
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
-import {describe, expect, it, vi} from "vitest";
+import {afterEach, describe, expect, it, vi} from "vitest";
 import InvoiceList from "./InvoiceList.svelte";
 import {entry} from "./fixtures.js";
 import {listenForKeys, press} from "#lib/testing/keys.js";
+import {swipeOpen} from "#ui/components/swipe/swipeOpen.svelte.js";
+import {swipe, swipeLayer} from "#ui/testing/swipe.js";
 
 const href = (doc: {number: string | null}) => `/app/invoices/${doc.number}`;
 
@@ -161,5 +163,69 @@ describe("COMPONENT InvoiceList keys (PLAN 5k)", () => {
     it("has no sort keys without onSort", async () => {
         render(InvoiceList, {href, invoices: three()});
         expect(await press("s")).toBe(true);
+    });
+});
+
+// Touch-only, below `md` (plan 51 phase 4): the page passes `cards`, and each
+// card swipes for the steps #lib/rowSwipes.ts picks by status.
+describe("COMPONENT InvoiceList cards", () => {
+    afterEach(() => swipeOpen.set(null));
+
+    const cards = () => [
+        entry({}),
+        entry({path: "d.md", number: "108", status: "draft", open: false, paid: null}),
+        entry({path: "v.md", number: "103", status: "void", open: false}),
+    ];
+    const card = (number: string): HTMLElement => {
+        const found = screen.getAllByTestId("invoice-card").find((c) => c.dataset.number === number);
+        if (found === undefined) throw new Error(`no card ${number}`);
+        return found;
+    };
+    const layerOf = (number: string): HTMLElement => swipeLayer(within(card(number)).getByRole("link"));
+
+    it("shows a card per invoice, its number the one link, a tap opening it", async () => {
+        const onOpen = vi.fn();
+        render(InvoiceList, {href, onOpen, invoices: cards(), cards: true});
+        expect(screen.queryByTestId("invoice-list")).toBeNull();
+        expect(screen.getAllByTestId("invoice-card").map((c) => c.dataset.number)).toEqual(["105", "108", "103"]);
+        const first = within(card("105"));
+        expect(first.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/app/invoices/105"]);
+        expect(first.getByText("$8,350.00")).toBeDefined();
+        expect(first.getByTestId("status-badge").textContent).toBe("Open");
+        await fireEvent.click(first.getByText("Customer X"));
+        expect(onOpen).toHaveBeenCalledOnce();
+    });
+
+    it("swipes right for the next step: a draft sends, a sent invoice shares", async () => {
+        const onStep = vi.fn();
+        render(InvoiceList, {href, invoices: cards(), cards: true, onStep});
+        await swipe(layerOf("108"), 50, 250);
+        await swipe(layerOf("105"), 50, 250);
+        expect(onStep.mock.calls.map(([doc, step]) => [doc.number, step])).toEqual([
+            ["108", "send"],
+            ["105", "share"],
+        ]);
+    });
+
+    it("reveals Edit and Delete on a draft, Edit and Void on a sent one, one card open at a time", async () => {
+        const onStep = vi.fn();
+        render(InvoiceList, {href, invoices: cards(), cards: true, onStep});
+        await swipe(layerOf("108"), 300, 50);
+        const draft = within(card("108"));
+        expect(draft.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Edit invoice 108", "Delete draft invoice 108"]);
+
+        await swipe(layerOf("105"), 300, 50);
+        expect(within(card("108")).queryByRole("button")).toBeNull();
+        await fireEvent.click(within(card("105")).getByRole("button", {name: "Void invoice 105"}));
+        expect(onStep).toHaveBeenLastCalledWith(expect.objectContaining({number: "105"}), "void");
+        // A void invoice has nothing to reveal.
+        await swipe(layerOf("103"), 300, 50);
+        expect(within(card("103")).queryByRole("button")).toBeNull();
+    });
+
+    it("doesn't swipe without onStep", async () => {
+        render(InvoiceList, {href, invoices: cards(), cards: true});
+        await swipe(layerOf("108"), 300, 50);
+        expect(within(card("108")).queryByRole("button")).toBeNull();
     });
 });

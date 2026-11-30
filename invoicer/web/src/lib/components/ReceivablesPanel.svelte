@@ -44,10 +44,11 @@
             <OutstandingBar {view} {listBase} />
         </div>
         <div class="flex flex-col gap-5 @md:flex-row @md:items-start @md:gap-6">
-            <!-- The hero figure: proportional digits at display size (dataviz), a link to everything owed, its caption under it. -->
+            <!-- The hero figure: proportional digits at display size (dataviz), a link to everything owed, its caption under it.
+                 Display size is text-5xl's 3rem, or less when the panel is too narrow for it (a phone at a large UI scale). -->
             <div class="flex flex-col @md:min-w-40 @5xl:items-end @5xl:text-right">
                 <a
-                    class="link font-semibold tracking-tight link-hover {hero ? 'text-5xl' : 'text-3xl'}"
+                    class="link font-semibold tracking-tight link-hover {hero ? 'text-[length:min(3rem,16cqi)] leading-none' : 'text-3xl'}"
                     href={listHref(listBase, {status: "open"})}
                     aria-label="Outstanding: {view.outstanding.text}, {count(view.outstanding.count, 'item')}"
                     data-testid="dashboard-total">{view.outstanding.text}</a

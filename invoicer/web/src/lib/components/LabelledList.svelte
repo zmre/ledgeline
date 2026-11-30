@@ -46,15 +46,18 @@
     };
 </script>
 
-<fieldset class="fieldset" data-testid="labelled-{name}">
+<!-- `min-w-0`: a fieldset is at least as wide as its content by default, so
+     a phone's narrow (or zoomed) window would scroll sideways. Below `sm` the
+     value takes its own line under the label and the row's buttons. -->
+<fieldset class="fieldset min-w-0" data-testid="labelled-{name}">
     <legend class="fieldset-legend">{legend}</legend>
     <datalist id="{name}-labels">
         {#each LABELS as label (label)}<option value={label}></option>{/each}
     </datalist>
     {#each items as item, at (at)}
-        <div class="flex items-start gap-2" data-testid="{name}-row">
+        <div class="flex flex-wrap items-start gap-2 sm:flex-nowrap" data-testid="{name}-row">
             <input
-                class="input w-20 shrink-0 input-sm sm:w-28"
+                class="input min-w-0 flex-1 input-sm sm:w-28 sm:flex-none"
                 aria-label="{legend} {at + 1}: label"
                 list="{name}-labels"
                 placeholder="label"
@@ -62,10 +65,20 @@
                 oninput={(e) => setLabel(item, e.currentTarget.value)}
             />
             {#if multiline}
-                <textarea class="textarea min-h-16 min-w-0 flex-1 textarea-sm" aria-label="{legend} {at + 1}" {placeholder} rows="3" bind:value={item.value}
-                ></textarea>
+                <textarea
+                    class="textarea order-last min-h-16 w-full min-w-0 textarea-sm sm:order-none sm:w-auto sm:flex-1"
+                    aria-label="{legend} {at + 1}"
+                    {placeholder}
+                    rows="3"
+                    bind:value={item.value}></textarea>
             {:else}
-                <input class="input min-w-0 flex-1 input-sm" aria-label="{legend} {at + 1}" {type} {placeholder} bind:value={item.value} />
+                <input
+                    class="input order-last w-full min-w-0 input-sm sm:order-none sm:w-auto sm:flex-1"
+                    aria-label="{legend} {at + 1}"
+                    {type}
+                    {placeholder}
+                    bind:value={item.value}
+                />
             {/if}
             <button type="button" class="btn btn-ghost btn-sm" aria-label="Move {legend} {at + 1} up" disabled={at === 0} onclick={() => up(at)}>↑</button>
             <button type="button" class="btn btn-ghost btn-sm" aria-label="Remove {legend} {at + 1}" onclick={() => remove(at)}>✕</button>

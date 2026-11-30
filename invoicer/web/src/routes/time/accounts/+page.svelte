@@ -142,7 +142,7 @@
         <div class="flex flex-wrap items-center gap-2">
             <div class="flex items-center gap-1" data-testid="accounts-month">
                 <button type="button" class="btn btn-ghost btn-sm" onclick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">←</button>
-                <span class="min-w-32 text-center text-sm font-medium" data-testid="accounts-month-label">{longMonthYear(month)}</span>
+                <span class="min-w-0 text-center text-sm font-medium sm:min-w-32" data-testid="accounts-month-label">{longMonthYear(month)}</span>
                 <button type="button" class="btn btn-ghost btn-sm" onclick={() => setMonth(shiftMonth(month, 1))} aria-label="Next month">→</button>
             </div>
             {#if view !== null && view.file_exists}

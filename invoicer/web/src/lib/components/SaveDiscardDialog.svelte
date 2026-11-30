@@ -4,6 +4,7 @@
      Cancel, the safe choice; Tab and Shift+Tab stay inside; Escape cancels. -->
 <script lang="ts">
     import {modalKeys} from "#lib/keys/modalKeys.svelte.js";
+    import {registerNativeOverlay} from "#ui/native/bridge.svelte.js";
     let {
         title = "Save your changes?",
         message,
@@ -24,6 +25,11 @@
 
     // While open, the page beneath has no keys (PLAN 5k, Y8).
     modalKeys("save-discard-dialog");
+    // The app's back button is Cancel, as Escape is (plan 51).
+    registerNativeOverlay(
+        () => true,
+        () => onCancel()
+    );
 
     const uid = $props.id();
     let box = $state<HTMLDivElement | null>(null);

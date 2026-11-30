@@ -12,10 +12,15 @@
      right.
 
      Keyboard (PLAN 5k): Shift+P exports the PDF, as the button does; a
-     prompt it raises takes focus, on its first choice. -->
+     prompt it raises takes focus, on its first choice.
+
+     `start` = "share" (the invoice list card's Share…, plan 51 phase 4):
+     once, Share… the current PDF as the app's menu does, or with none (or no
+     share sheet) Export PDF as Shift+P does, so the Share… button follows. -->
 <script lang="ts">
-    import {tick} from "svelte";
+    import {tick, untrack} from "svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {registerNativeActions, registerNativeOverlay} from "#ui/native/bridge.svelte.js";
     import {
         anchorOf,
         currentPdf,
@@ -45,6 +50,9 @@
         onOpenFile: (destination: Destination, file: string) => void;
         onOpenPortal: () => void;
         onCopyText: (label: string, text: string) => void;
+        /** A step asked for from elsewhere, run once; `onStarted` says it ran. */
+        start?: "share" | null;
+        onStarted?: () => void;
     }
 
     let {
@@ -59,11 +67,18 @@
         onOpenFile,
         onOpenPortal,
         onCopyText,
+        start = null,
+        onStarted,
     }: Props = $props();
 
     /** The prompt on screen, if any. */
     let asking = $state<"mark-sent" | "changed" | null>(null);
     let via = $state("");
+    // The app's back button answers a prompt with Cancel (plan 51).
+    registerNativeOverlay(
+        () => asking !== null,
+        () => (asking = null)
+    );
 
     const caps = $derived(delivery.capabilities);
     const blocker = $derived(sendBlocker(delivery));
@@ -109,6 +124,24 @@
         onShare(target.destination, target.file, anchorOf(button.getBoundingClientRect()));
     }
 
+    /** Share… the current PDF with no button to anchor to (an iPad's popover points at the top right: the app's menu). */
+    function shareCurrent(): void {
+        if (target !== null) onShare(target.destination, target.file, {x: window.innerWidth - 44, y: 0, width: 44, height: 1});
+    }
+
+    /** `start` already ran: once per ask, though the URL drops it only after a navigation. */
+    let started = false;
+    $effect(() => {
+        if (start === null) started = false;
+        if (start !== "share" || busy || started) return;
+        started = true;
+        untrack(() => {
+            onStarted?.();
+            if (caps.share && target !== null) shareCurrent();
+            else if (caps.pdf && delivery.status !== null) void exportFromKeys();
+        });
+    });
+
     const copyFields = $derived(
         [
             {label: "Number", value: delivery.copy.number},
@@ -118,6 +151,26 @@
             {label: "Login", value: portal?.login ?? null},
         ].filter((f): f is {label: string; value: string} => f.value !== null && f.value !== "")
     );
+
+    // The iOS app's menu (plan 51): Export PDF as Shift+P does it (a prompt it
+    // raises takes focus, so it scrolls into view), and Share… for the current
+    // PDF. From the menu there is no button to anchor the share sheet's
+    // popover to on an iPad, so it points at the top right: the menu itself.
+    registerNativeActions(() => [
+        ...(caps.pdf && delivery.status !== null && !busy
+            ? [{id: "export-pdf", label: delivery.status === "sent" ? "Export PDF" : "Export PDF…", icon: "doc.richtext", run: () => void exportFromKeys()}]
+            : []),
+        ...(caps.share && target !== null && !busy
+            ? [
+                  {
+                      id: "share",
+                      label: "Share…",
+                      icon: "square.and.arrow.up",
+                      run: shareCurrent,
+                  },
+              ]
+            : []),
+    ]);
 </script>
 
 <section

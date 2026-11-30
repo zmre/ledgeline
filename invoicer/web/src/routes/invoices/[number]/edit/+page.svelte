@@ -17,7 +17,11 @@
      transaction; saving a sent invoice re-books it. Delete draft… removes a
      draft's file; both it and Void say what happens to time billed on the
      invoice (plan 46 T10): a delete releases it, a void asks Release (the
-     default) or Mark not billed. -->
+     default) or Mark not billed.
+
+     `?do=send|void|delete` (a swipe on the invoice list's card, plan 51
+     phase 4) opens that step's confirmation once the invoice is in, as its
+     button would, and only where the button shows. -->
 <script lang="ts">
     import {onDestroy, onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
@@ -26,6 +30,7 @@
     import DateInput from "#ui/components/DateInput.svelte";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import {fetchDelivery, fetchTemplates, sendInvoice} from "#lib/api.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import {unsavedGuard} from "#lib/unsavedGuard.svelte.js";
@@ -35,6 +40,7 @@
     import {InvoiceEditor} from "#lib/invoiceEditor.svelte.js";
     import {localToday, pageUrl, statusLabel, type TemplateEntry} from "#lib/invoices.js";
     import {errorText, friendlyMessage} from "#lib/labels.js";
+    import {EDITOR_STEPS, requestedStep} from "#lib/rowSwipes.js";
     import AddCustomerDialog from "#lib/components/AddCustomerDialog.svelte";
     import BillGrid from "#lib/components/BillGrid.svelte";
     import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
@@ -216,9 +222,63 @@
         ],
     });
 
+    // A list card's swipe asked for a step: once the invoice is in and saved,
+    // drop the parameter (so Back or a reload doesn't ask again), then open
+    // the step's confirmation where its button would. A step the invoice
+    // doesn't offer (a sent invoice's Send…) is dropped without a word: the
+    // card offered it from a list that was out of date.
+    let handlingStep = false;
+    $effect(() => {
+        const step = requestedStep(page.url.searchParams, EDITOR_STEPS);
+        if (step === null || handlingStep || editor.number !== number || !saved()) return;
+        handlingStep = true;
+        untrack(() => {
+            void goto(resolve("/invoices/[number]/edit", {number}), {replace: true, reset: false})
+                .then(() => {
+                    if (step === "void") void ask("void");
+                    else if (editor.status === "draft" && step === "send") void ask("send");
+                    else if (editor.status === "draft" && step === "delete") deleting = true;
+                })
+                .finally(() => (handlingStep = false));
+        });
+    });
+
     const accrual = $derived(editor.books?.basis !== "cash");
     const blocker = $derived(delivery === null ? null : sendBlocker(delivery));
     const linkBase = $derived(editor.path === "" ? "/" : pageUrl(editor.path).replace(/[^/]+\/$/, ""));
+
+    // The iOS app's menu (plan 51): the header's and the toolbar's buttons,
+    // as they stand (Save only while something is unsaved, Send… only once
+    // saved). Discard asks first there, as Shift+D does: a stray tap in a
+    // menu shouldn't lose the edits. Void… and Delete draft… go last, marked
+    // destructive (each confirms); the Send panel adds Export PDF and Share….
+    registerNativeActions(() => {
+        if (!loaded() || readonly) return [];
+        if (editor.dirty) {
+            return editor.saving
+                ? []
+                : [
+                      {id: "save", label: "Save", icon: "square.and.arrow.down", run: () => void save()},
+                      {id: "discard", label: "Discard changes…", icon: "arrow.uturn.backward", destructive: true, run: () => (confirmDiscard = true)},
+                  ];
+        }
+        return [
+            ...(editor.status === "draft" ? [{id: "send", label: "Send…", icon: "paperplane", run: () => void ask("send")}] : []),
+            ...(editor.status === "sent" ? [{id: "rebook", label: "Re-book…", icon: "arrow.triangle.2.circlepath", run: () => void ask("rebook")}] : []),
+        ];
+    });
+    registerNativeActions(
+        () =>
+            !saved()
+                ? []
+                : [
+                      {id: "void", label: "Void…", icon: "xmark.circle", destructive: true, run: () => void ask("void")},
+                      ...(editor.status === "draft"
+                          ? [{id: "delete-draft", label: "Delete draft…", icon: "trash", destructive: true, run: () => (deleting = true)}]
+                          : []),
+                  ],
+        {order: 10}
+    );
 </script>
 
 <svelte:head>
@@ -245,7 +305,7 @@
                     >{editor.computed.total}</span
                 >
             {/if}
-            <div class="ml-auto flex items-center gap-2">
+            <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
                 <span class="text-sm text-base-content/70" aria-live="polite" data-testid="editor-saved">
                     {#if editor.saving}Saving…{:else if editor.dirty}Unsaved changes{:else if editor.savedAt !== null}Saved{/if}
                 </span>

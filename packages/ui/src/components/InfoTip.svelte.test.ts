@@ -42,9 +42,9 @@ describe("COMPONENT InfoTip", () => {
     it("is closed until hovered, and closes when the pointer leaves", async () => {
         const {button, isOpen} = mount();
         expect(isOpen()).toBe(false);
-        await fireEvent.mouseEnter(button);
+        await fireEvent.pointerEnter(button, {pointerType: "mouse"});
         expect(isOpen()).toBe(true);
-        await fireEvent.mouseLeave(button);
+        await fireEvent.pointerLeave(button, {pointerType: "mouse"});
         expect(isOpen()).toBe(false);
     });
 
@@ -59,7 +59,7 @@ describe("COMPONENT InfoTip", () => {
     it("stays open after a tap until focus leaves", async () => {
         const {button, isOpen} = mount();
         await fireEvent.click(button);
-        await fireEvent.mouseLeave(button);
+        await fireEvent.pointerLeave(button, {pointerType: "mouse"});
         expect(isOpen()).toBe(true);
         await fireEvent.blur(button);
         expect(isOpen()).toBe(false);
@@ -67,13 +67,36 @@ describe("COMPONENT InfoTip", () => {
 
     it("Escape hides it, even while hovered and focused, until it is hovered again", async () => {
         const {button, isOpen} = mount();
-        await fireEvent.mouseEnter(button);
+        await fireEvent.pointerEnter(button, {pointerType: "mouse"});
         await fireEvent.focus(button);
         await fireEvent.keyDown(button, {key: "Escape"});
         expect(isOpen()).toBe(false);
-        await fireEvent.mouseLeave(button);
-        await fireEvent.mouseEnter(button);
+        await fireEvent.pointerLeave(button, {pointerType: "mouse"});
+        await fireEvent.pointerEnter(button, {pointerType: "mouse"});
         expect(isOpen()).toBe(true);
+    });
+
+    it("closes on a second tap of its own button (touch has no hover to leave)", async () => {
+        const {button, isOpen} = mount();
+        await fireEvent.pointerEnter(button, {pointerType: "touch"});
+        await fireEvent.click(button);
+        expect(isOpen()).toBe(true);
+        await fireEvent.click(button);
+        expect(isOpen()).toBe(false);
+    });
+
+    it("closes on a press anywhere else, e.g. on another (i)", async () => {
+        const {button, isOpen} = mount();
+        await fireEvent.click(button);
+        expect(isOpen()).toBe(true);
+        await fireEvent.pointerDown(document.body);
+        expect(isOpen()).toBe(false);
+    });
+
+    it("ignores a touch's emulated hover", async () => {
+        const {button, isOpen} = mount();
+        await fireEvent.pointerEnter(button, {pointerType: "touch"});
+        expect(isOpen()).toBe(false);
     });
 
     it("portals the tooltip to <body>, out of any card that would clip or bury it", () => {

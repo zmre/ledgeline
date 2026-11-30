@@ -322,6 +322,7 @@ async fn create(
         return Err(ApiError::bad_request("date: not a date (YYYY-MM-DD)"));
     }
     with_books(&state, StatusCode::OK, move |books| {
+        super::api::wait_for_downloads(books, "start the invoice")?;
         let mut session = books.session();
         let template = text(request.template);
         let (starter_template, starter) =

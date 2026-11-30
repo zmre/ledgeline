@@ -27,14 +27,20 @@
      address or supplier ID, `j`/`k`/`o` walk the invoices; each is also a
      button. While editing, Cmd/Ctrl+S saves and Escape cancels (from a
      field too, once a list in it is closed), asking first when something is
-     unsaved. Focus goes back to Edit after a save or Cancel. -->
+     unsaved. Focus goes back to Edit after a save or Cancel.
+
+     `?do=edit` / `?do=email` (a swipe on the customer list's card, plan 51
+     phase 4) does what Edit or Email does once the customer is in, then
+     leaves the URL. -->
 <script lang="ts">
     import {onMount, tick, untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import {hint} from "#ui/keys/hint.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import type {DataView} from "#ui/ui/dataView.js";
     import {ensureSession, fetchTemplates} from "#lib/api.js";
     import {copyValue} from "#lib/copy.svelte.js";
@@ -68,6 +74,7 @@
     } from "#lib/customers.js";
     import {pageUrl, type InvoiceEntry, type TemplateEntry} from "#lib/invoices.js";
     import {fieldList, friendlyMessage} from "#lib/labels.js";
+    import {CUSTOMER_STEPS, requestedStep} from "#lib/rowSwipes.js";
     import CustomerAccount from "#lib/components/CustomerAccount.svelte";
     import CustomerCardHeader from "#lib/components/CustomerCardHeader.svelte";
     import CustomerFormView from "#lib/components/CustomerForm.svelte";
@@ -280,6 +287,24 @@
         },
     });
 
+    // A list card's swipe asked for Edit or Email: once the customer is in,
+    // drop the parameter (so Back or a reload doesn't do it again), then do
+    // what the button does. Email without an address is dropped.
+    let handlingStep = false;
+    $effect(() => {
+        const step = requestedStep(page.url.searchParams, CUSTOMER_STEPS);
+        if (step === null || handlingStep || !viewing() || formEl === null) return;
+        handlingStep = true;
+        untrack(() => {
+            void goto(resolve("/customers/[...path]", {path: key}), {replace: true, reset: false})
+                .then(() => {
+                    if (step === "edit") startEditing();
+                    else if (hasEmail()) act("action-email");
+                })
+                .finally(() => (handlingStep = false));
+        });
+    });
+
     registerKeys({
         id: "customer-page",
         bindings: [
@@ -375,6 +400,31 @@
     );
     /** The note's folder, so links in its notes resolve as on its page. */
     const linkBase = $derived(detail === null ? "/" : pageUrl(detail.path).replace(/[^/]+\/$/, ""));
+
+    // The iOS app's menu (plan 51): the header's buttons, as they stand.
+    // Viewing: Edit, then what the card's actions (and their keys) do.
+    // Editing: Save and Discard while something is unsaved, and Cancel.
+    registerNativeActions(() => {
+        if (detail === null) return [];
+        if (editing) {
+            const hash = detail.hash;
+            return [
+                ...(dirty && !saving
+                    ? [
+                          {id: "save", label: "Save", icon: "square.and.arrow.down", run: () => void save(changedFields(original, form), hash)},
+                          {id: "discard", label: "Discard changes", icon: "arrow.uturn.backward", run: discard},
+                      ]
+                    : []),
+                ...(saving ? [] : [{id: "cancel-edit", label: "Cancel editing", icon: "xmark", run: cancel}]),
+            ];
+        }
+        return [
+            {id: "edit", label: "Edit", icon: "pencil", run: startEditing},
+            {id: "new-invoice-for-customer", label: "New invoice for this customer", icon: "doc.badge.plus", run: () => act("action-new-invoice")},
+            ...(hasEmail() ? [{id: "email", label: "Email", icon: "envelope", run: () => act("action-email")}] : []),
+            ...((detail.portal_url ?? null) !== null ? [{id: "open-portal", label: "Open the portal", icon: "safari", run: () => act("action-portal")}] : []),
+        ];
+    });
 </script>
 
 <svelte:head>
@@ -417,7 +467,7 @@
                                 type="button"
                                 class="btn btn-sm"
                                 onclick={startEditing}
-                                title="Edit the customer (e)"
+                                title={hint("Edit the customer", "e")}
                                 aria-keyshortcuts="e"
                                 data-testid="edit-customer">Edit</button
                             >

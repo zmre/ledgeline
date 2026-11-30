@@ -31,6 +31,7 @@
     import type {InvoiceEntry} from "#lib/invoices.js";
     import {errorText} from "#lib/labels.js";
     import {unsavedGuard} from "#lib/unsavedGuard.svelte.js";
+    import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import {
         TEMPLATE_KINDS,
         baseText,
@@ -327,6 +328,27 @@
 
     const usedInvoices = $derived(detail?.used_by.filter((u) => u.how === "invoice") ?? []);
     const usedCustomers = $derived(detail?.used_by.filter((u) => u.how === "customer") ?? []);
+
+    // The iOS app's menu (plan 51): the header's buttons, as they stand. A
+    // starter (read only): Duplicate… and Customize. One of the books' own:
+    // Save and Discard while something is unsaved, Duplicate… once saved,
+    // Delete… (it confirms) unless something uses it.
+    registerNativeActions(() => {
+        if (detail === null) return [];
+        const duplicateAction = {id: "duplicate", label: "Duplicate…", icon: "plus.square.on.square", run: startDuplicate};
+        if (readOnly)
+            return customizing ? [duplicateAction] : [duplicateAction, {id: "customize", label: "Customize", icon: "paintbrush", run: () => void customize()}];
+        if (saving) return [];
+        return [
+            ...(dirty
+                ? [
+                      {id: "save", label: "Save", icon: "square.and.arrow.down", run: () => void save()},
+                      {id: "discard", label: "Discard changes", icon: "arrow.uturn.backward", run: discard},
+                  ]
+                : [duplicateAction]),
+            ...(detail.used_by.length === 0 ? [{id: "delete", label: "Delete…", icon: "trash", destructive: true, run: () => (deleting = true)}] : []),
+        ];
+    });
 </script>
 
 <svelte:head>

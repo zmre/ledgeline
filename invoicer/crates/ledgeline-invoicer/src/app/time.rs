@@ -164,6 +164,7 @@ fn save_prefs(state: &AppState, time: Value) {
 
 /// The open books' time book and its cached read.
 fn time_of(books: &OpenBooks) -> Result<(TimeBooks, Option<Arc<TimeBook>>), ApiError> {
+    super::api::wait_for_time_downloads(books)?;
     let time = books.time_books()?;
     let book = books.time_book(&time)?;
     Ok((time, book))

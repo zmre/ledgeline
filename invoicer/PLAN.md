@@ -1608,7 +1608,7 @@ The order is a suggestion:
 8. Ledgeline "Open invoice" link from `document:` (L9).
 9. E-invoice (UBL) export.
 10. Email and reminders.
-11. Mobile: iOS (`invoicer-ffi`), following Ledgeline's plan 42 approach (J14).
+11. Mobile: iOS (`invoicer-ffi`), following Ledgeline's plan 42 approach (J14): [plan 51](../plans/51-invoicer-ios.md).
 12. M:N settlement.
 13. Multi-currency.
 14. A guided "Customize look" panel for templates (D13): logo, colours,

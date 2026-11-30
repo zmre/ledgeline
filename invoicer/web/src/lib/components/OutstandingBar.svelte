@@ -117,7 +117,7 @@
     <!-- The legend: a swatch, the name and the figures, each a link to the invoices behind it. -->
     <div class="mt-2 flex flex-wrap items-baseline gap-x-5 gap-y-2 text-sm">
         <a
-            class="group flex items-baseline gap-2 rounded px-1 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-base-content"
+            class="group flex flex-wrap items-baseline gap-x-2 rounded px-1 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-base-content"
             href={listHref(listBase, {status: "overdue"})}
             data-testid="dashboard-overdue"
         >
@@ -127,7 +127,7 @@
             <span class="text-base-content/60">{count(view.overdue.count, "item")}</span>
         </a>
         <a
-            class="group flex items-baseline gap-2 rounded px-1 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-base-content"
+            class="group flex flex-wrap items-baseline gap-x-2 rounded px-1 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-base-content"
             href={listHref(listBase, {aged: "current"})}
             data-testid="dashboard-not-due"
         >

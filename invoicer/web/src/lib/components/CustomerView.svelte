@@ -11,6 +11,7 @@
      rendered read-only by MBR's markdown field (`ProseField`), clamped when
      long; the "Closed POs" section the app writes is folded away. -->
 <script lang="ts">
+    import {keyHintsShown} from "#ui/keys/hint.svelte.js";
     import type {Snippet} from "svelte";
     import InfoTip from "#ui/components/InfoTip.svelte";
     import {copyStatus} from "#lib/copy.svelte.js";
@@ -166,13 +167,13 @@
     <section aria-labelledby="{uid}-contact">
         <h2 id="{uid}-contact" class="mb-3 text-sm font-semibold text-base-content">Contact</h2>
         {#if hasContact}
-            <div class="grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-x-8 gap-y-5">
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(min(14rem,100%),1fr))] gap-x-8 gap-y-5">
                 {@render contactGroup("Email", "email", form.emails, "view-emails")}
                 {@render contactGroup("Phone", "phone", form.phones, "view-phones")}
                 {@render contactGroup("Address", "address", form.addresses, "view-addresses")}
             </div>
         {:else}
-            <p class="text-sm text-muted" title="Press e to edit" data-testid="view-no-contact">
+            <p class="text-sm text-muted" title={keyHintsShown() ? "Press e to edit" : undefined} data-testid="view-no-contact">
                 No contact details yet. Edit to add an email, phone or address.
             </p>
         {/if}

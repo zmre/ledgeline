@@ -1,8 +1,9 @@
 //! Custom-scheme requests in, streamed responses out.
 //!
 //! The app's `WKURLSchemeHandler` hands each request to
-//! [`super::LedgelineApp::handle`], which runs it through Ledgeline's own axum
-//! router in-process (`Router::oneshot`): no socket, no port. The adapter
+//! [`crate::mobile::LedgelineApp::handle`] (or the invoicer's
+//! `InvoicerApp::handle`), which runs it through the app's own axum router
+//! in-process (`Router::oneshot`): no socket, no port. The adapter
 //! (modelled on mbr's `mobile/transport.rs`) smooths over what a socket would
 //! have supplied and what WebKit does differently for a custom scheme:
 //!
@@ -14,8 +15,11 @@
 //! | `Content-Encoding` | `Accept-Encoding` is dropped: WebKit hands a scheme handler's body to the page undecoded, so the compression layer must not apply one |
 //! | Large bodies | streamed: [`LedgelineResponse::next_chunk`] pulls the body a frame at a time through a small bounded buffer |
 //!
-//! Ledgeline answers no route with a redirect, so mbr's redirect-as-document
-//! replay is not needed here.
+//! **Redirects.** WebKit does not follow a 3xx a scheme handler answers.
+//! Ledgeline answers no route with one, so its [`dispatch`] passes responses
+//! through untouched. The invoicer does (MBR's trailing-slash 301, the PDF
+//! export link's 303), so it also runs a page load's answer through
+//! [`redirect_as_document`], mbr's replay.
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -97,10 +101,8 @@ impl LedgelineResponse {
 impl LedgelineResponse {
     /// Take a router response apart and start pumping its body on `runtime`,
     /// a few frames ahead of the reader.
-    pub(crate) fn from_response(
-        response: Response<Body>,
-        runtime: &tokio::runtime::Handle,
-    ) -> Self {
+    #[must_use]
+    pub fn from_response(response: Response<Body>, runtime: &tokio::runtime::Handle) -> Self {
         let (parts, body) = response.into_parts();
         let headers = parts
             .headers
@@ -131,7 +133,11 @@ impl LedgelineResponse {
 }
 
 /// Turn the scheme handler's view of a request into an axum request.
-pub(crate) fn build_request(
+///
+/// # Errors
+/// [`MobileError::InvalidRequest`] for a method, URL or header that HTTP
+/// cannot carry.
+pub fn build_request(
     method: &str,
     url: &str,
     headers: &[Header],
@@ -180,11 +186,100 @@ pub(crate) fn build_request(
 }
 
 /// Run one request through the router.
-pub(crate) async fn dispatch(router: Router, request: Request<Body>) -> Response<Body> {
+pub async fn dispatch(router: Router, request: Request<Body>) -> Response<Body> {
     match router.oneshot(request).await {
         Ok(response) => response,
         Err(never) => match never {},
     }
+}
+
+/// A top-level page load, as opposed to a `fetch` or subresource: a `GET`
+/// that accepts HTML. Decide before [`dispatch`], which consumes the request.
+#[must_use]
+pub fn is_document_navigation(request: &Request<Body>) -> bool {
+    request.method() == Method::GET
+        && request
+            .headers()
+            .get(header::ACCEPT)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|accept| accept.contains("text/html"))
+}
+
+/// Turn a 3xx answer to a page load into a document that navigates itself.
+///
+/// WebKit does not follow a redirect a scheme handler returns: it shows the
+/// (empty) 3xx body at the *old* URL (mbr verified this on the iOS
+/// simulator). Following it here instead would serve the target under the old
+/// URL, and the page's relative links (a trailing slash, an invoice's logo)
+/// would resolve against the wrong base. So the redirect is replayed in the
+/// page, as mbr's iOS transport does: `location.replace` keeps the old URL out
+/// of the back/forward history, like a real redirect, and a `<meta refresh>`
+/// does the same in a frame that may not run scripts. Anything that is not a
+/// redirect with a `Location` passes through untouched.
+#[must_use]
+pub fn redirect_as_document(response: Response<Body>) -> Response<Body> {
+    if !response.status().is_redirection() {
+        return response;
+    }
+    let Some(location) = response
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned)
+    else {
+        return response;
+    };
+    let body = format!(
+        "<!doctype html><meta charset=\"utf-8\">\
+         <meta http-equiv=\"refresh\" content=\"0;url={attribute}\">\
+         <script>location.replace({script})</script>",
+        attribute = html_attribute(&location),
+        script = script_string(&location),
+    );
+    let mut replay = Response::new(Body::from(body));
+    // The redirect's own headers (a `Set-Cookie`, say) still apply; only its
+    // status and body change. A policy the router set for the empty 3xx
+    // body would refuse the replay's inline script, so none is kept.
+    *replay.headers_mut() = response.headers().clone();
+    let headers = replay.headers_mut();
+    headers.remove(header::LOCATION);
+    headers.remove(header::CONTENT_SECURITY_POLICY);
+    headers.remove(header::CONTENT_LENGTH);
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    replay
+}
+
+/// `value` as a JavaScript string literal that cannot close its `<script>`.
+fn script_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            // `<` and `>` as escapes, so neither `</script>` nor `<!--` can
+            // appear in the source.
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// `value` escaped for a double-quoted HTML attribute.
+fn html_attribute(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 #[cfg(test)]
@@ -231,6 +326,102 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    async fn body_text(response: Response<Body>) -> String {
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    fn redirect_to(location: &str) -> Response<Body> {
+        Response::builder()
+            .status(http::StatusCode::SEE_OTHER)
+            .header(header::LOCATION, location)
+            .header(header::SET_COOKIE, "session=1")
+            .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'")
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_redirect_becomes_a_self_navigating_document() {
+        let response = redirect_as_document(redirect_to("/note/?a=1&b=2"));
+        assert_eq!(response.status(), 200);
+        let headers = response.headers().clone();
+        assert!(
+            headers[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert_eq!(headers[header::SET_COOKIE], "session=1", "kept");
+        assert!(!headers.contains_key(header::LOCATION));
+        assert!(!headers.contains_key(header::CONTENT_SECURITY_POLICY));
+        let body = body_text(response).await;
+        assert!(
+            body.contains(r#"location.replace("/note/?a=1&b=2")"#),
+            "{body}"
+        );
+        assert!(
+            body.contains(r#"content="0;url=/note/?a=1&amp;b=2""#),
+            "{body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_replay_cannot_close_its_script_or_attribute() {
+        let body = body_text(redirect_as_document(redirect_to("/x\"</script><b>"))).await;
+        assert!(!body.contains("</script><b>"), "{body}");
+        assert!(
+            body.contains(r#""/x\"\u003c/script\u003e\u003cb\u003e""#),
+            "{body}"
+        );
+        assert!(
+            body.contains("url=/x&quot;&lt;/script&gt;&lt;b&gt;"),
+            "{body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn anything_but_a_redirect_passes_through() {
+        let ok = Response::new(Body::from("page"));
+        assert_eq!(body_text(redirect_as_document(ok)).await, "page");
+        let bare = Response::builder()
+            .status(http::StatusCode::FOUND)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(redirect_as_document(bare).status(), 302, "no Location");
+    }
+
+    #[test]
+    fn only_a_get_that_accepts_html_is_a_page_load() {
+        let page = build_request(
+            "GET",
+            "ledgeline://localhost/x",
+            &[Header::new("Accept", "text/html,application/xhtml+xml")],
+            Vec::new(),
+        )
+        .unwrap();
+        assert!(is_document_navigation(&page));
+        let fetch = build_request(
+            "GET",
+            "ledgeline://localhost/api/x",
+            &[Header::new("Accept", "application/json")],
+            Vec::new(),
+        )
+        .unwrap();
+        assert!(!is_document_navigation(&fetch));
+        let post = build_request(
+            "POST",
+            "ledgeline://localhost/x",
+            &[Header::new("Accept", "text/html")],
+            Vec::new(),
+        )
+        .unwrap();
+        assert!(!is_document_navigation(&post));
     }
 
     #[tokio::test(flavor = "multi_thread")]

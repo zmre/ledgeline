@@ -4,7 +4,10 @@
 //!
 //! The reconciler (ARCHITECTURE §5.4) runs here: once over every sent
 //! invoice when the books open, then on every settled change the watcher
-//! reports, over only the invoices the change touched (§5.6).
+//! reports, over only the invoices the change touched (§5.6). Without a
+//! watcher (the iOS app), [`OpenBooks::open_in`] opens over the app's vault
+//! and the host's refresh (`super::refresh`) finds the changes itself and
+//! applies them the same way.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -33,7 +36,7 @@ use super::preview::DraftPreviews;
 use crate::starters;
 
 /// The settings file beside the main journal: `[books]` and `[invoicer]`.
-const SETTINGS_FILE: &str = "ledgeline.toml";
+pub(super) const SETTINGS_FILE: &str = "ledgeline.toml";
 
 /// How many change events a slow listener may fall behind by before it is
 /// told only that something changed.
@@ -49,18 +52,53 @@ pub(crate) struct Changed {
     pub paths: Vec<String>,
 }
 
+/// MBR over the books folder, one of two ways.
+pub(super) enum MbrServer {
+    /// The desktop's: MBR's own watcher keeps its index current, and a
+    /// change to `.mbr/config.toml` rebuilds the server by itself. The last
+    /// holder dropped (this, or a router still answering a request) stops
+    /// its background tasks.
+    Live(Arc<LiveServer>),
+    /// No watcher (the iOS app, [`OpenBooks::open_in`]): a server over
+    /// embedded storage, brought up to date by the refresh.
+    #[cfg(any(feature = "mobile", test))]
+    Embedded(Box<super::refresh::EmbeddedMbr>),
+}
+
+impl MbrServer {
+    /// The server answering requests now.
+    fn current(&self) -> Arc<Server> {
+        match self {
+            Self::Live(live) => live.current(),
+            #[cfg(any(feature = "mobile", test))]
+            Self::Embedded(embedded) => embedded.current(),
+        }
+    }
+
+    /// A router that hands each request to the current server.
+    fn router(&self) -> Router {
+        match self {
+            Self::Live(live) => live.router(),
+            #[cfg(any(feature = "mobile", test))]
+            Self::Embedded(embedded) => embedded.router(),
+        }
+    }
+}
+
 /// An open books folder.
 pub(crate) struct OpenBooks {
     /// The main journal, canonical.
     journal: PathBuf,
-    vault: Arc<dyn Vault>,
-    main: VaultPath,
+    pub(super) vault: Arc<dyn Vault>,
+    pub(super) main: VaultPath,
     session: Mutex<Session>,
     /// MBR's router over the books folder.
     mbr: Router,
-    /// MBR over the books folder. The last holder dropped (this, or a
-    /// router still answering a request) stops its background tasks.
-    live: Arc<LiveServer>,
+    /// MBR over the books folder.
+    pub(super) mbr_server: MbrServer,
+    /// What the last refresh saw of the folder (no watcher: the iOS app).
+    #[cfg(any(feature = "mobile", test))]
+    pub(super) refresh: super::refresh::RefreshState,
     /// The preview's renderer (`POST /api/preview`), built on first use and
     /// again whenever MBR's server is rebuilt (a `.mbr/config.toml` change),
     /// paired with the server it was built for.
@@ -106,39 +144,93 @@ impl OpenBooks {
     ///
     /// # Errors
     /// Why the books or MBR's configuration can't be opened.
+    #[cfg_attr(
+        not(any(feature = "server", test)),
+        allow(
+            dead_code,
+            reason = "the desktop's open; the iOS app opens with `open_in`"
+        )
+    )]
     pub(crate) fn open(journal: &Path, gui: bool) -> Result<Self, OpenFailure> {
         let journal = journal
             .canonicalize()
             .map_err(|e| OpenFailure::other(format!("{}: {e}", journal.display())))?;
         let session = Session::open_local(&journal).map_err(|e| OpenFailure::of(&e))?;
+        let live = mbr_live(session.vault().root(), gui).map_err(OpenFailure::other)?;
+        Ok(Self::assemble(journal, session, MbrServer::Live(live)))
+    }
+
+    /// The books whose main journal is `main` in `vault` — the iOS app's
+    /// vault over the folder it was granted, written through its file
+    /// coordinator — and MBR over the same folder without a watcher
+    /// ([`MbrServer::Embedded`]): MBR reads the folder with `std::fs` at
+    /// `vault.root()` (plan 51 V11), and `mbr_probe` tells it which files
+    /// are listed but not downloaded. Must run inside the tokio runtime, as
+    /// [`Self::open`].
+    ///
+    /// # Errors
+    /// As [`Self::open`].
+    #[cfg(any(feature = "mobile", test))]
+    pub(crate) fn open_in(
+        vault: Arc<dyn Vault>,
+        main: VaultPath,
+        mbr_probe: Option<mbr_core::vault::AvailabilityProbe>,
+    ) -> Result<Self, OpenFailure> {
+        // Before the books are read, so a change made while they open is
+        // seen by the first refresh (at worst twice, which is harmless).
+        let stamp = super::refresh::FolderStamp::take(&*vault);
+        let journal = vault.local_path(&main).unwrap_or_else(|| vault.key(&main));
+        let session = Session::open(vault, main).map_err(|e| OpenFailure::of(&e))?;
+        let config = mbr_config(session.vault().root())
+            .map_err(|e| OpenFailure::other(format!("MBR configuration: {e}")))?;
+        let embedded =
+            super::refresh::EmbeddedMbr::start(config, mbr_probe, session.shared_vault())
+                .map_err(OpenFailure::other)?;
+        let books = Self::assemble(journal, session, MbrServer::Embedded(Box::new(embedded)));
+        // A note, template or time file not on the device is not in the
+        // books yet (V11): ask for it now, and say so until the refresh that
+        // finds it downloaded reads it in.
+        let not_downloaded: Vec<VaultPath> = stamp.not_downloaded().cloned().collect();
+        books.refresh.seed(stamp);
+        let needed = books.needed(&not_downloaded);
+        if !needed.is_empty() {
+            books.vault.request_download(&needed);
+        }
+        books.refresh.set_pending(needed);
+        Ok(books)
+    }
+
+    /// The books over `session`, with MBR's `mbr_server`.
+    fn assemble(journal: PathBuf, session: Session, mbr_server: MbrServer) -> Self {
         let vault = session.shared_vault();
         let main = session.main().clone();
-        let live = mbr_live(vault.root(), gui).map_err(OpenFailure::other)?;
-        Ok(Self {
+        Self {
             journal,
             vault,
             main,
             session: Mutex::new(session),
-            mbr: live.router(),
-            live,
+            mbr: mbr_server.router(),
+            mbr_server,
+            #[cfg(any(feature = "mobile", test))]
+            refresh: super::refresh::RefreshState::default(),
             renderer: Mutex::new(None),
             changes: broadcast::channel(CHANGE_BACKLOG).0,
             drafts: DraftPreviews::default(),
             time: Mutex::new(TimeCache::default()),
             time_writes: Mutex::new(()),
-        })
+        }
     }
 
     /// MBR's standalone renderer over the books folder, for previews of
     /// unsaved text (MBR-CHANGES M3). One renderer serves every preview: it
     /// loads MBR's templates once and never rescans the folder; its body
     /// wikilinks resolve against the live server's index, which MBR's
-    /// watcher keeps current.
+    /// watcher (or, without one, the refresh) keeps current.
     ///
     /// # Errors
     /// When MBR's configuration or templates can't be read.
     pub(crate) fn renderer(&self) -> Result<Arc<Renderer>, String> {
-        let server = self.live.current();
+        let server = self.mbr_server.current();
         let mut slot = self.renderer.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((built_for, renderer)) = slot.as_ref()
             && Arc::ptr_eq(built_for, &server)
@@ -195,7 +287,7 @@ impl OpenBooks {
     /// MBR's note index for this folder, as its library façade: the same
     /// scan and backlink index its pages use (MBR-CHANGES M1, M2).
     pub(crate) fn mbr_site(&self) -> mbr_core::site::Site {
-        self.live.current().site()
+        self.mbr_server.current().site()
     }
 
     /// The session, locked. A panic while it was held leaves it usable: the
@@ -275,7 +367,7 @@ impl OpenBooks {
     /// Whether `path` (a local path the watcher reported) is part of the
     /// time book: a `.timedot`/`.timeclock` file anywhere under the folder,
     /// or the roll-up, the accounts file or any file the book read.
-    fn is_time_file(&self, path: &Path) -> bool {
+    pub(crate) fn is_time_file(&self, path: &Path) -> bool {
         if path
             .extension()
             .is_some_and(|ext| ext == "timedot" || ext == "timeclock")
@@ -295,6 +387,28 @@ impl OpenBooks {
         })
     }
 
+    /// The books' files the last look (the open, then each refresh) found
+    /// listed but not downloaded, their downloads requested (plan 51 V11):
+    /// what the SPA's "Downloading…" notice names. Always empty on the
+    /// desktop, whose reads wait for a download.
+    pub(crate) fn downloading(&self) -> Vec<VaultPath> {
+        #[cfg(any(feature = "mobile", test))]
+        let pending = self.refresh.pending();
+        #[cfg(not(any(feature = "mobile", test)))]
+        let pending = Vec::new();
+        pending
+    }
+
+    /// The notes among [`Self::downloading`]: while any is missing from the
+    /// index, a new number could repeat a draft's and a Send could go out
+    /// without the company's details, so those wait (`503`).
+    pub(crate) fn downloading_notes(&self) -> Vec<VaultPath> {
+        self.downloading()
+            .into_iter()
+            .filter(|path| is_markdown(Path::new(path.as_str())))
+            .collect()
+    }
+
     /// Listen for change events ([`Changed`]).
     pub(crate) fn subscribe(&self) -> broadcast::Receiver<Changed> {
         self.changes.subscribe()
@@ -304,7 +418,25 @@ impl OpenBooks {
     /// [`Self::reload_changed`], then tell every listener (the SPA's
     /// `GET /api/events`) which of the files it shows changed. PDFs and
     /// other files the app doesn't read are no event.
+    #[cfg_attr(
+        not(any(feature = "server", test)),
+        allow(
+            dead_code,
+            reason = "the watcher's; the iOS refresh calls `apply_reporting`"
+        )
+    )]
     pub(crate) fn apply_changes(&self, changed: &[PathBuf]) -> Option<Reconciled> {
+        self.apply_reporting(changed).0
+    }
+
+    /// [`Self::apply_changes`], also answering why a re-read was skipped
+    /// (the journal or `ledgeline.toml` no longer reads), for a caller that
+    /// reports it: the iOS refresh. The change event is sent either way: it
+    /// is what brings the SPA the problem.
+    pub(super) fn apply_reporting(
+        &self,
+        changed: &[PathBuf],
+    ) -> (Option<Reconciled>, Option<String>) {
         // The time book follows the roll-up and every file it reads (plan
         // 46 Phase 2), as the recognition file is followed.
         let time: BTreeSet<&PathBuf> = changed.iter().filter(|p| self.is_time_file(p)).collect();
@@ -312,7 +444,10 @@ impl OpenBooks {
         if !time.is_empty() || changed.iter().any(|p| same_file(p, &settings_file)) {
             self.forget_time();
         }
-        let report = self.reload_changed(changed);
+        let (report, problem) = match self.reload_changed(changed) {
+            Ok(report) => (report, None),
+            Err(problem) => (None, Some(problem)),
+        };
         let journal_names: BTreeSet<_> = self
             .session()
             .journal_files()
@@ -340,7 +475,7 @@ impl OpenBooks {
             // No listener is no error.
             let _ = self.changes.send(Changed { paths });
         }
-        report
+        (report, problem)
     }
 
     /// Re-read the files `changed` on disk, then reconcile the invoices
@@ -362,7 +497,10 @@ impl OpenBooks {
     ///   says why).
     ///
     /// Returns the reconciler's report when it ran.
-    fn reload_changed(&self, changed: &[PathBuf]) -> Option<Reconciled> {
+    ///
+    /// # Errors
+    /// Why a re-read was skipped (logged too): the books stay as they were.
+    fn reload_changed(&self, changed: &[PathBuf]) -> Result<Option<Reconciled>, String> {
         let root = self.vault.root().to_path_buf();
         let mut session = self.session();
         let journal_names: BTreeSet<_> = session
@@ -381,27 +519,21 @@ impl OpenBooks {
             let same_settings = fresh_settings.as_ref().ok() == Some(session.settings());
             let same_books = fresh_books.as_ref().ok() == Some(session.books_config());
             if same_settings && same_books {
-                return None;
+                return Ok(None);
             }
             if same_settings {
                 // `[books]` alone (a basis, closed-through): the journal's
                 // roles and the payment state, not the index.
                 return match session.reload_books() {
-                    Ok(_) => reconcile_in(&mut session, None),
-                    Err(error) => {
-                        eprintln!("{}: reload skipped: {error}", APP.log_prefix);
-                        None
-                    }
+                    Ok(_) => Ok(reconcile_in(&mut session, None)),
+                    Err(error) => Err(skipped(&error)),
                 };
             }
             return match reopen(&mut session, &self.vault, &self.main) {
-                Ok(report) => report,
-                Err(error) => {
-                    // The page reads the file itself, so the change event
-                    // (sent by the caller) is what brings it the problem.
-                    eprintln!("{}: reload skipped: {error}", APP.log_prefix);
-                    None
-                }
+                Ok(report) => Ok(report),
+                // The page reads the file itself, so the change event (sent
+                // by the caller) is what brings it the problem.
+                Err(error) => Err(skipped(&error)),
             };
         }
 
@@ -454,21 +586,24 @@ impl OpenBooks {
                     numbers.extend(session.book_states().changed_since(&before));
                 }
                 Ok(None) => everything = true,
-                Err(error) => {
-                    eprintln!("{}: reload skipped: {error}", APP.log_prefix);
-                    return None;
-                }
+                Err(error) => return Err(skipped(&error)),
             }
             eprintln!("{}: reloaded {}", APP.log_prefix, self.journal.display());
         }
-        if everything {
+        Ok(if everything {
             reconcile_in(&mut session, None)
         } else if numbers.is_empty() {
             None
         } else {
             reconcile_in(&mut session, Some(numbers.into_iter().collect()))
-        }
+        })
     }
+}
+
+/// A skipped re-read's message, logged as the watcher always has.
+fn skipped(error: &OpenError) -> String {
+    eprintln!("{}: reload skipped: {error}", APP.log_prefix);
+    error.to_string()
 }
 
 /// Why the books couldn't open.
@@ -483,7 +618,7 @@ pub(crate) struct OpenFailure {
 }
 
 impl OpenFailure {
-    fn other(message: String) -> Self {
+    pub(crate) fn other(message: String) -> Self {
         Self {
             message,
             in_settings: None,
@@ -622,13 +757,13 @@ fn log_reconciled(report: &Reconciled) {
 }
 
 /// Whether `path` is a markdown note (by extension, as MBR's default).
-fn is_markdown(path: &Path) -> bool {
+pub(super) fn is_markdown(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"))
 }
 
 /// Whether `path` is an HTML file (a template, perhaps).
-fn is_html(path: &Path) -> bool {
+pub(super) fn is_html(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
 }
@@ -655,7 +790,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// - Raw HTML in a note is at least sanitized ([`RAW_HTML_FLOOR`]).
 /// - MBR's `Content-Security-Policy` is the invoicer's
 ///   ([`super::mbr::content_security_policy`]).
-fn mbr_config(root: &Path) -> Result<MbrConfig, mbr_core::errors::MbrError> {
+pub(super) fn mbr_config(root: &Path) -> Result<MbrConfig, mbr_core::errors::MbrError> {
     let mut config = MbrConfig::read_at_root(root)?;
     config.edit_enabled = false;
     config.raw_html = config.raw_html.strictest(RAW_HTML_FLOOR);

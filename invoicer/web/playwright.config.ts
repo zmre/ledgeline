@@ -222,6 +222,8 @@ export default defineConfig({
         {name: "time-home", testMatch: "**/time-home.e2e.ts", dependencies: ["time-dashboard"]},
         {name: "time-entries", testMatch: "**/time-entries.e2e.ts"},
         {name: "time-billing", testMatch: "**/time-billing.e2e.ts"},
+        // The swipe cards (plan 51), before "pages": they need 108 still a draft.
+        {name: "swipe", testMatch: "**/swipe.e2e.ts", dependencies: ["customers"]},
         {
             name: "pages",
             testIgnore: [
@@ -241,8 +243,11 @@ export default defineConfig({
                 "**/templates.e2e.ts",
                 "**/lists.e2e.ts",
                 "**/keyboard.e2e.ts",
+                "**/swipe.e2e.ts",
             ],
-            dependencies: ["customers"],
+            // After swipe: it reads the draft 108, which invoices.e2e (here,
+            // on another worker) sends for good.
+            dependencies: ["swipe"],
         },
         {name: "editor", testMatch: "**/editor.e2e.ts", dependencies: ["pages"]},
         {name: "library", testMatch: "**/library.e2e.ts", dependencies: ["editor"]},

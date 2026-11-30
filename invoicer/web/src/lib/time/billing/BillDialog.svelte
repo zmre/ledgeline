@@ -217,10 +217,10 @@
     </p>
 
     <div class="flex flex-wrap items-end gap-3">
-        <label class="flex flex-col gap-1 text-sm"
+        <label class="flex max-w-full flex-col gap-1 text-sm"
             >Rows
             <select
-                class="select w-56 select-sm"
+                class="select w-56 max-w-full select-sm"
                 value={options.group}
                 onchange={(e) => setGroup(e.currentTarget.value as Grouping)}
                 data-initial
@@ -343,7 +343,7 @@
         <label class="flex flex-wrap items-center gap-2 text-sm"
             >Timesheet under the bill
             <select
-                class="select w-64 select-sm"
+                class="select w-64 max-w-full select-sm"
                 value={detail}
                 onchange={(e) => (options = {...options, detail: e.currentTarget.value as Detail})}
                 data-testid="bill-detail"

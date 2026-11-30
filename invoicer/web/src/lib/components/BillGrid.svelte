@@ -320,7 +320,7 @@
                 class="cursor-grab text-base-content/40 select-none"
                 draggable="true"
                 role="presentation"
-                title="Drag to move (or Alt+↑ / Alt+↓)"
+                title={hint("Drag to move", "or Alt+↑ / Alt+↓")}
                 ondragstart={(event) => {
                     dragFrom = r;
                     event.dataTransfer?.setData("text/plain", String(r));

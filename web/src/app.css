@@ -91,7 +91,8 @@ html.ll-native .toast {
 /* `--ll-bottom-inset` is the home indicator. The app's web view runs under it
  * (it ignores the bottom safe area so the page scrolls edge to edge), which
  * leaves `env(safe-area-inset-bottom)` at 0 there; the app measures the inset
- * itself and sets `--ll-native-bottom` on <html> (LedgerSession.swift). */
+ * itself and sets `--ll-native-bottom` on <html>
+ * (apple/ios/Shared/Model/BooksSession.swift). */
 html.ll-native {
     --ll-top-inset: env(safe-area-inset-top, 0px);
     --ll-chrome-top: var(--ll-top-inset);

@@ -2,8 +2,9 @@
 //!
 //! The parser and the editor turn a storage failure into their own error
 //! (a parse error naming the file, an `io::Error` carrying only its kind), so
-//! by the time [`LedgelineApp::open`](super::LedgelineApp::open) or
-//! [`refresh`](super::LedgelineApp::refresh) sees a failure, *which* file was
+//! by the time [`LedgelineApp::open`](crate::mobile::LedgelineApp::open) or
+//! [`refresh`](crate::mobile::LedgelineApp::refresh) (or the invoicer's
+//! `InvoicerApp`, over the `transport` feature) sees a failure, *which* file was
 //! not downloaded is gone. This decorator sits between the server and the
 //! real vault and keeps that answer:
 //!
@@ -23,7 +24,7 @@ use ledgeline_core::vault::{Availability, Entry, Revision, Vault, VaultError, Va
 
 /// See the [module docs](self).
 #[derive(Debug)]
-pub(crate) struct TrackingVault {
+pub struct TrackingVault {
     inner: Arc<dyn Vault>,
     seen: Mutex<Seen>,
 }
@@ -35,7 +36,8 @@ struct Seen {
 }
 
 impl TrackingVault {
-    pub(crate) fn new(inner: Arc<dyn Vault>) -> Self {
+    #[must_use]
+    pub fn new(inner: Arc<dyn Vault>) -> Self {
         Self {
             inner,
             seen: Mutex::default(),
@@ -47,21 +49,21 @@ impl TrackingVault {
     }
 
     /// The not-downloaded paths recorded since the last call, cleared.
-    pub(crate) fn take_not_downloaded(&self) -> Vec<VaultPath> {
+    pub fn take_not_downloaded(&self) -> Vec<VaultPath> {
         std::mem::take(&mut self.seen().not_downloaded)
             .into_iter()
             .collect()
     }
 
     /// The paths a read found missing since the last call, cleared.
-    pub(crate) fn take_missing(&self) -> Vec<VaultPath> {
+    pub fn take_missing(&self) -> Vec<VaultPath> {
         std::mem::take(&mut self.seen().missing)
             .into_iter()
             .collect()
     }
 
     /// Clear both records.
-    pub(crate) fn reset(&self) {
+    pub fn reset(&self) {
         *self.seen() = Seen::default();
     }
 
