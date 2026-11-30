@@ -207,12 +207,16 @@ impl Vault for LocalVault {
     }
 
     fn create_new(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        // Whatever route named it: nothing Ledgeline creates may break the
+        // folder on Windows. See `VaultPath::check_portable_name`.
+        path.check_portable_name()?;
         let created = pinned::create_new_pinned(&self.native(path), bytes)
             .map_err(|e| VaultError::from_io(path, e))?;
         Ok(Self::revision(&created, bytes))
     }
 
     fn create_new_shared(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        path.check_portable_name()?;
         let created = pinned::create_new_shared_pinned(&self.native(path), bytes)
             .map_err(|e| VaultError::from_io(path, e))?;
         Ok(Self::revision(&created, bytes))
@@ -425,6 +429,31 @@ mod tests {
             fs::read(dir.path().join("sub/a.journal")).unwrap(),
             b"; external\n"
         );
+    }
+
+    #[test]
+    fn a_name_windows_cannot_hold_is_never_created() {
+        let (dir, vault) = fixture("portable");
+        for name in ["Chase: checking.csv.rules", "CON.journal", "notes."] {
+            // On Windows no such `VaultPath` can even be built.
+            let path = match vp("sub").child(name) {
+                Ok(path) => path,
+                Err(_) if cfg!(windows) => continue,
+                Err(error) => panic!("{name:?} parses everywhere else: {error}"),
+            };
+            for created in [
+                vault.create_new(&path, b"x"),
+                vault.create_new_shared(&path, b"x"),
+            ] {
+                let error = created.unwrap_err();
+                assert_eq!(
+                    error.kind(),
+                    io::ErrorKind::InvalidInput,
+                    "{name:?}: {error}"
+                );
+            }
+            assert!(!dir.path().join("sub").join(name).exists(), "{name:?}");
+        }
     }
 
     #[test]

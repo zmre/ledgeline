@@ -78,8 +78,9 @@ impl AppDirs {
     /// * `cache_dir`: `dirs::cache_dir()/ledgeline`;
     /// * `temp_dir`: [`std::env::temp_dir`];
     /// * `hledger_bin`: `$LEDGELINE_HLEDGER`, if set and non-empty;
-    /// * `hledger_conf`: `dirs::home_dir()` and `$XDG_CONFIG_HOME` (if set and
-    ///   non-empty), unless `$LEDGELINE_IGNORE_USER_HLEDGER_CONF` is set.
+    /// * `hledger_conf`: `dirs::home_dir()`, `$XDG_CONFIG_HOME` (if set to an
+    ///   absolute path) and, on Windows, `%APPDATA%` as the XDG default —
+    ///   unless `$LEDGELINE_IGNORE_USER_HLEDGER_CONF` is set.
     #[must_use]
     pub fn from_env() -> Self {
         Self {
@@ -93,7 +94,19 @@ impl AppDirs {
             } else {
                 UserConfDirs {
                     home: dirs::home_dir(),
-                    xdg_config_home: non_empty_env("XDG_CONFIG_HOME"),
+                    // hledger (Haskell `directory`) ignores a relative value.
+                    xdg_config_home: non_empty_env("XDG_CONFIG_HOME")
+                        .filter(|path| path.is_absolute()),
+                    // `getXdgDirectory XdgConfig` falls back to `%APPDATA%`
+                    // on Windows, which is `dirs::config_dir()` there
+                    // (FOLDERID_RoamingAppData). Elsewhere it is
+                    // `~/.config`, NOT `dirs::config_dir()` (on macOS that
+                    // is `~/Library/Application Support`).
+                    xdg_default: if cfg!(windows) {
+                        dirs::config_dir()
+                    } else {
+                        None
+                    },
                 }
             },
         }

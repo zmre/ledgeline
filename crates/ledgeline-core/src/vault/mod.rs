@@ -63,7 +63,7 @@ pub use crate::edit::Fingerprint;
 pub use crate::pinned::FileIdentity;
 pub use local::{AvailabilityProbe, LocalVault};
 pub use mem::MemVault;
-pub use path::{VaultPath, VaultPathError};
+pub use path::{VaultPath, VaultPathError, portability_error, portability_problem};
 
 /// What an [`Entry`] is. Never the kind of a symlink's target: a link is a
 /// [`EntryKind::Symlink`], which every scan in this crate refuses.

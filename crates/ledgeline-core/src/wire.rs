@@ -362,12 +362,18 @@ impl<'a> SourceNames<'a> {
 
     /// The name for `file`. An empty path (a model built in memory rather than
     /// parsed) counts as the main file.
+    ///
+    /// Keys are under the canonical vault root, and the desktop opens the main
+    /// file canonicalized; on Windows both are `\\?\C:\…` verbatim paths.
+    /// These are display names, so they go out as `C:\…` (`dunce::simplified`,
+    /// the identity elsewhere).
     fn of(&self, file: &Path) -> String {
-        if file.as_os_str().is_empty() || file == self.main_file {
-            self.main_name.to_string()
+        let name = if file.as_os_str().is_empty() || file == self.main_file {
+            Path::new(self.main_name)
         } else {
-            file.to_string_lossy().into_owned()
-        }
+            file
+        };
+        dunce::simplified(name).to_string_lossy().into_owned()
     }
 }
 

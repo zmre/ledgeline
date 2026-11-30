@@ -176,7 +176,16 @@ const PATH_LOOKUP: &str = "hledger";
 /// explicit sources, so a bundle without a sibling falls through to `$PATH`.
 fn sibling_hledger() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    Some(exe.parent()?.join(PATH_LOOKUP))
+    Some(exe.parent()?.join(sibling_name()))
+}
+
+/// The bundled sibling's file name: `hledger.exe` on Windows (where the MSI
+/// installs it beside `ledgeline.exe`), `hledger` elsewhere. [`PATH_LOOKUP`]
+/// needs no suffix — `Command::new` adds `.exe` itself when searching `PATH` —
+/// but a stat of a joined path is literal, and `is_executable_file` would drop
+/// a suffix-less sibling as missing.
+fn sibling_name() -> String {
+    format!("{PATH_LOOKUP}{}", std::env::consts::EXE_SUFFIX)
 }
 
 /// The flag that stops hledger reading a config file nobody in this process
@@ -538,12 +547,24 @@ impl Invocation {
     /// would have to plant a hostile `hledger.conf` above the test runner's
     /// working directory — which is the repository — so the argument-level
     /// assertion is the one that can actually run in CI.
+    ///
+    /// **Also the choke point for Windows verbatim paths.** The vault root is
+    /// canonicalized, and on Windows `fs::canonicalize` answers `\\?\C:\…`.
+    /// Every `-f`, `--rules` and CSV path handed to hledger derives from it, and
+    /// hledger would echo that spelling into its diagnostics and resolve
+    /// `include`s against it; `dunce::simplified` turns it back into `C:\…`
+    /// whenever that names the same file, and is the identity everywhere else
+    /// (and on any argument that is not such a path).
     pub(crate) fn argv(&self) -> Vec<OsString> {
+        let args = self
+            .args
+            .iter()
+            .map(|arg| dunce::simplified(Path::new(arg)).as_os_str().to_os_string());
         if self.read_config {
-            return self.args.clone();
+            return args.collect();
         }
         std::iter::once(OsString::from(NO_CONF))
-            .chain(self.args.iter().cloned())
+            .chain(args)
             .collect()
     }
 
@@ -840,13 +861,32 @@ impl Output {
     /// stdout as text, replacing any invalid UTF-8 rather than failing: this is
     /// shown to a user or re-parsed as a journal, and neither is improved by an
     /// error about byte 4,318.
+    ///
+    /// Line endings are normalised to `\n`. hledger on Windows writes text
+    /// mode, so its piped output ends every line `\r\n`; everything downstream
+    /// (the proposal appended to a journal, the reconciliation input, CSV and
+    /// JSON parsing, the preview) is written for `\n`, and a write into a
+    /// journal re-applies that file's own terminator
+    /// ([`ledgeline_core::edit::dominant_line_terminator`]). One choke point
+    /// rather than a `trim_end_matches('\r')` at every caller.
     pub(crate) fn stdout_lossy(&self) -> String {
-        String::from_utf8_lossy(&self.stdout).into_owned()
+        lossy_lf(&self.stdout)
     }
 
     /// stderr as text. See [`stdout_lossy`](Self::stdout_lossy).
     pub(crate) fn stderr_lossy(&self) -> String {
-        String::from_utf8_lossy(&self.stderr).into_owned()
+        lossy_lf(&self.stderr)
+    }
+}
+
+/// `bytes` as UTF-8 (lossily) with every `\r\n` turned into `\n`. A lone `\r`
+/// is left alone: it is not a line ending hledger writes, so it is data.
+fn lossy_lf(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    if text.contains("\r\n") {
+        text.replace("\r\n", "\n")
+    } else {
+        text.into_owned()
     }
 }
 
@@ -956,6 +996,82 @@ mod without_external_tools {
                 .contains("external-tools")
         );
         assert!(probe_answers_like_hledger(Path::new("/bin/sh")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+
+    fn output(stdout: &[u8], stderr: &[u8]) -> Output {
+        Output {
+            status: ExitStatus::default(),
+            stdout: stdout.to_vec(),
+            stderr: stderr.to_vec(),
+        }
+    }
+
+    /// hledger.exe writing to a pipe ends lines `\r\n`; callers see `\n`.
+    #[test]
+    fn windows_line_endings_are_read_as_lf() {
+        let crlf = output(
+            b"2026-02-01 A\r\n    assets:bank  $-405\r\n    expenses\r\n\r\n",
+            b"would import 1 new transactions\r\n",
+        );
+        assert_eq!(
+            crlf.stdout_lossy(),
+            "2026-02-01 A\n    assets:bank  $-405\n    expenses\n\n"
+        );
+        assert_eq!(crlf.stderr_lossy(), "would import 1 new transactions\n");
+    }
+
+    #[test]
+    fn lf_output_and_a_lone_cr_are_untouched() {
+        assert_eq!(output(b"a\nb\n", b"").stdout_lossy(), "a\nb\n");
+        assert_eq!(output(b"a\rb\n", b"").stdout_lossy(), "a\rb\n");
+        assert_eq!(
+            output(b"caf\xc3\xa9\r\n\xff", b"").stdout_lossy(),
+            "caf\u{e9}\n\u{fffd}"
+        );
+    }
+
+    #[test]
+    fn the_sibling_carries_the_platform_executable_suffix() {
+        let expected = if cfg!(windows) {
+            "hledger.exe"
+        } else {
+            "hledger"
+        };
+        assert_eq!(sibling_name(), expected);
+    }
+
+    /// Plain arguments and Unix paths pass through `argv` byte for byte.
+    #[test]
+    fn argv_leaves_ordinary_arguments_alone() {
+        let argv = Hledger::for_tests(Path::new("/bin/hledger"))
+            .invoke(["-f", "/books/main.journal", "balance", "--alias=a=b"])
+            .argv();
+        assert_eq!(
+            argv,
+            [
+                "--no-conf",
+                "-f",
+                "/books/main.journal",
+                "balance",
+                "--alias=a=b"
+            ]
+            .map(OsString::from)
+        );
+    }
+
+    /// On Windows a canonical `\\?\C:\…` path reaches hledger as `C:\…`.
+    #[cfg(windows)]
+    #[test]
+    fn argv_simplifies_verbatim_paths() {
+        let argv = Hledger::for_tests(Path::new(r"C:\hledger.exe"))
+            .invoke(["-f", r"\\?\C:\books\main.journal"])
+            .argv();
+        assert_eq!(argv[2], OsString::from(r"C:\books\main.journal"));
     }
 }
 

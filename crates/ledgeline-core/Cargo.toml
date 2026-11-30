@@ -26,6 +26,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 itertools = { workspace = true }
 ropey = { workspace = true }
+dunce = { workspace = true }
 csv = { workspace = true }
 regex = { workspace = true }
 unicode-normalization = { workspace = true }
