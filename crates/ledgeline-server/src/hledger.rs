@@ -616,6 +616,10 @@ impl Invocation {
     /// one buffer and exits as soon as the last writer to that pipe does; the
     /// caller is not made to wait for it.
     pub(crate) fn run(self) -> Result<Output, HledgerError> {
+        /// Windows' `CREATE_NO_WINDOW` process-creation flag, the documented
+        /// value (a `windows-sys` feature for one constant is not worth it).
+        #[cfg(windows)]
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         if !EXTERNAL_TOOLS {
             return Err(HledgerError::Disabled);
         }
@@ -637,6 +641,10 @@ impl Invocation {
             // the whole dry-run preview depends on.
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // Windows: a console program started from a windowed app gets a
+        // console window of its own, flashing up on every hledger run.
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
         if cfg!(target_os = "linux") && needs_utf8_locale(&|name| std::env::var_os(name)) {
             command.env("LC_ALL", "C.UTF-8");
         }

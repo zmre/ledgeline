@@ -517,6 +517,81 @@ jobs:
           cachix pin zmre "ledgeline-cli-$sys" \
             "$(nix build --no-link --print-out-paths .#ledgelineWithSpa)" --keep-revisions 2
 
+  # Windows, both architectures (0.4.0 ships an MSI for each). NO Nix here:
+  # Nix doesn't run on Windows, so this is rustup (rust-toolchain.toml's
+  # stable) and the pinned hledger release, the same two things the release
+  # job builds the MSIs with. Clippy and the cargo tests on the placeholder
+  # SPA, as the Linux and macOS jobs run them; the browser e2e stays on Linux.
+  #
+  # `windows-11-arm` builds natively rather than cross-compiling: ring and
+  # aws-lc need a target C toolchain, and the arm64 runner has one.
+  windows:
+    name: Windows ${{ matrix.arch }} (tests + clippy)
+    needs: format-check
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
+    env:
+      CARGO_TERM_COLOR: always
+      # The hledger the MSI bundles (release.yml): flake.nix's
+      # `bundledHledgerVersion`, which `scripts/release.sh check` holds these to.
+      # hledger publishes Windows x64 only; Windows on Arm runs it emulated.
+      HLEDGER_VERSION: "1.52.4"
+      HLEDGER_WINDOWS_SHA256: "2921b1c61b4d8ff32622b5eff01de4d5e7e166cb456e89002d42640f474b6fde"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # Before the checkout: the runner's git converts to CRLF, and the
+      # fixtures and snapshots are compared byte for byte. Users' CRLF
+      # journals are the parser's job, and its own tests cover them.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rustup reads rust-toolchain.toml. Installed when the image lacks it
+      # (the arm64 image has, at times, shipped without).
+      - name: Install Rust
+        run: |
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            $arch = if ("${{ matrix.arch }}" -eq "arm64") { "aarch64" } else { "x86_64" }
+            Invoke-WebRequest "https://static.rust-lang.org/rustup/dist/$arch-pc-windows-msvc/rustup-init.exe" -OutFile rustup-init.exe
+            ./rustup-init.exe -y --default-toolchain none --profile minimal
+            "$env:USERPROFILE\.cargo\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+            $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+          }
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.arch }}
+
+      - name: Install hledger ${{ env.HLEDGER_VERSION }}
+        run: |
+          $zip = "$env:RUNNER_TEMP\hledger.zip"
+          Invoke-WebRequest "https://github.com/simonmichael/hledger/releases/download/$env:HLEDGER_VERSION/hledger-windows-x64.zip" -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:HLEDGER_WINDOWS_SHA256) { throw "hledger zip: expected $env:HLEDGER_WINDOWS_SHA256, got $hash" }
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\hledger"
+          "LEDGELINE_HLEDGER=$env:RUNNER_TEMP\hledger\hledger.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+          & "$env:RUNNER_TEMP\hledger\hledger.exe" --version
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked --workspace --exclude ledgeline-ffi --exclude invoicer-ffi
+
   # TypeScript / SvelteKit side: build the SPA and run its unit + type checks.
   # This job deliberately runs vitest with NO live engine, which is what proves
   # the suite is self-contained. The `e2e` job below re-runs it against a real

@@ -242,7 +242,9 @@ impl Vault for LocalVault {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vault::{Availability, canonicalize_existing_prefix, place_native};
+    #[cfg(unix)]
+    use crate::vault::canonicalize_existing_prefix;
+    use crate::vault::{Availability, place_native};
 
     fn vp(s: &str) -> VaultPath {
         VaultPath::new(s).unwrap()

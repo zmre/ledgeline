@@ -471,6 +471,8 @@ async fn a_create_whose_name_is_taken_between_draft_and_save_still_refuses() {
     );
 }
 
+// Unix only: making a symlink on Windows needs Developer Mode or admin.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_create_never_follows_a_symlink() {
     // A symlink named `*.rules` pointing at the journal itself. Following it
@@ -487,10 +489,7 @@ async fn a_create_never_follows_a_symlink() {
     // resolution failure returns.
     let tree = Tree::standard();
     let link = tree.path("import/2026/link.csv.rules");
-    #[cfg(unix)]
     std::os::unix::fs::symlink(tree.path("main.journal"), &link).expect("symlink");
-    #[cfg(not(unix))]
-    return;
 
     let journal_before = tree.read("main.journal");
     let (_, body) = draft(
@@ -692,6 +691,8 @@ async fn a_hostile_id_cannot_be_written_through_the_create_put_either() {
     assert!(!outside.exists(), "nothing escaped the journal's directory");
 }
 
+// Unix only: the escape is a directory symlink (see above).
+#[cfg(unix)]
 #[tokio::test]
 async fn a_missing_directory_and_an_escaping_id_answer_alike() {
     // The two refusals that could answer a question about the filesystem, and
@@ -703,8 +704,6 @@ async fn a_missing_directory_and_an_escaping_id_answer_alike() {
     // `../` id would never get that far (it is a `400` decided on shape, by
     // design), so using one here would prove nothing about this pair.
     let tree = Tree::standard();
-    #[cfg(not(unix))]
-    return;
 
     // An escape that survives syntax: a directory symlink pointing out of the
     // tree. `confine` canonicalizes, so this resolves outside the root even

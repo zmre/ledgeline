@@ -748,6 +748,65 @@ pub fn handoff_target(base: &str, candidate: &str) -> Option<String> {
         .filter(|target| !target.is_empty())
 }
 
+/// Windows: let go of the console when no one else is on it.
+///
+/// Both apps are console programs (the default subsystem), so a script that
+/// runs `ledgeline-invoicer list --json` or `ledgeline import` gets its output
+/// and its exit code, which a GUI-subsystem program can't give `cmd`.
+/// Launched from the Start menu or Explorer, though, Windows makes a console
+/// just for us, and it would sit behind the window for the app's lifetime. A
+/// console with another process on it (the terminal the user typed the
+/// command in) is left alone, so log lines still show there. After this,
+/// std treats the closed handles as a sink, so later `eprintln!`s are no-ops.
+#[cfg(target_os = "windows")]
+fn release_own_console() {
+    use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+    let mut ids = [0_u32; 2];
+    // SAFETY: `ids` is a writable buffer of exactly the length passed.
+    let attached = unsafe { GetConsoleProcessList(ids.as_mut_ptr(), 2) };
+    if attached == 1 {
+        // SAFETY: takes nothing; detaching from the console is always allowed.
+        unsafe { FreeConsole() };
+    }
+}
+
+/// Windows' "open" verb on `url`, which hands it to the default app for its
+/// scheme. `ShellExecuteW` rather than `cmd /C start`: no shell parses the
+/// URL, so an `&` in a query string is just a character.
+#[cfg(target_os = "windows")]
+fn shell_open(url: &str) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let wide = |text: &str| -> Vec<u16> {
+        std::ffi::OsStr::new(text)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+    let (verb, target) = (wide("open"), wide(url));
+    // SAFETY: `verb` and `target` are NUL-terminated UTF-16 buffers that
+    // outlive the call; the null window, parameters and directory are the
+    // documented "none" values.
+    let instance = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Documented: a value above 32 is success, anything else an error code.
+    if instance as isize > 32 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
 /// Open a URL (already vetted by the app's allowlist) in the user's default
 /// app for it: an https page in the browser, a `mailto:` in the mail app.
 /// The URL is one argument to a fixed program — no shell.
@@ -756,7 +815,7 @@ pub fn open_in_browser(app: &AppIdentity, url: &str) {
     let program = "/usr/bin/open";
     #[cfg(target_os = "linux")]
     let program = "xdg-open";
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         eprintln!(
             "{}: opening {url} is not supported on this platform",
@@ -766,6 +825,10 @@ pub fn open_in_browser(app: &AppIdentity, url: &str) {
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if let Err(error) = spawn_reaped(std::process::Command::new(program).arg(url)) {
+        eprintln!("{}: could not open {url}: {error}", app.log_prefix);
+    }
+    #[cfg(target_os = "windows")]
+    if let Err(error) = shell_open(url) {
         eprintln!("{}: could not open {url}: {error}", app.log_prefix);
     }
 }
@@ -1078,8 +1141,9 @@ pub fn build_window<T>(
         use tao::platform::windows::WindowExtWindows;
         // SAFETY: called once, on the main thread, with this window's live HWND.
         unsafe {
-            let _ = menu.init_for_hwnd(window.hwnd() as isize);
+            let _ = menu.init_for_hwnd(window.hwnd());
         }
+        release_own_console();
     }
     #[cfg(target_os = "linux")]
     {

@@ -262,6 +262,7 @@ mod tests {
 
     /// Both spellings of a symlinked path are hidden, and an empty path never
     /// becomes a match-everything swap.
+    #[cfg(unix)] // a symlink: Windows needs Developer Mode or admin to make one
     #[test]
     fn both_spellings_are_hidden_and_empty_is_ignored() -> std::io::Result<()> {
         let dir = tempfile::tempdir()?;
@@ -369,6 +370,7 @@ mod tests {
     /// with, which `source_files` (all resolved) never contains. The old
     /// redaction leaked that directory; `for_journal` keeps every old swap and
     /// adds the opened spelling.
+    #[cfg(unix)] // a symlink, as above
     #[test]
     fn for_journal_hides_the_spelling_the_journal_was_opened_with()
     -> Result<(), Box<dyn std::error::Error>> {

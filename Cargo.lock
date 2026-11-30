@@ -3438,6 +3438,7 @@ dependencies = [
  "tower-http 0.7.1",
  "url",
  "webkit2gtk",
+ "windows-sys 0.61.2",
  "wry",
 ]
 

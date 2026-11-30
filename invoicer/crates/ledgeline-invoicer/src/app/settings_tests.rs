@@ -187,6 +187,7 @@ async fn a_missing_file_is_created_only_when_asked() {
     assert_eq!(app.books.session().settings().default_terms, Some(30));
 }
 
+#[cfg(unix)] // a symlink: Windows needs Developer Mode or admin to make one
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unusable_file_is_read_only_and_never_written() {
     // A symbolic link: never followed, so `[books]` can't read it either.
