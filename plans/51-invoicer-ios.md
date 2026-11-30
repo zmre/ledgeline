@@ -1,9 +1,18 @@
 # Plan 51: Invoicer iOS / iPadOS app
 
-Status: Phase 1 (Rust) built 2026-11-29, with spike S1 as its tests (see
-the build log at the end); S2–S4 and phases 2–4 next. Not for the App Store: a
-development-signed build installed straight onto Patrick's devices, as with
-Ledgeline's (plan 42).
+Status (2026-11-29): phases 1–3 built and installed on Patrick's iPhone;
+sample books (V14) built; phase 4's horizontal-overflow sweep done (393 /
+744 pt at 100–200 %, `invoicer/web/e2e/narrow.e2e.ts`); swipe actions and
+the 1024 pt sweep still to do. Spikes: S1 = invoicer-ffi's tests; S2 holds
+(MBR frames render with the injected token); S3 = a bookmark does NOT
+resolve across apps, so "Allow access" (V3) is the normal path; S4 (PDF on
+the device) built, not yet compared with the desktop's. Not for the App
+Store: a development-signed build installed straight onto Patrick's devices,
+as with Ledgeline's (plan 42).
+
+Phone invoices reflow to the screen (the templates' own narrow rule); a
+page that can't get narrow enough is scaled down whole. Patrick kept that
+over a scaled 8.5 in sheet (2026-11-29).
 
 ## Goal
 
