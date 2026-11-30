@@ -5,8 +5,9 @@ sample books (V14) built; phase 4's horizontal-overflow sweep done (393 /
 744 pt at 100–200 %, `invoicer/web/e2e/narrow.e2e.ts`); swipe actions
 built (see the phase 4 swipe build log); the 1024 pt sweep still to do. Spikes: S1 = invoicer-ffi's tests; S2 holds
 (MBR frames render with the injected token); S3 = a bookmark does NOT
-resolve across apps, so "Allow access" (V3) is the normal path; S4 (PDF on
-the device) built, not yet compared with the desktop's. Not for the App
+resolve across apps, so "Allow access" (V3) is the normal path; S4: Patrick
+checked the phone's PDF by eye and found it the same as, or close enough
+to, the desktop's (2026-11-29). Not for the App
 Store: a development-signed build installed straight onto Patrick's devices,
 as with Ledgeline's (plan 42).
 
