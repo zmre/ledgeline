@@ -74,6 +74,25 @@ stage() {
 stage spaBuild crates/ledgeline-server/spa
 stage invoicerSpaBuild invoicer/crates/ledgeline-invoicer/spa
 
+# `docs-embed/`, the user docs the AI assistant searches offline, is
+# git-ignored too and is otherwise written by build.rs on the first build.
+# A clean checkout (CI's) has none, so cargo would package none, and the
+# verify build's build.rs would then create it inside the package, which
+# `cargo publish` refuses ("Source directory was modified by build.rs").
+# The same selection as build.rs's `docs()`: every `.md` under docs/, minus
+# the `development`, `invoicer` and `images` trees.
+docs=crates/ledgeline-server/docs-embed
+echo "==> Staging the user docs into $docs"
+rm -rf "$docs"
+(cd docs && find . -type d \( -name development -o -name invoicer -o -name images \) -prune \
+  -o -type f -name '*.md' -print) |
+  while IFS= read -r file; do
+    mkdir -p "$docs/$(dirname "$file")"
+    cp "docs/$file" "$docs/$file"
+  done
+[ -f "$docs/index.md" ] || { echo "error: $docs/index.md is missing" >&2; exit 1; }
+echo "Staged docs ($(find "$docs" -type f | wc -l | tr -d ' ') files)."
+
 echo "==> cargo publish $mode"
 # shellcheck disable=SC2086 # $mode is empty or one word
 nix develop path:. --command cargo publish $mode \
