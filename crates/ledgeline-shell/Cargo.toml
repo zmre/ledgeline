@@ -28,6 +28,9 @@ gui = [
     "dep:objc2-core-foundation",
     "dep:objc2-core-services",
     "dep:windows-sys",
+    "dep:webview2-com",
+    "dep:windows-core",
+    "dep:png",
 ]
 
 [dependencies]
@@ -63,6 +66,10 @@ muda = { version = "0.21", optional = true }
 rfd = { version = "0.17", optional = true }
 # The GUI boot binds the in-process server on the app's runtime.
 tokio = { version = "1", features = ["net", "sync"], optional = true }
+# Decodes an app's window icon (`gui::WindowIcon`) for tao. Already in
+# Cargo.lock: muda uses it on macOS and the invoicer's MBR (via `image`)
+# everywhere. Not target-gated so the decoder's tests run on macOS too.
+png = { version = "0.18", optional = true }
 
 # "Make <App> the Default for <Documents>" (`gui::file_assoc`) calls Launch
 # Services directly. Both crates are already in the tree (notify's FSEvents
@@ -89,14 +96,24 @@ gtk = { version = "0.18", optional = true }
 webkit2gtk = { version = "2.0", optional = true }
 
 # Opening an outside link in the default browser (`gui::open_in_browser`,
-# `ShellExecuteW`), and closing the console a Start-menu launch gets
-# (`gui::release_own_console`). Already in Cargo.lock (tao, wry and others use it).
+# `ShellExecuteW`), closing the console a Start-menu launch gets
+# (`gui::release_own_console`), and the menu's accelerators
+# (`TranslateAcceleratorW`, `gui/win32.rs`). Already in Cargo.lock (tao, wry
+# and others use it).
+#
+# `webview2-com` and `windows-core` are wry's own WebView2 bindings, at wry's
+# versions (so cargo unifies them): `gui/win32.rs` registers the two WebView2
+# events wry does not expose, a frame's navigation and a key the page has
+# focus for.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
     "Win32_System_Console",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+webview2-com = { version = "0.39", optional = true }
+windows-core = { version = "0.62", optional = true }
 
 [dev-dependencies]
 # Isolated temp dirs for the recents-store and app-dirs unit tests.
