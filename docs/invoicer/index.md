@@ -28,6 +28,8 @@ Every invoice is a markdown file in your books folder, and so is every customer.
 
 **macOS.** Download `LedgelineInvoicer-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest), open it and drag **Ledgeline Invoicer** to Applications. It is signed and notarized. It runs on Apple silicon Macs only; on an Intel Mac, use Nix or Cargo below.
 
+**Windows (x64 and Arm).** Download `LedgelineInvoicer-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**.
+
 **Nix (macOS and Linux).** Installing Ledgeline from the flake installs the invoicer too, as the app and the `ledgeline-invoicer` command:
 
 ```sh
@@ -42,7 +44,7 @@ nix shell --accept-flake-config github:zmre/ledgeline --command ledgeline-invoic
 
 On macOS, `nix build github:zmre/ledgeline` also gives you `result/Applications/Ledgeline Invoicer.app`, which you can open or copy to Applications.
 
-**Cargo (Linux, Windows, Intel Macs).** Without Nix, install from [crates.io](https://crates.io/crates/ledgeline-invoicer):
+**Cargo (Linux, Intel Macs).** Without Nix, install from [crates.io](https://crates.io/crates/ledgeline-invoicer):
 
 ```sh
 cargo install ledgeline-invoicer                                          # the desktop window

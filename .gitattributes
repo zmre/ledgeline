@@ -1,0 +1,12 @@
+# LF in the working tree on every OS, so a Windows checkout (git's default
+# there is core.autocrlf=true) doesn't turn fixtures, snapshots and scripts
+# into CRLF: the tests compare them byte for byte. Binary files are detected
+# and left alone.
+* text=auto eol=lf
+
+# Fixtures whose CRLF or mixed line endings ARE the test: never converted.
+fixtures/import/delimited/latin1.csv -text
+fixtures/import/ofx/bank-v1.ofx -text
+fixtures/import/ofx/web-connect-accounts.qbo -text
+fixtures/import/sort/crlf.journal -text
+fixtures/rules/edge/crlf.rules -text

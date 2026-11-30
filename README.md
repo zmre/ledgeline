@@ -133,13 +133,15 @@ The [install section of the manual](https://zmre.github.io/ledgeline/) has detai
 
 The invoicer has its own download on the same release page, `LedgelineInvoicer-<version>-arm64.dmg`. It runs on Apple silicon only, is signed and notarized too, and doesn't need hledger because it reads and writes the journal itself.
 
+**Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger`. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer has its own MSIs on the same page.
+
 **Nix (macOS and Linux).** Point at the flake (details below). The default package holds both apps, so this installs Ledgeline and the invoicer:
 
 ```sh
 nix profile install --accept-flake-config github:zmre/ledgeline
 ```
 
-**Cargo (Linux, Windows, Intel Macs, anywhere Rust builds).** Both apps are on crates.io, [`ledgeline`](https://crates.io/crates/ledgeline) and [`ledgeline-invoicer`](https://crates.io/crates/ledgeline-invoicer):
+**Cargo (Linux, Intel Macs, anywhere Rust builds).** Both apps are on crates.io, [`ledgeline`](https://crates.io/crates/ledgeline) and [`ledgeline-invoicer`](https://crates.io/crates/ledgeline-invoicer):
 
 ```sh
 cargo install ledgeline                                                          # desktop window; on Linux needs webkitgtk-4.1, gtk3, libsoup-3 and libxdo
@@ -148,7 +150,7 @@ cargo install ledgeline-invoicer                                                
 cargo install ledgeline-invoicer --no-default-features --features server         # the invoicer with no window (no PDF export); run it with --server
 ```
 
-The headless builds print an address to open in your browser. Imports need hledger 1.40 or newer on your `PATH` (or point Ledgeline at one in settings). The invoicer never needs hledger.
+On Windows, `cargo install` needs [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the "Desktop development with C++" workload (it supplies `link.exe`); the MSIs above need nothing. The headless builds print an address to open in your browser. Imports need hledger 1.40 or newer on your `PATH` (or point Ledgeline at one in settings). The invoicer never needs hledger.
 
 If there's demand, I can add homebrew support and possibly support for other Linux repos (eg, AUR).
 
