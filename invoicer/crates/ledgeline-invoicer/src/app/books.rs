@@ -184,9 +184,19 @@ impl OpenBooks {
         let config = mbr_config(session.vault().root())
             .map_err(|e| OpenFailure::other(format!("MBR configuration: {e}")))?;
         let embedded =
-            super::refresh::EmbeddedMbr::start(config, mbr_probe).map_err(OpenFailure::other)?;
+            super::refresh::EmbeddedMbr::start(config, mbr_probe, session.shared_vault())
+                .map_err(OpenFailure::other)?;
         let books = Self::assemble(journal, session, MbrServer::Embedded(Box::new(embedded)));
+        // A note, template or time file not on the device is not in the
+        // books yet (V11): ask for it now, and say so until the refresh that
+        // finds it downloaded reads it in.
+        let not_downloaded: Vec<VaultPath> = stamp.not_downloaded().cloned().collect();
         books.refresh.seed(stamp);
+        let needed = books.needed(&not_downloaded);
+        if !needed.is_empty() {
+            books.vault.request_download(&needed);
+        }
+        books.refresh.set_pending(needed);
         Ok(books)
     }
 
@@ -357,7 +367,7 @@ impl OpenBooks {
     /// Whether `path` (a local path the watcher reported) is part of the
     /// time book: a `.timedot`/`.timeclock` file anywhere under the folder,
     /// or the roll-up, the accounts file or any file the book read.
-    pub(super) fn is_time_file(&self, path: &Path) -> bool {
+    pub(crate) fn is_time_file(&self, path: &Path) -> bool {
         if path
             .extension()
             .is_some_and(|ext| ext == "timedot" || ext == "timeclock")
@@ -375,6 +385,28 @@ impl OpenBooks {
         }) || TimeBooks::open(Arc::clone(&self.vault), self.main.clone()).is_ok_and(|books| {
             vault_path == books.paths.rollup || vault_path == books.paths.accounts
         })
+    }
+
+    /// The books' files the last look (the open, then each refresh) found
+    /// listed but not downloaded, their downloads requested (plan 51 V11):
+    /// what the SPA's "Downloading…" notice names. Always empty on the
+    /// desktop, whose reads wait for a download.
+    pub(crate) fn downloading(&self) -> Vec<VaultPath> {
+        #[cfg(any(feature = "mobile", test))]
+        let pending = self.refresh.pending();
+        #[cfg(not(any(feature = "mobile", test)))]
+        let pending = Vec::new();
+        pending
+    }
+
+    /// The notes among [`Self::downloading`]: while any is missing from the
+    /// index, a new number could repeat a draft's and a Send could go out
+    /// without the company's details, so those wait (`503`).
+    pub(crate) fn downloading_notes(&self) -> Vec<VaultPath> {
+        self.downloading()
+            .into_iter()
+            .filter(|path| is_markdown(Path::new(path.as_str())))
+            .collect()
     }
 
     /// Listen for change events ([`Changed`]).

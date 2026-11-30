@@ -215,6 +215,16 @@ impl InvoicerApp {
         .await
     }
 
+    /// The books' files that are not on the device yet (their downloads
+    /// requested), relative to the books folder: notes, templates or time
+    /// files the books open without and read in once a [`Self::refresh`]
+    /// finds them downloaded. Non-empty right after an open: refresh again
+    /// shortly, as after a [`RefreshOutcome::Pending`].
+    #[must_use]
+    pub fn not_downloaded(&self) -> Vec<String> {
+        self.served.downloading()
+    }
+
     /// Pick up changes made outside the app: on foreground, pull-to-refresh,
     /// or after a provider finished a download. Cheap when nothing changed
     /// (one listing per folder, the journal compared by content).
@@ -242,6 +252,19 @@ impl InvoicerApp {
         app_dirs: AppDirs,
         host: Option<Arc<dyn InvoicerHost>>,
     ) -> Result<Arc<Self>, MobileError> {
+        Self::with_vault_probed(vault, main, app_dirs, host, mbr_probe())
+    }
+
+    /// [`Self::with_vault`] with MBR's probe for not-downloaded files given:
+    /// the tests' stand-in for `SF_DATALESS`, which nothing but a file
+    /// provider can set.
+    fn with_vault_probed(
+        vault: Arc<dyn Vault>,
+        main: VaultPath,
+        app_dirs: AppDirs,
+        host: Option<Arc<dyn InvoicerHost>>,
+        mbr_probe: Option<MbrProbe>,
+    ) -> Result<Arc<Self>, MobileError> {
         let runtime = runtime::build().map_err(|e| open_error(format!("tokio runtime: {e}")))?;
         let tracking = Arc::new(TrackingVault::new(vault));
         let native = host.map(|host| {
@@ -250,25 +273,31 @@ impl InvoicerApp {
         // The books are read on a runtime thread: those fail fast on a
         // dataless file instead of blocking on its download, and MBR spawns
         // its scan on the runtime.
-        let opened = {
-            let vault: Arc<dyn Vault> = Arc::clone(&tracking) as Arc<dyn Vault>;
-            let main = main.clone();
-            runtime
-                .block_on(runtime.spawn_blocking(move || {
-                    Served::open(vault, main, app_dirs, native, mbr_probe())
-                }))
-                .map_err(|e| open_error(format!("open task: {e}")))?
-        };
+        let opened =
+            {
+                let vault: Arc<dyn Vault> = Arc::clone(&tracking) as Arc<dyn Vault>;
+                let main = main.clone();
+                runtime
+                    .block_on(runtime.spawn_blocking(move || {
+                        Served::open(vault, main, app_dirs, native, mbr_probe)
+                    }))
+                    .map_err(|e| open_error(format!("open task: {e}")))?
+            };
         let served = match opened {
             Ok(served) => served,
-            Err(message) => {
-                let not_downloaded = tracking.take_not_downloaded();
-                return Err(if not_downloaded.is_empty() {
-                    open_error(message)
+            Err(refused) => {
+                let mut paths: Vec<String> = tracking
+                    .take_not_downloaded()
+                    .iter()
+                    .map(ToString::to_string)
+                    .chain(refused.not_downloaded)
+                    .collect();
+                paths.sort();
+                paths.dedup();
+                return Err(if paths.is_empty() {
+                    open_error(refused.message)
                 } else {
-                    MobileError::NotDownloaded {
-                        paths: not_downloaded.iter().map(ToString::to_string).collect(),
-                    }
+                    MobileError::NotDownloaded { paths }
                 });
             }
         };
@@ -384,3 +413,6 @@ pub fn write_sample_books(folder: String, today_iso: String) -> Result<String, M
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod dataless_tests;

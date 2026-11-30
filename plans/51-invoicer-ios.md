@@ -48,7 +48,7 @@ scheme handler. Invoicer PLAN Phase 7 item 11 / decision J14; ARCHITECTURE §7
 | V8  | **No watcher.** As Ledgeline's app: `refresh()` on foreground, pull-to-refresh and the menu's Refresh re-reads changed files and runs the reconciler (`paid:` mirror, problems) the desktop watcher would have run, then the SPA re-fetches (`/api/events` gets the same `Changed` event the watcher sends). |
 | V9  | **Native side = the desktop's `Native` trait** (app/native.rs), implemented by a UniFFI callback interface `InvoicerHost` the Swift app supplies: **PDF** (an offscreen `WebPage` loads the one-time export link and `exported(as: .pdf)` writes the file: ARCHITECTURE §7's "WKWebView createPDF"), **Share…** (share sheet, from the button's anchor on iPad), **open file** (Quick Look), **pick file** (document picker → a books-relative path or an outside-the-books `file://`, as the desktop's contract picker), **open URL** (Safari), **open in Ledgeline** (V10). **Copy file** = `UIPasteboard` with the file. |
 | V10 | **Open in Ledgeline**: Ledgeline's app registers `ledgeline-app://open?books=<id>` (the shared list's id, V2); the invoicer's capability is on only when Ledgeline is installed (`canOpenURL`).                                                                                                                 |
-| V11 | **Dataless files**: MBR reads the books folder with `std::fs`, not through the `Vault`. On open and on refresh, the app requests downloads of every not-downloaded file under `invoices/`, `customers/` and the template folder (one `NSFileCoordinator` pass, `startDownloadingUbiquitousItem`), and invoicer-core's own reads fail fast on a dataless file as Ledgeline's do (`iopolicy`). A page MBR can't read yet shows MBR's error until the refresh after the download. |
+| V11 | **Dataless files** (built 2026-11-29, [build log](#dataless-files-build-log-2026-11-29)): only the journal, its includes, `ledgeline.toml` and MBR's `.mbr/` keep the books from opening (`MobileError::NotDownloaded`, as Ledgeline's app; the open retries). Any other note, template, catalog or time file that is not downloaded is **never silently dropped**: the books open without it, its download is requested (one coordinator call), `InvoicerApp::not_downloaded()` / `GET /api/books` `downloading` name it and the SPA shows a quiet "Downloading N files from iCloud: …" line until the refresh that finds it downloaded reads it in. The Swift session refreshes after such an open and after every `Pending`, backing off 3 s → 30 s, until nothing is pending or the session closes. While a note is missing, **New invoice and Send answer `503 downloading`** (a missing draft's number could be reused; a Send needs the company and customer notes); the time routes answer the same while a time file is missing. MBR keeps its own `LocalVault` on `std::fs`, wrapped so its download requests reach the coordinator and it never reads a file the probe calls not downloaded; its "Downloading" page (`Refresh: 2`) stands in for a page it can't read yet. |
 | V12 | **Hidden in the app**: nothing the desktop needs a host for that iOS lacks. Everything in the SPA stays (the template editor included: usable on an iPad, awkward on a phone, not hidden). Revisit after phase 4's audit.                                                                                       |
 | V13 | **Face ID, pinch zoom, edge-swipe back, privacy cover**: the shared Swift (V4), so both apps behave alike. Face ID is per books entry (shared list, V2), so a lock set in one app applies in the other.                                                                                                       |
 | V14 | **Sample books** (Patrick, 2026-11-29: "much like with Ledgeline, we should have a default example repo — the same repo, but enriched with invoices"). The invoicer's sample is Ledgeline's sample journal, moved into this month as Ledgeline's is, plus Juniper Studio, the household's side business: a company note, four customers, a catalog, a payment snippet, the Classic starter, eight invoices (1001–1008) and a week of unbilled time. **Generated, not checked in**: `ledgeline_invoicer::sample::write_sample_books(folder, today)` (FFI `write_sample_books`) runs the invoicer's own code (customer and snippet creates, drafts, Send, Apply deposit, Void, the reconciler, time setup and entries), every date relative to `today`; one `today` always writes the same bytes. Payments are what a bank import plus Ledgeline's Match leave. Accrual books (the declared `kpi: receivable` turns the gate on; no `[books]` keys). Rewritten on every open, as Ledgeline's sample is: only the entries the sample writes are removed, and only in a folder holding its `.invoicer-sample` marker. Listed on the invoicer's first launch ("Sample books"), as Ledgeline's. |
@@ -346,4 +346,103 @@ Ledgeline's journal cards (plan 42 phase 3).
   no sideways scroll. `invoicer/web/e2e/swipe.e2e.ts` (WebKit, read-only,
   "pages" project) not yet run. Not checked: a real finger on the device,
   and Share… through the real share sheet.
+
+
+
+
+## Dataless files build log (2026-11-29)
+
+Built on branch `2026-11-29-invoicer-dataless` (V11, Patrick: "do we show
+the templates, customers, etc., properly?"). A dataless file is one a
+provider lists (name, size) without its bytes; on the app's runtime threads
+a read of one fails at once (`iopolicy`), and `CoordinatedVault` refuses it
+from the stat before reading.
+
+### Before (as of `da4359cd`)
+
+| File | What happened when it was not downloaded |
+|------|------------------------------------------|
+| journal + includes | Fine (a): open failed `NotDownloaded`, the open screen retried every 2 s for 2 min; a refresh held the journal back (`Pending`). |
+| `ledgeline.toml` | (d) The books "opened" unopened: every page `409` "ledgeline.toml can't be read.", Settings showed it as a problem. Reopened only by the next refresh (foreground or menu). |
+| `.mbr/` (config, MBR templates) | (d) The open failed "MBR configuration: …" with no retry (read with `std::fs`, not through the tracking vault: inferred, not run). A refresh never requested a dataless `.mbr/` file (its filter skipped hidden paths). |
+| `customers/*.md`, company note, catalog, snippets | (b) Silently missing: the scan skipped an unreadable note with a log line. The tracking vault had requested its download, but the open cleared that record and scheduled no refresh, so the customer, catalog items or snippet stayed missing until the app came back to the foreground or the menu's Refresh. With the company note missing, a Send froze no company details. |
+| `invoices/*.md` | (b) Missing from the list, the dashboard and the counts. A missing **draft's number could be handed out again** by New invoice (numbering reads the index, and drafts aren't booked). |
+| templates (`invoices/tpl/*.html`) | (b) The books' copy of a starter (Classic) listed as a starter "not copied in"; a custom one missing from the list and the dropdown. An invoice page using it: MBR polled 3 s for the download, then its "Downloading" page, but MBR's `LocalVault::request_download` is a no-op, so only the next invoicer refresh asked for it. |
+| an invoice's MBR page | MBR's "Downloading" page (`503`, `Refresh: 2`), same no-op request. |
+| time files | (d) Time routes `422` "the time roll-up does not parse: /private/var/…/time/2026-11.timedot: …not downloaded…" (a full local path in the message). |
+| kept PDFs, contracts, images | Not read by the invoicer: listed with `read_dir`, handed to Quick Look / the share sheet by path (the system downloads them). MBR's static route: `503` + the same no-op request. |
+| MBR's scan | (c) Risk, inferred from MBR's code (not reproducible without a provider): MBR reads frontmatter on rayon's threads, which don't have the fail-fast policy, through a `LocalVault` that doesn't check availability before reading, so a dataless note blocks the scan on its download; the refresh waits for the scan. |
+| Swift retry | `Pending` retried every 3 s forever; a retry landing during another refresh was dropped (and the chain with it); a refresh in flight at close could schedule another. |
+
+### After
+
+| File | Open | Until downloaded | Once downloaded |
+|------|------|------------------|-----------------|
+| journal + includes | `NotDownloaded` (unchanged) | open screen retries | opens |
+| `ledgeline.toml`, `.mbr/**` | `NotDownloaded` naming them, downloads requested (`opening_not_downloaded`, looked for only after a failed open); a refresh of unopened books says `Pending` | open screen retries | opens |
+| notes (customers, invoices, company, catalog, snippets), templates, time files | opens without them; downloads requested at once; `not_downloaded()` and `/api/books` `downloading` name them | notice in the SPA; New invoice and Send `503 downloading` while a note is missing; time routes `503 downloading` while a time file is; the refresh says `Pending` and asks again | the refresh reads them in (`Reloaded`, the page reloads), the notice goes |
+| an MBR page or its template | MBR's "Downloading" page, `Refresh: 2`; its request now reaches the coordinator (`MbrVault`) | page retries itself | renders |
+
+- **Where**: `app/refresh.rs` (`FolderStamp::not_downloaded` includes
+  `.mbr/`; `OpenBooks::needed`, shared by the open and the refresh; the
+  pending list in `RefreshState`; `MbrVault`; `opening_not_downloaded`),
+  `app/books.rs` (`open_in` requests and records; `downloading`,
+  `downloading_notes`), `app/api.rs` (`downloading`, `downloadingFrom` on
+  `/api/books`, from the folder's location as MBR tells the provider;
+  `wait_for_downloads`, `wait_for_time_downloads`), `mobile.rs`
+  (`Served::open` → `OpenRefused { message, not_downloaded }`;
+  `Served::downloading`), invoicer-ffi (`InvoicerApp::not_downloaded`,
+  `with_vault_probed`), the SPA (`DownloadingNotice` in the layout,
+  `lib/downloads.ts`), Swift (`Engine.pendingDownloads`, default 0 so
+  Ledgeline's app is unchanged; `BooksSession`: refresh after such an open,
+  back-off, a refresh asked for during another runs once more after it,
+  nothing scheduled after close).
+- **Why block New and Send, not every write**: those two read what a
+  missing note would change (the next number, the company's and customer's
+  details). Editing a downloaded draft, payments and time entries don't.
+- **No placeholder rows** in the lists: a not-downloaded note's type is in
+  its frontmatter, so a list can't know it is a customer or an invoice. The
+  notice names the files instead. The templates page still shows the
+  books' Classic as a starter "not copied in" while it downloads (copying
+  it in is refused: the file exists).
+- **Tests** (`invoicer-ffi/src/dataless_tests.rs`, every platform): nothing
+  but a provider can set `SF_DATALESS`, so a file whose mtime is a magic
+  2001 date stands in, for the books' vault (`EvictableVault`, refusing its
+  reads as `CoordinatedVault` does, recording download requests) and for
+  MBR (the same rule as its probe). Over the sample books: a customer, an
+  invoice, the Classic template, the catalog, the company note and a time
+  file not downloaded → opens, all six requested and named, counts short,
+  New/Send/time `503 downloading`, MBR's page "Downloading", refresh
+  `Pending`; "downloaded" → `Reloaded`, every count as before, the page
+  renders, New works. A template evicted under an open page: MBR's request
+  reaches the books' vault. The journal and `ledgeline.toml`: `NotDownloaded`
+  naming them, then open once downloaded.
+- **Not verified**: on a device (the recipe below); whether WebKit honours
+  MBR's `Refresh` header inside the SPA's sandboxed frame (otherwise the
+  frame refreshes on the next change event); the `.mbr/` open failure and
+  the rayon stall (both inferred from code); the simulator (no iCloud
+  account signed in, so no dataless files).
+
+### Trying it on the iPhone or iPad
+
+`brctl evict` on the Mac evicts the Mac's copy only: each device keeps its
+own, so the phone still has the file. Evict on the device:
+
+1. Swipe the Invoicer away (so its next open is the first read).
+2. Files → iCloud Drive → the books folder. Long-press a customer note
+   (`customers/…md`) → **Remove Download**; the same for an invoice note,
+   `invoices/tpl/classic.html` and the company note. Each shows the cloud
+   icon. (Remove Download on a folder evicts everything in it.)
+3. Optional: Airplane Mode, so the downloads wait and there is time to look.
+4. Open the Invoicer and the books. Expected: they open; every page has a
+   line "Downloading 4 files from iCloud: …. They appear here as they
+   arrive."; the customers and invoices lists are one short; New invoice
+   says "3 notes of these books are still downloading; start the invoice
+   once they're here" (the template is not a note); the evicted invoice's page (from a link) shows MBR's
+   "Downloading from iCloud…".
+5. Airplane Mode off: within 3–30 s the line goes, the page reloads and
+   everything is back. Xcode's console: `coordinator: download requested
+   for N file(s)`, `refresh (downloads): pending`, then `reloaded`.
+6. The journal or `ledgeline.toml`: Remove Download, then open the books:
+   the open screen's "downloading" state until it lands, then the books.
 

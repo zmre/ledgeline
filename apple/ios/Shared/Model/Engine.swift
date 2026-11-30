@@ -28,11 +28,22 @@ protocol Engine: AnyObject, Sendable {
 
     /// Extra words for the "open: … in Nms" log line, e.g. "(editable=true)".
     var openLogDetail: String { get }
+
+    /// How many files the entry opened without because they are not on the
+    /// device yet (their downloads requested): non-zero means refresh
+    /// shortly, as after a `.pending` refresh. The invoicer opens without a
+    /// note or template that is still in the cloud (plan 51 V11); Ledgeline
+    /// never opens without a file, so 0.
+    var pendingDownloads: Int { get }
 }
 
 extension Engine {
     var openLogDetail: String {
         ""
+    }
+
+    var pendingDownloads: Int {
+        0
     }
 }
 

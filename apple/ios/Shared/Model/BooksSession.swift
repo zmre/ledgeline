@@ -26,6 +26,13 @@ final class BooksSession {
     private var watcher: Task<Void, Never>?
     private var pendingRefresh: Task<Void, Never>?
     private var refreshing = false
+    /// A refresh asked for while one ran: run once more when it ends, so a
+    /// download retry landing during the user's own refresh is not lost.
+    private var refreshAgain = false
+    /// Consecutive `.pending` refreshes: the retry backs off with it.
+    private var pendingStreak = 0
+    /// Closed: no more refreshes are scheduled.
+    private var closed = false
     /// The home indicator's height, pt (`LedgerScreen` measures it).
     private var bottomInset: Double = 0
 
@@ -88,6 +95,9 @@ final class BooksSession {
     /// Loads the SPA and starts watching for a crashed WebContent process.
     func start() async {
         self.watcher = Task { [weak self] in await self?.watchNavigations() }
+        // Opened without files still in the cloud (the invoicer's notes):
+        // follow their downloads as after a `.pending` refresh.
+        if self.engine.pendingDownloads > 0 { self.retryRefresh() }
         #if DEBUG
             await self.load(self.debugStartURL(), label: "first page")
             await self.runDebugScript()
@@ -134,6 +144,7 @@ final class BooksSession {
     }
 
     func close() {
+        self.closed = true
         self.watcher?.cancel()
         self.watcher = nil
         self.pendingRefresh?.cancel()
@@ -182,13 +193,26 @@ final class BooksSession {
     /// re-fetch what it shows when the files were unchanged, so one button
     /// renews both the engine's snapshot and the screen.
     func refresh(reason: String, refetchPage: Bool = false) async {
-        guard !self.refreshing else { return }
+        guard !self.closed else { return }
+        guard !self.refreshing else {
+            self.refreshAgain = true
+            return
+        }
         self.refreshing = true
-        defer { self.refreshing = false }
+        await self.refreshOnce(reason: reason, refetchPage: refetchPage)
+        self.refreshing = false
+        if self.refreshAgain {
+            self.refreshAgain = false
+            await self.refresh(reason: "\(reason), again")
+        }
+    }
+
+    private func refreshOnce(reason: String, refetchPage: Bool) async {
         do {
             let summary = try await engine.refresh()
             Log.info("refresh (\(reason)): \(summary.outcome) in \(summary.durationMs)ms "
                 + "notDownloaded=\(summary.notDownloaded) editable=\(summary.editable)")
+            if summary.outcome != .pending { self.pendingStreak = 0 }
             switch summary.outcome {
             case .unchanged:
                 self.refreshProblem = nil
@@ -197,7 +221,10 @@ final class BooksSession {
                 self.refreshProblem = nil
                 await self.reload(why: "journal changed")
             case .pending:
-                self.retryRefresh(after: .seconds(3))
+                // What did arrive is applied already (the page heard of it);
+                // the rest is followed until it lands.
+                self.pendingStreak += 1
+                self.retryRefresh()
             case .failed:
                 self.refreshProblem = summary.message ?? "The journal could not be read."
             }
@@ -206,11 +233,17 @@ final class BooksSession {
         }
     }
 
-    /// Files are downloading: refresh again once they may have landed.
-    private func retryRefresh(after delay: Duration) {
+    /// Files are downloading: refresh again once they may have landed. 3 s
+    /// at first, then backing off (×1.5 each time still pending) to 30 s, so
+    /// a download that can't finish (offline) costs a stat of the folder
+    /// twice a minute, until it lands, a refresh finds nothing pending, or
+    /// the session closes.
+    private func retryRefresh() {
+        guard !self.closed else { return }
+        let seconds = min(30.0, 3.0 * pow(1.5, Double(max(0, self.pendingStreak - 1))))
         self.pendingRefresh?.cancel()
         self.pendingRefresh = Task { [weak self] in
-            try? await Task.sleep(for: delay)
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             await self?.refresh(reason: "downloads")
         }

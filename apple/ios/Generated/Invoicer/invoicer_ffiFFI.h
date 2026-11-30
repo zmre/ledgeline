@@ -345,6 +345,11 @@ uint64_t uniffi_invoicer_ffi_fn_method_invoicerapp_handle(uint64_t ptr, RustBuff
 RustBuffer uniffi_invoicer_ffi_fn_method_invoicerapp_main_file(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_FN_METHOD_INVOICERAPP_NOT_DOWNLOADED
+#define UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_FN_METHOD_INVOICERAPP_NOT_DOWNLOADED
+RustBuffer uniffi_invoicer_ffi_fn_method_invoicerapp_not_downloaded(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_FN_METHOD_INVOICERAPP_REFRESH
 #define UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_FN_METHOD_INVOICERAPP_REFRESH
 uint64_t uniffi_invoicer_ffi_fn_method_invoicerapp_refresh(uint64_t ptr
@@ -707,6 +712,12 @@ uint16_t uniffi_invoicer_ffi_checksum_method_invoicerapp_handle(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_CHECKSUM_METHOD_INVOICERAPP_MAIN_FILE
 #define UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_CHECKSUM_METHOD_INVOICERAPP_MAIN_FILE
 uint16_t uniffi_invoicer_ffi_checksum_method_invoicerapp_main_file(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_CHECKSUM_METHOD_INVOICERAPP_NOT_DOWNLOADED
+#define UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_CHECKSUM_METHOD_INVOICERAPP_NOT_DOWNLOADED
+uint16_t uniffi_invoicer_ffi_checksum_method_invoicerapp_not_downloaded(void
     
 );
 #endif
