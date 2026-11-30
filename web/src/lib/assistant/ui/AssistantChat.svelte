@@ -25,6 +25,7 @@
         profiles = [],
         onClose,
         onOpenResults,
+        onShowResult,
         heading = "Assistant",
     }: {
         chat: AssistantChat;
@@ -36,6 +37,8 @@
         onClose?: () => void;
         /** The panel: results live on the full view, so showing one goes there. Absent on the full view itself. */
         onOpenResults?: () => void;
+        /** The full view below `lg`, where the results are a tab of their own: a Show switches to it. */
+        onShowResult?: () => void;
         heading?: string;
     } = $props();
 
@@ -107,6 +110,15 @@
         if (item.kind === "dataset") chat.results.openTable(item.sessionId, item.datasetId, item.title);
         else chat.results.open({key: item.key, sessionId: item.sessionId, datasetId: item.datasetId, title: item.title, spec: item.spec});
         onOpenResults?.();
+        onShowResult?.();
+    }
+
+    /** "Open in results" under a table the model typed: charted as typed, named after its columns. */
+    function openTable(header: string[], rows: string[][]): void {
+        const named = header.filter((name) => name.trim() !== "");
+        chat.results.openAnswerTable(named.length === 0 ? "Table from the answer" : `From the answer: ${named.slice(0, 3).join(", ")}`, header, rows);
+        onOpenResults?.();
+        onShowResult?.();
     }
 
     const canSend = $derived(!chat.busy && chat.attachmentsReady && (chat.draft.trim() !== "" || chat.attachments.length > 0));
@@ -249,7 +261,7 @@
             <p class="text-sm text-muted">{placeholder}.</p>
         {/if}
         {#each chat.items as item (item.key)}
-            <ChatItemView {item} profile={shown} onShow={show} {chat} />
+            <ChatItemView {item} profile={shown} onShow={show} onTable={openTable} {chat} />
         {/each}
         {#if chat.busy}
             <p class="flex items-center gap-2 text-sm text-muted" data-testid="chat-busy"><span class="loading loading-xs loading-dots"></span>Working</p>

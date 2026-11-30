@@ -55,6 +55,7 @@ pub(crate) mod transform;
 pub(crate) mod verify;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use config::{AiConfig, LedgerAi, ProfileId};
@@ -91,6 +92,9 @@ pub(crate) struct AiSession {
     scripted: bool,
     /// The docs index, built on first use.
     docs: Mutex<Option<Arc<docs::DocIndex>>>,
+    /// Nothing serves a model on this device's loopback (the iOS app), so
+    /// loopback profiles are skipped and can't be saved or discovered.
+    no_loopback: AtomicBool,
 }
 
 impl Default for AiSession {
@@ -106,6 +110,7 @@ impl Default for AiSession {
             recipes_lock: Mutex::default(),
             scripted: false,
             docs: Mutex::default(),
+            no_loopback: AtomicBool::new(false),
         }
     }
 }
@@ -120,6 +125,15 @@ impl AiSession {
             scripted: true,
             ..Self::default()
         }
+    }
+
+    /// Whether loopback profiles are unusable here (the iOS app).
+    pub(crate) fn no_loopback(&self) -> bool {
+        self.no_loopback.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_no_loopback(&self, no_loopback: bool) {
+        self.no_loopback.store(no_loopback, Ordering::Relaxed);
     }
 
     pub(crate) fn factory(&self) -> &Arc<dyn ProviderFactory> {
@@ -238,9 +252,26 @@ fn edit_global(
     crate::ui_prefs::edit_global_text(state, edit)
 }
 
-/// The profiles, as configured. Blocking.
+/// The profiles, as configured, less any this device can't reach (see
+/// [`AiConfig::without_loopback`]). Blocking.
 pub(crate) fn load_config(state: &AppState) -> Result<AiConfig, AppError> {
-    global_text(state).map(|text| AiConfig::from_global_text(&text))
+    let config = global_text(state).map(|text| AiConfig::from_global_text(&text))?;
+    Ok(if state.ai().no_loopback() {
+        config.without_loopback()
+    } else {
+        config
+    })
+}
+
+/// Refuse an endpoint on loopback where nothing serves one (the iOS app).
+pub(crate) fn reachable_here(state: &AppState, url: &reqwest::Url) -> Result<(), AppError> {
+    if state.ai().no_loopback() && config::is_loopback(url) {
+        return Err(AppError::BadRequest(format!(
+            "this server {}",
+            config::LOOPBACK_ON_DEVICE
+        )));
+    }
+    Ok(())
 }
 
 /// What the open ledger's `ledgeline.toml` says. An unusable file says

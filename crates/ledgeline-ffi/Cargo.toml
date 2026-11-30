@@ -33,10 +33,14 @@ test = false
 # scheme handler (`LedgelineApp`). Pulls in the server WITHOUT its default
 # features — no `gui` (wry/tao), no `watcher` (a sandboxed app gets no change
 # events; the host calls `refresh()`), no `external-tools` (no hledger
-# to spawn). Off by default, so the workspace build compiles only the storage
+# to spawn). With `ai` (plan 49: the assistant, reaching model servers on the
+# LAN or hosted) and `keychain` (its API keys; bank sync stays hidden in the
+# app). Off by default, so the workspace build compiles only the storage
 # half (`CoordinatedVault` and friends), which needs nothing but core.
 mobile = [
     "dep:ledgeline",
+    "ledgeline/ai",
+    "ledgeline/keychain",
     "dep:axum",
     "dep:futures",
     "dep:tower",

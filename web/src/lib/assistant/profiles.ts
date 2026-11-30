@@ -32,6 +32,17 @@ export const URL_PLACEHOLDER: Partial<Record<ProviderKind, string>> = {
     ollama: "http://127.0.0.1:11434",
 };
 
+/** The same, for the iOS app: a phone runs no model server, so the example is a computer on the network. */
+const NETWORK_URL_PLACEHOLDER: Partial<Record<ProviderKind, string>> = {
+    "openai-compatible": "http://192.168.1.20:8080/v1",
+    ollama: "http://192.168.1.20:11434",
+};
+
+/** An example address for `kind`'s URL field; `onDevice` is the iOS app, where localhost serves nothing. */
+export function urlPlaceholder(kind: ProviderKind, onDevice: boolean): string {
+    return (onDevice ? NETWORK_URL_PLACEHOLDER : URL_PLACEHOLDER)[kind] ?? (onDevice ? "http://192.168.1.20:8080/v1" : "http://127.0.0.1:8080/v1");
+}
+
 export const TIER_LABELS: Record<Tier, string> = {help: "Help", read: "Read", propose: "Propose"};
 
 export const TIER_HELP: Record<Tier, string> = {

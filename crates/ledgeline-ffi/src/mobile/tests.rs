@@ -507,3 +507,35 @@ fn the_sample_journal_ends_in_the_given_month() {
         ledgeline::SAMPLE_JOURNAL
     );
 }
+
+/// The phone runs no model server of its own (plan 49 on iOS): a profile on
+/// localhost is skipped, so with only those the assistant is off, and one
+/// can't be added.
+#[test]
+fn the_assistant_skips_loopback_profiles_on_the_phone() {
+    let fx = fixture();
+    std::fs::create_dir_all(fx._dirs.path().join("config")).unwrap();
+    std::fs::write(
+        fx._dirs.path().join("config/ui-prefs.toml"),
+        "[ai.profiles.mac]\nname = \"Mac\"\nkind = \"ollama\"\n\
+         url = \"http://127.0.0.1:11434\"\nmodel = \"gemma\"\n",
+    )
+    .unwrap();
+    let status = get(&fx.app, "/api/ai/status");
+    assert_eq!(status.status, 200);
+    assert_eq!(status.json()["built"], true);
+    assert_eq!(status.json()["enabled"], false);
+    let config = get(&fx.app, "/api/ai/config").json();
+    assert_eq!(config["profiles"], serde_json::json!([]), "{config}");
+
+    let refused = send(
+        &fx.app,
+        "PUT",
+        "/api/ai/profiles/local",
+        Some(serde_json::json!({"profile": {
+            "name": "Local", "kind": "ollama", "url": "http://localhost:11434", "model": "gemma"
+        }})),
+        true,
+    );
+    assert_eq!(refused.status, 400);
+}

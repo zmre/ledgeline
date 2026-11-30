@@ -38,6 +38,7 @@ use crate::AppState;
 use crate::redact::Redactor;
 
 pub(crate) mod input;
+mod native;
 pub(crate) use input::read_input;
 
 /// The most edits one proposal may carry. Larger changes are bulk edits (WP8).
@@ -1888,7 +1889,18 @@ fn invariant_check(
             valuation,
             depth,
         } => match trees {
-            None => Err("hledger isn't available to check it".to_string()),
+            // No hledger here (the iOS app): the same promise, checked natively.
+            None => query_terms(query).map_err(|e| e.0).and_then(|terms| {
+                native::balance_differences(
+                    base.journal(),
+                    staged.journal(),
+                    &terms,
+                    *monthly,
+                    valuation.as_deref(),
+                    *depth,
+                    styles,
+                )
+            }),
             Some(trees) => query_terms(query).map_err(|e| e.0).and_then(|mut args| {
                 args.push("-H".to_string());
                 if let Some(depth) = depth {
@@ -1910,7 +1922,9 @@ fn invariant_check(
             }),
         },
         InvariantInput::RegisterUnchanged { query } => match trees {
-            None => Err("hledger isn't available to check it".to_string()),
+            None => query_terms(query).map_err(|e| e.0).and_then(|terms| {
+                native::register_differences(base.journal(), staged.journal(), &terms, styles)
+            }),
             Some(trees) => query_terms(query).map_err(|e| e.0).and_then(|mut args| {
                 args.extend(span(base.journal(), staged.journal()));
                 compare_report(trees, "register", args, styles)

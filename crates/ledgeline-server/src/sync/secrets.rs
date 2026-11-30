@@ -11,9 +11,9 @@
 //! - [`KeyringStore`] — the real one, through the `keyring` crate (the
 //!   `keychain` feature, on by default for the desktop builds);
 //! - [`MemoryStore`] — a map in memory, for tests and the e2e fake bridge;
-//! - [`UnavailableStore`] — what a build without a keychain gets (the iOS
-//!   engine). Connecting is refused with a `setup` problem. **There is no
-//!   plaintext fallback**, on any platform.
+//! - [`UnavailableStore`] — what a build without a keychain gets. Connecting is
+//!   refused with a `setup` problem. **There is no plaintext fallback**, on any
+//!   platform.
 //!
 //! The secret is handled as a plain `String` only at this boundary; callers
 //! parse it straight into an `AccessUrl`, whose `Debug`/`Display` redact it.

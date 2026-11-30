@@ -26,8 +26,11 @@
 import {untrack} from "svelte";
 import {isNative, NATIVE_API, postNative} from "./detect";
 
-/** Every section the app's menu can show, in menu order. Imports is never one (plan 42). */
-export const SECTION_IDS = ["journal", "holdings", "budget", "projections", "reports", "settings"] as const;
+/**
+ * Every section the app's menu can show, in menu order. Imports is never one (plan 42); the
+ * assistant (plan 49) is one only while it is on.
+ */
+export const SECTION_IDS = ["journal", "holdings", "budget", "projections", "reports", "assistant", "settings"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 
 export function isSectionId(id: string): id is SectionId {
