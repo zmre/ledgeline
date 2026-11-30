@@ -205,9 +205,9 @@ export interface FileCandidate {
 
 /** `GET /api/files`: the candidates, and what this process can do natively. */
 export interface FileList {
-    /** The system's open dialog is available (the window, macOS). */
+    /** The system's open dialog is available (the window). */
     pick: boolean;
-    /** A books file can open in its viewer (the window, macOS). */
+    /** A books file can open in its viewer (the window). */
     open: boolean;
     files: FileCandidate[];
 }

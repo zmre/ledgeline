@@ -79,6 +79,8 @@ gui = [
     "dep:objc2",
     "dep:objc2-foundation",
     "dep:objc2-app-kit",
+    "dep:windows-sys",
+    "dep:dunce",
 ]
 
 [dependencies]
@@ -165,6 +167,20 @@ objc2-app-kit = { version = "0.3", optional = true, default-features = false, fe
     "NSSharingService",
     "NSView",
 ] }
+
+# Copy file on Windows (`gui`): the PDF on the clipboard as `CF_HDROP`, what
+# Explorer's Copy puts there. And paths without the `\\?\` prefix
+# `canonicalize` adds, which Explorer and the file dialog don't take. Both
+# already in Cargo.lock (ledgeline-shell, tao and wry use windows-sys; dunce
+# comes with the build tools).
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_UI_Shell",
+] }
+dunce = { version = "1", optional = true }
 
 [dev-dependencies]
 # Each integration test runs on its own copy of a fixture.

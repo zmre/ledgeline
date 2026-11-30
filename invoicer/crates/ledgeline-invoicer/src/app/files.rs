@@ -6,7 +6,7 @@
 //! |-------------------------|---------------------------------------------------------------|
 //! | `GET /api/files[?list=false]` | `{pick, open, files}`: the notes and documents a contract may name (`ContractCandidate`), and whether this process can show the open dialog (`pick`) and open a file (`open`). |
 //! | `POST /api/files/pick`  | The system's open dialog at the books folder (the window, macOS): `{cancelled: true}`, or `{cancelled: false, file: ContractCandidate}`; a file outside the books folder answers `{path, name, kind: null, entry, outside: true}`, `path` being where it is (`~/Documents/MSA.pdf`). `422` for a file in a hidden folder of the books. |
-//! | `POST /api/files/open`  | `{path}`: a path in the books folder, or an outside entry as written (`~/…`, `file:///…`). A document opens in its default viewer; any other file is shown in Finder (the window, macOS). `ledgeline.toml` works even when it keeps the books from opening (the Settings page's "Open the settings file"). |
+//! | `POST /api/files/open`  | `{path}`: a path in the books folder, or an outside entry as written (`~/…`, `file:///…`). A document opens in its default viewer; any other file is shown in the file manager (the window). `ledgeline.toml` works even when it keeps the books from opening (the Settings page's "Open the settings file"). |
 //!
 //! An entry is written by `invoicer_core::attachment`: relative to the books
 //! folder (`/customers/contracts/SOW.pdf`), a `[[Title]]` link for a note,

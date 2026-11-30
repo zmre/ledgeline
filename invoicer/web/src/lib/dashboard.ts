@@ -129,7 +129,7 @@ export interface Dashboard {
     dso_days: number;
     /** `[invoicer] paid-window-days`: the paid window the page starts on. */
     paid_window_days: number;
-    /** Whether this process can open the books in Ledgeline (the window, macOS). */
+    /** Whether this process can open the books in Ledgeline (the window). */
     open_ledgeline: boolean;
 }
 

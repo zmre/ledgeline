@@ -1080,3 +1080,26 @@ fn a_new_customer_can_start_with_notes() {
     let text = vault.read_to_string(&made.path).expect("reads");
     assert!(text.ends_with("\n---\n\nMet at the expo.\n"), "{text}");
 }
+
+#[test]
+fn file_stems_are_valid_on_windows() {
+    // Characters Windows refuses become `-`, `|` among them.
+    assert_eq!(file_stem("A|B: C*D?\"E<F>"), "A-B- C-D--E-F-");
+    // Dots and spaces at either end go: Windows drops trailing ones.
+    assert_eq!(file_stem("  Acme Inc. "), "Acme Inc");
+    assert_eq!(file_stem("Acme..."), "Acme");
+    // Device names, any case, with or without a dotted tail, get a `-`.
+    for device in [
+        "CON", "con", "Prn", "AUX", "nul", "COM1", "com9", "LPT1", "lpt9",
+    ] {
+        assert_eq!(file_stem(device), format!("{device}-"), "{device}");
+    }
+    assert_eq!(file_stem("Aux.Notes"), "Aux-.Notes");
+    assert_eq!(file_stem("CON .x"), "CON- .x");
+    // Only the whole first part counts.
+    assert_eq!(file_stem("Console"), "Console");
+    assert_eq!(file_stem("COM10"), "COM10");
+    assert_eq!(file_stem("LPT"), "LPT");
+    assert_eq!(file_stem("Con Edison"), "Con Edison");
+    assert_eq!(file_stem("Acme.con"), "Acme.con");
+}
