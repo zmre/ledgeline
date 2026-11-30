@@ -53,7 +53,11 @@
 </script>
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- every href is built on the page's resolved Entries base -->
-<ul class="grid grid-cols-2 gap-3 @4xl:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]" aria-label="Time at a glance" data-testid="time-dash-tiles">
+<ul
+    class="grid grid-cols-1 gap-3 @xs:grid-cols-2 @4xl:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]"
+    aria-label="Time at a glance"
+    data-testid="time-dash-tiles"
+>
     <li class={tile} data-testid="tile-total">
         <span class="flex items-center gap-1.5 text-sm text-base-content/70"
             >Total hours <InfoTip label="total hours" text={tip(commands.total)} formula={commands.total.text} /></span

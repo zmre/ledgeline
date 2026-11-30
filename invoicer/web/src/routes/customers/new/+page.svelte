@@ -62,7 +62,7 @@
 <form class="mx-auto flex max-w-3xl flex-col gap-4" onsubmit={create} data-testid="new-customer-form">
     <div class="flex flex-wrap items-center justify-between gap-2">
         <h1 class="text-2xl font-semibold tracking-tight">New customer</h1>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
             <a class="btn btn-ghost btn-sm" href={resolve("/customers")}>Cancel</a>
             <button type="submit" class="btn btn-primary btn-sm" disabled={saving || form.title.trim() === ""} data-testid="create-customer">
                 {saving ? "Creating…" : "Create customer"}

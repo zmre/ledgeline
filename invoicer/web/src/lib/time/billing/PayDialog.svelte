@@ -248,7 +248,7 @@
                                 </label>
                                 <label class="flex flex-col gap-1 text-sm"
                                     >Kind
-                                    <select class="select w-40 select-sm" bind:value={fields.newNote.kind} data-testid="pay-note-kind">
+                                    <select class="select w-40 max-w-full select-sm" bind:value={fields.newNote.kind} data-testid="pay-note-kind">
                                         <option value="person">Person</option>
                                         <option value="organization">Organization</option>
                                     </select>

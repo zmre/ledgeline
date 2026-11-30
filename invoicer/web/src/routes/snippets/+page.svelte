@@ -286,10 +286,10 @@
 
     {#if creating}
         <form class="flex flex-wrap items-end gap-2 rounded-box border border-base-300 p-3" onsubmit={create} data-testid="new-snippet-form">
-            <label class="flex flex-col gap-1 text-sm">
+            <label class="flex max-w-full flex-col gap-1 text-sm">
                 <span class="font-medium">Title</span>
                 <!-- svelte-ignore a11y_autofocus -->
-                <input class="input w-72 input-sm" bind:value={newTitle} required autofocus data-testid="new-snippet-title" />
+                <input class="input w-72 max-w-full input-sm" bind:value={newTitle} required autofocus data-testid="new-snippet-title" />
             </label>
             <label class="flex flex-col gap-1 text-sm">
                 <span class="font-medium">Kind</span>
@@ -322,7 +322,7 @@
             />
         {/if}
     {:else}
-        <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
             <nav aria-label="Snippets">
                 <ul class="menu w-full gap-0.5 rounded-box border border-base-300 p-1" bind:this={listEl} data-testid="snippet-list">
                     {#each list as snippet, at (snippet.path)}
@@ -350,8 +350,8 @@
                     <section class="flex flex-col gap-3" aria-label={entry.title}>
                         <div class="flex flex-wrap items-center gap-2">
                             <h2 class="text-lg font-semibold" data-testid="snippet-heading">{entry.title}</h2>
-                            <span class="text-xs text-base-content/60" title="The note in the books folder">{entry.path}</span>
-                            <div class="ml-auto flex items-center gap-2">
+                            <span class="min-w-0 text-xs wrap-anywhere text-base-content/60" title="The note in the books folder">{entry.path}</span>
+                            <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
                                 {#if dirty}<span class="text-sm text-base-content/70" data-testid="unsaved">Unsaved changes</span>{/if}
                                 <button
                                     type="button"

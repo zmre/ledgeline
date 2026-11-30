@@ -277,7 +277,7 @@
             <legend class="text-sm font-medium">Custom fields</legend>
             {#each form.fields as field, at (field.key)}
                 <div class="flex items-center gap-2" data-testid="custom-field">
-                    <span class="w-40 shrink-0 truncate text-xs" title={field.key}>{fieldLabel(field.key)}</span>
+                    <span class="w-40 max-w-[40%] shrink-0 truncate text-xs" title={field.key}>{fieldLabel(field.key)}</span>
                     {#if typeof field.value === "boolean"}
                         <input
                             type="checkbox"
@@ -288,7 +288,7 @@
                             onchange={(event) => setField(at, {key: field.key, value: event.currentTarget.checked})}
                         />
                     {:else if editable(field.value)}
-                        <div class="flex-1">
+                        <div class="min-w-0 flex-1">
                             <Combobox
                                 bind:value={() => shown(field.value), (v) => fieldText(at, v)}
                                 options={valuesFor(field.key)}
@@ -298,7 +298,7 @@
                             />
                         </div>
                     {:else}
-                        <code class="flex-1 truncate text-xs text-base-content/70" title="A list or map: edit it in the file"
+                        <code class="min-w-0 flex-1 truncate text-xs text-base-content/70" title="A list or map: edit it in the file"
                             >{JSON.stringify(field.value)}</code
                         >
                     {/if}
@@ -314,8 +314,10 @@
             {/each}
             {#if !locked}
                 <div class="flex flex-wrap items-center gap-2">
-                    <div class="w-40"><Combobox bind:value={newKey} options={keyOptions} label="New field name" placeholder="field_name" size="xs" /></div>
-                    <div class="flex-1">
+                    <div class="w-40 max-w-full">
+                        <Combobox bind:value={newKey} options={keyOptions} label="New field name" placeholder="field_name" size="xs" />
+                    </div>
+                    <div class="min-w-[min(10rem,100%)] flex-1">
                         <Combobox
                             bind:value={newValue}
                             options={valuesFor(newKey.trim())}

@@ -14,6 +14,17 @@ tr[data-drop="after"] > td {
     box-shadow: inset 0 -2px 0 var(--color-primary);
 }
 
+/*
+ * Sideways scrollers (the lists, the bill table, the books' postings) keep a
+ * sideways swipe to themselves: at their edge it does not carry on into the
+ * page (or, in a desktop browser, into a back/forward swipe). Only the x
+ * axis, so a vertical drag over a table still scrolls the page. The same rule
+ * as web/src/app.css (plan 42); keep the two in step.
+ */
+:where(.overflow-x-auto, .overflow-auto) {
+    overscroll-behavior-x: contain;
+}
+
 /* The customer card's copy buttons: on a wide window with a mouse, shown on
    the row's hover or focus (and their own focus); on touch, and in a narrow
    window, always. */
@@ -112,6 +123,12 @@ html.ll-native .app-shell {
 
 html.ll-native .app-main {
     padding-bottom: calc(1.5rem + var(--ll-bottom-inset));
+    /* A safety net only (plan 51 phase 4): every page fits the width, and what
+     * needs more scrolls in its own box, but a stray pixel of a future change
+     * must not make <main> pan sideways under a finger. `clip` with a
+     * scrolling y axis computes to `hidden`; narrow.e2e.ts still reads the
+     * overflow (scrollWidth), so it is caught there rather than hidden. */
+    overflow-x: clip;
 }
 
 /* Toasts and every daisyUI modal (ConfirmDialog, DialogShell, …) keep clear

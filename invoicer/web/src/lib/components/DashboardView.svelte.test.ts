@@ -18,7 +18,8 @@ describe("COMPONENT DashboardView", () => {
         const total = screen.getByTestId("dashboard-total");
         expect(total.textContent).toBe("$22,850.00");
         expect(total.getAttribute("href")).toBe("/app/invoices?status=open");
-        expect(total.className).toContain("text-5xl");
+        // Display size: text-5xl's 3rem, less only where the panel is narrower (a phone at a large UI scale).
+        expect(total.className).toContain("text-[length:min(3rem,16cqi)]");
         expect(screen.getByTestId("dashboard-total-count").textContent).toBe("7 items owed");
         expect(screen.getByTestId("receivables-panel").textContent).toContain("Total outstanding");
     });

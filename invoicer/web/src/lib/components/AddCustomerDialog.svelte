@@ -76,7 +76,7 @@
             <label class="flex flex-col gap-1 text-sm"
                 >Name <input class="input input-sm" bind:value={name} required use:focus data-testid="add-customer-name" /></label
             >
-            <fieldset class="flex gap-4 text-sm">
+            <fieldset class="flex min-w-0 flex-wrap gap-x-4 gap-y-2 text-sm">
                 <legend class="sr-only">Kind</legend>
                 <label class="flex items-center gap-2"><input type="radio" class="radio radio-sm" bind:group={kind} value="organization" /> Organization</label>
                 <label class="flex items-center gap-2"><input type="radio" class="radio radio-sm" bind:group={kind} value="person" /> Person</label>

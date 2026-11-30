@@ -167,7 +167,7 @@
     <section aria-labelledby="{uid}-contact">
         <h2 id="{uid}-contact" class="mb-3 text-sm font-semibold text-base-content">Contact</h2>
         {#if hasContact}
-            <div class="grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-x-8 gap-y-5">
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(min(14rem,100%),1fr))] gap-x-8 gap-y-5">
                 {@render contactGroup("Email", "email", form.emails, "view-emails")}
                 {@render contactGroup("Phone", "phone", form.phones, "view-phones")}
                 {@render contactGroup("Address", "address", form.addresses, "view-addresses")}

@@ -24,6 +24,17 @@ describe("COMPONENT InvoiceFrame", () => {
         expect(frame.dataset.mode).toBe("preview");
     });
 
+    it("never scrolls itself: it sits in a box that clips it, unscaled until measured", () => {
+        render(InvoiceFrame, {src: "/invoices/A%20B/", title: "Invoice 105"});
+        const frame = screen.getByTestId("invoice-frame");
+        expect(frame.getAttribute("scrolling")).toBe("no");
+        const paper = screen.getByTestId("invoice-paper");
+        expect(paper.contains(frame)).toBe(true);
+        expect(paper.classList.contains("overflow-hidden")).toBe(true);
+        expect(paper.dataset.scale).toBe("1");
+        expect(frame.style.transform).toBe("");
+    });
+
     it("renders nothing with nothing to show", () => {
         render(InvoiceFrame, {title: "Nothing"});
         expect(screen.queryByTestId("invoice-frame")).toBeNull();

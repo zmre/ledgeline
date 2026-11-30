@@ -279,7 +279,7 @@
                     >{editor.computed.total}</span
                 >
             {/if}
-            <div class="ml-auto flex items-center gap-2">
+            <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
                 <span class="text-sm text-base-content/70" aria-live="polite" data-testid="editor-saved">
                     {#if editor.saving}Saving…{:else if editor.dirty}Unsaved changes{:else if editor.savedAt !== null}Saved{/if}
                 </span>

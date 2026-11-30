@@ -41,27 +41,29 @@
             <span class="min-w-0 truncate text-base-content/80">{item.description}</span>
             <span class="ml-auto text-xs text-base-content/60" title="Where it is in the journal">{item.file}:{item.line}</span>
         </div>
-        <table class="table mt-1 table-sm">
-            <thead>
-                <tr>
-                    <th>Account</th>
-                    <th class="text-right">Amount</th>
-                </tr>
-            </thead>
-            <tbody>
-                {#each item.postings as posting, i (i)}
-                    <tr data-testid="books-posting">
-                        <td class="font-mono text-xs break-all">
-                            {posting.account}
-                            {#if posting.account === receivableAccount && testid === "books-booking"}
-                                <span class="ml-1 badge badge-ghost font-sans badge-xs">receivable</span>
-                            {/if}
-                        </td>
-                        <td class="text-right whitespace-nowrap tabular-nums">{posting.amounts.join(", ")}</td>
+        <div class="mt-1 overflow-x-auto">
+            <table class="table table-sm">
+                <thead>
+                    <tr>
+                        <th>Account</th>
+                        <th class="text-right">Amount</th>
                     </tr>
-                {/each}
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    {#each item.postings as posting, i (i)}
+                        <tr data-testid="books-posting">
+                            <td class="font-mono text-xs break-all">
+                                {posting.account}
+                                {#if posting.account === receivableAccount && testid === "books-booking"}
+                                    <span class="ml-1 badge badge-ghost font-sans badge-xs">receivable</span>
+                                {/if}
+                            </td>
+                            <td class="text-right whitespace-nowrap tabular-nums">{posting.amounts.join(", ")}</td>
+                        </tr>
+                    {/each}
+                </tbody>
+            </table>
+        </div>
     </div>
 {/snippet}
 
@@ -110,30 +112,33 @@
     {#if received.length > 0}
         <div data-testid="books-payments">
             <h3 class="text-sm font-medium">Payments and credits</h3>
-            <table class="table mt-1 table-sm">
-                <thead>
-                    <tr>
-                        <th>Date</th>
-                        <th title="Where the money went, or the credit came from">Account</th>
-                        <th>Description</th>
-                        <th class="text-right">Amount</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {#each received as payment, i (i)}
-                        <tr data-testid="books-payment">
-                            <td class="whitespace-nowrap tabular-nums">{payment.date}</td>
-                            <td class="font-mono text-xs break-all">{payment.from.join(", ")}</td>
-                            <td>
-                                {payment.description}
-                                {#if payment.kind === "credit"}<span class="ml-1 badge badge-ghost badge-xs">credit</span>{/if}
-                                <span class="block text-xs text-base-content/60">{payment.file}:{payment.line}</span>
-                            </td>
-                            <td class="text-right whitespace-nowrap tabular-nums">{payment.amount}</td>
+            <!-- Four columns: on a phone they scroll in their own box, never the page (J12). -->
+            <div class="mt-1 overflow-x-auto">
+                <table class="table table-sm">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th title="Where the money went, or the credit came from">Account</th>
+                            <th>Description</th>
+                            <th class="text-right">Amount</th>
                         </tr>
-                    {/each}
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        {#each received as payment, i (i)}
+                            <tr data-testid="books-payment">
+                                <td class="whitespace-nowrap tabular-nums">{payment.date}</td>
+                                <td class="font-mono text-xs break-all">{payment.from.join(", ")}</td>
+                                <td>
+                                    {payment.description}
+                                    {#if payment.kind === "credit"}<span class="ml-1 badge badge-ghost badge-xs">credit</span>{/if}
+                                    <span class="block text-xs text-base-content/60">{payment.file}:{payment.line}</span>
+                                </td>
+                                <td class="text-right whitespace-nowrap tabular-nums">{payment.amount}</td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            </div>
         </div>
     {/if}
 
