@@ -89,6 +89,7 @@ gui = [
 
 [dependencies]
 ledgeline-core = { workspace = true }
+dunce = { workspace = true }
 # The token and Host guard, CSP, SPA embed, app dirs, recents and the GUI boot
 # pieces, shared with the invoicer. Its `gui` feature follows ours.
 ledgeline-shell = { workspace = true }

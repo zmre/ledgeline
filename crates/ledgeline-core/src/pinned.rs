@@ -38,7 +38,8 @@
 //! # Platforms
 //! The descriptor-relative implementation is Unix-only. Elsewhere the same API
 //! falls back to path-based operations with the same checks made by path, which
-//! is weaker and honestly so; Ledgeline ships for macOS and Linux.
+//! is weaker and honestly so. On Windows its rename also waits out another
+//! process holding the file open ([`rename_replacing`]).
 
 use crate::edit::Fingerprint;
 use std::io::Read;
@@ -272,6 +273,79 @@ pub fn create_new_pinned(path: &Path, bytes: &[u8]) -> std::io::Result<Pin> {
 /// As [`create_new`].
 pub fn create_new_shared_pinned(path: &Path, bytes: &[u8]) -> std::io::Result<Pin> {
     create_with(path, bytes, CreateMode::Shared)
+}
+
+/// `std::fs::rename(from, to)`, replacing `to` if it exists — and on Windows,
+/// waiting out another process that briefly holds either file open.
+///
+/// # Why Windows needs this
+/// A Windows rename fails outright, rather than waiting, while another process
+/// has the source or the target open without `FILE_SHARE_DELETE`. Nothing of
+/// ours is holding them: Defender scanning the temp file we just wrote, the
+/// search indexer, OneDrive/Dropbox syncing the journal, or a viewer with the
+/// export open all are, and each lets go within milliseconds to a second. So
+/// the three errors that mean "someone else has it open" — `ERROR_ACCESS_DENIED`
+/// (5, which is also what a pending delete reports), `ERROR_SHARING_VIOLATION`
+/// (32) and `ERROR_LOCK_VIOLATION` (33) — are retried with a short backoff
+/// before the failure is reported.
+///
+/// Every other error, and every error on Unix (where a rename over an open
+/// file simply succeeds), is returned from the first attempt: there the
+/// wrapper is exactly `std::fs::rename`.
+///
+/// # Errors
+/// The last attempt's I/O error.
+pub fn rename_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
+    retry_transient(
+        || std::fs::rename(from, to),
+        is_held_open_elsewhere,
+        &RENAME_RETRY_DELAYS,
+    )
+}
+
+/// Backoff between [`rename_replacing`] attempts: about 1.5 s in all, enough
+/// for a virus scan of a journal-sized file, short enough that a rename that
+/// will never succeed (a read-only target also reports access denied) is not
+/// mistaken for a hang.
+const RENAME_RETRY_DELAYS: [std::time::Duration; 6] = [
+    std::time::Duration::from_millis(10),
+    std::time::Duration::from_millis(25),
+    std::time::Duration::from_millis(50),
+    std::time::Duration::from_millis(100),
+    std::time::Duration::from_millis(250),
+    std::time::Duration::from_millis(1000),
+];
+
+/// Whether `error` is Windows saying another process has the file open. Always
+/// `false` elsewhere, where the same raw numbers mean unrelated things (32 is
+/// `EPIPE` on Unix).
+fn is_held_open_elsewhere(error: &std::io::Error) -> bool {
+    /// `ERROR_ACCESS_DENIED`, `ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`.
+    const HELD_OPEN: [i32; 3] = [5, 32, 33];
+    cfg!(windows)
+        && error
+            .raw_os_error()
+            .is_some_and(|code| HELD_OPEN.contains(&code))
+}
+
+/// Run `op`, and again after each of `delays` for as long as it fails with an
+/// error `transient` accepts. Generic over the predicate so the loop is tested
+/// on every platform, not only the one whose errors it was written for.
+fn retry_transient<T>(
+    mut op: impl FnMut() -> std::io::Result<T>,
+    transient: impl Fn(&std::io::Error) -> bool,
+    delays: &[std::time::Duration],
+) -> std::io::Result<T> {
+    let mut delays = delays.iter();
+    loop {
+        match op() {
+            Err(error) if transient(&error) => match delays.next() {
+                Some(delay) => std::thread::sleep(*delay),
+                None => return Err(error),
+            },
+            result => return result,
+        }
+    }
 }
 
 /// The mode a created file gets.
@@ -662,7 +736,9 @@ mod imp {
             .and_then(|()| file.sync_all())
             .and_then(|()| {
                 drop(file);
-                std::fs::rename(&temp_path, path)
+                // Windows: a scanner opening the temp file we just closed is
+                // the common reason this fails; see `rename_replacing`.
+                super::rename_replacing(&temp_path, path)
             });
         if let Err(error) = result {
             let _ = std::fs::remove_file(&temp_path);
@@ -674,6 +750,108 @@ mod imp {
                 .and_then(|meta| FileIdentity::of(&meta)),
             fingerprint: Some(Fingerprint::of_bytes(bytes)),
         })
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    const NO_WAIT: [Duration; 3] = [Duration::ZERO; 3];
+
+    fn held() -> std::io::Error {
+        std::io::Error::from_raw_os_error(32)
+    }
+
+    #[test]
+    fn a_transient_failure_is_retried_until_it_clears() {
+        let calls = Cell::new(0);
+        let result = retry_transient(
+            || {
+                calls.set(calls.get() + 1);
+                if calls.get() < 3 {
+                    Err(held())
+                } else {
+                    Ok("renamed")
+                }
+            },
+            |_| true,
+            &NO_WAIT,
+        );
+        assert_eq!(result.unwrap(), "renamed");
+        assert_eq!(calls.get(), 3);
+    }
+
+    #[test]
+    fn a_failure_that_never_clears_reports_the_last_error_after_every_delay() {
+        let calls = Cell::new(0);
+        let result: std::io::Result<()> = retry_transient(
+            || {
+                calls.set(calls.get() + 1);
+                Err(held())
+            },
+            |_| true,
+            &NO_WAIT,
+        );
+        assert_eq!(result.unwrap_err().raw_os_error(), Some(32));
+        assert_eq!(calls.get(), NO_WAIT.len() + 1, "one try plus one per delay");
+    }
+
+    #[test]
+    fn any_other_error_is_returned_from_the_first_attempt() {
+        let calls = Cell::new(0);
+        let result: std::io::Result<()> = retry_transient(
+            || {
+                calls.set(calls.get() + 1);
+                Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+            },
+            |error| error.raw_os_error() == Some(32),
+            &NO_WAIT,
+        );
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(calls.get(), 1);
+    }
+
+    /// The Windows codes are held-open errors only on Windows; on Unix the same
+    /// numbers are unrelated (`EIO`... `EPIPE`) and must not be retried.
+    #[test]
+    fn only_windows_reads_the_held_open_codes_as_held_open() {
+        for code in [5, 32, 33] {
+            assert_eq!(
+                is_held_open_elsewhere(&std::io::Error::from_raw_os_error(code)),
+                cfg!(windows),
+                "{code}"
+            );
+        }
+        assert!(!is_held_open_elsewhere(&std::io::Error::from_raw_os_error(
+            2
+        )));
+        assert!(!is_held_open_elsewhere(&std::io::Error::other("no code")));
+    }
+
+    #[test]
+    fn rename_replacing_replaces_an_existing_target() {
+        let dir = std::env::temp_dir().join(format!(
+            "ledgeline-rename-replacing-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (from, to) = (dir.join("new"), dir.join("old"));
+        std::fs::write(&from, "new").unwrap();
+        std::fs::write(&to, "old").unwrap();
+        rename_replacing(&from, &to).unwrap();
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "new");
+        assert!(!from.exists());
+        assert_eq!(
+            rename_replacing(&from, &to).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
 

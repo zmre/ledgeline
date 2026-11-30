@@ -522,6 +522,8 @@ impl Vault for MemVault {
     }
 
     fn create_new(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        // As `LocalVault` refuses it, so a route tested here refuses it there.
+        path.check_portable_name()?;
         let mut state = self.write_state();
         Self::require_parent(&state, path)?;
         if state.occupied(path) {

@@ -60,6 +60,7 @@ impl Tree {
                 hledger_conf: UserConfDirs {
                     home: Some(dir.path().join("home")),
                     xdg_config_home: None,
+                    xdg_default: None,
                 },
                 ..AppDirs::under(dir.path().join("app"))
             });

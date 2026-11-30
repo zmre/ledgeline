@@ -3453,7 +3453,19 @@ fn dominant_terminator(rope: &Rope) -> &'static str {
     // Bytes, not chars: `\r` and `\n` never occur inside a multi-byte UTF-8
     // sequence, so the counts are the same, at a fraction of the cost on a
     // large file. The `\r` state carries across chunk boundaries as before.
-    let (crlf, lf, _) = rope.chunks().flat_map(str::bytes).fold(
+    terminator_of(rope.chunks().flat_map(str::bytes))
+}
+
+/// [`dominant_terminator`] for a file held as bytes rather than a rope: what a
+/// caller appending to a journal outside the editor (an import, which writes
+/// `before + appended`) uses so a CRLF journal gets CRLF appends.
+#[must_use]
+pub fn dominant_line_terminator(bytes: &[u8]) -> &'static str {
+    terminator_of(bytes.iter().copied())
+}
+
+fn terminator_of(bytes: impl Iterator<Item = u8>) -> &'static str {
+    let (crlf, lf, _) = bytes.fold(
         (0usize, 0usize, false),
         |(crlf, lf, prev_cr), byte| match byte {
             b'\n' if prev_cr => (crlf + 1, lf, false),
@@ -3479,8 +3491,10 @@ fn dominant_terminator_by_chars(rope: &Rope) -> &'static str {
 }
 
 /// `text` with every `\n` rewritten to `terminator`. The formatter emits `\n`,
-/// so this is a no-op for an LF file.
-fn with_line_terminator(text: &str, terminator: &str) -> String {
+/// so this is a no-op for an LF file. `text` must be LF-only: a `\r\n` in it
+/// would become `\r\r\n`.
+#[must_use]
+pub fn with_line_terminator(text: &str, terminator: &str) -> String {
     if terminator == "\n" {
         text.to_string()
     } else {
@@ -6502,6 +6516,10 @@ mod tests {
                 let rope = Rope::from_str(&text);
                 proptest::prop_assert_eq!(
                     dominant_terminator(&rope),
+                    dominant_terminator_by_chars(&rope)
+                );
+                proptest::prop_assert_eq!(
+                    dominant_line_terminator(text.as_bytes()),
                     dominant_terminator_by_chars(&rope)
                 );
                 Ok(())

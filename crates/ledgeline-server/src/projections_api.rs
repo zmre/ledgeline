@@ -2605,7 +2605,12 @@ fn write_failed(id: &str, error: &std::io::Error) -> AppError {
 /// as "a file already exists there".
 fn create_refused(id: &str, refusal: CreateRefusal) -> AppError {
     match refusal {
-        CreateRefusal::Malformed => malformed_id(id),
+        // Of everything `Malformed` covers, a name Windows cannot hold is the
+        // one a person types without knowing it is wrong, so it gets a reason.
+        CreateRefusal::Malformed => ledgeline_core::vault::portability_error(id).map_or_else(
+            || malformed_id(id),
+            |error| AppError::BadRequest(format!("{error}. Choose another name.")),
+        ),
         CreateRefusal::OutsideRoot | CreateRefusal::DirectoryMissing => unresolved(id),
         CreateRefusal::Exists => AppError::Conflict(format!(
             "a file already exists at {}. Choose another name, or open that file and save over it.",

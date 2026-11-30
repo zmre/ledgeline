@@ -197,7 +197,8 @@ fn write_whole(path: &Path, text: &str) -> Result<(), ExportError> {
         .unwrap_or_default();
     let temp = path.with_file_name(format!(".{name}.ledgeline-export"));
     std::fs::write(&temp, text).map_err(io)?;
-    std::fs::rename(&temp, path).map_err(|source| {
+    // A viewer with the previous export open is why this can fail on Windows.
+    ledgeline_core::pinned::rename_replacing(&temp, path).map_err(|source| {
         let _ = std::fs::remove_file(&temp);
         io(source)
     })

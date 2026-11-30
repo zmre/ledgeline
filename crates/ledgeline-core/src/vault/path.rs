@@ -29,6 +29,17 @@ pub enum VaultPathError {
     /// backend (Android SAF and sync libraries have no `OsStr`).
     #[error("path is not valid UTF-8: {0:?}")]
     NotUtf8(PathBuf),
+    /// A segment Windows cannot hold as a file name — see
+    /// [`portability_problem`]. Refused for every path on Windows, and on every
+    /// platform for a file or folder about to be CREATED
+    /// ([`VaultPath::check_portable_name`]), since books folders move between
+    /// machines.
+    #[error("{segment:?} cannot be used as a file or folder name: it {reason}")]
+    NotPortable {
+        path: String,
+        segment: String,
+        reason: String,
+    },
     /// An absolute path handed to [`VaultPath::from_absolute`] is not under the
     /// given root.
     #[error("{path:?} is not under the vault root {root:?}")]
@@ -264,6 +275,31 @@ impl VaultPath {
         Ok(Self(full))
     }
 
+    /// Refuse a final segment Windows could not create — `Chase: checking.rules`
+    /// (on NTFS that writes an alternate data stream of a file called `Chase`),
+    /// `a?.csv`, `notes.`, `CON.journal` — on **every** platform.
+    ///
+    /// Called where a file or folder is about to be created, never where one is
+    /// read: a Mac folder that already holds `Re: notes.journal` keeps working
+    /// there, but nothing Ledgeline creates can make a books folder that breaks
+    /// when it is copied or synced to a Windows machine. The root is fine.
+    ///
+    /// # Errors
+    /// [`VaultPathError::NotPortable`] naming the segment and why.
+    pub fn check_portable_name(&self) -> Result<(), VaultPathError> {
+        let Some(name) = self.file_name() else {
+            return Ok(());
+        };
+        match portability_problem(name) {
+            None => Ok(()),
+            Some(reason) => Err(VaultPathError::NotPortable {
+                path: self.0.clone(),
+                segment: name.to_string(),
+                reason,
+            }),
+        }
+    }
+
     /// Whether `prefix` is this path or one of its ancestors (segment-wise:
     /// `a/bc` does not start with `a/b`).
     pub fn starts_with(&self, prefix: &Self) -> bool {
@@ -327,6 +363,9 @@ fn pop_segment(normalized: &mut String) -> bool {
 enum SegmentProblem {
     Invalid,
     BareDrive,
+    /// Only ever produced on Windows; see [`check_segment`].
+    #[cfg_attr(not(windows), allow(dead_code))]
+    NotPortable(String),
 }
 
 impl SegmentProblem {
@@ -337,6 +376,11 @@ impl SegmentProblem {
                 segment: segment.to_string(),
             },
             Self::BareDrive => VaultPathError::Absolute(path.to_string()),
+            Self::NotPortable(reason) => VaultPathError::NotPortable {
+                path: path.to_string(),
+                segment: segment.to_string(),
+                reason,
+            },
         }
     }
 }
@@ -351,6 +395,14 @@ fn check_segment(segment: &str) -> Result<(), SegmentProblem> {
     // note called `Q: what next.md` is an ordinary file name there.
     if is_bare_drive(segment) {
         return Err(SegmentProblem::BareDrive);
+    }
+    // On Windows such a name never names the file it spells: `a:b` is a
+    // stream of `a`, `notes.` is `notes`, `NUL.journal` is the null device (and
+    // `CON` would block reading the console). Elsewhere it is an ordinary name
+    // that may already exist, so only a create refuses it there.
+    #[cfg(windows)]
+    if let Some(reason) = portability_problem(segment) {
+        return Err(SegmentProblem::NotPortable(reason));
     }
     // What the host itself would parse the segment as. On Windows `Q:x` is a
     // drive-relative prefix and `PathBuf::push` would *replace* the root with
@@ -367,6 +419,93 @@ fn check_segment(segment: &str) -> Result<(), SegmentProblem> {
         };
     }
     Ok(())
+}
+
+/// The characters Windows refuses anywhere in a file name, besides `/`, `\`
+/// and control characters.
+const WINDOWS_FORBIDDEN: [char; 7] = [':', '*', '?', '"', '<', '>', '|'];
+
+/// Windows' reserved device names, refused as a name's stem (`NUL`,
+/// `nul.journal`, `Com1.tar.gz`), case-insensitively. The superscript digits
+/// are on Microsoft's list too ("Naming Files, Paths, and Namespaces").
+const WINDOWS_DEVICES: [&str; 30] = [
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "COM0",
+    "COM1",
+    "COM2",
+    "COM3",
+    "COM4",
+    "COM5",
+    "COM6",
+    "COM7",
+    "COM8",
+    "COM9",
+    "COM\u{b9}",
+    "COM\u{b2}",
+    "COM\u{b3}",
+    "LPT0",
+    "LPT1",
+    "LPT2",
+    "LPT3",
+    "LPT4",
+    "LPT5",
+    "LPT6",
+    "LPT7",
+    "LPT8",
+    "LPT9",
+    "LPT\u{b9}",
+    "LPT\u{b2}",
+    "LPT\u{b3}",
+];
+
+/// The first `/`-separated part of the relative `path` Windows could not
+/// hold, as a [`VaultPathError::NotPortable`] whose message names it and says
+/// why — for a create route to report instead of its generic "not a usable
+/// id", which cannot say what is wrong with `What?.rules`.
+#[must_use]
+pub fn portability_error(path: &str) -> Option<VaultPathError> {
+    path.split('/').find_map(|segment| {
+        portability_problem(segment).map(|reason| VaultPathError::NotPortable {
+            path: path.to_string(),
+            segment: segment.to_string(),
+            reason,
+        })
+    })
+}
+
+/// Why Windows could not hold `name` as a file or folder name, as the end of a
+/// sentence beginning "it" — or `None` when it can. `/` and `\` are not
+/// checked: they are separators, refused before a segment exists.
+///
+/// The rules are Microsoft's ("Naming Files, Paths, and Namespaces"): the
+/// characters `: * ? " < > |`, control characters, a trailing `.` or space
+/// (Win32 silently strips them, so `notes.` would name `notes`), and the
+/// reserved device names with any extension.
+#[must_use]
+pub fn portability_problem(name: &str) -> Option<String> {
+    if let Some(c) = name.chars().find(|c| WINDOWS_FORBIDDEN.contains(c)) {
+        return Some(format!(
+            "contains `{c}`, which Windows does not allow in a name"
+        ));
+    }
+    if crate::text::has_ascii_control(name) {
+        return Some("contains a control character".to_string());
+    }
+    if name.ends_with(['.', ' ']) && name != "." && name != ".." {
+        return Some("ends in a dot or a space, which Windows drops from a name".to_string());
+    }
+    // `NUL.txt` and `NUL.tar.gz` are the device too; so is `NUL .txt`, whose
+    // stem's trailing space Win32 strips as it does a name's.
+    let stem = name.split('.').next().unwrap_or(name).trim_end_matches(' ');
+    WINDOWS_DEVICES
+        .iter()
+        // ASCII-case-insensitive is exact here: `¹²³` have no case, and they
+        // compare byte for byte.
+        .any(|device| device.eq_ignore_ascii_case(stem))
+        .then(|| format!("is `{stem}`, a name Windows reserves for a device"))
 }
 
 /// `C:` — an ASCII letter followed by a colon, and nothing else.
@@ -527,6 +666,108 @@ mod tests {
         }
         // Not drive-shaped anywhere.
         assert_eq!(vp("Re: notes.md").as_str(), "Re: notes.md");
+    }
+
+    /// Every shape Windows refuses, refused by name on every platform.
+    #[test]
+    fn windows_invalid_names_are_not_portable_anywhere() {
+        for name in [
+            "Chase: checking.csv.rules",
+            "a*.csv",
+            "what?.journal",
+            "say \"hi\".md",
+            "<x>.csv",
+            "a|b.rules",
+            "tab\there",
+            "del\u{7f}",
+            "notes.",
+            "notes ",
+            "CON",
+            "con.journal",
+            "Nul.tar.gz",
+            "aux",
+            "PRN.csv",
+            "COM1.rules",
+            "lpt9",
+            "COM\u{b9}.txt",
+            "NUL .txt",
+        ] {
+            assert!(
+                portability_problem(name).is_some(),
+                "{name:?} should be refused"
+            );
+        }
+        for name in [
+            "chase checking.csv.rules",
+            "CONTOSO.journal",
+            "console.csv",
+            "nullable.md",
+            "COM10.csv",
+            "LPT.journal",
+            "2026-11-30.csv",
+            "café ünïcode.journal",
+            ".hidden",
+            "a.b.c",
+        ] {
+            assert_eq!(portability_problem(name), None, "{name:?} should be fine");
+        }
+    }
+
+    #[test]
+    fn the_refusal_reads_as_a_sentence() {
+        assert!(vp("import/x.csv").check_portable_name().is_ok());
+        assert!(VaultPath::root().check_portable_name().is_ok());
+        let message = match VaultPath::root().child("Chase: checking.csv.rules") {
+            // On Windows the segment check refuses it already, with the same words.
+            Err(error) => error.to_string(),
+            Ok(path) => path.check_portable_name().unwrap_err().to_string(),
+        };
+        assert_eq!(
+            message,
+            "\"Chase: checking.csv.rules\" cannot be used as a file or folder name: it contains \
+             `:`, which Windows does not allow in a name"
+        );
+        let device = match VaultPath::new("a/CON.journal") {
+            Err(error) => error.to_string(),
+            Ok(path) => path.check_portable_name().unwrap_err().to_string(),
+        };
+        assert!(
+            device.contains("is `CON`, a name Windows reserves for a device"),
+            "{device}"
+        );
+    }
+
+    #[test]
+    fn portability_error_names_the_offending_part() {
+        assert_eq!(portability_error("import/2026/bank.csv.rules"), None);
+        let error = portability_error("import/CON/bank.csv.rules").unwrap();
+        assert!(
+            matches!(&error, VaultPathError::NotPortable { segment, .. } if segment == "CON"),
+            "{error:?}"
+        );
+        assert_eq!(
+            portability_error("What?.rules").unwrap().to_string(),
+            "\"What?.rules\" cannot be used as a file or folder name: it contains `?`, which \
+             Windows does not allow in a name"
+        );
+    }
+
+    /// A name that is only a problem on Windows parses everywhere else, so a
+    /// Mac folder that already holds one keeps working; on Windows it never
+    /// names the file it spells, so it is refused outright.
+    #[test]
+    fn non_portable_names_are_refused_for_every_path_only_on_windows() {
+        for name in ["what?.journal", "notes.", "CON.journal", "a|b"] {
+            let parsed = VaultPath::new(&format!("docs/{name}"));
+            if cfg!(windows) {
+                assert!(
+                    matches!(parsed, Err(VaultPathError::NotPortable { .. })),
+                    "{name:?}: {parsed:?}"
+                );
+            } else {
+                assert_eq!(parsed.unwrap().file_name(), Some(name));
+            }
+        }
     }
 
     #[test]

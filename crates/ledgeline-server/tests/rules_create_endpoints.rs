@@ -868,3 +868,41 @@ async fn no_response_from_the_create_route_ever_contains_a_path() {
     // in the destination field, not something the stage knows.
     assert!(body["preview"]["dataLabel"].is_null());
 }
+
+/// A name Windows cannot hold is refused on every platform, at the draft and
+/// at the write, and the refusal says which part and why — `What?` is a name a
+/// person types without knowing it is wrong, unlike a traversal.
+#[tokio::test]
+async fn a_name_windows_cannot_hold_is_refused_with_its_reason() {
+    let tree = Tree::standard();
+    let (status, body) = text(
+        &tree.state,
+        "POST",
+        "/api/rules-create",
+        Some(json!({
+            "stageId": stage(&tree.state).await,
+            "id": "import/2026/What?.csv.rules",
+            "account1": "assets:bank:checking"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body.contains(
+            "\"What?.csv.rules\" cannot be used as a file or folder name: it contains `?`"
+        ),
+        "{body}"
+    );
+
+    let (_, draft) = draft(&tree.state, "free.csv.rules", "assets:bank:checking").await;
+    let (status, message) = text(
+        &tree.state,
+        "PUT",
+        "/api/rules/import/2026/CON.csv.rules",
+        Some(create_body(&draft["doc"])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{message}");
+    assert!(message.contains("reserves for a device"), "{message}");
+    assert!(!tree.dir.join("import/2026/CON.csv.rules").exists());
+}
