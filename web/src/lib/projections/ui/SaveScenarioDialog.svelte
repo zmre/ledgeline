@@ -79,7 +79,7 @@
     }
 </script>
 
-<div class="modal modal-open" role="dialog" aria-modal="true" aria-label="Save projection as" data-testid="projection-save-dialog">
+<div class="modal-open modal" role="dialog" aria-modal="true" aria-label="Save projection as" data-testid="projection-save-dialog">
     <div class="modal-box max-w-lg">
         <h3 class="mb-3 text-base font-semibold">Save projection as</h3>
         <form onsubmit={submit}>

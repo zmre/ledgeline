@@ -173,17 +173,19 @@
     <header class="flex items-baseline gap-2">
         <h2 id="{uid}-title" class="text-sm font-semibold">Time tracker</h2>
         {#if configured}
-            <span class="ml-auto text-xs text-base-content/70" data-testid="time-lamp-panel-today"
-                ><span class="font-medium text-base-content tabular-nums">{durationText(tracker.todaySeconds)}</span> today</span
-            >
+            <span class="ml-auto text-xs text-base-content/70" data-testid="time-lamp-panel-today">
+                <span class="font-medium text-base-content tabular-nums">{durationText(tracker.todaySeconds)}</span> today
+            </span>
         {/if}
         <button
             type="button"
             class="btn btn-square btn-ghost btn-xs {configured ? '' : 'ml-auto'}"
             aria-label="Close the tracker"
             onclick={onClose}
-            data-testid="time-lamp-close">✕</button
+            data-testid="time-lamp-close"
         >
+            ✕
+        </button>
     </header>
 
     {#if !configured}
@@ -211,18 +213,18 @@
                     <span class="font-semibold tabular-nums">{elapsedText(tracker.elapsed)}</span>
                 </div>
                 <div class="flex flex-wrap gap-1">
-                    <button type="button" class="btn btn-xs" aria-label="Start {step} minutes later" onclick={() => adjust(-1)} data-testid="time-lamp-minus"
-                        >− {step}m <kbd class="kbd kbd-xs">-</kbd></button
-                    >
-                    <button type="button" class="btn btn-xs" aria-label="Start {step} minutes earlier" onclick={() => adjust(1)} data-testid="time-lamp-plus"
-                        >+ {step}m <kbd class="kbd kbd-xs">+</kbd></button
-                    >
-                    <button type="button" class="btn btn-xs" bind:this={noteButton} onclick={note} aria-pressed={noting} data-testid="time-lamp-note-open"
-                        >Note <kbd class="kbd kbd-xs">n</kbd></button
-                    >
-                    <button type="button" class="btn ml-auto btn-xs" onclick={() => void tracker.stop()} data-testid="time-lamp-stop"
-                        >Stop <kbd class="kbd kbd-xs">.</kbd></button
-                    >
+                    <button type="button" class="btn btn-xs" aria-label="Start {step} minutes later" onclick={() => adjust(-1)} data-testid="time-lamp-minus">
+                        − {step}m <kbd class="kbd kbd-xs">-</kbd>
+                    </button>
+                    <button type="button" class="btn btn-xs" aria-label="Start {step} minutes earlier" onclick={() => adjust(1)} data-testid="time-lamp-plus">
+                        + {step}m <kbd class="kbd kbd-xs">+</kbd>
+                    </button>
+                    <button type="button" class="btn btn-xs" bind:this={noteButton} onclick={note} aria-pressed={noting} data-testid="time-lamp-note-open">
+                        Note <kbd class="kbd kbd-xs">n</kbd>
+                    </button>
+                    <button type="button" class="btn ml-auto btn-xs" onclick={() => void tracker.stop()} data-testid="time-lamp-stop">
+                        Stop <kbd class="kbd kbd-xs">.</kbd>
+                    </button>
                 </div>
                 {#if noting}
                     <NoteField label={running.label} initial={runningSlot?.last_note ?? ""} onSave={saveNote} onCancel={closeNote} />
@@ -247,15 +249,16 @@
                         data-testid="time-lamp-slot-{slot.key}"
                     >
                         <kbd class="kbd kbd-xs">{slot.key}</kbd>
-                        <span class={slot.running ? "text-success" : "text-base-content/40"} aria-hidden="true"
-                            >{slot.running ? "▶" : slot.key === 0 ? "⋯" : "○"}</span
-                        >
+                        <span class={slot.running ? "text-success" : "text-base-content/40"} aria-hidden="true">
+                            {slot.running ? "▶" : slot.key === 0 ? "⋯" : "○"}
+                        </span>
                         <span class="min-w-0 flex-1 truncate {slot.account === null ? 'text-base-content/50' : ''}">{slotName(slot)}</span>
                         <span
                             class="text-xs tabular-nums {slot.running ? 'font-semibold' : 'text-base-content/70'}"
                             data-testid="time-lamp-slot-{slot.key}-today"
-                            >{slot.running ? elapsedText(slotSeconds(slot, tracker.elapsed)) : durationText(slotSeconds(slot, tracker.elapsed))}</span
                         >
+                            {slot.running ? elapsedText(slotSeconds(slot, tracker.elapsed)) : durationText(slotSeconds(slot, tracker.elapsed))}
+                        </span>
                     </button>
                 </li>
             {/each}

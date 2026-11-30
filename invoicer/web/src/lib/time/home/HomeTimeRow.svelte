@@ -63,9 +63,9 @@
         <li class="flex">
             <a class="{tileLink} flex-1" href={links.billable} data-testid="home-time-billable">
                 <span class="text-sm text-base-content/70">Billable this week</span>
-                <span class="text-2xl font-semibold tracking-tight tabular-nums" data-testid="home-time-billable-value"
-                    >{now.share === null ? "—" : percent(now.share)}</span
-                >
+                <span class="text-2xl font-semibold tracking-tight tabular-nums" data-testid="home-time-billable-value">
+                    {now.share === null ? "—" : percent(now.share)}
+                </span>
                 <span class="flex flex-wrap items-baseline gap-x-2 text-xs text-base-content/60">
                     {#if now.share !== null && last.share !== null}
                         <Delta delta={deltaOf(now.share, last.share, "points")} testid="home-time-billable-delta" />
@@ -82,8 +82,9 @@
                     {#if unbilledDetail !== ""}<span class="text-xs text-base-content/60">{unbilledDetail}</span>{/if}
                 {:else}
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                        <a class={valueLink} href={links.unbilled} data-testid="home-time-unbilled-value">{money === "" ? duration(unbilled.seconds) : money}</a
-                        >
+                        <a class={valueLink} href={links.unbilled} data-testid="home-time-unbilled-value">
+                            {money === "" ? duration(unbilled.seconds) : money}
+                        </a>
                         <a class="btn btn-primary btn-sm" href={links.bill} data-testid="home-time-bill">Bill…</a>
                     </div>
                     <span class="text-xs text-base-content/60" data-testid="home-time-unbilled-detail">{unbilledDetail}</span>

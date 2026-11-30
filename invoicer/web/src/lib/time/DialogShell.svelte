@@ -70,7 +70,7 @@
     }
 </script>
 
-<div class="modal modal-open" role="presentation">
+<div class="modal-open modal" role="presentation">
     <div
         class={["modal-box", wide ? "@container w-[min(64rem,calc(100vw-1.5rem))] max-w-none" : "max-w-2xl"]}
         role="dialog"
@@ -87,9 +87,9 @@
                 {@render header?.()}
                 <div class="ml-auto flex flex-wrap justify-end gap-2">
                     {#if showCancel}
-                        <button type="button" class="btn btn-ghost btn-sm" onclick={onCancel} disabled={busy} data-testid="{testid}-cancel"
-                            >{cancelLabel}</button
-                        >
+                        <button type="button" class="btn btn-ghost btn-sm" onclick={onCancel} disabled={busy} data-testid="{testid}-cancel">
+                            {cancelLabel}
+                        </button>
                     {/if}
                     <button
                         type="submit"

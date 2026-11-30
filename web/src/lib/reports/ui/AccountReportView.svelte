@@ -107,15 +107,19 @@
                     class="btn join-item btn-xs"
                     disabled={!anyCollapsed}
                     onclick={() => (collapsed = new Set())}
-                    data-testid="accounts-expand-all">Expand all</button
+                    data-testid="accounts-expand-all"
                 >
+                    Expand all
+                </button>
                 <button
                     type="button"
                     class="btn join-item btn-xs"
                     disabled={[...parents].every((account) => collapsed.has(account))}
                     onclick={() => (collapsed = new Set([...collapsed, ...parents]))}
-                    data-testid="accounts-collapse-all">Collapse all</button
+                    data-testid="accounts-collapse-all"
                 >
+                    Collapse all
+                </button>
             </div>
         {/if}
     </div>
@@ -132,9 +136,9 @@
                     <tr class="text-[0.65rem] text-muted">
                         <th class="truncate font-normal">Account</th>
                         {#each report.periods as period, i (period.key)}
-                            <th class="{projectedEdge(i, edgeAt)} text-right font-normal" title="{period.start} to {period.end}"
-                                >{period.label}{#if comparing && i >= split}<span class="sr-only">{AS_PROJECTED_SR}</span>{/if}</th
-                            >
+                            <th class="{projectedEdge(i, edgeAt)} text-right font-normal" title="{period.start} to {period.end}">
+                                {period.label}{#if comparing && i >= split}<span class="sr-only">{AS_PROJECTED_SR}</span>{/if}
+                            </th>
                         {/each}
                         {#if comparing}
                             <CompareHeadCells />
@@ -174,8 +178,10 @@
                                                     class="inline-block w-3 shrink-0 text-[0.65rem] text-muted transition-transform {expanded
                                                         ? 'rotate-90'
                                                         : ''}"
-                                                    aria-hidden="true">▶</span
+                                                    aria-hidden="true"
                                                 >
+                                                    ▶
+                                                </span>
                                                 {display.label}
                                             </button>
                                         {:else}
@@ -184,9 +190,9 @@
                                     </span>
                                 </th>
                                 {#each display.row.values as value, i (i)}
-                                    <td class="{projectedEdge(i, edgeAt)} text-right align-top font-mono whitespace-nowrap tabular-nums"
-                                        >{@render amount(value)}</td
-                                    >
+                                    <td class="{projectedEdge(i, edgeAt)} text-right align-top font-mono whitespace-nowrap tabular-nums">
+                                        {@render amount(value)}
+                                    </td>
                                 {/each}
                                 {#if comparing}
                                     <CompareCells
@@ -206,8 +212,9 @@
                         <tr class="border-t border-base-content/20 font-semibold" data-testid="account-section-total">
                             <th class="font-semibold">Total {filtered ? "selected " : ""}{section.title.toLowerCase()}</th>
                             {#each section.totals as value, i (i)}
-                                <td class="{projectedEdge(i, edgeAt)} text-right align-top font-mono whitespace-nowrap tabular-nums">{@render amount(value)}</td
-                                >
+                                <td class="{projectedEdge(i, edgeAt)} text-right align-top font-mono whitespace-nowrap tabular-nums">
+                                    {@render amount(value)}
+                                </td>
                             {/each}
                             {#if comparing}
                                 <CompareCells
@@ -228,9 +235,9 @@
                 {:else}
                     <tbody>
                         <tr>
-                            <th class="font-normal text-muted"
-                                >{filtered ? "None of the chosen accounts has anything in these periods" : "No account has anything in these periods"}</th
-                            >
+                            <th class="font-normal text-muted">
+                                {filtered ? "None of the chosen accounts has anything in these periods" : "No account has anything in these periods"}
+                            </th>
                             <td colspan={periods + trailing}></td>
                         </tr>
                     </tbody>

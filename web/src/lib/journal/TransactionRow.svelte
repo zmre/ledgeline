@@ -304,9 +304,9 @@
 
 {#snippet partnerDate()}
     {#if partner !== null && partner.date !== txn.date}
-        <span class="shrink-0 text-xs whitespace-nowrap text-muted" title="The other half is dated {partner.date}" data-testid="transfer-partner-date"
-            >→ {shortDate(partner.date)}</span
-        >
+        <span class="shrink-0 text-xs whitespace-nowrap text-muted" title="The other half is dated {partner.date}" data-testid="transfer-partner-date">
+            → {shortDate(partner.date)}
+        </span>
     {/if}
 {/snippet}
 
@@ -414,9 +414,9 @@
             <div class="@container flex h-full min-w-0 flex-col justify-center gap-0.5 px-3">
                 <div class="flex min-w-0 items-center gap-2">
                     {#if columns.date}
-                        <span class="shrink-0 text-xs whitespace-nowrap text-muted tabular-nums @max-[16rem]:hidden" title={txn.date} data-testid="card-date"
-                            >{cardDate(txn.date, today)}</span
-                        >
+                        <span class="shrink-0 text-xs whitespace-nowrap text-muted tabular-nums @max-[16rem]:hidden" title={txn.date} data-testid="card-date">
+                            {cardDate(txn.date, today)}
+                        </span>
                     {/if}
                     <div class="min-w-0 grow text-sm font-medium">{@render descriptionContent()}</div>
                     {#if columns.amount}

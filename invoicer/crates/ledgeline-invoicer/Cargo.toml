@@ -79,7 +79,7 @@ serde_json = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 # `config` prints the effective settings as the TOML they are written in.
 # Already in Cargo.lock (invoicer-core reads `[invoicer]` with it).
-toml = "0.9"
+toml = "1"
 # Aligned human output by display width. Already in Cargo.lock.
 unicode-width = "0.2"
 # The temporary PDF folder on a shared `/tmp` (SEC-7): a private, randomly
@@ -97,7 +97,7 @@ tower = { version = "0.5", features = ["util"], optional = true }
 tower-http = { version = "0.7", features = ["set-header"], optional = true }
 # The watcher over the journal's files and the markdown under the books
 # folder, feeding the reconciler (ARCHITECTURE §5.4).
-notify = { version = "8", optional = true }
+notify = { version = "9", optional = true }
 # The change events' stream (`GET /api/events`, server-sent events). Already
 # in Cargo.lock (axum's own).
 futures-util = { version = "0.3", default-features = false, features = ["alloc"], optional = true }

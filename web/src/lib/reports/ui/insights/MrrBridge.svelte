@@ -74,8 +74,9 @@
                         <div class="-mx-2 flex items-center justify-between gap-3 rounded px-2 py-1 transition-colors hover:bg-base-300/60">
                             <span class="flex items-center gap-1">
                                 <button type="button" class="cursor-pointer text-left" aria-expanded={open === category} onclick={() => toggle(category)}>
-                                    <span class="mr-1 inline-block w-3 text-muted">{open === category ? "▾" : "▸"}</span
-                                    >{line.label}{#if line.count !== null}<span class="ml-1 text-muted">({line.count})</span>{/if}
+                                    <span class="mr-1 inline-block w-3 text-muted">
+                                        {open === category ? "▾" : "▸"}
+                                    </span>{line.label}{#if line.count !== null}<span class="ml-1 text-muted">({line.count})</span>{/if}
                                 </button>
                                 <InfoTip {...METRIC_HELP[`bridge-${category}`]} placement="bottom-start" />
                             </span>
@@ -106,11 +107,11 @@
                         {/if}
                     {:else}
                         <div class="flex items-center justify-between gap-3 py-1">
-                            <span class="flex items-center gap-1 pl-4 {category === 'other' ? 'text-muted' : ''}"
-                                ><span
-                                    >{line.label}{#if line.count !== null}<span class="ml-1 text-muted">({line.count})</span>{/if}</span
-                                ><InfoTip {...METRIC_HELP[`bridge-${category}`]} placement="bottom-start" /></span
-                            >
+                            <span class="flex items-center gap-1 pl-4 {category === 'other' ? 'text-muted' : ''}">
+                                <span>
+                                    {line.label}{#if line.count !== null}<span class="ml-1 text-muted">({line.count})</span>{/if}
+                                </span><InfoTip {...METRIC_HELP[`bridge-${category}`]} placement="bottom-start" />
+                            </span>
                             <span class="font-mono tabular-nums">{fmtSignedAmount(line.amount, base, styles)}</span>
                         </div>
                     {/if}

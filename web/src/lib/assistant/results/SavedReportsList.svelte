@@ -128,8 +128,10 @@
                                         class="btn btn-ghost btn-xs"
                                         aria-label="Rename {recipe.name}"
                                         onclick={() => void startRename(id, recipe.name)}
-                                        data-testid="saved-report-rename">Rename</button
+                                        data-testid="saved-report-rename"
                                     >
+                                        Rename
+                                    </button>
                                     <button
                                         type="button"
                                         class="btn btn-ghost btn-xs {confirming === id ? 'text-error-text' : ''}"
@@ -138,8 +140,10 @@
                                         onblur={() => {
                                             if (confirming === id) confirming = null;
                                         }}
-                                        data-testid="saved-report-delete">{confirming === id ? "Delete?" : "Delete"}</button
+                                        data-testid="saved-report-delete"
                                     >
+                                        {confirming === id ? "Delete?" : "Delete"}
+                                    </button>
                                 </span>
                             {/if}
                         </div>

@@ -200,7 +200,7 @@
 <svelte:window onfocus={() => void offerClipboard()} />
 
 <div
-    class="modal modal-open"
+    class="modal-open modal"
     role="dialog"
     aria-modal="true"
     aria-labelledby={headingId}
@@ -307,8 +307,10 @@
                                 onclick={() => {
                                     token = clipboardToken ?? "";
                                     clipboardToken = null;
-                                }}>Paste token from clipboard</button
+                                }}
                             >
+                                Paste token from clipboard
+                            </button>
                         {/if}
                         <div class="flex flex-wrap items-center justify-between gap-2" aria-live="polite">
                             {#if check.state === "ok"}

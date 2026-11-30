@@ -60,9 +60,9 @@
             {/if}
         </h3>
         {#if locked !== null}
-            <span class="inline-flex items-center gap-1 text-xs text-warning" title={locked}
-                ><span aria-hidden="true">🔒</span>{rule.unsupported === null ? "edit in the file" : "never fires"}</span
-            >
+            <span class="inline-flex items-center gap-1 text-xs text-warning" title={locked}>
+                <span aria-hidden="true">🔒</span>{rule.unsupported === null ? "edit in the file" : "never fires"}
+            </span>
         {/if}
     {/snippet}
     {#snippet body()}
@@ -82,9 +82,10 @@
                     <span class="hidden lg:block"></span>
                 {/each}
                 {#if form.counter !== null}
-                    <PostingAccount account={form.counter} classes={declared} class="col-span-full text-muted" testid="entry-counter"
-                        ><span aria-hidden="true">→</span><span class="sr-only">balanced against</span> {form.counter}</PostingAccount
-                    >
+                    <PostingAccount account={form.counter} classes={declared} class="col-span-full text-muted" testid="entry-counter">
+                        <span aria-hidden="true">→</span><span class="sr-only">balanced against</span>
+                        {form.counter}
+                    </PostingAccount>
                 {/if}
             </div>
         {:else if locked !== null}

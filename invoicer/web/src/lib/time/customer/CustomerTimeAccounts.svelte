@@ -104,17 +104,17 @@
                                         {#if row.inheritedFrom !== null}<span class="sr-only">, linked through {row.inheritedFrom}</span>{/if}
                                     </td>
                                     <td class="text-right whitespace-nowrap tabular-nums">
-                                        <a class="link link-hover" href={entriesHref(monthQuery(row.account))} data-testid="customer-time-month"
-                                            >{duration(row.month)}</a
-                                        >
+                                        <a class="link link-hover" href={entriesHref(monthQuery(row.account))} data-testid="customer-time-month">
+                                            {duration(row.month)}
+                                        </a>
                                     </td>
                                     <td class="text-right whitespace-nowrap tabular-nums">
                                         {#if row.unbilled === 0}
                                             <span class="text-base-content/50" data-testid="customer-time-unbilled">—</span>
                                         {:else}
-                                            <a class="link link-hover" href={entriesHref(unbilledQuery(row.account))} data-testid="customer-time-unbilled"
-                                                >{duration(row.unbilled)}</a
-                                            >
+                                            <a class="link link-hover" href={entriesHref(unbilledQuery(row.account))} data-testid="customer-time-unbilled">
+                                                {duration(row.unbilled)}
+                                            </a>
                                         {/if}
                                     </td>
                                 </tr>

@@ -59,7 +59,7 @@
     }
 </script>
 
-<div class="modal modal-open" role="presentation">
+<div class="modal-open modal" role="presentation">
     <div
         class="modal-box"
         role="alertdialog"
@@ -85,9 +85,9 @@
                 {#if invalid !== null}<p class="text-sm" role="alert">{invalid}</p>{/if}
                 <div class="flex justify-end gap-2">
                     <button type="button" class="btn btn-ghost btn-sm" onclick={() => (choosing = false)} disabled={busy}>Back</button>
-                    <button type="button" class="btn btn-primary btn-sm" onclick={confirmStopAt} disabled={busy} data-testid="time-guard-at-confirm"
-                        >Stop then</button
-                    >
+                    <button type="button" class="btn btn-primary btn-sm" onclick={confirmStopAt} disabled={busy} data-testid="time-guard-at-confirm">
+                        Stop then
+                    </button>
                 </div>
             </div>
         {:else}

@@ -55,8 +55,10 @@
             <!-- eslint-disable-next-line svelte/no-useless-mustaches -- an expression, so the space before the URL is never trimmed -->
             <span class="ll-md-link">{@render inlines(node.children)}</span>{#if plainText(node.children) !== node.url}{" "}<span
                     class="text-xs break-all text-muted"
-                    data-md-url>({node.url})</span
-                >{/if}
+                    data-md-url
+                >
+                    ({node.url})
+                </span>{/if}
         {:else if node.type === "image"}
             <span class="text-muted" data-md-image>[image: {node.alt}]</span>
         {:else if node.type === "break"}
@@ -112,8 +114,10 @@
                                 block.header.map(plainText),
                                 block.rows.map((row) => row.map(plainText))
                             )}
-                        data-testid="md-table-open">Open in results</button
+                        data-testid="md-table-open"
                     >
+                        Open in results
+                    </button>
                 </div>
             {/if}
         {:else if block.type === "rule"}

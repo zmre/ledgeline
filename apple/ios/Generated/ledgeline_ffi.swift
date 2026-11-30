@@ -39,6 +39,74 @@ fileprivate extension ForeignBytes {
     init(bufferPointer: UnsafeBufferPointer<UInt8>) {
         self.init(len: Int32(bufferPointer.count), data: bufferPointer.baseAddress)
     }
+
+    init(rawBufferPointer: UnsafeRawBufferPointer) {
+        self.init(
+            len: Int32(rawBufferPointer.count),
+            data: rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
+        )
+    }
+
+    init(mutableRawBufferPointer: UnsafeMutableRawBufferPointer) {
+        self.init(
+            len: Int32(mutableRawBufferPointer.count),
+            data: mutableRawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
+        )
+    }
+}
+
+// Converter for `&[u8]` / `[ByRef] bytes` arguments.
+//
+// Conforms to `FfiConverter` so the compiler enforces the full converter
+// method set. Only the scope-bound `lower(_:_body:)` overload is sound —
+// zero-copy byte buffers only flow foreign -> Rust, and only in argument
+// position. The four protocol-witness methods (`lift`, `lower`, `read`,
+// `write`) `fatalError` at runtime if anyone reaches them.
+//
+// The scope-bound `lower` takes a closure because the `ForeignBytes`
+// pointer is only guaranteed valid for the duration of
+// `Data.withUnsafeBytes`. Callers must run the full FFI call inside
+// the closure body.
+fileprivate enum FfiConverterByRefBytes: FfiConverter {
+    typealias SwiftType = Data
+    typealias FfiType = ForeignBytes
+
+    static func lower<R>(_ value: Data, _ body: (ForeignBytes) throws -> R) rethrows -> R {
+        return try value.withUnsafeBytes { rawBuf in
+            try body(ForeignBytes(rawBufferPointer: rawBuf))
+        }
+    }
+
+    static func lower(_ value: Data) -> ForeignBytes {
+        fatalError("ByRef bytes cannot use the plain lower: returning ForeignBytes escapes the Data.withUnsafeBytes scope. Use the scope-bound lower(_:_body:) overload instead.")
+    }
+
+    static func lift(_ value: ForeignBytes) throws -> Data {
+        fatalError("ByRef bytes cannot be lifted: zero-copy &[u8] only flows foreign->Rust")
+    }
+
+    static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        fatalError("ByRef bytes cannot be read from a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
+
+    static func write(_ value: Data, into buf: inout [UInt8]) {
+        fatalError("ByRef bytes cannot be written to a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
+}
+
+// Converter for `&mut [u8]` / `[ByMutRef] bytes` arguments.
+//
+// Zero-copy and foreign -> Rust only, like `FfiConverterByRefBytes`, but the
+// buffer is writable: Rust's writes through the pointer land directly in the
+// caller's `Data`. The scope-bound `lower(_:_body:)` takes the `Data` `inout`
+// and runs the full FFI call inside `withUnsafeMutableBytes`, whose pointer is
+// only valid for the closure's duration.
+fileprivate enum FfiConverterByMutRefBytes {
+    static func lower<R>(_ value: inout Data, _ body: (ForeignBytes) throws -> R) rethrows -> R {
+        return try value.withUnsafeMutableBytes { rawBuf in
+            try body(ForeignBytes(mutableRawBufferPointer: rawBuf))
+        }
+    }
 }
 
 // For every type used in the interface, we provide helper methods for conveniently
@@ -648,12 +716,13 @@ open class FileCoordinatorImpl: FileCoordinator, @unchecked Sendable {
      * with nothing written.
      */
 open func coordinatedReplace(path: String, contents: Data, expectedLen: UInt64, expectedHash: String)throws   {try rustCallWithError(FfiConverterTypeCoordinatorError_lift) {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_filecoordinator_coordinated_replace(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(path),
         FfiConverterData.lower(contents),
         FfiConverterUInt64.lower(expectedLen),
-        FfiConverterString.lower(expectedHash),$0
+        FfiConverterString.lower(expectedHash),uniffiCallStatus
     )
 }
 }
@@ -663,10 +732,11 @@ open func coordinatedReplace(path: String, contents: Data, expectedLen: UInt64, 
      * anything is there.
      */
 open func coordinatedCreate(path: String, contents: Data)throws   {try rustCallWithError(FfiConverterTypeCoordinatorError_lift) {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_filecoordinator_coordinated_create(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(path),
-        FfiConverterData.lower(contents),$0
+        FfiConverterData.lower(contents),uniffiCallStatus
     )
 }
 }
@@ -675,9 +745,10 @@ open func coordinatedCreate(path: String, contents: Data)throws   {try rustCallW
      * Create `path` and any missing parents as directories.
      */
 open func coordinatedCreateDirectory(path: String)throws   {try rustCallWithError(FfiConverterTypeCoordinatorError_lift) {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_filecoordinator_coordinated_create_directory(
             self.uniffiCloneHandle(),
-        FfiConverterString.lower(path),$0
+        FfiConverterString.lower(path),uniffiCallStatus
     )
 }
 }
@@ -686,9 +757,10 @@ open func coordinatedCreateDirectory(path: String)throws   {try rustCallWithErro
      * Delete the file at `path`.
      */
 open func coordinatedRemove(path: String)throws   {try rustCallWithError(FfiConverterTypeCoordinatorError_lift) {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_filecoordinator_coordinated_remove(
             self.uniffiCloneHandle(),
-        FfiConverterString.lower(path),$0
+        FfiConverterString.lower(path),uniffiCallStatus
     )
 }
 }
@@ -698,9 +770,10 @@ open func coordinatedRemove(path: String)throws   {try rustCallWithError(FfiConv
      * return at once.
      */
 open func requestDownload(paths: [String])  {try! rustCall() {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_filecoordinator_request_download(
             self.uniffiCloneHandle(),
-        FfiConverterSequenceString.lower(paths),$0
+        FfiConverterSequenceString.lower(paths),uniffiCallStatus
     )
 }
 }
@@ -742,7 +815,11 @@ fileprivate struct UniffiCallbackInterfaceFileCoordinator {
             uniffiOutReturn: UnsafeMutableRawPointer,
             uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let path = path
+            nonisolated(unsafe) let contents = contents
+            nonisolated(unsafe) let expectedHash = expectedHash
+
+            let makeCall: @Sendable () throws -> () = {
                 () throws -> () in
                 guard let uniffiObj = try? FfiConverterTypeFileCoordinator.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -771,7 +848,10 @@ fileprivate struct UniffiCallbackInterfaceFileCoordinator {
             uniffiOutReturn: UnsafeMutableRawPointer,
             uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let path = path
+            nonisolated(unsafe) let contents = contents
+
+            let makeCall: @Sendable () throws -> () = {
                 () throws -> () in
                 guard let uniffiObj = try? FfiConverterTypeFileCoordinator.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -797,7 +877,9 @@ fileprivate struct UniffiCallbackInterfaceFileCoordinator {
             uniffiOutReturn: UnsafeMutableRawPointer,
             uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let path = path
+
+            let makeCall: @Sendable () throws -> () = {
                 () throws -> () in
                 guard let uniffiObj = try? FfiConverterTypeFileCoordinator.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -822,7 +904,9 @@ fileprivate struct UniffiCallbackInterfaceFileCoordinator {
             uniffiOutReturn: UnsafeMutableRawPointer,
             uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let path = path
+
+            let makeCall: @Sendable () throws -> () = {
                 () throws -> () in
                 guard let uniffiObj = try? FfiConverterTypeFileCoordinator.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -847,7 +931,9 @@ fileprivate struct UniffiCallbackInterfaceFileCoordinator {
             uniffiOutReturn: UnsafeMutableRawPointer,
             uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let paths = paths
+
+            let makeCall: @Sendable () throws -> () = {
                 () throws -> () in
                 guard let uniffiObj = try? FfiConverterTypeFileCoordinator.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -935,7 +1021,7 @@ public func FfiConverterTypeFileCoordinator_lift(_ handle: UInt64) throws -> Fil
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFileCoordinator_lower(_ value: FileCoordinator) -> UInt64 {
+@Sendable public func FfiConverterTypeFileCoordinator_lower(_ value: FileCoordinator) -> UInt64 {
     return FfiConverterTypeFileCoordinator.lower(value)
 }
 
@@ -1093,12 +1179,13 @@ open class LedgelineApp: LedgelineAppProtocol, @unchecked Sendable {
      */
 public static func `open`(rootPath: String, mainFile: String, cacheDir: String?, configDir: String?, coordinator: FileCoordinator?)throws  -> LedgelineApp  {
     return try  FfiConverterTypeLedgelineApp_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_constructor_ledgelineapp_open(
         FfiConverterString.lower(rootPath),
         FfiConverterString.lower(mainFile),
         FfiConverterOptionString.lower(cacheDir),
         FfiConverterOptionString.lower(configDir),
-        FfiConverterOptionTypeFileCoordinator.lower(coordinator),$0
+        FfiConverterOptionTypeFileCoordinator.lower(coordinator),uniffiCallStatus
     )
 })
 }
@@ -1118,10 +1205,11 @@ public static func `open`(rootPath: String, mainFile: String, cacheDir: String?,
      */
 public static func openFile(path: String, configDir: String?, coordinator: FileCoordinator?)throws  -> LedgelineApp  {
     return try  FfiConverterTypeLedgelineApp_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_constructor_ledgelineapp_open_file(
         FfiConverterString.lower(path),
         FfiConverterOptionString.lower(configDir),
-        FfiConverterOptionTypeFileCoordinator.lower(coordinator),$0
+        FfiConverterOptionTypeFileCoordinator.lower(coordinator),uniffiCallStatus
     )
 })
 }
@@ -1134,8 +1222,9 @@ public static func openFile(path: String, configDir: String?, coordinator: FileC
      */
 open func accessToken() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_ledgelineapp_access_token(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1157,8 +1246,7 @@ open func handle(method: String, url: String, headers: [Header], body: Data)asyn
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_ledgeline_ffi_fn_method_ledgelineapp_handle(
-                    self.uniffiCloneHandle(),
-                    FfiConverterString.lower(method),FfiConverterString.lower(url),FfiConverterSequenceTypeHeader.lower(headers),FfiConverterData.lower(body)
+                        self.uniffiCloneHandle(),FfiConverterString.lower(method),FfiConverterString.lower(url),FfiConverterSequenceTypeHeader.lower(headers),FfiConverterData.lower(body)
                 )
             },
             pollFunc: ffi_ledgeline_ffi_rust_future_poll_u64,
@@ -1174,8 +1262,9 @@ open func handle(method: String, url: String, headers: [Header], body: Data)asyn
      */
 open func isEditable() -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_ledgelineapp_is_editable(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1185,8 +1274,9 @@ open func isEditable() -> Bool  {
      */
 open func isSingleFile() -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_ledgelineapp_is_single_file(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1196,8 +1286,9 @@ open func isSingleFile() -> Bool  {
      */
 open func mainFile() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_ledgelineapp_main_file(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1223,8 +1314,7 @@ open func refresh()async throws  -> RefreshSummary  {
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_ledgeline_ffi_fn_method_ledgelineapp_refresh(
-                    self.uniffiCloneHandle()
-                    
+                        self.uniffiCloneHandle()
                 )
             },
             pollFunc: ffi_ledgeline_ffi_rust_future_poll_rust_buffer,
@@ -1240,8 +1330,9 @@ open func refresh()async throws  -> RefreshSummary  {
      */
 open func rootPath() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_ledgelineapp_root_path(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1253,9 +1344,10 @@ open func rootPath() -> String  {
      */
 open func tokenInitScript(origin: String?) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_ledgelineapp_token_init_script(
             self.uniffiCloneHandle(),
-        FfiConverterOptionString.lower(origin),$0
+        FfiConverterOptionString.lower(origin),uniffiCallStatus
     )
 })
 }
@@ -1301,7 +1393,7 @@ public func FfiConverterTypeLedgelineApp_lift(_ handle: UInt64) throws -> Ledgel
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeLedgelineApp_lower(_ value: LedgelineApp) -> UInt64 {
+@Sendable public func FfiConverterTypeLedgelineApp_lower(_ value: LedgelineApp) -> UInt64 {
     return FfiConverterTypeLedgelineApp.lower(value)
 }
 
@@ -1399,8 +1491,9 @@ open class LedgelineResponse: LedgelineResponseProtocol, @unchecked Sendable {
     
 open func headers() -> [Header]  {
     return try!  FfiConverterSequenceTypeHeader.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_ledgelineresponse_headers(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1415,8 +1508,7 @@ open func nextChunk()async throws  -> Data?  {
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_ledgeline_ffi_fn_method_ledgelineresponse_next_chunk(
-                    self.uniffiCloneHandle()
-                    
+                        self.uniffiCloneHandle()
                 )
             },
             pollFunc: ffi_ledgeline_ffi_rust_future_poll_rust_buffer,
@@ -1436,8 +1528,7 @@ open func readAll()async throws  -> Data  {
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_ledgeline_ffi_fn_method_ledgelineresponse_read_all(
-                    self.uniffiCloneHandle()
-                    
+                        self.uniffiCloneHandle()
                 )
             },
             pollFunc: ffi_ledgeline_ffi_rust_future_poll_rust_buffer,
@@ -1450,8 +1541,9 @@ open func readAll()async throws  -> Data  {
     
 open func status() -> UInt16  {
     return try!  FfiConverterUInt16.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_method_ledgelineresponse_status(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1497,7 +1589,7 @@ public func FfiConverterTypeLedgelineResponse_lift(_ handle: UInt64) throws -> L
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeLedgelineResponse_lower(_ value: LedgelineResponse) -> UInt64 {
+@Sendable public func FfiConverterTypeLedgelineResponse_lower(_ value: LedgelineResponse) -> UInt64 {
     return FfiConverterTypeLedgelineResponse.lower(value)
 }
 
@@ -1556,7 +1648,7 @@ public func FfiConverterTypeHeader_lift(_ buf: RustBuffer) throws -> Header {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeHeader_lower(_ value: Header) -> RustBuffer {
+@Sendable public func FfiConverterTypeHeader_lower(_ value: Header) -> RustBuffer {
     return FfiConverterTypeHeader.lower(value)
 }
 
@@ -1643,7 +1735,7 @@ public func FfiConverterTypeRefreshSummary_lift(_ buf: RustBuffer) throws -> Ref
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeRefreshSummary_lower(_ value: RefreshSummary) -> RustBuffer {
+@Sendable public func FfiConverterTypeRefreshSummary_lower(_ value: RefreshSummary) -> RustBuffer {
     return FfiConverterTypeRefreshSummary.lower(value)
 }
 
@@ -1651,7 +1743,8 @@ public func FfiConverterTypeRefreshSummary_lower(_ value: RefreshSummary) -> Rus
 /**
  * Why a coordinated operation failed.
  */
-public enum CoordinatorError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+public 
+enum CoordinatorError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
     
     
@@ -1780,7 +1873,7 @@ public func FfiConverterTypeCoordinatorError_lift(_ buf: RustBuffer) throws -> C
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeCoordinatorError_lower(_ value: CoordinatorError) -> RustBuffer {
+@Sendable public func FfiConverterTypeCoordinatorError_lower(_ value: CoordinatorError) -> RustBuffer {
     return FfiConverterTypeCoordinatorError.lower(value)
 }
 
@@ -1788,7 +1881,8 @@ public func FfiConverterTypeCoordinatorError_lower(_ value: CoordinatorError) ->
 /**
  * Errors crossing the FFI boundary.
  */
-public enum MobileError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+public 
+enum MobileError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
     
     
@@ -1916,12 +2010,11 @@ public func FfiConverterTypeMobileError_lift(_ buf: RustBuffer) throws -> Mobile
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeMobileError_lower(_ value: MobileError) -> RustBuffer {
+@Sendable public func FfiConverterTypeMobileError_lower(_ value: MobileError) -> RustBuffer {
     return FfiConverterTypeMobileError.lower(value)
 }
 
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 /**
  * What a [`LedgelineApp::refresh`] did.
  */
@@ -2014,7 +2107,7 @@ public func FfiConverterTypeRefreshOutcome_lift(_ buf: RustBuffer) throws -> Ref
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeRefreshOutcome_lower(_ value: RefreshOutcome) -> RustBuffer {
+@Sendable public func FfiConverterTypeRefreshOutcome_lower(_ value: RefreshOutcome) -> RustBuffer {
     return FfiConverterTypeRefreshOutcome.lower(value)
 }
 
@@ -2193,7 +2286,8 @@ fileprivate func uniffiFutureContinuationCallback(handle: UInt64, pollResult: In
  */
 public func materializesDatalessFiles() -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
-    uniffi_ledgeline_ffi_fn_func_materializes_dataless_files($0
+        uniffiCallStatus in
+    uniffi_ledgeline_ffi_fn_func_materializes_dataless_files(uniffiCallStatus
     )
 })
 }
@@ -2202,8 +2296,9 @@ public func materializesDatalessFiles() -> Bool  {
  * download (`true`) or fail fast (`false`, the default).
  */
 public func setMaterializeDatalessFiles(materialize: Bool)  {try! rustCall() {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_func_set_materialize_dataless_files(
-        FfiConverterBool.lower(materialize),$0
+        FfiConverterBool.lower(materialize),uniffiCallStatus
     )
 }
 }
@@ -2216,8 +2311,9 @@ public func setMaterializeDatalessFiles(materialize: Bool)  {try! rustCall() {
  */
 public func sampleJournal(todayIso: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ledgeline_ffi_fn_func_sample_journal(
-        FfiConverterString.lower(todayIso),$0
+        FfiConverterString.lower(todayIso),uniffiCallStatus
     )
 })
 }
@@ -2231,76 +2327,76 @@ private enum InitializationResult {
 // the code inside is only computed once.
 private let initializationResult: InitializationResult = {
     // Get the bindings contract version from our ComponentInterface
-    let bindings_contract_version = 30
+    let bindings_contract_version = 33
     // Get the scaffolding contract version by calling the into the dylib
     let scaffolding_contract_version = ffi_ledgeline_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_func_materializes_dataless_files() != 58080) {
+    if (uniffi_ledgeline_ffi_checksum_func_materializes_dataless_files() != 59838) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_func_set_materialize_dataless_files() != 51285) {
+    if (uniffi_ledgeline_ffi_checksum_func_set_materialize_dataless_files() != 14453) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_func_sample_journal() != 13459) {
+    if (uniffi_ledgeline_ffi_checksum_func_sample_journal() != 30279) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_coordinated_replace() != 42607) {
+    if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_coordinated_replace() != 10997) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_coordinated_create() != 25184) {
+    if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_coordinated_create() != 16656) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_coordinated_create_directory() != 60649) {
+    if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_coordinated_create_directory() != 39802) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_coordinated_remove() != 33883) {
+    if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_coordinated_remove() != 13617) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_request_download() != 42054) {
+    if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_request_download() != 30465) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_access_token() != 65001) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_access_token() != 44774) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_handle() != 9234) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_handle() != 42975) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_is_editable() != 54223) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_is_editable() != 13083) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_is_single_file() != 42642) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_is_single_file() != 19615) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_main_file() != 60944) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_main_file() != 61384) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_refresh() != 50472) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_refresh() != 47270) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_root_path() != 48709) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_root_path() != 12956) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_token_init_script() != 12132) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_token_init_script() != 29895) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineresponse_headers() != 41211) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineresponse_headers() != 40379) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineresponse_next_chunk() != 11370) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineresponse_next_chunk() != 18387) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineresponse_read_all() != 60368) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineresponse_read_all() != 62649) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_method_ledgelineresponse_status() != 14952) {
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineresponse_status() != 27637) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_constructor_ledgelineapp_open() != 34133) {
+    if (uniffi_ledgeline_ffi_checksum_constructor_ledgelineapp_open() != 33497) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_constructor_ledgelineapp_open_file() != 47201) {
+    if (uniffi_ledgeline_ffi_checksum_constructor_ledgelineapp_open_file() != 3835) {
         return InitializationResult.apiChecksumMismatch
     }
 

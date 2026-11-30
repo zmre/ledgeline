@@ -73,8 +73,10 @@
             <p class="text-xs text-muted">
                 To overrule any of that, tag a transaction's comment: <code class="text-muted">subscription:true</code> puts that payee on the list whatever the
                 amounts do, and <code class="text-muted">subscription:false</code> takes it off. If the comment already has a tag, separate them with a comma (<code
-                    class="text-muted">category:infra, subscription:true</code
-                >) — a tag's value runs to the next comma, so without one the new tag is swallowed by the previous one.
+                    class="text-muted"
+                >
+                    category:infra, subscription:true
+                </code>) — a tag's value runs to the next comma, so without one the new tag is swallowed by the previous one.
             </p>
         {/snippet}
     </AsyncSection>

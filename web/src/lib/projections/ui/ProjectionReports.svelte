@@ -181,7 +181,7 @@
     <div bind:this={strip} class="flex flex-wrap items-end justify-between gap-2" data-testid="projection-tab-row">
         <!-- One scrolling line, as the Reports strip: never two rows of tabs on a phone. -->
         <HScroll reveal={tab}>
-            <div role="tablist" class="tabs tabs-border w-max min-w-full flex-nowrap" aria-label="Projection report">
+            <div role="tablist" class="tabs-border tabs w-max min-w-full flex-nowrap" aria-label="Projection report">
                 {#each PROJECTION_TABS as t (t)}
                     <button
                         type="button"

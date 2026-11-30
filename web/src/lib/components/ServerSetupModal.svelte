@@ -41,7 +41,7 @@
     }
 </script>
 
-<div class="modal modal-open" role="dialog" aria-labelledby="server-setup-title" aria-modal="true">
+<div class="modal-open modal" role="dialog" aria-labelledby="server-setup-title" aria-modal="true">
     <div class="modal-box max-w-lg">
         <h3 id="server-setup-title" class="text-lg font-bold">Connect to hledger-web</h3>
         <p class="py-2 text-sm text-muted">

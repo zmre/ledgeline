@@ -170,8 +170,9 @@
             <span class="text-xs">Open another scenario and discard your unsaved changes?</span>
             <div class="flex gap-1">
                 <button type="button" class="btn btn-warning btn-xs" onclick={confirmSwitch} data-testid="projection-discard-confirm">Discard</button>
-                <button type="button" class="btn btn-ghost btn-xs" onclick={() => (pending = null)} data-testid="projection-discard-cancel">Keep editing</button
-                >
+                <button type="button" class="btn btn-ghost btn-xs" onclick={() => (pending = null)} data-testid="projection-discard-cancel">
+                    Keep editing
+                </button>
             </div>
         </div>
     {/if}

@@ -169,9 +169,9 @@
                             <td class="whitespace-nowrap">
                                 <button type="button" class="btn btn-ghost btn-xs" onclick={() => onEdit(entry)} data-testid="entry-edit">Edit</button>
                                 {#if entry.locked === null}
-                                    <button type="button" class="btn btn-ghost text-error btn-xs" onclick={() => onDelete(entry)} data-testid="entry-delete"
-                                        >Delete</button
-                                    >
+                                    <button type="button" class="btn btn-ghost text-error btn-xs" onclick={() => onDelete(entry)} data-testid="entry-delete">
+                                        Delete
+                                    </button>
                                 {/if}
                             </td>
                         </tr>
@@ -181,17 +181,19 @@
                                     <div class="alert py-2 text-sm alert-info" role="status" data-testid="entry-locked-notice">
                                         <span>This line can't be changed: {entry.locked}.</span>
                                         {#if entry.invoice !== null}
-                                            <a class="btn btn-outline btn-xs" href={resolve("/invoices/[number]", {number: entry.invoice})}
-                                                >Open invoice {entry.invoice}</a
-                                            >
+                                            <a class="btn btn-outline btn-xs" href={resolve("/invoices/[number]", {number: entry.invoice})}>
+                                                Open invoice {entry.invoice}
+                                            </a>
                                         {/if}
                                         {#if entry.bill !== null && onReleaseBill !== undefined}
                                             <button
                                                 type="button"
                                                 class="btn btn-outline btn-xs"
                                                 onclick={() => onReleaseBill(entry)}
-                                                data-testid="entry-release-bill">Void bill and release time…</button
+                                                data-testid="entry-release-bill"
                                             >
+                                                Void bill and release time…
+                                            </button>
                                         {/if}
                                     </div>
                                 </td>

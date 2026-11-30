@@ -62,8 +62,10 @@
                         aria-label="Remove {nameFieldLabel(part.field)}"
                         {disabled}
                         onclick={() => edit(withoutField(parts, at))}
-                        data-testid="filename-remove-{part.field}">×</button
+                        data-testid="filename-remove-{part.field}"
                     >
+                        ×
+                    </button>
                 </span>
             {/if}
         {/each}
@@ -71,9 +73,15 @@
     </div>
     <div class="flex flex-wrap items-center gap-1.5">
         {#each NAME_FIELDS as f (f.field)}
-            <button type="button" class="btn btn-outline btn-xs" {disabled} onclick={() => edit(withField(parts, f.field))} data-testid="filename-add-{f.field}"
-                >Add {f.label}</button
+            <button
+                type="button"
+                class="btn btn-outline btn-xs"
+                {disabled}
+                onclick={() => edit(withField(parts, f.field))}
+                data-testid="filename-add-{f.field}"
             >
+                Add {f.label}
+            </button>
         {/each}
     </div>
     <p class="text-sm text-base-content/70">For example: <span class="font-medium break-all" data-testid="filename-example">{example}</span></p>

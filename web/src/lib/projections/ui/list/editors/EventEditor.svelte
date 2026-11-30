@@ -127,8 +127,10 @@
                             class="btn btn-square btn-ghost text-error-text btn-xs"
                             disabled={event.postings.length <= 1}
                             aria-label="Remove {name}"
-                            onclick={() => dropPosting(at)}>✕</button
+                            onclick={() => dropPosting(at)}
                         >
+                            ✕
+                        </button>
                     </div>
                     <!-- The type badge leads the second line, as in a rule's posting rows. -->
                     <div class="mt-1.5 flex items-center gap-2">

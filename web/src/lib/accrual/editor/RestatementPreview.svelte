@@ -64,8 +64,8 @@
         <p data-testid="accrual-adjustment">
             Catch-up adjustment {adjustment.date}{adjustment.restated === null ? "" : ` · restated: ${adjustment.restated}`}
             {#if adjustment.amount !== null}<span class="tabular-nums">
-                    · {fmt(adjustment.amount.commodity, adjustment.amount.quantity, journal.reportStyles)}</span
-                >{/if}
+                    · {fmt(adjustment.amount.commodity, adjustment.amount.quantity, journal.reportStyles)}
+                </span>{/if}
         </p>
     {/if}
     <p class="text-xs text-muted" data-testid="accrual-total-after">Schedule total after: {money(sum(restatement.totalAfter))}</p>

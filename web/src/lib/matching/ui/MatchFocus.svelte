@@ -301,9 +301,9 @@
                     <span class="grow"></span>
                     {#if armed?.kind === "unlink" && armed.link.matchId === link.matchId}
                         <span class="text-xs text-muted">Remove <code>match:{link.matchId}</code> from all {link.members.length}?</span>
-                        <button type="button" class="btn btn-warning btn-xs" disabled={busy} onclick={() => unlink(link)} data-testid="match-focus-unlink-go"
-                            >Unlink</button
-                        >
+                        <button type="button" class="btn btn-warning btn-xs" disabled={busy} onclick={() => unlink(link)} data-testid="match-focus-unlink-go">
+                            Unlink
+                        </button>
                         <button type="button" class="btn btn-ghost btn-xs" onclick={() => (armed = null)}>Keep</button>
                     {:else}
                         <button type="button" class="btn gap-1 btn-ghost btn-xs" disabled={busy} onclick={() => unlink(link)} data-testid="match-focus-unlink">
@@ -514,9 +514,9 @@
             >
                 <span class="min-w-0">Never propose this posting again? It writes <code>match:ignore</code> on it.</span>
                 <span class="flex shrink-0 gap-2">
-                    <button type="button" class="btn btn-sm btn-warning" disabled={busy} onclick={ignore} data-testid="match-confirm-ignore-go"
-                        >Ignore this side</button
-                    >
+                    <button type="button" class="btn btn-sm btn-warning" disabled={busy} onclick={ignore} data-testid="match-confirm-ignore-go">
+                        Ignore this side
+                    </button>
                     <button type="button" class="btn btn-ghost btn-sm" onclick={() => (armed = null)}>Keep</button>
                 </span>
             </div>

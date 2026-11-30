@@ -35,9 +35,9 @@
         {#if spans.actual > 0}
             <th colspan={spans.actual} class="text-center font-normal text-muted">Actual</th>
         {/if}
-        <th colspan={spans.projected} class="border-l-2 border-l-primary/50 text-center font-semibold text-primary-text" data-testid="projected-label"
-            >{compareLabel ?? projectedLabel}</th
-        >
+        <th colspan={spans.projected} class="border-l-2 border-l-primary/50 text-center font-semibold text-primary-text" data-testid="projected-label">
+            {compareLabel ?? projectedLabel}
+        </th>
         {#if trailing > 0}
             {#if compareLabel !== null}
                 <th colspan={trailing} class="text-center font-semibold text-muted" data-testid="difference-label">Difference</th>

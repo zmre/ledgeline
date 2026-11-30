@@ -123,7 +123,7 @@
 </script>
 
 <!-- daisyUI modal. `onCancel` on Escape mirrors every other modal in the app. -->
-<div class="modal modal-open" role="dialog" aria-modal="true" aria-label={editing ? "Edit budget goal" : "Add budget goal"} data-testid="goal-modal">
+<div class="modal-open modal" role="dialog" aria-modal="true" aria-label={editing ? "Edit budget goal" : "Add budget goal"} data-testid="goal-modal">
     <div class="modal-box max-w-lg">
         <h3 class="mb-4 text-lg font-semibold">{editing ? "Edit budget goal" : "Add a budget goal"}</h3>
 

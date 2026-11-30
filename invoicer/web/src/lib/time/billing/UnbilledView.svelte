@@ -279,8 +279,10 @@
                                             class="btn btn-outline btn-xs"
                                             onclick={() => (paying = {person: p.person, name: personName(p), from: period.from, to: period.to})}
                                             aria-label="Create a bill for {personName(p)}, {periodLabel(period.from, period.to)}…"
-                                            data-testid="unpaid-create-bill">Create bill…</button
+                                            data-testid="unpaid-create-bill"
                                         >
+                                            Create bill…
+                                        </button>
                                     </li>
                                 {/each}
                             </ul>
@@ -290,8 +292,10 @@
                                 class="btn self-start btn-outline btn-xs"
                                 onclick={() => (paying = {person: p.person, name: personName(p)})}
                                 aria-label="Create a bill for {personName(p)}…"
-                                data-testid="unpaid-create-bill">Create bill…</button
+                                data-testid="unpaid-create-bill"
                             >
+                                Create bill…
+                            </button>
                         {/if}
                     </article>
                 {/each}
@@ -304,7 +308,7 @@
     <header class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h1 class="text-2xl font-semibold tracking-tight">To bill</h1>
         {#if !notSetUp}
-            <div role="tablist" class="tabs tabs-border" aria-label="To bill" tabindex="-1" onkeydown={onTabKey}>
+            <div role="tablist" class="tabs-border tabs" aria-label="To bill" tabindex="-1" onkeydown={onTabKey}>
                 {#each TABS as t (t.id)}
                     {@const n = lists === null ? null : tabCount(t.id, lists)}
                     <button
@@ -317,11 +321,12 @@
                         tabindex={t.id === tab ? 0 : -1}
                         onclick={() => void choose(t.id)}
                         data-testid="to-bill-tab-{t.id}"
-                        >{t.label}{#if n !== null && n > 0}
-                            <span class="text-xs text-base-content/60 tabular-nums" title="{n} {tabCountLabel(t.id, n)}" data-testid="to-bill-tab-{t.id}-count"
-                                >{n}<span class="sr-only">{` ${tabCountLabel(t.id, n)}`}</span></span
-                            >{/if}</button
                     >
+                        {t.label}{#if n !== null && n > 0}
+                            <span class="text-xs text-base-content/60 tabular-nums" title="{n} {tabCountLabel(t.id, n)}" data-testid="to-bill-tab-{t.id}-count">
+                                {n}<span class="sr-only">{` ${tabCountLabel(t.id, n)}`}</span>
+                            </span>{/if}
+                    </button>
                 {/each}
             </div>
         {/if}
@@ -355,14 +360,14 @@
                                 {#if ranMade.length === 0}
                                     No drafts were made.
                                 {:else}
-                                    <span
-                                        >Made {ranMade.length === 1 ? "a draft" : `${ranMade.length} drafts`}:
+                                    <span>
+                                        Made {ranMade.length === 1 ? "a draft" : `${ranMade.length} drafts`}:
                                         {#each ranMade as made, i (made.number)}{i > 0
                                                 ? ", "
                                                 : ""}<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- draftHref resolves -->
                                             <a class="link" href={draftHref(made.number)}>invoice {made.number}</a>{/each}. Review and send each from its
-                                        editor.</span
-                                    >
+                                        editor.
+                                    </span>
                                 {/if}
                                 <button type="button" class="btn btn-ghost btn-xs" onclick={() => (ranMade = null)}>Dismiss</button>
                             </div>
@@ -371,9 +376,9 @@
                         {#if banner !== null}
                             <div class="alert flex-wrap alert-info" role="status" data-testid="unbilled-banner">
                                 <span class="grow text-sm">{banner}</span>
-                                <button type="button" class="btn btn-primary btn-sm" onclick={billAll} title="Shift+B" data-testid="unbilled-bill-all"
-                                    >Bill all…</button
-                                >
+                                <button type="button" class="btn btn-primary btn-sm" onclick={billAll} title="Shift+B" data-testid="unbilled-bill-all">
+                                    Bill all…
+                                </button>
                             </div>
                         {/if}
 
@@ -398,11 +403,11 @@
                                         >
                                             <div class="flex flex-wrap items-baseline justify-between gap-2">
                                                 <h3 class="font-semibold">{customerName(c)}</h3>
-                                                <span class="tabular-nums" data-testid="unbilled-customer-hours"
-                                                    >{c.quantity.text}{#if estimate !== null}<span class="ml-2 text-sm text-base-content/70"
-                                                            >about {estimate}</span
-                                                        >{/if}</span
-                                                >
+                                                <span class="tabular-nums" data-testid="unbilled-customer-hours">
+                                                    {c.quantity.text}{#if estimate !== null}<span class="ml-2 text-sm text-base-content/70">
+                                                            about {estimate}
+                                                        </span>{/if}
+                                                </span>
                                             </div>
                                             <p class="text-xs text-base-content/70">
                                                 Oldest {dayMonthYear(c.oldest)} · {cadenceWords(c.cadence)} ·
@@ -415,18 +420,20 @@
                                                     {@const label = `Bill ${customerName(c)}, ${periodLabel(p.from, p.to)}…`}
                                                     <li data-testid="unbilled-period">
                                                         {#snippet period()}
-                                                            <span class="text-sm"
-                                                                >{periodLabel(p.from, p.to)} · {p.quantity.text} · {p.entries === 1
+                                                            <span class="text-sm">
+                                                                {periodLabel(p.from, p.to)} · {p.quantity.text} · {p.entries === 1
                                                                     ? "1 entry"
-                                                                    : `${p.entries} entries`}</span
-                                                            >
+                                                                    : `${p.entries} entries`}
+                                                            </span>
                                                             <button
                                                                 type="button"
                                                                 class="btn btn-outline btn-xs"
                                                                 onclick={() => (billing = target)}
                                                                 aria-label={label}
-                                                                data-testid="unbilled-bill">Bill…</button
+                                                                data-testid="unbilled-bill"
                                                             >
+                                                                Bill…
+                                                            </button>
                                                         {/snippet}
                                                         {@render swipeRow(swipeBill(`to-bill:${c.customer}:${p.from}`, target, label), period)}
                                                     </li>
@@ -442,8 +449,10 @@
                                                                 class="btn btn-ghost btn-xs"
                                                                 onclick={() => (billing = target)}
                                                                 aria-label={label}
-                                                                data-testid="unbilled-bill-everything">Bill…</button
+                                                                data-testid="unbilled-bill-everything"
                                                             >
+                                                                Bill…
+                                                            </button>
                                                         {/snippet}
                                                         {@render swipeRow(swipeBill(`to-bill:${c.customer}:all`, target, label), all)}
                                                     </li>
@@ -464,18 +473,16 @@
                                 <ul class="flex flex-col gap-1">
                                     {#each l.unbilled.needs_customer as n (n.account)}
                                         <li class="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="unbilled-needs-row">
-                                            <span
-                                                ><span class="font-medium break-all">{n.account}</span> · {n.quantity.text} · since {dayMonthYear(
-                                                    n.oldest
-                                                )}</span
-                                            >
+                                            <span>
+                                                <span class="font-medium break-all">{n.account}</span> · {n.quantity.text} · since {dayMonthYear(n.oldest)}
+                                            </span>
                                         </li>
                                     {/each}
                                 </ul>
                                 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page resolves it -->
-                                <a class="btn self-start btn-outline btn-sm" href={accountsHref} data-testid="unbilled-link-customer"
-                                    >Link a customer on Accounts</a
-                                >
+                                <a class="btn self-start btn-outline btn-sm" href={accountsHref} data-testid="unbilled-link-customer">
+                                    Link a customer on Accounts
+                                </a>
                             </section>
                         {/if}
 
@@ -485,9 +492,9 @@
                                 <ul class="flex flex-col gap-1">
                                     {#each l.unbilled.orphans as o (o.invoice)}
                                         <li class="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="unbilled-orphan">
-                                            <span
-                                                >{`${o.entries.length === 1 ? "1 line" : `${o.entries.length} lines`} (${o.quantity.text}) still say they're on invoice ${o.invoice}, which isn't in the files or the books.`}</span
-                                            >
+                                            <span>
+                                                {`${o.entries.length === 1 ? "1 line" : `${o.entries.length} lines`} (${o.quantity.text}) still say they're on invoice ${o.invoice}, which isn't in the files or the books.`}
+                                            </span>
                                             <button
                                                 type="button"
                                                 class="btn btn-outline btn-xs"
@@ -497,8 +504,8 @@
                                                 data-testid="unbilled-release"
                                             >
                                                 {#if releasing === o.invoice}<span class="loading loading-xs loading-spinner"></span>{/if}
-                                                Release</button
-                                            >
+                                                Release
+                                            </button>
                                         </li>
                                     {/each}
                                 </ul>

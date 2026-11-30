@@ -84,7 +84,7 @@ csv = "1"
 # July 2026 asking for help, so an unattended minor bump is a real risk to a
 # money app. `dates` is what makes `as_datetime()` available — reading a date
 # cell as f64 and dividing is how you land a transaction on the wrong day.
-calamine = { version = "=0.38.0", features = ["dates"] }
+calamine = { version = "=0.39.0", features = ["dates"] }
 
 # Text decoding for bank CSVs, which are routinely not UTF-8. `encoding_rs` is
 # the WHATWG-spec decoder (the one Firefox ships); `encoding_rs_io` wraps it in a
@@ -110,6 +110,17 @@ proptest-derive = "0.9"
 # Aggressive release optimization. `panic` is left
 # at the default "unwind" so the future axum server can catch per-request panics
 # instead of aborting the whole local app.
+# The workbook-bomb fixtures (crates/ledgeline-server/tests/common) deflate
+# 1.5 GiB in the test and the worker inflates and scans it; unoptimized, that is
+# most of a minute per use. These are leaf crates, so optimizing them costs
+# little build time and changes no behaviour.
+[profile.dev.package.zlib-rs]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.quick-xml]
+opt-level = 3
+
 [profile.release]
 opt-level = 3
 lto = true

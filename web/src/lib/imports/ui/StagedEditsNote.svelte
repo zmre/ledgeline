@@ -74,9 +74,9 @@
                         <li class="flex items-start gap-3 py-1.5 text-sm" data-testid="imports-review-flagged-row">
                             <span class="w-20 shrink-0 text-xs text-muted tabular-nums">{override.original.txn.date}</span>
                             <span class="min-w-0 grow">
-                                <span class="block truncate font-mono text-xs" title={override.original.txn.description}
-                                    >{override.original.txn.description}</span
-                                >
+                                <span class="block truncate font-mono text-xs" title={override.original.txn.description}>
+                                    {override.original.txn.description}
+                                </span>
                                 <span class="mt-0.5 flex flex-wrap gap-1">
                                     {#each describeOps(override.ops) as what, at (at)}
                                         <span class="badge badge-ghost badge-xs">{what}</span>

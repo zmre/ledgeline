@@ -41,7 +41,7 @@
     {#if half.file !== ""}
         <span class="hidden shrink-0 font-mono text-xs text-muted sm:inline" title={half.file}>{half.file}</span>
     {/if}
-    <span class={["shrink-0 font-mono tabular-nums", !negative && "text-success"]} data-testid="match-line-amount"
-        >{amount === null ? "—" : formatAmount(amount)}</span
-    >
+    <span class={["shrink-0 font-mono tabular-nums", !negative && "text-success"]} data-testid="match-line-amount">
+        {amount === null ? "—" : formatAmount(amount)}
+    </span>
 </span>

@@ -60,7 +60,7 @@
     }
 </script>
 
-<div class="modal modal-open" role="presentation" onkeydown={onKeydown}>
+<div class="modal-open modal" role="presentation" onkeydown={onKeydown}>
     <div bind:this={box} class="modal-box" role="alertdialog" aria-modal="true" aria-labelledby="{uid}-title" data-testid="unsaved-dialog">
         <h2 id="{uid}-title" class="text-lg font-semibold">{title}</h2>
         <p class="mt-2 text-sm">{message}</p>
@@ -69,8 +69,9 @@
         {/if}
         <div class="modal-action flex-wrap">
             <button type="button" class="btn btn-ghost btn-sm" onclick={onCancel} disabled={saving} use:focusSafe data-testid="unsaved-cancel">Cancel</button>
-            <button type="button" class="btn btn-outline btn-sm btn-warning" onclick={onDiscard} disabled={saving} data-testid="unsaved-discard">Discard</button
-            >
+            <button type="button" class="btn btn-outline btn-sm btn-warning" onclick={onDiscard} disabled={saving} data-testid="unsaved-discard">
+                Discard
+            </button>
             <button type="button" class="btn btn-primary btn-sm" onclick={onSave} disabled={saving} data-testid="unsaved-save">
                 {#if saving}<span class="loading loading-xs loading-spinner"></span>{/if}
                 Save

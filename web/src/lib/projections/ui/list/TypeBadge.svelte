@@ -48,8 +48,10 @@
     <span
         class={[BASE, "bg-base-content/6 text-muted", dim && "opacity-60"]}
         title="{account} has no account type. Declare one in the journal or this file (account {account}  ; type: Asset, Liability, Equity, Revenue or Expense)."
-        data-type-badge="none"><span aria-hidden="true">?</span><span class="sr-only">no account type</span></span
+        data-type-badge="none"
     >
+        <span aria-hidden="true">?</span><span class="sr-only">no account type</span>
+    </span>
 {:else}
     <span class={[BASE, TINT[type], dim && "opacity-60"]} data-type-badge={type}>{LABEL[type]}</span>
 {/if}

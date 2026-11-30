@@ -122,8 +122,10 @@
             title={autoTitle}
             aria-label={autoTitle}
             data-testid="auto-badge"
-            onclick={() => void openAutoRule(autoRules[0]?.rule ?? 0)}>+{autoCount} auto</button
+            onclick={() => void openAutoRule(autoRules[0]?.rule ?? 0)}
         >
+            +{autoCount} auto
+        </button>
     {/if}
 {/snippet}
 
@@ -141,15 +143,18 @@
                 class="badge min-w-0 cursor-pointer badge-ghost badge-sm hover:badge-outline"
                 title="Edit category · {flow.source}"
                 onclick={() => startEdit(flow.source)}
-                ><AccountLabel name={flow.source} title="Edit category · {flow.source}" maxWidth={chipRooms?.[0]} /></button
             >
+                <AccountLabel name={flow.source} title="Edit category · {flow.source}" maxWidth={chipRooms?.[0]} />
+            </button>
             <span class="shrink-0 text-muted" aria-label="to">&rarr;</span>
             <button
                 type="button"
                 class="badge min-w-0 cursor-pointer badge-ghost badge-sm hover:badge-outline"
                 title="Edit category · {flow.dest}"
-                onclick={() => startEdit(flow.dest)}><AccountLabel name={flow.dest} title="Edit category · {flow.dest}" maxWidth={chipRooms?.[1]} /></button
+                onclick={() => startEdit(flow.dest)}
             >
+                <AccountLabel name={flow.dest} title="Edit category · {flow.dest}" maxWidth={chipRooms?.[1]} />
+            </button>
         {:else}
             <span class="badge min-w-0 badge-ghost badge-sm" title={flow.source}><AccountLabel name={flow.source} maxWidth={chipRooms?.[0]} /></span>
             <span class="shrink-0 text-muted" aria-label="to">&rarr;</span>
@@ -168,8 +173,10 @@
                     type="button"
                     class="badge max-w-full min-w-0 cursor-pointer badge-ghost badge-sm hover:badge-outline"
                     title="Edit category · {account}"
-                    onclick={() => startEdit(account)}><AccountLabel name={account} title="Edit category · {account}" maxWidth={chipRooms?.[index]} /></button
+                    onclick={() => startEdit(account)}
                 >
+                    <AccountLabel name={account} title="Edit category · {account}" maxWidth={chipRooms?.[index]} />
+                </button>
             {:else}
                 <span class="badge max-w-full min-w-0 badge-ghost badge-sm" title={account}><AccountLabel name={account} maxWidth={chipRooms?.[index]} /></span>
             {/if}

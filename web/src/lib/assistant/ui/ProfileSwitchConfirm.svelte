@@ -12,7 +12,7 @@
 </script>
 
 <div
-    class="modal modal-open"
+    class="modal-open modal"
     role="alertdialog"
     aria-modal="true"
     aria-labelledby="profile-switch-title"

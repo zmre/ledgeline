@@ -93,8 +93,10 @@ describe("COMPONENT Top Transactions' recognition line (Q7)", () => {
     it("reads as the month, its entries and their total, and opens the month's group in the journal", async () => {
         render(TopTxnsList, {rows, base: "$", styles: new Map()});
         const line = screen.getByTestId("top-txn-recognition");
-        expect(line.textContent).toContain("Recognition, Nov");
-        expect(line.textContent).toContain("37 entries");
+        // Collapsed as the page renders it: the markup's line breaks are layout.
+        const text = line.textContent?.replace(/\s+/g, " ");
+        expect(text).toContain("Recognition, Nov");
+        expect(text).toContain("37 entries");
         expect(screen.getByText("Big invoice")).toBeTruthy();
         await fireEvent.click(line);
         expect(filters.value.from).toBe("2026-11-01");

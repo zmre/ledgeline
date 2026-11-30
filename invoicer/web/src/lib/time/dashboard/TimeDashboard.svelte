@@ -245,8 +245,8 @@
                     />
                     Compare with previous
                 </label>
-                <label class="flex min-w-0 basis-24 flex-col gap-1 text-sm"
-                    >Depth
+                <label class="flex min-w-0 basis-24 flex-col gap-1 text-sm">
+                    Depth
                     <select
                         class="select w-full select-sm"
                         value={String(query.depth)}

@@ -17,7 +17,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 # `[invoicer.words]` is read out of `ledgeline.toml`. toml 0.9 is already in
 # Cargo.lock (through the server's build graph), so this adds no crate.
-toml = "0.9"
+toml = "1"
 # The Settings page writes `[invoicer]` through toml_edit's document model
 # (`settings_edit`), so comments, key order and other tables come back byte
 # for byte, as Ledgeline's own `ledgeline.toml` writers do. The version

@@ -79,11 +79,13 @@
     aria-label={label}
     title={deferred ? "Deferred: edit the recognition" : "Defer this row's revenue"}
     onclick={show}
-    data-testid="deferral-open">⏲</button
+    data-testid="deferral-open"
 >
+    ⏲
+</button>
 
 {#if open}
-    <div class="modal modal-open" role="presentation" onkeydown={onKeydown}>
+    <div class="modal-open modal" role="presentation" onkeydown={onKeydown}>
         <div class="modal-box" role="dialog" aria-modal="true" aria-label="Deferral" data-testid="deferral-dialog">
             <h2 class="text-lg font-semibold">Recognize over time</h2>
             <p class="mt-1 text-sm text-base-content/70">Book the row to a deferred account when it is sent, and recognize it month by month into another.</p>
@@ -91,17 +93,17 @@
                 <p class="mt-2 alert text-sm alert-warning">This cell's deferral isn't one this form can show ({cell}); saving here replaces it.</p>
             {/if}
             <div class="mt-3 grid gap-3">
-                <label class="flex flex-col gap-1 text-sm"
-                    >Deferred account
+                <label class="flex flex-col gap-1 text-sm">
+                    Deferred account
                     <AccountInput bind:value={account} accountNames={accounts} label="Deferred account" placeholder="liabilities:deferred-revenue" />
                 </label>
-                <label class="flex flex-col gap-1 text-sm"
-                    >Recognize into
+                <label class="flex flex-col gap-1 text-sm">
+                    Recognize into
                     <AccountInput bind:value={target} accountNames={accounts} label="Recognize into" placeholder="revenue:…" />
                 </label>
                 <div class="flex flex-wrap items-end gap-3">
-                    <label class="flex flex-col gap-1 text-sm"
-                        >Months
+                    <label class="flex flex-col gap-1 text-sm">
+                        Months
                         <input
                             class="input w-24 input-sm"
                             type="number"
@@ -112,8 +114,8 @@
                             data-testid="deferral-months"
                         />
                     </label>
-                    <label class="flex flex-col gap-1 text-sm"
-                        >From (optional)
+                    <label class="flex flex-col gap-1 text-sm">
+                        From (optional)
                         <DateInput bind:value={from} aria-label="Service start" />
                     </label>
                     <label class="flex items-center gap-2 text-sm">

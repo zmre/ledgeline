@@ -377,7 +377,9 @@ pub(crate) fn bounded<'a, E>(
     if cells.len() > MAX_SHEET_CELLS || grid_of(&cells) > MAX_SHEET_GRID {
         return None;
     }
-    Some(Range::from_sparse(cells))
+    // calamine 0.39 refuses a range over its own `MAX_CELLS`; ours is far
+    // smaller, so this only fails if that ever changes.
+    Range::from_sparse(cells).ok()
 }
 
 /// How many cells the dense grid over `cells` would hold: rows times columns of

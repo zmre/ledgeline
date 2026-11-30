@@ -35,8 +35,10 @@
                 class="btn h-6 min-h-6 btn-ghost px-2 font-normal btn-xs"
                 aria-label="Edit {entry.name}"
                 data-testid="entry-edit"
-                onclick={() => frame.onEdit?.()}>Edit</button
+                onclick={() => frame.onEdit?.()}
             >
+                Edit
+            </button>
         {/if}
         <RowMenu label="Actions for {entry.name}" items={frame.menu} />
     </div>
@@ -53,8 +55,10 @@
         title={frame.canDrag ? "Drag to move" : undefined}
         data-testid="drag-handle"
         ondragstart={frame.onDragStart}
-        ondragend={frame.onDragEnd}>⠿</span
+        ondragend={frame.onDragEnd}
     >
+        ⠿
+    </span>
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->

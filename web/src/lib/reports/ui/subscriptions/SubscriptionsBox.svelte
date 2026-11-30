@@ -89,8 +89,10 @@
                                 <span class="block truncate font-medium">
                                     {row.payee}{#if row.manual}<span
                                             class="ml-1.5 badge badge-ghost align-middle badge-xs"
-                                            title="Added by a subscription:true tag">tagged</span
-                                        >{/if}
+                                            title="Added by a subscription:true tag"
+                                        >
+                                            tagged
+                                        </span>{/if}
                                 </span>
                                 <span class="text-xs text-muted">next {row.nextExpected}</span>
                             </span>

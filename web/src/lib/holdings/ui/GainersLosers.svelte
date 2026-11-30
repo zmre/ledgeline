@@ -56,8 +56,10 @@
                             class={["font-medium", onSelect === undefined ? "cursor-help" : "cursor-pointer hover:underline", chosen && "text-primary"]}
                             aria-pressed={onSelect === undefined ? undefined : chosen}
                             onclick={() => onSelect?.(h.symbol)}
-                            data-testid="{testid}-{h.symbol}">{h.symbol}</button
+                            data-testid="{testid}-{h.symbol}"
                         >
+                            {h.symbol}
+                        </button>
                     </span>
                     <span class={signClass(h.gainPct)}>{formatGainPct(h.gainPct)}</span>
                     {#if h.gain !== null}

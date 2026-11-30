@@ -214,8 +214,10 @@
                 type="button"
                 class="btn btn-ghost btn-xs"
                 onclick={() => void insertTable()}
-                data-testid={testid === undefined ? undefined : `${testid}-table`}>Insert table</button
+                data-testid={testid === undefined ? undefined : `${testid}-table`}
             >
+                Insert table
+            </button>
             <span>{rich ? "Type / for headings, lists and tables. " : ""}Cells pasted from a spreadsheet become a table.</span>
         </div>
     {/if}

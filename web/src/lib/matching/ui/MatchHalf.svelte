@@ -49,9 +49,9 @@
         <div class="flex min-w-0 items-baseline justify-between gap-3 text-sm">
             <span class="truncate font-medium" title={view.real.account}>{view.real.account}</span>
             {#if view.realAmount !== null}
-                <span class={["shrink-0 font-mono tabular-nums", negative ? "text-base-content" : "text-success"]} data-testid="match-half-amount"
-                    >{formatAmount(view.realAmount)}</span
-                >
+                <span class={["shrink-0 font-mono tabular-nums", negative ? "text-base-content" : "text-success"]} data-testid="match-half-amount">
+                    {formatAmount(view.realAmount)}
+                </span>
             {/if}
         </div>
     {/if}

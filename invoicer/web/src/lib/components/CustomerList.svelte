@@ -174,8 +174,9 @@
                                     class="badge badge-sm badge-error"
                                     data-testid="overdue-badge"
                                     title={row.account.oldest_overdue === null ? undefined : `The oldest was due ${row.account.oldest_overdue}`}
-                                    >{row.account.overdue} overdue</span
                                 >
+                                    {row.account.overdue} overdue
+                                </span>
                             {:else}
                                 <span class="text-base-content/60">—</span>
                             {/if}

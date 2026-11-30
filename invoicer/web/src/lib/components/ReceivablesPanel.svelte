@@ -51,12 +51,14 @@
                     class="link font-semibold tracking-tight link-hover {hero ? 'text-[length:min(3rem,16cqi)] leading-none' : 'text-3xl'}"
                     href={listHref(listBase, {status: "open"})}
                     aria-label="Outstanding: {view.outstanding.text}, {count(view.outstanding.count, 'item')}"
-                    data-testid="dashboard-total">{view.outstanding.text}</a
+                    data-testid="dashboard-total"
                 >
+                    {view.outstanding.text}
+                </a>
                 <span class="text-sm text-base-content/70">Total outstanding</span>
-                <span class="text-xs text-base-content/60" data-testid="dashboard-total-count"
-                    >{owed ? count(view.outstanding.count, "item") + " owed" : "Nothing owed"}</span
-                >
+                <span class="text-xs text-base-content/60" data-testid="dashboard-total-count">
+                    {owed ? count(view.outstanding.count, "item") + " owed" : "Nothing owed"}
+                </span>
             </div>
             <section class="min-w-0 @md:w-64 @md:border-l @md:border-base-300 @md:pl-6" aria-labelledby="aging-{view.commodity}">
                 <h3 id="aging-{view.commodity}" class="mb-1 text-xs font-medium text-base-content/60">Aging</h3>

@@ -169,13 +169,13 @@
                             <span class="font-medium">{connection.name}</span>
                             {#if connection.host !== null}<span class="font-mono text-xs text-muted">{connection.host}</span>{/if}
                             {#if connection.connected && confirming !== connection.id}
-                                <button type="button" class="btn ml-auto btn-outline btn-error btn-xs" onclick={() => (confirming = connection.id)}
-                                    >Disconnect…</button
-                                >
+                                <button type="button" class="btn ml-auto btn-outline btn-error btn-xs" onclick={() => (confirming = connection.id)}>
+                                    Disconnect…
+                                </button>
                             {:else if !connection.connected}
-                                <span class="ml-auto text-xs text-muted"
-                                    >{connection.state === "elsewhere" ? "Syncs on another computer" : "Not connected on this computer"}</span
-                                >
+                                <span class="ml-auto text-xs text-muted">
+                                    {connection.state === "elsewhere" ? "Syncs on another computer" : "Not connected on this computer"}
+                                </span>
                             {/if}
                         </div>
                         {#if confirming === connection.id}

@@ -47,7 +47,7 @@
 <!-- `aria-controls` names the ONE switched region: the holdings page renders it as
      `id="holdings-panel"` with role="tabpanel", labelled back by the active tab's
      id — see routes/holdings/+page.svelte (and the wiring test pinning the pair). -->
-<div role="tablist" class="tabs tabs-border" aria-label="Holdings">
+<div role="tablist" class="tabs-border tabs" aria-label="Holdings">
     {#each TAB_ORDER as t, at (t)}
         <button
             bind:this={els[at]}

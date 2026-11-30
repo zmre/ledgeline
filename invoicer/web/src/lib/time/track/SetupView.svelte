@@ -121,7 +121,7 @@
         {/if}
     </header>
 
-    <div role="tablist" class="tabs tabs-box w-fit tabs-sm" aria-label="How to start">
+    <div role="tablist" class="tabs-box tabs w-fit tabs-sm" aria-label="How to start">
         <button
             type="button"
             role="tab"
@@ -137,8 +137,10 @@
             class="tab {mode === 'adopt' ? 'tab-active' : ''}"
             aria-selected={mode === "adopt"}
             onclick={() => (mode = "adopt")}
-            data-testid="time-setup-existing">Use existing…</button
+            data-testid="time-setup-existing"
         >
+            Use existing…
+        </button>
     </div>
 
     {#if mode === "create"}
@@ -203,9 +205,9 @@
                     oninput={() => (adoptCheck = null)}
                     data-testid="time-setup-file"
                 />
-                <button type="button" class="btn" onclick={() => void check()} disabled={busy || adoptFile.trim() === ""} data-testid="time-setup-check"
-                    >Check</button
-                >
+                <button type="button" class="btn" onclick={() => void check()} disabled={busy || adoptFile.trim() === ""} data-testid="time-setup-check">
+                    Check
+                </button>
             </div>
             {#if adoptCheck !== null && settingNeeded === null}
                 <p class="text-sm" role="status" data-testid="time-setup-checked">

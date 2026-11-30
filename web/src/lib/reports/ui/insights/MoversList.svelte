@@ -39,8 +39,10 @@
                         <span class="min-w-0 truncate font-medium" title={row.name}>
                             {row.symbol}{#if row.startEstimated}<span
                                     class="ml-1 text-warning"
-                                    title="No market price before {periodStart} — measured from purchase cost">*</span
-                                >{/if}
+                                    title="No market price before {periodStart} — measured from purchase cost"
+                                >
+                                    *
+                                </span>{/if}
                         </span>
                         <span class="ml-auto flex flex-wrap items-center justify-end gap-x-2 whitespace-nowrap">
                             <span class="font-mono text-muted tabular-nums">{fmtSignedAmount(row.gain, base, styles)}</span>

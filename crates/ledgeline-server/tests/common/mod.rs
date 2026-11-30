@@ -12,7 +12,9 @@
 use ledgeline_core::{Journal, parse_journal};
 use serde_json::Value;
 use std::collections::BTreeSet;
+use std::io::Write;
 use std::path::PathBuf;
+use zip::write::SimpleFileOptions;
 
 pub const DEFAULT_IGNORED_KEYS: [&str; 2] = ["floatingPoint", "sourceName"];
 
@@ -165,6 +167,8 @@ pub fn compare_with(
     }
 }
 
+type XlsxZip = zip::ZipWriter<std::io::Cursor<Vec<u8>>>;
+
 /// A minimal xlsx built in memory: one sheet, `Statement`, whose
 /// `<sheetData>` is `sheet_data`, plus `xl/sharedStrings.xml` when given.
 ///
@@ -173,9 +177,19 @@ pub fn compare_with(
 /// Cells are written by hand: `<c r="A1" t="inlineStr"><is><t>Date</t></is></c>`
 /// or `<c r="B2"><v>-54.2</v></c>`.
 pub fn xlsx(sheet_data: &str, shared_strings: Option<&str>) -> Vec<u8> {
-    use std::io::Write;
-    use zip::write::SimpleFileOptions;
+    xlsx_with(sheet_data, |zip| {
+        if let Some(strings) = shared_strings {
+            zip.start_file("xl/sharedStrings.xml", SimpleFileOptions::default())
+                .expect("a zip entry starts");
+            zip.write_all(strings.as_bytes())
+                .expect("a zip entry writes");
+        }
+    })
+}
 
+/// [`xlsx`], with the caller writing any further entries (`sharedStrings.xml`)
+/// straight into the zip — so one too big to hold in memory can be streamed.
+fn xlsx_with(sheet_data: &str, extra: impl FnOnce(&mut XlsxZip)) -> Vec<u8> {
     const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     const RELATIONSHIPS: &str =
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -191,19 +205,19 @@ pub fn xlsx(sheet_data: &str, shared_strings: Option<&str>) -> Vec<u8> {
     let sheet =
         format!(r#"<worksheet xmlns="{MAIN}"><sheetData>{sheet_data}</sheetData></worksheet>"#);
     let parts = [
-        Some(("_rels/.rels", package.as_str())),
-        Some(("xl/workbook.xml", workbook.as_str())),
-        Some(("xl/_rels/workbook.xml.rels", rels.as_str())),
-        Some(("xl/worksheets/sheet1.xml", sheet.as_str())),
-        shared_strings.map(|strings| ("xl/sharedStrings.xml", strings)),
+        ("_rels/.rels", package.as_str()),
+        ("xl/workbook.xml", workbook.as_str()),
+        ("xl/_rels/workbook.xml.rels", rels.as_str()),
+        ("xl/worksheets/sheet1.xml", sheet.as_str()),
     ];
 
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for (name, body) in parts.into_iter().flatten() {
+    for (name, body) in parts {
         zip.start_file(name, SimpleFileOptions::default())
             .expect("a zip entry starts");
         zip.write_all(body.as_bytes()).expect("a zip entry writes");
     }
+    extra(&mut zip);
     zip.finish().expect("the zip finishes").into_inner()
 }
 
@@ -224,18 +238,36 @@ pub fn sparse_bomb_xlsx() -> Vec<u8> {
     )
 }
 
-/// A workbook that asks for ~240 GB while merely being *opened*: its
-/// shared-string table declares ten billion entries, and `calamine` reserves
-/// room for all of them before reading one. No size cap in the spreadsheet lane
-/// can see this coming, so only the sandboxed worker's memory budget stops it —
-/// which is what makes it the test of that budget. Never parse it in-process.
+/// How much text the one shared string in [`shared_strings_bomb_xlsx`]
+/// inflates to: more than half the worker's 2 GiB budget, so the buffer
+/// reading it cannot double again.
+const SHARED_STRING_BOMB_BYTES: usize = 1536 * 1024 * 1024;
+
+/// A workbook that asks for gigabytes while merely being *opened*: its
+/// shared-string table holds one string of 1.5 GiB of `a`, which deflates to a
+/// few MB, and `calamine` reads each shared string whole before the sheet is
+/// touched. No size cap in the spreadsheet lane can see this coming (the file
+/// is small), so only the sandboxed worker's memory budget stops it — which is
+/// what makes it the test of that budget. Never parse it in-process.
+///
+/// It used to declare `uniqueCount="10000000000"` instead, which calamine
+/// reserved for up front; 0.39 caps that reserve, so the bytes are now real.
+/// They are streamed into the zip a MiB at a time, never held.
 pub fn shared_strings_bomb_xlsx() -> Vec<u8> {
-    xlsx(
-        r#"<row r="1"><c r="A1" t="s"><v>0</v></c></row>"#,
-        Some(
-            r#"<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="1" uniqueCount="10000000000"><si><t>Date</t></si></sst>"#,
-        ),
-    )
+    const CHUNK: usize = 1024 * 1024;
+    xlsx_with(r#"<row r="1"><c r="A1" t="s"><v>0</v></c></row>"#, |zip| {
+        zip.start_file("xl/sharedStrings.xml", SimpleFileOptions::default())
+            .expect("a zip entry starts");
+        zip.write_all(
+            br#"<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="1" uniqueCount="1"><si><t>"#,
+        )
+        .expect("a zip entry writes");
+        let chunk = vec![b'a'; CHUNK];
+        (0..SHARED_STRING_BOMB_BYTES / CHUNK)
+            .for_each(|_| zip.write_all(&chunk).expect("a zip entry writes"));
+        zip.write_all(b"</t></si></sst>")
+            .expect("a zip entry writes");
+    })
 }
 
 /// Point the import routes' workbook worker at the `ledgeline` binary cargo

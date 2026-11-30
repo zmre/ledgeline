@@ -386,9 +386,9 @@
     {#if older !== null && page !== null}
         <p class="flex flex-wrap items-center justify-center gap-2 text-sm text-muted" data-testid="match-older">
             {older}.
-            <button type="button" class="btn btn-ghost btn-xs" disabled={busy} onclick={() => void matches.showAll()} data-testid="match-show-all"
-                >Show all</button
-            >
+            <button type="button" class="btn btn-ghost btn-xs" disabled={busy} onclick={() => void matches.showAll()} data-testid="match-show-all">
+                Show all
+            </button>
         </p>
     {/if}
 {/snippet}
@@ -422,9 +422,9 @@
                 <span class="badge badge-ghost badge-sm" data-testid="match-focus-badge">one transaction</span>
             {/if}
             {#if started && page !== null && !focused}
-                <span class="shrink-0 text-sm whitespace-nowrap text-muted tabular-nums" data-testid="match-remaining" aria-live="polite"
-                    >{queue.length} left</span
-                >
+                <span class="shrink-0 text-sm whitespace-nowrap text-muted tabular-nums" data-testid="match-remaining" aria-live="polite">
+                    {queue.length} left
+                </span>
             {/if}
             {#if busy}
                 <span class="flex items-center gap-1.5 text-xs text-muted" role="status" data-testid="match-saving">
@@ -528,8 +528,10 @@
                                     class="btn btn-sm btn-success"
                                     disabled={busy}
                                     onclick={() => void linkAll()}
-                                    data-testid="match-confirm-all-go">Link {clearPairs.length} pairs</button
+                                    data-testid="match-confirm-all-go"
                                 >
+                                    Link {clearPairs.length} pairs
+                                </button>
                                 <button type="button" class="btn btn-ghost btn-sm" onclick={() => (confirmAll = false)}>Cancel</button>
                             </span>
                         </div>
@@ -562,9 +564,9 @@
                         in:cardIn={motion}
                         out:peekOut={{reduced}}
                     >
-                        <span class="grid h-14 w-14 place-items-center rounded-full bg-success/15 text-success"
-                            ><ReviewIcon name="check" class="h-7 w-7" /></span
-                        >
+                        <span class="grid h-14 w-14 place-items-center rounded-full bg-success/15 text-success">
+                            <ReviewIcon name="check" class="h-7 w-7" />
+                        </span>
                         <p class="text-lg font-medium">All done</p>
                         <p class="text-sm text-muted tabular-nums" data-testid="match-tally">
                             {tally.linked} linked · {tally.rejected} not a match · {tally.ignored} ignored · {tally.skipped} skipped
@@ -614,8 +616,10 @@
                                         <p class="mt-1.5 flex items-center gap-2 text-sm text-muted">
                                             <span
                                                 class={["badge badge-sm", proposal.clear && choiceAt === 0 ? "badge-success" : "badge-warning"]}
-                                                data-testid="match-confidence">{proposal.clear && choiceAt === 0 ? "clear" : "check"}</span
+                                                data-testid="match-confidence"
                                             >
+                                                {proposal.clear && choiceAt === 0 ? "clear" : "check"}
+                                            </span>
                                             <span data-testid="match-gap">{gapLabel(choice.gapDays)}</span>
                                             {#if combination}
                                                 <span data-testid="match-combination">· one posting against {proposal.group.length}</span>
@@ -648,9 +652,9 @@
                                                 />
                                                 <span class="tabular-nums">{longDate(other.txn.date)}</span>
                                                 <span class="truncate">{other.txn.description}</span>
-                                                <span class="shrink-0 text-xs text-muted"
-                                                    >{gapLabel(option.gapDays)}{option.taken ? " · in another pair" : ""}</span
-                                                >
+                                                <span class="shrink-0 text-xs text-muted">
+                                                    {gapLabel(option.gapDays)}{option.taken ? " · in another pair" : ""}
+                                                </span>
                                             </label>
                                         {/each}
                                     </fieldset>
@@ -706,9 +710,9 @@
                                 >
                                     <span>The descriptions on this card have unsaved changes.</span>
                                     <span class="flex gap-2">
-                                        <button type="button" class="btn btn-ghost btn-sm" onclick={() => ((confirmClose = false), void focusCard())}
-                                            >Keep editing</button
-                                        >
+                                        <button type="button" class="btn btn-ghost btn-sm" onclick={() => ((confirmClose = false), void focusCard())}>
+                                            Keep editing
+                                        </button>
                                         <button type="button" class="btn btn-sm btn-warning" onclick={close}>Discard and close</button>
                                     </span>
                                 </div>
@@ -728,11 +732,13 @@
                                             class="btn btn-sm btn-warning"
                                             disabled={busy}
                                             onclick={() => confirmIgnore !== null && void ignore(confirmIgnore)}
-                                            data-testid="match-confirm-ignore-go">Ignore this side</button
+                                            data-testid="match-confirm-ignore-go"
                                         >
-                                        <button type="button" class="btn btn-ghost btn-sm" onclick={() => ((confirmIgnore = null), void focusCard())}
-                                            >Keep</button
-                                        >
+                                            Ignore this side
+                                        </button>
+                                        <button type="button" class="btn btn-ghost btn-sm" onclick={() => ((confirmIgnore = null), void focusCard())}>
+                                            Keep
+                                        </button>
                                     </span>
                                 </div>
                             {:else}

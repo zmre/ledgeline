@@ -456,9 +456,9 @@
                         {#if editing}
                             {#if dirty}<span class="text-sm text-muted" data-testid="unsaved">Unsaved changes</span>{/if}
                             <button type="button" class="btn btn-ghost btn-sm" disabled={saving} onclick={cancel} data-testid="cancel-edit">Cancel</button>
-                            <button type="button" class="btn btn-outline btn-sm" disabled={!dirty || saving} onclick={discard} data-testid="discard-customer"
-                                >Discard</button
-                            >
+                            <button type="button" class="btn btn-outline btn-sm" disabled={!dirty || saving} onclick={discard} data-testid="discard-customer">
+                                Discard
+                            </button>
                             <button type="submit" class="btn btn-primary btn-sm" disabled={!dirty || saving} data-testid="save-customer">
                                 {saving ? "Saving…" : "Save"}
                             </button>
@@ -469,8 +469,10 @@
                                 onclick={startEditing}
                                 title={hint("Edit the customer", "e")}
                                 aria-keyshortcuts="e"
-                                data-testid="edit-customer">Edit</button
+                                data-testid="edit-customer"
                             >
+                                Edit
+                            </button>
                         {/if}
                     {/snippet}
                 </CustomerCardHeader>
@@ -486,12 +488,12 @@
                         <span>{saveError}</span>
                         {#if conflict}
                             <div class="flex flex-wrap gap-2">
-                                <button type="button" class="btn btn-sm" onclick={() => load(key)} data-testid="conflict-reload"
-                                    >Reload (discard my changes)</button
-                                >
-                                <button type="button" class="btn btn-primary btn-sm" onclick={() => void applyOverNew()} data-testid="conflict-apply"
-                                    >Apply my changes to the new version</button
-                                >
+                                <button type="button" class="btn btn-sm" onclick={() => load(key)} data-testid="conflict-reload">
+                                    Reload (discard my changes)
+                                </button>
+                                <button type="button" class="btn btn-primary btn-sm" onclick={() => void applyOverNew()} data-testid="conflict-apply">
+                                    Apply my changes to the new version
+                                </button>
                             </div>
                         {/if}
                     </div>

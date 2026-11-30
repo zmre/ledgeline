@@ -56,8 +56,8 @@
     {onCancel}
     testid="account-rename-dialog"
 >
-    <label class="flex flex-col gap-1 text-sm"
-        >New name
+    <label class="flex flex-col gap-1 text-sm">
+        New name
         <input class="input w-full input-sm" bind:value={to} autocomplete="off" spellcheck="false" data-initial data-testid="account-rename-to" />
     </label>
     {#if current !== null}

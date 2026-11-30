@@ -103,11 +103,11 @@
             <WhoSeesData summary="who sees your data" />
             <details class="dropdown dropdown-end" bind:open={menuOpen} use:dismissible={{onDismiss: closeMenu, active: menuOpen, outside: true}}>
                 <summary class="btn btn-square btn-ghost btn-xs" aria-label="{connection.name} actions">⋯</summary>
-                <ul class="menu dropdown-content z-20 w-56 rounded-box bg-base-200 p-1 text-sm shadow">
+                <ul class="dropdown-content menu z-20 w-56 rounded-box bg-base-200 p-1 text-sm shadow">
                     <li>
-                        <button type="button" disabled={syncStore.running || !connection.connected} onclick={() => void syncThis()}
-                            >Sync this connection now</button
-                        >
+                        <button type="button" disabled={syncStore.running || !connection.connected} onclick={() => void syncThis()}>
+                            Sync this connection now
+                        </button>
                     </li>
                     <li><button type="button" disabled={busy || !connection.connected} onclick={() => void recheck()}>Re-check accounts</button></li>
                     <li>
@@ -116,8 +116,10 @@
                             onclick={() => {
                                 closeMenu();
                                 onReplaceToken(connection.id);
-                            }}>{connection.connected ? "Replace token…" : elsewhere ? "Sync from this computer too…" : "Connect on this computer…"}</button
+                            }}
                         >
+                            {connection.connected ? "Replace token…" : elsewhere ? "Sync from this computer too…" : "Connect on this computer…"}
+                        </button>
                     </li>
                     <li><button type="button" onclick={() => void copyDiagnostics()}>Copy diagnostic report</button></li>
                     {#if connection.connected}
@@ -128,8 +130,10 @@
                                 onclick={() => {
                                     closeMenu();
                                     confirmDisconnect = true;
-                                }}>Disconnect…</button
+                                }}
                             >
+                                Disconnect…
+                            </button>
                         </li>
                     {/if}
                 </ul>

@@ -75,7 +75,7 @@ ledgeline = { path = "../ledgeline-server", default-features = false, optional =
 # support only: proc-macros, no UDL, no build script. Pinned to the line mbr's
 # iOS shell generates bindings with, so one `uniffi-bindgen` serves both.
 [target.'cfg(target_vendor = "apple")'.dependencies]
-uniffi = "0.31"
+uniffi = "0.33"
 
 [dev-dependencies]
 tempfile = "3"

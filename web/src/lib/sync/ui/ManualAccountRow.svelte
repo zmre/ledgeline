@@ -94,8 +94,10 @@
                     title="No download page and no reminders, for an account you don't download, like a car or a loan"
                     disabled={saving}
                     onclick={() => void skip()}
-                    data-testid="sync-manual-skip">Skip</button
+                    data-testid="sync-manual-skip"
                 >
+                    Skip
+                </button>
             {:else}
                 <button type="button" class="btn btn-ghost btn-xs" onclick={edit}>Edit</button>
             {/if}

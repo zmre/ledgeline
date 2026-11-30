@@ -96,8 +96,10 @@
                 aria-label="Scroll left"
                 title="More columns to the left"
                 data-testid={testid === undefined ? undefined : `${testid}-left`}
-                onclick={() => nudge(-1)}>‹</button
+                onclick={() => nudge(-1)}
             >
+                ‹
+            </button>
         {/if}
         {#if moreRight}
             <div class="pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l from-base-100 to-transparent" aria-hidden="true"></div>
@@ -107,8 +109,10 @@
                 aria-label="Scroll right"
                 title="More columns to the right"
                 data-testid={testid === undefined ? undefined : `${testid}-right`}
-                onclick={() => nudge(1)}>›</button
+                onclick={() => nudge(1)}
             >
+                ›
+            </button>
         {/if}
     </div>
 {:else}

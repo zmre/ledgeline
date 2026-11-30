@@ -112,9 +112,9 @@
                             <td class="font-medium" colspan="2">
                                 <span class="mr-2 font-mono text-xs font-normal whitespace-nowrap tabular-nums sm:hidden">{entry.txn.date}</span>
                                 <span>{entry.txn.description}</span>
-                                <span class="ml-2 badge badge-ghost font-mono badge-xs" title="From the scenario's {entry.origin.kind} {entry.origin.key}"
-                                    >{originLabel(entry)}</span
-                                >
+                                <span class="ml-2 badge badge-ghost font-mono badge-xs" title="From the scenario's {entry.origin.kind} {entry.origin.key}">
+                                    {originLabel(entry)}
+                                </span>
                             </td>
                         </tr>
                         {#each entry.txn.postings as posting, p (p)}

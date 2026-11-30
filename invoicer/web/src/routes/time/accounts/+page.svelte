@@ -146,9 +146,9 @@
                 <button type="button" class="btn btn-ghost btn-sm" onclick={() => setMonth(shiftMonth(month, 1))} aria-label="Next month">→</button>
             </div>
             {#if view !== null && view.file_exists}
-                <button type="button" class="btn btn-primary btn-sm" onclick={() => (dialog = {kind: "add", parent: null})} data-testid="accounts-add"
-                    >Add account</button
-                >
+                <button type="button" class="btn btn-primary btn-sm" onclick={() => (dialog = {kind: "add", parent: null})} data-testid="accounts-add">
+                    Add account
+                </button>
             {/if}
         </div>
     </div>
@@ -200,8 +200,10 @@
                                             type="button"
                                             class="btn btn-outline btn-xs"
                                             onclick={() => void declare(account)}
-                                            data-testid="accounts-declare">Declare</button
+                                            data-testid="accounts-declare"
                                         >
+                                            Declare
+                                        </button>
                                     {/if}
                                 </li>
                             {/each}

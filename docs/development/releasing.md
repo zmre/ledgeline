@@ -34,7 +34,7 @@ Each app is:
   the base OS (`/usr/lib/*` and system frameworks). `flake.nix` asserts this at
   build time rather than trusting it, so a bundle that would only launch on the
   build machine fails the build instead of a user's Mac.
-- **Complete for imports.** `hledger` 1.52.1 is bundled in
+- **Complete for imports.** `hledger` 1.52.4 is bundled in
   `Contents/MacOS/hledger`, beside the app binary. Users install nothing else.
 - **Signed and notarized**, with the ticket stapled into *both* the app and the
   DMG — so a downloaded copy opens normally, including offline.

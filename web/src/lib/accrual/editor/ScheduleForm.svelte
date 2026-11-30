@@ -111,16 +111,20 @@
                         class={["btn btn-xs", draft.term.months === months ? "btn-primary" : "btn-ghost"]}
                         aria-pressed={draft.term.months === months}
                         onclick={() => patch({term: {months}})}
-                        data-testid="accrual-term-{months}">{months} mo</button
+                        data-testid="accrual-term-{months}"
                     >
+                        {months} mo
+                    </button>
                 {/each}
                 <button
                     type="button"
                     class={["btn btn-xs", usesEndDate ? "btn-primary" : "btn-ghost"]}
                     aria-pressed={usesEndDate}
                     onclick={() => patch({term: {through: draft.term.through ?? ""}})}
-                    data-testid="accrual-term-end">End date</button
+                    data-testid="accrual-term-end"
                 >
+                    End date
+                </button>
             </div>
         </div>
     {/if}

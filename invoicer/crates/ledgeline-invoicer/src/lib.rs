@@ -1349,7 +1349,6 @@ fn run_reconcile(cli: &Cli, args: &ReconcileArgs) -> Result<ExitCode, Failure> {
 
 /// The command line: parse the arguments, run the command (or the app),
 /// print, and answer the process's exit code.
-#[must_use]
 pub fn run_cli() -> ExitCode {
     let matches = Cli::command().get_matches();
     let cli = match Cli::from_arg_matches(&matches) {

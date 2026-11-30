@@ -107,8 +107,10 @@
             rel="external"
             title={keys === null ? `${label} ${chosen.item.value}` : hint(`${label} ${chosen.item.value}`, keys)}
             aria-keyshortcuts={keys ?? undefined}
-            data-testid="action-{action}"><Icon name={icon} />{label}</a
+            data-testid="action-{action}"
         >
+            <Icon name={icon} />{label}
+        </a>
         {#if targets.length > 1}
             <details class="dropdown dropdown-end join-item border-0">
                 <summary
@@ -119,7 +121,7 @@
                 >
                     <Icon name="chevron-down" />
                 </summary>
-                <ul class="menu dropdown-content z-20 w-max max-w-[80vw] rounded-box bg-base-100 p-1 text-sm shadow-lg">
+                <ul class="dropdown-content menu z-20 w-max max-w-[80vw] rounded-box bg-base-100 p-1 text-sm shadow-lg">
                     {#each targets as target, at (at)}
                         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a mailto or tel link, not an app route -->
                         <li><a href={external(target.href)} rel="external" onkeydown={menuKey}>{menuLabel(target.item, target.item.value)}</a></li>
@@ -169,8 +171,10 @@
                     onclick={onOpenPortal}
                     title={hint(`Open the ${portal?.name ?? "vendor"} portal in the browser`, "p")}
                     aria-keyshortcuts="p"
-                    data-testid="action-portal"><Icon name="external" /><span class="truncate">Open {portal?.name ?? "portal"}</span></button
+                    data-testid="action-portal"
                 >
+                    <Icon name="external" /><span class="truncate">Open {portal?.name ?? "portal"}</span>
+                </button>
             {/if}
             <!-- eslint-disable svelte/no-navigation-without-resolve -- the page passes an href built with resolve() -->
             <a
@@ -178,8 +182,10 @@
                 href={newInvoiceHref}
                 title={hint(`New invoice for ${customer.title}`, "n")}
                 aria-keyshortcuts="n"
-                data-testid="action-new-invoice"><Icon name="plus" />New invoice</a
+                data-testid="action-new-invoice"
             >
+                <Icon name="plus" />New invoice
+            </a>
             <!-- eslint-enable svelte/no-navigation-without-resolve -->
         </div>
 
@@ -196,9 +202,9 @@
                     <div class="flex items-baseline">
                         <dt class="sr-only">Overdue</dt>
                         <dd>
-                            <a class="badge badge-error" href="#open-invoices" data-testid="account-overdue"
-                                >{account.overdue} overdue{account.oldest_overdue === null ? "" : ` · since ${shortDate(account.oldest_overdue)}`}</a
-                            >
+                            <a class="badge badge-error" href="#open-invoices" data-testid="account-overdue">
+                                {account.overdue} overdue{account.oldest_overdue === null ? "" : ` · since ${shortDate(account.oldest_overdue)}`}
+                            </a>
                         </dd>
                     </div>
                 {/if}

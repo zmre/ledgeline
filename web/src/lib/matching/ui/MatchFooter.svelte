@@ -76,7 +76,7 @@
                         <ReviewIcon name="ellipsis" />
                     </summary>
                     <ul
-                        class="menu dropdown-content z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] rounded-box border border-base-300 bg-base-200 p-2 text-sm shadow-xl"
+                        class="dropdown-content menu z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] rounded-box border border-base-300 bg-base-200 p-2 text-sm shadow-xl"
                     >
                         {#each sides as label, side (side)}
                             <li>

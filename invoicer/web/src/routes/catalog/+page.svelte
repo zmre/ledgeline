@@ -291,11 +291,13 @@
                     disabled={!dirty || saving || ownProblems.length > 0}
                     title={ownProblems.length > 0 ? "Fix the marked cells first" : undefined}
                     onclick={() => void save()}
-                    data-testid="save-catalog">{saving ? "Saving…" : "Save"}</button
+                    data-testid="save-catalog"
                 >
-                <button type="button" class="btn btn-primary btn-sm" disabled={saving} onclick={() => void newItem()} data-testid="catalog-new-item"
-                    >New item</button
-                >
+                    {saving ? "Saving…" : "Save"}
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" disabled={saving} onclick={() => void newItem()} data-testid="catalog-new-item">
+                    New item
+                </button>
             </div>
         {/if}
     </header>

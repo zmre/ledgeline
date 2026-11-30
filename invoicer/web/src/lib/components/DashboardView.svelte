@@ -158,8 +158,10 @@
                                 class="btn btn-outline btn-sm"
                                 disabled={opening}
                                 onclick={() => onOpenLedgeline?.()}
-                                data-testid="open-ledgeline">Open in Ledgeline</button
+                                data-testid="open-ledgeline"
                             >
+                                Open in Ledgeline
+                            </button>
                         {/if}
                     </div>
                     {#if openError !== null}

@@ -32,7 +32,7 @@
 </script>
 
 <div
-    class="modal modal-open"
+    class="modal-open modal"
     role="dialog"
     aria-modal="true"
     aria-label="What {attachment.name} sends"

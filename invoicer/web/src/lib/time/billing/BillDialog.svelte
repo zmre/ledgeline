@@ -217,8 +217,8 @@
     </p>
 
     <div class="flex flex-wrap items-end gap-3">
-        <label class="flex max-w-full flex-col gap-1 text-sm"
-            >Rows
+        <label class="flex max-w-full flex-col gap-1 text-sm">
+            Rows
             <select
                 class="select w-56 max-w-full select-sm"
                 value={options.group}
@@ -270,8 +270,8 @@
                                 <span class="text-xs text-base-content/60" data-testid="bill-row-source">{sourceWords(g.item.source)}</span>
                             {/if}
                         </div>
-                        <label class="flex min-w-0 flex-col gap-1 text-sm"
-                            >Rate
+                        <label class="flex min-w-0 flex-col gap-1 text-sm">
+                            Rate
                             <input
                                 class="input w-full tabular-nums input-sm"
                                 value={field(g, "rate")}
@@ -289,8 +289,8 @@
                                 placeholder="The item's account"
                             />
                         </div>
-                        <label class="flex min-w-0 flex-col gap-1 text-sm"
-                            >Description
+                        <label class="flex min-w-0 flex-col gap-1 text-sm">
+                            Description
                             <input
                                 class="input w-full input-sm"
                                 value={field(g, "description")}
@@ -302,26 +302,26 @@
                     </div>
                 {/if}
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                    <label class="flex items-center gap-2"
-                        ><input
+                    <label class="flex items-center gap-2">
+                        <input
                             type="checkbox"
                             class="checkbox checkbox-sm"
                             checked={g.excluded}
                             onchange={(e) => set(g.key, {exclude: e.currentTarget.checked || undefined})}
                             data-testid="bill-row-exclude"
-                        /> Leave off this bill</label
-                    >
+                        /> Leave off this bill
+                    </label>
                     {#if !g.excluded}
-                        <label class="flex items-center gap-2"
-                            ><input
+                        <label class="flex items-center gap-2">
+                            <input
                                 type="checkbox"
                                 class="checkbox checkbox-sm"
                                 checked={choice?.remember ?? false}
                                 onchange={(e) => set(g.key, {remember: e.currentTarget.checked || undefined})}
                                 data-testid="bill-row-remember"
                             />
-                            {rememberLabel(options.group)}</label
-                        >
+                            {rememberLabel(options.group)}
+                        </label>
                     {/if}
                 </div>
                 {#each needs as need (need)}<p class="text-xs text-warning" data-testid="bill-row-need">{need}</p>{/each}
@@ -340,8 +340,8 @@
     {/if}
 
     <div class="flex flex-col gap-2">
-        <label class="flex flex-wrap items-center gap-2 text-sm"
-            >Timesheet under the bill
+        <label class="flex flex-wrap items-center gap-2 text-sm">
+            Timesheet under the bill
             <select
                 class="select w-64 max-w-full select-sm"
                 value={detail}
@@ -354,19 +354,19 @@
         {#if table !== null}
             <div class="max-h-48 overflow-auto rounded-box border border-base-300" data-testid="bill-timesheet">
                 <table class="table table-xs" aria-labelledby="{uid}-sheet">
-                    <caption id="{uid}-sheet" class="px-2 py-1 text-left text-xs text-base-content/60"
-                        >{table.title ?? "Timesheet"}, as the invoice shows it</caption
-                    >
-                    <thead
-                        ><tr
-                            >{#each table.headers as h, c (c)}<th class={table.right[c] ? "text-right" : ""}>{h}</th>{/each}</tr
-                        ></thead
-                    >
+                    <caption id="{uid}-sheet" class="px-2 py-1 text-left text-xs text-base-content/60">
+                        {table.title ?? "Timesheet"}, as the invoice shows it
+                    </caption>
+                    <thead>
+                        <tr>
+                            {#each table.headers as h, c (c)}<th class={table.right[c] ? "text-right" : ""}>{h}</th>{/each}
+                        </tr>
+                    </thead>
                     <tbody>
                         {#each table.rows as row, r (r)}
-                            <tr data-testid="bill-timesheet-row"
-                                >{#each row as cell, c (c)}<td class={table.right[c] ? "text-right tabular-nums" : ""}>{cell}</td>{/each}</tr
-                            >
+                            <tr data-testid="bill-timesheet-row">
+                                {#each row as cell, c (c)}<td class={table.right[c] ? "text-right tabular-nums" : ""}>{cell}</td>{/each}
+                            </tr>
                         {/each}
                     </tbody>
                 </table>
@@ -376,16 +376,16 @@
 
     <fieldset class="grid gap-2 @xl:grid-cols-4">
         <legend class="mb-1 text-sm font-medium">The invoice</legend>
-        <label class="flex flex-col gap-1 text-sm"
-            >Date
+        <label class="flex flex-col gap-1 text-sm">
+            Date
             <DateInput bind:value={options.date} aria-label="Invoice date" data-testid="bill-date" />
         </label>
-        <label class="flex flex-col gap-1 text-sm"
-            >Number
+        <label class="flex flex-col gap-1 text-sm">
+            Number
             <input class="input w-full input-sm" bind:value={options.number} placeholder="The next number" autocomplete="off" data-testid="bill-number" />
         </label>
-        <label class="flex flex-col gap-1 text-sm"
-            >Terms (days)
+        <label class="flex flex-col gap-1 text-sm">
+            Terms (days)
             <input
                 class="input w-full input-sm"
                 bind:value={options.terms}
@@ -395,8 +395,8 @@
                 data-testid="bill-terms"
             />
         </label>
-        <label class="flex flex-col gap-1 text-sm"
-            >Reference
+        <label class="flex flex-col gap-1 text-sm">
+            Reference
             <input class="input w-full input-sm" bind:value={options.reference} placeholder="Optional" autocomplete="off" data-testid="bill-reference" />
         </label>
     </fieldset>

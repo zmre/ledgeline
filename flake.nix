@@ -63,7 +63,11 @@
     git-hooks,
     ...
   }:
-    flake-utils.lib.eachDefaultSystem (system: let
+    # Listed, not `eachDefaultSystem`: nix-systems/default (flake-utils' list)
+    # dropped x86_64-darwin in its 2026-10 update, following nixpkgs 26.11, and
+    # the Intel release leg evaluates this flake as x86_64-darwin (see
+    # `nixpkgs-x86-darwin` above). Drop it here when that input goes.
+    flake-utils.lib.eachSystem ["aarch64-darwin" "x86_64-darwin" "aarch64-linux" "x86_64-linux"] (system: let
       overlays = [(import rust-overlay)];
       # Per-system nixpkgs, for the one system unstable no longer evaluates on.
       # Chosen by `system` rather than by `stdenv.hostPlatform`, because working
@@ -429,14 +433,14 @@
       # on EVERY system (macDist on darwin, linuxDist on Linux), so a stale hash
       # here breaks `nix build github:zmre/ledgeline` with no attribute at all.
       spaNodeModulesHashes = {
-        aarch64-darwin = "sha256-czIjvHDQC7wUcDT8XhNh0u377rCeiV0o8Pz8Xcqc8vs=";
-        x86_64-linux = "sha256-zu7aNoGw5b8qxuqMpkC6kVuvHF0rOVrcbNYPxAg8A+Y=";
+        aarch64-darwin = "sha256-MBe8AsTFdpjBRs50TcDLF/AiYnnoobsFhmiWfwSUPyY=";
+        x86_64-linux = "sha256-0pB41xrZs/g46kY3fpPvExBpowbyMUro0tN2uBByAcI=";
         # Intel Macs, for the x86_64 half of the release matrix. Produced under
         # Rosetta: `just repin-spa-hashes` on an Apple Silicon Mac (a trusted Nix
         # user), or a release dry run — see docs/development/releasing.md.
         # `scripts/release.sh check` fails a tag whose bun.lock moved since
         # this line last did.
-        x86_64-darwin = "sha256-9mysF9acNfbdTANAERZ5Z+R2PGL4vK8k3ZzISQnY8Ec=";
+        x86_64-darwin = "sha256-Etlez3X+klkoSHT+2GH+NR8DYdk86tguiROf/LIcq7g=";
       };
 
       # Whether this system can build anything with a real SPA in it. Every
@@ -729,16 +733,16 @@
       #    Pinned by version + hash, so this is reproducible and offline after
       #    the first fetch — a `fetchurl` is a fixed-output derivation, and the
       #    hash is over the tarball, not over a moving "latest".
-      bundledHledgerVersion = "1.52.1";
+      bundledHledgerVersion = "1.52.4";
       hledgerAsset =
         {
           aarch64-darwin = {
             file = "hledger-mac-arm64.tar.gz";
-            hash = "sha256-zS/aAeiz5f3TEsTKyi5VxT8+lmdHtcokWDiTH5xKRQ8=";
+            hash = "sha256-yQoP5FN0OelYzlMPcXXZN3SfXxJnWclMEhJ3Sr6euXE=";
           };
           x86_64-darwin = {
             file = "hledger-mac-x64.tar.gz";
-            hash = "sha256-FulUy7eS/CS0JxRt9jvthNnUSQ97titR2CRyAxfdMDc=";
+            hash = "sha256-Hk1BFMoGX28PbkVFPsMFcesAmJvzTUOcgAQjaK4ixJw=";
           };
         }.${
           system

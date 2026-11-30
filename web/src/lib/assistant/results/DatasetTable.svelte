@@ -30,7 +30,7 @@
 
 <div class="flex flex-col gap-2" data-testid="dataset-table">
     <div class="overflow-x-auto">
-        <table class="table table-pin-rows table-xs">
+        <table class="table-pin-rows table table-xs">
             <thead>
                 <tr>
                     {#each data.columns as column, c (c)}
@@ -47,8 +47,9 @@
                 {#each rows as row, r (r)}
                     <tr>
                         {#each row as cell, c (c)}
-                            <td class={isNumericColumn(data.columns[c]?.kind ?? "text") ? "text-right whitespace-nowrap tabular-nums" : ""}>{cellText(cell)}</td
-                            >
+                            <td class={isNumericColumn(data.columns[c]?.kind ?? "text") ? "text-right whitespace-nowrap tabular-nums" : ""}>
+                                {cellText(cell)}
+                            </td>
                         {/each}
                     </tr>
                 {/each}

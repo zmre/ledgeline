@@ -198,9 +198,9 @@
                         <dt class="text-xs font-medium text-muted">URL</dt>
                         <dd class="text-sm">
                             {#if onOpenPortal !== undefined}
-                                <button type="button" class="link text-left break-all link-hover" title={portal.url} onclick={onOpenPortal}
-                                    >{portalHost(portal.url)} ↗</button
-                                >
+                                <button type="button" class="link text-left break-all link-hover" title={portal.url} onclick={onOpenPortal}>
+                                    {portalHost(portal.url)} ↗
+                                </button>
                             {:else}
                                 <span class="break-all" title={portal.url}>{portalHost(portal.url)}</span>
                             {/if}
@@ -291,8 +291,10 @@
                         class="btn btn-link px-0 btn-sm"
                         aria-expanded={expanded}
                         onclick={() => (expanded = !expanded)}
-                        data-testid="notes-show-all">{expanded ? "Show less" : "Show all notes"}</button
+                        data-testid="notes-show-all"
                     >
+                        {expanded ? "Show less" : "Show all notes"}
+                    </button>
                 {/if}
             {/if}
             {#if parts.closed !== ""}
