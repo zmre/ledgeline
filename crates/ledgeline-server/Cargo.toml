@@ -57,10 +57,15 @@ watcher = ["dep:notify"]
 external-tools = []
 # Bank sync (plan 43) keeps each connection's SimpleFIN access URL in the OS
 # keychain — macOS Keychain, Linux Secret Service, Windows Credential Manager —
-# through the `keyring` crate. Without it (the iOS/FFI build) there is no
-# secure store, and connecting a bank is refused rather than falling back to a
-# plaintext file.
-keychain = ["dep:keyring"]
+# through `keyring-core` and one native store crate per platform. Without it
+# there is no secure store, and connecting a bank is refused rather than
+# falling back to a plaintext file.
+keychain = [
+  "dep:keyring-core",
+  "dep:apple-native-keyring-store",
+  "dep:zbus-secret-service-keyring-store",
+  "dep:windows-native-keyring-store",
+]
 # The optional assistant (plan 49): chat with a local or hosted model through
 # `genai`, behind our own `ai::provider::ChatProvider`. Nothing shows in the UI
 # until a provider profile is configured. Off in the iOS build for now.
@@ -190,37 +195,44 @@ rfd = { version = "0.17", optional = true }
 # in the tree as a tao dependency, so cargo unifies it and it costs no new build.
 url = { version = "2", optional = true }
 
-# Plan 43 bank sync: the OS keychain (the `keychain` feature). keyring 3 with
-# only the native store per platform: Security.framework on macOS, the Secret
-# Service over zbus (pure Rust, `crypto-rust`, `async-io` so it never needs to
-# share our tokio runtime) on Linux, the Credential Manager on Windows. No
-# openssl, no libdbus, no native-tls.
-[target.'cfg(target_os = "macos")'.dependencies.keyring]
-version = "3.6"
+# Plan 43 bank sync: the OS keychain (the `keychain` feature). keyring 4's
+# shape: `keyring-core` for the API plus only the native store per platform,
+# picked by hand rather than through the `keyring` facade (whose `v1` feature
+# has no iOS store and drags every platform's store into the lockfile).
+# Security.framework's login keychain on macOS, its protected-data keychain on
+# iOS (the only one there is), the Secret Service over zbus on Linux (pure
+# Rust, `crypto-rust`, `async-io` so it never needs to share our tokio
+# runtime), the Credential Manager on Windows. No openssl, no libdbus, no
+# native-tls. Every store reads the items keyring 3 wrote, unchanged: same
+# service/account (macOS, iOS), same `{user}.{service}` target name and UTF-16
+# blob (Windows), same `service`+`username` attributes (Linux). See
+# `sync::secrets` for the one exception and how it is handled.
+[dependencies.keyring-core]
+version = "1.1"
 optional = true
-default-features = false
-features = ["apple-native"]
+
+[target.'cfg(target_os = "macos")'.dependencies.apple-native-keyring-store]
+version = "1.0.3"
+optional = true
+features = ["keychain"]
 
 # The iOS app (plan 49 on iOS): the assistant's API keys, in the app's own
-# keychain items (Security.framework, same `apple-native` store). Bank sync
-# stays hidden in the app.
-[target.'cfg(target_os = "ios")'.dependencies.keyring]
-version = "3.6"
+# keychain items. Bank sync stays hidden in the app.
+[target.'cfg(target_os = "ios")'.dependencies.apple-native-keyring-store]
+version = "1.0.3"
 optional = true
-default-features = false
-features = ["apple-native"]
+features = ["protected"]
 
-[target.'cfg(target_os = "linux")'.dependencies.keyring]
-version = "3.6"
+[target.'cfg(target_os = "linux")'.dependencies.zbus-secret-service-keyring-store]
+version = "1.0.1"
 optional = true
-default-features = false
-features = ["async-secret-service", "crypto-rust", "async-io"]
+features = ["rt-async-io-crypto-rust"]
 
-[target.'cfg(windows)'.dependencies.keyring]
-version = "3.6"
+# `search` (regex) is for listing credentials, which we never do.
+[target.'cfg(windows)'.dependencies.windows-native-keyring-store]
+version = "1.1"
 optional = true
 default-features = false
-features = ["windows-native"]
 
 # `setrlimit` for the workbook worker (`workbook_sandbox`): safe, where `libc`'s
 # is `unsafe`. Already in the tree (via tempfile, and wayland on Linux), so this
