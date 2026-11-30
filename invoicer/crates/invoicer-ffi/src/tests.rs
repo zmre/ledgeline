@@ -628,3 +628,78 @@ fn opening_what_is_not_there_is_an_open_error() {
     );
     assert!(matches!(no_journal, Err(MobileError::Open { .. })));
 }
+
+/// The sample books (plan 51) as the Swift shell opens them: written into
+/// the app's own folder by `write_sample_books`, opened with no coordinator
+/// (the app's container), and served: the dashboard tells the story, and an
+/// invoice's MBR page renders with the bearer token.
+#[test]
+fn the_sample_books_open_and_serve_the_dashboard() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Sample");
+    let today = "2026-11-29";
+    let main = write_sample_books(folder.to_string_lossy().into_owned(), today.to_string())
+        .expect("writes");
+    assert_eq!(main, "books.journal");
+    let open = || {
+        InvoicerApp::open(
+            folder.to_string_lossy().into_owned(),
+            main.clone(),
+            Some(dir.path().join("cache").to_string_lossy().into_owned()),
+            None,
+            None,
+            None,
+        )
+        .expect("opens")
+    };
+    let app = open();
+    let dashboard = api(&app, &format!("/api/dashboard?today={today}"));
+    assert_eq!(dashboard.status, 200, "{}", dashboard.text());
+    let dashboard = dashboard.json();
+    let dollars = &dashboard["commodities"][0];
+    assert_eq!(dollars["outstanding"]["text"], "$2,740.00", "{dollars:#}");
+    assert_eq!(dollars["overdue"]["text"], "$830.00");
+    assert_eq!(dashboard["drafts"]["count"], 1);
+    let list = api(&app, &format!("/api/invoices?today={today}")).json();
+    assert_eq!(list.as_array().map(Vec::len), Some(8), "{list:#}");
+    let books = api(&app, "/api/books").json();
+    assert_eq!(books["nextNumber"], "1009", "{books:#}");
+    // 1006, dated T-21: MBR's page through the gate.
+    let invoice = page(
+        &app,
+        "/invoices/2026-11-08%20Northwind%20Traders%20Invoice%201006/",
+        true,
+    );
+    assert_eq!(invoice.status, 200, "{}", invoice.text());
+    assert!(invoice.text().contains("Northwind Traders"));
+    assert!(invoice.text().contains("$3,570.00"));
+    drop(app);
+    // Opened again later: rewritten over itself, and still opens.
+    write_sample_books(
+        folder.to_string_lossy().into_owned(),
+        "2025-01-04".to_string(),
+    )
+    .expect("rewrites");
+    let app = open();
+    let again = api(&app, "/api/dashboard?today=2025-01-04").json();
+    assert_eq!(again["commodities"][0]["outstanding"]["text"], "$2,740.00");
+}
+
+#[test]
+fn the_sample_refuses_a_bad_day_and_other_books() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().to_string_lossy().into_owned();
+    assert!(matches!(
+        write_sample_books(folder.clone(), "29/11/2026".to_string()),
+        Err(MobileError::InvalidRequest { .. })
+    ));
+    std::fs::write(dir.path().join("books.journal"), "; mine\n").unwrap();
+    assert!(matches!(
+        write_sample_books(folder, "2026-11-29".to_string()),
+        Err(MobileError::InvalidRequest { .. })
+    ));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("books.journal")).unwrap(),
+        "; mine\n"
+    );
+}

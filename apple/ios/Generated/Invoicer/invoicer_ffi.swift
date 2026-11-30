@@ -2446,6 +2446,32 @@ private func uniffiForeignFutureDroppedCallback(handle: UInt64) {
 public func uniffiForeignFutureHandleCountInvoicerFfi() -> Int {
     UNIFFI_FOREIGN_FUTURE_HANDLE_MAP.count
 }
+/**
+ * Write the Invoicer's sample books into `folder` as of `today_iso`
+ * (`YYYY-MM-DD`, the device's local date): Ledgeline's sample journal moved
+ * into this month, with a side business's customers, catalog and invoices
+ * beside it, sent, paid and voided through the invoicer's own code
+ * (`ledgeline_invoicer::sample`). The app calls this every time the sample
+ * is opened, so it is always pristine and always current, as Ledgeline's
+ * sample is. Returns the main journal, relative to `folder`
+ * (`books.journal`), for [`InvoicerApp::open`].
+ *
+ * An earlier sample in `folder` is replaced (only the entries the sample
+ * writes are removed); a folder holding other books is refused untouched.
+ *
+ * # Errors
+ * [`MobileError::InvalidRequest`] for a `today_iso` that isn't a date or a
+ * folder that holds other books; [`MobileError::Internal`] when a write
+ * fails.
+ */
+public func writeSampleBooks(folder: String, todayIso: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+    uniffi_invoicer_ffi_fn_func_write_sample_books(
+        FfiConverterString.lower(folder),
+        FfiConverterString.lower(todayIso),$0
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -2461,6 +2487,9 @@ private let initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_invoicer_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_invoicer_ffi_checksum_func_write_sample_books() != 28646) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_invoicer_ffi_checksum_method_invoicerapp_access_token() != 16109) {
         return InitializationResult.apiChecksumMismatch

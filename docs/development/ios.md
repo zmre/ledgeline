@@ -24,6 +24,18 @@ The Swift is split so the invoicer's app (plan 51) can share it:
   `LedgelineShell.swift` (the `LedgelineApp` adapter, the sample and the
   `ShellConfig`: scheme, start page, names, icons) and
   `LedgelineSections.swift` (the section ids the bridge contract test reads).
+- `apple/ios/Invoicer/` is the invoicer's: its `App` entry, `InvoicerShell.swift`
+  (the `InvoicerApp` adapter, its sample and its `ShellConfig`) and the native
+  host.
+
+Each app has its own sample, listed on its first launch and rewritten on every
+open, so it is always fresh and dated to this month. Ledgeline's is the sample
+journal (`sample_journal()`). The invoicer's **Sample books** are that same
+journal plus a small side business: a company note, four customers, a
+catalog, a payment snippet, eight invoices (paid, part paid against a deposit,
+voided and reissued, overdue, not yet due, a draft) and a week of unbilled
+time. Rust makes them through the invoicer's own code, every date relative to
+the device's today (`write_sample_books()`, `ledgeline_invoicer::sample`).
 
 Both apps are in the App Group `group.com.zmre.ledgeline`
 (`Ledgeline/Ledgeline.entitlements`). The saved list lives in the group's
@@ -49,8 +61,8 @@ targets), and `bun`.
 
 Each recipe calls `apple/ios/build.sh [--app ledgeline|invoicer] <mode>`, and
 the modes are `rust`, `build`, `run`, `device`, `install` and `test`.
-`--app` defaults to `ledgeline`. `--app invoicer` is laid out in the script but
-stops with an error until the invoicer's FFI crate exists. The script's header
+`--app` defaults to `ledgeline`; `--app invoicer` builds the invoicer's app
+(`invoicer-ffi`, `apple/ios/Generated/Invoicer/`). The script's header
 lists its environment variables. The ones you'll use most:
 
 - `LEDGELINE_IOS_DEVICE=<udid>`: the phone to build for and install on. Get
@@ -93,7 +105,8 @@ aren't committed.
 - `simctl` can't tap. In Debug builds,
   `SIMCTL_CHILD_LEDGELINE_OPEN_SAMPLE=1 xcrun simctl launch booted
   com.zmre.ledgeline.ios` opens the sample ledger at launch, which helps
-  with screenshots. Two more Debug-only variables go with it:
+  with screenshots (`com.zmre.ledgeline.invoicer.ios` opens the invoicer's
+  sample books). Two more Debug-only variables go with it:
   `SIMCTL_CHILD_LEDGELINE_START_PATH="/reports?tab=bs"` opens that route
   first, and `SIMCTL_CHILD_LEDGELINE_DEBUG_JS='…'` runs a script about 1.5 s
   after the first load, for example to click a button or open the problems

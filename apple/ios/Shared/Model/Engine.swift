@@ -159,6 +159,13 @@ struct SampleBooks: Sendable {
     let mainFile: String
     /// Writes the pristine sample into the folder (off the main thread).
     let install: @Sendable (URL) async throws -> Void
+
+    /// Today on this device as `YYYY-MM-DD` (Gregorian, local time zone):
+    /// the day each app's Rust core dates its sample to.
+    static func localToday(_ now: Date = .now) -> String {
+        let parts = Calendar(identifier: .gregorian).dateComponents(in: .current, from: now)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 1970, parts.month ?? 1, parts.day ?? 1)
+    }
 }
 
 /// Everything about one app the shared shell needs (V4).

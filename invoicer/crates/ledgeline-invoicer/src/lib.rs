@@ -42,6 +42,7 @@ mod matching;
 #[cfg(feature = "mobile")]
 pub mod mobile;
 mod pdf;
+pub mod sample;
 mod starters;
 mod time_cli;
 

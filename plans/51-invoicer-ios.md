@@ -42,6 +42,7 @@ scheme handler. Invoicer PLAN Phase 7 item 11 / decision J14; ARCHITECTURE §7
 | V11 | **Dataless files**: MBR reads the books folder with `std::fs`, not through the `Vault`. On open and on refresh, the app requests downloads of every not-downloaded file under `invoices/`, `customers/` and the template folder (one `NSFileCoordinator` pass, `startDownloadingUbiquitousItem`), and invoicer-core's own reads fail fast on a dataless file as Ledgeline's do (`iopolicy`). A page MBR can't read yet shows MBR's error until the refresh after the download. |
 | V12 | **Hidden in the app**: nothing the desktop needs a host for that iOS lacks. Everything in the SPA stays (the template editor included: usable on an iPad, awkward on a phone, not hidden). Revisit after phase 4's audit.                                                                                       |
 | V13 | **Face ID, pinch zoom, edge-swipe back, privacy cover**: the shared Swift (V4), so both apps behave alike. Face ID is per books entry (shared list, V2), so a lock set in one app applies in the other.                                                                                                       |
+| V14 | **Sample books** (Patrick, 2026-11-29: "much like with Ledgeline, we should have a default example repo — the same repo, but enriched with invoices"). The invoicer's sample is Ledgeline's sample journal, moved into this month as Ledgeline's is, plus Juniper Studio, the household's side business: a company note, four customers, a catalog, a payment snippet, the Classic starter, eight invoices (1001–1008) and a week of unbilled time. **Generated, not checked in**: `ledgeline_invoicer::sample::write_sample_books(folder, today)` (FFI `write_sample_books`) runs the invoicer's own code (customer and snippet creates, drafts, Send, Apply deposit, Void, the reconciler, time setup and entries), every date relative to `today`; one `today` always writes the same bytes. Payments are what a bank import plus Ledgeline's Match leave. Accrual books (the declared `kpi: receivable` turns the gate on; no `[books]` keys). Rewritten on every open, as Ledgeline's sample is: only the entries the sample writes are removed, and only in a folder holding its `.invoicer-sample` marker. Listed on the invoicer's first launch ("Sample books"), as Ledgeline's. |
 
 ## Architecture
 
@@ -226,3 +227,49 @@ and why:
 - **The PDF link**: the route builds it as `http://localhost/…`; the host
   adapter moves it onto `ledgeline-invoicer://localhost/` before Swift sees it.
 
+
+## Sample books build log (2026-11-29)
+
+Built on branch `2026-11-29-invoicer-sample` (V14).
+
+- **Where**: `invoicer/crates/ledgeline-invoicer/src/sample.rs` (a public
+  module in every build, so a desktop hook can reuse it), exported as
+  `invoicer_ffi::write_sample_books(folder, today_iso) -> books.journal`
+  (`MobileError::InvalidRequest` for a bad date or a folder with other
+  books, `Internal` for a failed write). Swift: `InvoicerShell.sample`
+  ("Sample books", scopes `[.folder, .sample]`); `localToday()` moved to
+  the shared `SampleBooks` so both apps date their samples the same way.
+- **The journal** is `ledgeline-server`'s `sample.journal` itself
+  (`include_str!` across crates; this crate isn't published, and flake.nix
+  already keeps the file), shifted by `date_shift`, with the business's
+  three account declarations appended. One file: Send books date-ordered,
+  so an included copy of the sample would have received the invoices
+  anyway. The sample's header comments keep their authored dates, as in
+  Ledgeline's sample.
+- **The story** (T = today): 1001 Bluebird Bakery T-110, $2,750, paid T-101;
+  1002 Northwind Traders deposit T-80, $3,000, paid T-73; 1003 Maya Patel
+  T-64, voided T-62; 1004 its reissue T-62, $950, paid T-50; 1005 Harbor
+  Dental T-55, $830, unpaid, 25 days overdue; 1006 Northwind final T-21,
+  $6,570 less the $3,000 deposit = $3,570, $2,000 paid T-6; 1007 Bluebird
+  T-12, $340, due T+3; 1008 Harbor Dental draft dated T, $150. Dashboard:
+  $2,740 outstanding ($830 overdue, $1,910 not yet due), $2,000 paid in
+  30 days, 9.3 days to pay over 3 invoices. Time: six unbilled entries over
+  the last nine days (customers' time accounts bill as `DEV`).
+- **Payments** are written as a bank import plus Match would leave them
+  (`JournalEditor::add_transaction`, date-ordered; `match:` on both legs),
+  with fixed ids `pd<number>`: `Loaded::link_payments` draws random ids, as
+  does Void's reversal link, which is renamed to `vd<number>`. That keeps
+  the output byte-identical for one `today` (tested).
+- **Rewrite safety**: `OWNED` (the marker, `books.journal`, `ledgeline.toml`,
+  `company/`, `customers/`, `invoices/`, `time/`, `time.journal`,
+  `time-accounts.journal`, `recognition.journal`, `.ledgeline-invoicer/`)
+  is all that is ever removed, and only when `.invoicer-sample` is there.
+- **Desktop**: no hook. The invoicer has no onboarding or "Try with sample
+  data" (it opens a journal or the last books); left for when it gets one.
+- **Simulator (iPhone 17, iOS 27)**: listed on first launch; opens in 15 ms
+  after the write; dashboard, list and invoice 1006 as designed. **S2**:
+  the SPA's MBR frame (`/invoices/…%201006/`, `sandbox="allow-same-origin"`)
+  renders the Classic template over `ledgeline-invoicer://` with the
+  injected bearer token, so V7 holds. Not checked: whether WebKit keeps a
+  custom-scheme cookie (V7 makes it moot). The sample entry asks for Face ID
+  like every entry (`requireUnlock` defaults on), Ledgeline's sample too.

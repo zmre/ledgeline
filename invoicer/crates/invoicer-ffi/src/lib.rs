@@ -353,5 +353,34 @@ async fn refresh_now(served: Arc<Served>, vault: Arc<TrackingVault>) -> Invoicer
     }
 }
 
+/// Write the Invoicer's sample books into `folder` as of `today_iso`
+/// (`YYYY-MM-DD`, the device's local date): Ledgeline's sample journal moved
+/// into this month, with a side business's customers, catalog and invoices
+/// beside it, sent, paid and voided through the invoicer's own code
+/// (`ledgeline_invoicer::sample`). The app calls this every time the sample
+/// is opened, so it is always pristine and always current, as Ledgeline's
+/// sample is. Returns the main journal, relative to `folder`
+/// (`books.journal`), for [`InvoicerApp::open`].
+///
+/// An earlier sample in `folder` is replaced (only the entries the sample
+/// writes are removed); a folder holding other books is refused untouched.
+///
+/// # Errors
+/// [`MobileError::InvalidRequest`] for a `today_iso` that isn't a date or a
+/// folder that holds other books; [`MobileError::Internal`] when a write
+/// fails.
+#[cfg_attr(target_vendor = "apple", uniffi::export)]
+pub fn write_sample_books(folder: String, today_iso: String) -> Result<String, MobileError> {
+    use ledgeline_invoicer::sample::{self, SampleError};
+    sample::write_sample_books(Path::new(&folder), &today_iso)
+        .map(str::to_string)
+        .map_err(|error| match error {
+            SampleError::BadDate(_) | SampleError::NotASample => MobileError::InvalidRequest {
+                message: error.to_string(),
+            },
+            SampleError::Failed(_) => internal(error),
+        })
+}
+
 #[cfg(test)]
 mod tests;

@@ -415,6 +415,11 @@ uint64_t uniffi_invoicer_ffi_fn_method_invoicerhost_pick_file(uint64_t ptr, Rust
 uint64_t uniffi_invoicer_ffi_fn_method_invoicerhost_open_in_ledgeline(uint64_t ptr, RustBuffer journal
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_FN_FUNC_WRITE_SAMPLE_BOOKS
+#define UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_FN_FUNC_WRITE_SAMPLE_BOOKS
+RustBuffer uniffi_invoicer_ffi_fn_func_write_sample_books(RustBuffer folder, RustBuffer today_iso, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_INVOICER_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_INVOICER_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_invoicer_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -673,6 +678,12 @@ void ffi_invoicer_ffi_rust_future_free_void(uint64_t handle
 #ifndef UNIFFI_FFIDEF_FFI_INVOICER_FFI_RUST_FUTURE_COMPLETE_VOID
 #define UNIFFI_FFIDEF_FFI_INVOICER_FFI_RUST_FUTURE_COMPLETE_VOID
 void ffi_invoicer_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_CHECKSUM_FUNC_WRITE_SAMPLE_BOOKS
+#define UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_CHECKSUM_FUNC_WRITE_SAMPLE_BOOKS
+uint16_t uniffi_invoicer_ffi_checksum_func_write_sample_books(void
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_CHECKSUM_METHOD_INVOICERAPP_ACCESS_TOKEN

@@ -119,16 +119,10 @@ enum LedgelineShell {
     static func installSample(in folder: URL) async throws {
         try await Task.detached(priority: .userInitiated) {
             let target = folder.appending(path: sampleFile)
-            let text = sampleJournal(todayIso: localToday())
+            let text = sampleJournal(todayIso: SampleBooks.localToday())
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data(text.utf8).write(to: target, options: .atomic)
             Log.info("sample journal written at \(target.path(percentEncoded: false))")
         }.value
-    }
-
-    /// Today on this device as `YYYY-MM-DD` (Gregorian, local time zone).
-    static func localToday(_ now: Date = .now) -> String {
-        let parts = Calendar(identifier: .gregorian).dateComponents(in: .current, from: now)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 1970, parts.month ?? 1, parts.day ?? 1)
     }
 }

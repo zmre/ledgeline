@@ -108,13 +108,39 @@ enum InvoicerShell {
         ),
         sectionSymbol: InvoicerSectionID.symbol(for:),
         // Invoices, customers and templates sit beside the journal: only a
-        // whole folder will do.
-        scopes: [.folder],
-        sample: nil,
+        // whole folder will do (the sample is one, in the app's Documents).
+        scopes: [.folder, .sample],
+        sample: SampleBooks(
+            name: "Sample books",
+            rowDescription: "Example invoices and customers, fresh and dated to today each time they open",
+            location: "Invoicer › Sample › \(sampleFile)",
+            mainFile: sampleFile,
+            install: installSample(in:)
+        ),
         appLinkScheme: nil,
         legacyListKey: nil,
         legacyConfigFolder: nil,
         menuItems: { _ in [] },
         open: { try InvoicerEngine.open($0) }
     )
+
+    /// The sample's main journal, relative to its folder (what
+    /// `writeSampleBooks` returns).
+    static let sampleFile = "books.journal"
+
+    /// Writes the sample books into `folder`, every time the sample is
+    /// opened: Ledgeline's sample journal moved into this month, with the
+    /// invoices, customers and catalog of a small side business made by the
+    /// invoicer's own Rust code (`ledgeline_invoicer::sample`), every date
+    /// relative to today. Edits to the sample do not survive a reopen. Rust
+    /// removes only what an earlier sample wrote.
+    @Sendable
+    static func installSample(in folder: URL) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            let main = try writeSampleBooks(
+                folder: folder.path(percentEncoded: false), todayIso: SampleBooks.localToday()
+            )
+            Log.info("sample books written at \(folder.path(percentEncoded: false)) (\(main))")
+        }.value
+    }
 }
