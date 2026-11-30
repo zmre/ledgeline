@@ -645,11 +645,14 @@ jobs:
       - name: Build both apps
         run: cargo build --release --locked -p ledgeline -p ledgeline-invoicer
 
-      # The embedded SPA is the real one, read back out of each binary.
+      # The embedded SPA is the real one. Checked in the `spa/` folders
+      # rust-embed compiled in (build.rs mirrored web/build there), not in the
+      # .exe: the shell's own fallback page carries the placeholder's words.
       - name: Assert neither binary embeds the placeholder
         run: |
-          foreach ($exe in "target/release/ledgeline.exe", "target/release/ledgeline-invoicer.exe") {
-            if (Select-String -Path $exe -Pattern "SPA not built" -SimpleMatch -Quiet) { throw "$exe embeds the placeholder SPA" }
+          foreach ($index in "crates/ledgeline-server/spa/index.html", "invoicer/crates/ledgeline-invoicer/spa/index.html") {
+            if (-not (Test-Path $index)) { throw "$index is missing" }
+            if (Select-String -Path $index -Pattern "SPA not built" -SimpleMatch -Quiet) { throw "$index is the placeholder SPA" }
           }
 
       - name: Fetch hledger ${{ env.HLEDGER_VERSION }}
