@@ -27,6 +27,7 @@
 
 import {untrack} from "svelte";
 import {isNative, NATIVE_API, postNative} from "./detect";
+import {installEscapeAlias} from "../keys/escapeAlias.js";
 
 /**
  * Every section Ledgeline's menu can show, in menu order. Imports is never one
@@ -341,7 +342,10 @@ export function installNativeBridge<Id extends string>(deps: {sections: readonly
         },
     };
     window[NATIVE_API] = api;
+    // iPad keyboards have no Esc: ⌘. and ` stand in for it (keys/escapeAlias).
+    const stopEscapeAlias = installEscapeAlias(window);
     return () => {
+        stopEscapeAlias();
         if (window[NATIVE_API] === api) delete window[NATIVE_API];
     };
 }
