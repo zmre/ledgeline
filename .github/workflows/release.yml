@@ -789,7 +789,8 @@ jobs:
             file="dist/${pair%|*}" sum="dist/${pair#*|}"
             [ -f "$file" ] || { echo "::error::missing $file"; exit 1; }
             [ -f "$sum" ] || { echo "::error::missing $sum"; exit 1; }
-            grep -q " $(basename "$file")\$" "$sum" \
+            # The Windows legs write CRLF: strip it, or `$` never matches.
+            tr -d '\r' < "$sum" | grep -q " $(basename "$file")\$" \
               || { echo "::error::$sum does not cover $(basename "$file")"; exit 1; }
             sums="$sums $sum"
           done
