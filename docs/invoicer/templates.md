@@ -24,7 +24,7 @@ The app comes with four templates:
 
 If you have a logo, pick one of the "with logo" starters. When an invoice has no logo yet, the preview shows a dashed "Your logo" box where it will go. The box is only in the preview: the PDF and every other copy of the invoice leave it out, and your company's name moves to the left edge. [Your logo](#your-logo) says how to add one.
 
-A starter is copied into your books folder, under `invoices/tpl/`, the first time an invoice uses it. From then on the copy is yours: the app never overwrites it. Until then, the Templates page lists the starter as read-only.
+A starter is copied into your books folder, under `invoices/tpl/`, the first time an invoice uses it. From then on the copy is yours: the app never overwrites a copy you've changed. (A copy you never changed of a version the app no longer ships is updated; see [Upgrading from 0.4 or earlier](#upgrading-from-04-or-earlier).) Until then, the Templates page lists the starter as read-only.
 
 ## Choosing a template
 
@@ -297,13 +297,28 @@ If the code can't be read or refers to something that isn't there, the preview k
 | The template doesn't read here: found … but expected …                | a `{% %}` or `{{ }}` isn't finished, or an `if` or `block` isn't closed    | Look at the line, and the line above it, for a missing `%}`, `}}`, `{% endif %}` or `{% endblock %}`.    |
 | There's no filter called …                                            | a misspelled word after a `\|`                                             | Fix the spelling. `default`, `trim`, `escape`, `upper` and `date` are common ones.                       |
 | Something here isn't set on this invoice                              | a field the preview invoice doesn't have goes through a filter, such as `\| trim` | Add `\| default(value="")` before the filter, or wrap the line in `{% if %}`.                            |
-| There's no filter called as_str (or linebreaksbr)                     | the template was written for Tera 1, the language before version 2          | Write `str` for `as_str` and `newlines_to_br` for `linebreaksbr`; `paid is matching(…)` becomes `paid_in_full`. Check `_invoice_base.v1.html` too: an unchanged starter or base can simply be deleted, and choosing the starter again copies in the current one. |
 | It extends _invoice_base.v1.html, which isn't in the templates folder | the base file was moved or deleted                                         | Copy a starter in with **Customize**; that brings the base back. Or put the file back from git.          |
 | There's no file … beside the template to include                      | an `include` names a file that isn't in the templates folder               | Fix the name or add the file.                                                                            |
 
 The `extends` line must be the second line, right after the name line. Tera, the template language, allows only one comment before it. Your own comments go after it.
 
 A template only changes how invoices look. Nothing you do in the template editor changes an invoice file or your books.
+
+## Upgrading from 0.4 or earlier
+
+Templates are now read as Tera 2, the version of the template language MBR uses. Version 0.4 and earlier used Tera 1, and a template written for it doesn't load: its invoices show an error page.
+
+- **Starters you never edited** (`classic.html`, `modern.html`, the "with logo" ones and `_invoice_base.v1.html` in your templates folder) are replaced with the current version when the books open. Your invoices look the same.
+- **Starters you edited, and your own templates**, are left as they are. `check` (and the app's problem list) names each one still in Tera 1, with its line. Make these changes:
+
+| Tera 1                                  | Tera 2                                                        |
+|-----------------------------------------|---------------------------------------------------------------|
+| `\| as_str`                             | `\| str`                                                      |
+| `\| linebreaksbr`                       | `\| newlines_to_br`                                           |
+| `paid is matching("^\d{4}-\d{2}-\d{2}")` | `paid_in_full` (set by the base; there is no `matching` test) |
+| `\d` or another unknown `\` escape in a quoted string | gone: only `\"`, `\'`, `\\`, `\n`, `\t`, `\r` and `\/` are allowed |
+
+MBR's guide "Upgrading templates to Tera 2" lists the rest of what changed.
 
 ## When the base changes
 

@@ -2,7 +2,10 @@
 //! templates shipped in the binary (`templates/` beside this crate's
 //! `Cargo.toml`) and copied into the books' `templates-dir` (default
 //! `invoices/tpl/`) the first time an invoice uses one. From then on they are
-//! the user's files: a copy never replaces a file that is already there.
+//! the user's files: a copy never replaces a file that is already there. The
+//! one exception is [`upgrade_shipped`], on open: a copy that is still, byte
+//! for byte, a version this app shipped before is replaced with the current
+//! one (MBR's move to Tera 2 made the old ones fail to load).
 //!
 //! "Uses one" means `new` (and, from Phase 4, the editor) writing an invoice
 //! whose `template:` is a starter's path in that folder: named with
@@ -172,6 +175,102 @@ pub(crate) fn install(
         written,
         base,
     })
+}
+
+/// Replace each copy of a starter or the base in `dir` that is, byte for
+/// byte, a version this app shipped before (MBR's move from Tera 1 to
+/// Tera 2 made those fail to load, so leaving them would break every
+/// invoice that uses them). A copy the user edited matches no shipped
+/// version and is never touched; `check` reports one still in Tera 1. A
+/// copy whose lines a Windows checkout or editor turned into CRLF still
+/// counts as untouched, and gets the current text with CRLF line ends.
+///
+/// Each write is [`Vault::replace`] against the bytes just read, so a file
+/// changed in between is left alone. Upgrading a starter written before
+/// the base existed (the first starters were whole pages) also copies the
+/// base in when it is missing (create-new). Returns the files written; a
+/// failed write is skipped silently (the page reports the template, as
+/// before). Idempotent.
+pub(crate) fn upgrade_shipped(vault: &dyn Vault, dir: &str) -> Vec<VaultPath> {
+    let Ok(base_path) = path_in(dir, &BASE) else {
+        return Vec::new();
+    };
+    let mut written: Vec<VaultPath> = std::iter::once(&BASE)
+        .chain(STARTERS.iter())
+        .filter_map(|shipped| {
+            let path = path_in(dir, shipped).ok()?;
+            let (bytes, revision) = vault.read_pinned(&path, Some(MAX_SHIPPED_BYTES)).ok()?;
+            if !is_older_shipped(shipped, &bytes) {
+                return None;
+            }
+            let text = in_line_ends_of(shipped.source, &bytes);
+            vault
+                .replace(&path, text.as_bytes(), &revision)
+                .ok()
+                .map(|_| path)
+        })
+        .collect();
+    if written.iter().any(|p| *p != base_path)
+        && create_new(vault, &base_path, BASE.source).unwrap_or(false)
+    {
+        written.push(base_path);
+    }
+    written
+}
+
+/// [`upgrade_shipped`] in the session's `templates-dir`, then the index
+/// refreshed over what it wrote (a template's name or kinds may differ).
+pub(crate) fn upgrade_in(session: &mut Session) -> Vec<VaultPath> {
+    let dir = session.settings().templates_dir.clone();
+    let written = upgrade_shipped(session.vault(), &dir);
+    if !written.is_empty() {
+        let (index, vault) = session.parts_mut();
+        index.refresh(vault, &written);
+    }
+    written
+}
+
+/// No shipped template is near this; a bigger file is the user's.
+const MAX_SHIPPED_BYTES: u64 = 256 * 1024;
+
+/// SHA-256 of `bytes` with CRLF turned into LF, in lowercase hex, as
+/// `scripts/shipped-template-hashes.sh` writes them.
+fn normalized_sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    let mut rest = bytes;
+    while let Some(at) = rest.windows(2).position(|w| w == b"\r\n") {
+        hasher.update(&rest[..at]);
+        hasher.update(b"\n");
+        rest = &rest[at + 2..];
+    }
+    hasher.update(rest);
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Whether `bytes` is a version of `shipped` this app shipped before, not
+/// the current one (which is left as it is, whatever its line ends).
+fn is_older_shipped(shipped: &Starter, bytes: &[u8]) -> bool {
+    let hash = normalized_sha256(bytes);
+    hash != normalized_sha256(shipped.source.as_bytes())
+        && crate::shipped_templates::SHIPPED
+            .iter()
+            .any(|(file, hashes)| *file == shipped.file && hashes.contains(&hash.as_str()))
+}
+
+/// `source` (LF) with CRLF line ends when most of `old`'s lines had them.
+fn in_line_ends_of(source: &str, old: &[u8]) -> String {
+    let lines = old.iter().filter(|b| **b == b'\n').count();
+    let crlf = old.windows(2).filter(|w| *w == b"\r\n").count();
+    if crlf * 2 > lines {
+        source.replace('\n', "\r\n")
+    } else {
+        source.to_string()
+    }
 }
 
 /// Write `source` at `path` unless a file is there: `true` when written.
@@ -606,5 +705,121 @@ mod tests {
         let kept = install(&vault, "invoices/tpl", DEFAULT).expect("runs");
         assert!(!kept.written && kept.base.is_none());
         assert!(vault.stat(&base).unwrap().is_none());
+    }
+
+    /// The base and Classic as 0.4.0 shipped them (Tera 1).
+    const OLD_BASE: &str = include_str!("../tests/data/tera1/_invoice_base.v1.html");
+    const OLD_CLASSIC: &str = include_str!("../tests/data/tera1/classic.html");
+
+    fn read(vault: &MemVault, path: &str) -> Vec<u8> {
+        vault.read(&VaultPath::new(path).unwrap()).expect("reads")
+    }
+
+    #[test]
+    fn untouched_old_copies_are_upgraded_once() {
+        let vault = MemVault::new()
+            .with_file("invoices/tpl/_invoice_base.v1.html", OLD_BASE)
+            .with_file("invoices/tpl/classic.html", OLD_CLASSIC);
+        let written = upgrade_shipped(&vault, "invoices/tpl");
+        let written: Vec<&str> = written.iter().map(VaultPath::as_str).collect();
+        assert_eq!(
+            written,
+            [
+                "invoices/tpl/_invoice_base.v1.html",
+                "invoices/tpl/classic.html"
+            ]
+        );
+        assert_eq!(
+            read(&vault, "invoices/tpl/_invoice_base.v1.html"),
+            BASE.source.as_bytes()
+        );
+        assert_eq!(
+            read(&vault, "invoices/tpl/classic.html"),
+            STARTERS[0].source.as_bytes()
+        );
+        // Idempotent: the current text is never rewritten.
+        assert!(upgrade_shipped(&vault, "invoices/tpl").is_empty());
+    }
+
+    #[test]
+    fn an_edited_or_current_copy_is_never_touched() {
+        let edited = OLD_CLASSIC.replace("--ink: #1d1d1b;", "--ink: #000;");
+        assert_ne!(edited, OLD_CLASSIC, "the edit lands");
+        let vault = MemVault::new()
+            .with_file("invoices/tpl/_invoice_base.v1.html", BASE.source)
+            .with_file("invoices/tpl/classic.html", &edited)
+            .with_file("invoices/tpl/modern.html", STARTERS[1].source)
+            .with_file("invoices/tpl/mine.html", OLD_CLASSIC);
+        assert!(upgrade_shipped(&vault, "invoices/tpl").is_empty());
+        assert_eq!(read(&vault, "invoices/tpl/classic.html"), edited.as_bytes());
+        assert_eq!(
+            read(&vault, "invoices/tpl/modern.html"),
+            STARTERS[1].source.as_bytes()
+        );
+        // Another name, even with a starter's old text: the user's own.
+        assert_eq!(
+            read(&vault, "invoices/tpl/mine.html"),
+            OLD_CLASSIC.as_bytes()
+        );
+        // A current copy with CRLF line ends is current too.
+        let crlf = BASE.source.replace('\n', "\r\n");
+        let vault = MemVault::new().with_file("invoices/tpl/_invoice_base.v1.html", &crlf);
+        assert!(upgrade_shipped(&vault, "invoices/tpl").is_empty());
+        assert_eq!(
+            read(&vault, "invoices/tpl/_invoice_base.v1.html"),
+            crlf.as_bytes()
+        );
+    }
+
+    #[test]
+    fn a_crlf_old_copy_is_upgraded_with_crlf() {
+        let vault = MemVault::new().with_file(
+            "invoices/tpl/_invoice_base.v1.html",
+            OLD_BASE.replace('\n', "\r\n"),
+        );
+        assert_eq!(upgrade_shipped(&vault, "invoices/tpl").len(), 1);
+        assert_eq!(
+            read(&vault, "invoices/tpl/_invoice_base.v1.html"),
+            BASE.source.replace('\n', "\r\n").as_bytes()
+        );
+        assert!(upgrade_shipped(&vault, "invoices/tpl").is_empty());
+    }
+
+    #[test]
+    fn an_upgraded_starter_gets_the_base_it_now_extends() {
+        // An upgraded starter without its base beside it (the first
+        // starters were whole pages; a base may have been deleted): today's
+        // starter needs it.
+        let vault = MemVault::new().with_file("invoices/tpl/classic.html", OLD_CLASSIC);
+        let written = upgrade_shipped(&vault, "invoices/tpl");
+        assert_eq!(written.len(), 2, "{written:?}");
+        assert_eq!(
+            read(&vault, "invoices/tpl/_invoice_base.v1.html"),
+            BASE.source.as_bytes()
+        );
+    }
+
+    #[test]
+    fn the_shipped_table_knows_every_current_template() {
+        // Fails after a template changes until
+        // `scripts/shipped-template-hashes.sh` is run (once it's committed),
+        // so the version being replaced is recognised later.
+        for shipped in std::iter::once(&BASE).chain(STARTERS.iter()) {
+            let hash = normalized_sha256(shipped.source.as_bytes());
+            assert!(
+                crate::shipped_templates::SHIPPED
+                    .iter()
+                    .any(|(file, hashes)| *file == shipped.file && hashes.contains(&hash.as_str())),
+                "{}: run scripts/shipped-template-hashes.sh",
+                shipped.file
+            );
+        }
+        for old in [OLD_BASE, OLD_CLASSIC] {
+            assert!(
+                templates::tera1_syntax(old).is_some(),
+                "the test data is Tera 1"
+            );
+        }
+        assert_eq!(normalized_sha256(b"a\r\nb\n"), normalized_sha256(b"a\nb\n"));
     }
 }

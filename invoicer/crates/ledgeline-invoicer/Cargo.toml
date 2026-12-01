@@ -100,6 +100,10 @@ unicode-width = "0.2"
 # Today's local date, the default for `new --date` and "overdue". The same
 # features as ledgeline-server's, so no crate is added.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Recognises a books folder's untouched copy of an older starter template
+# by its SHA-256 (`starters::upgrade_shipped`). Already in Cargo.lock
+# (ledgeline-shell's).
+sha2 = "0.11"
 
 # The server (`server`). The same versions Ledgeline's server uses, so cargo
 # unifies them; MBR's router is an axum 0.8 `Router` too.

@@ -2771,3 +2771,58 @@ async fn the_invoice_list_filters_and_sorts_by_its_url() {
 
 #[path = "templates_tests.rs"]
 mod templates_tests;
+
+/// Books from 0.4 hold Tera 1 copies of the starters, which MBR's Tera 2
+/// can't load. Opening them upgrades the untouched copies, so the invoice
+/// renders; an edited copy is left as the user wrote it, and `check` says
+/// why its invoices fail.
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_old_books_upgrades_their_untouched_starters() {
+    const OLD_BASE: &str = include_str!("../../tests/data/tera1/_invoice_base.v1.html");
+    const OLD_CLASSIC: &str = include_str!("../../tests/data/tera1/classic.html");
+    let page_105 = "/invoices/2026-11-10%20Customer%20X%20Invoice%20105/";
+    let use_classic = |root: &Path, classic: &str| {
+        let tpl = root.join("invoices/tpl");
+        std::fs::write(tpl.join("_invoice_base.v1.html"), OLD_BASE).expect("writes");
+        std::fs::write(tpl.join("classic.html"), classic).expect("writes");
+        let note = root.join("invoices/2026-11-10 Customer X Invoice 105.md");
+        let text = std::fs::read_to_string(&note).expect("reads").replace(
+            "template: /invoices/tpl/myco-default.html",
+            "template: /invoices/tpl/classic.html",
+        );
+        std::fs::write(&note, text).expect("writes");
+    };
+
+    let app = app_on_prepared("accrual", None, |root| use_classic(root, OLD_CLASSIC));
+    let root = app.books.session().vault().root().to_path_buf();
+    app.books.install_starters();
+    let tpl = root.join("invoices/tpl");
+    assert_eq!(
+        std::fs::read_to_string(tpl.join("classic.html")).unwrap(),
+        crate::starters::STARTERS[0].source
+    );
+    assert_eq!(
+        std::fs::read_to_string(tpl.join("_invoice_base.v1.html")).unwrap(),
+        crate::starters::BASE.source
+    );
+    let (status, _, page) = send(&app.router, authed(page_105)).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(page.contains(r#"class="letterhead""#), "Classic's page");
+
+    // Edited: never touched, and flagged.
+    let edited = OLD_CLASSIC.replace("--ink: #1d1d1b;", "--ink: #000;");
+    let app = app_on_prepared("accrual", None, |root| use_classic(root, &edited));
+    let root = app.books.session().vault().root().to_path_buf();
+    app.books.install_starters();
+    assert_eq!(
+        std::fs::read_to_string(root.join("invoices/tpl/classic.html")).unwrap(),
+        edited
+    );
+    let problems = invoicer_core::views::document_problems(&app.books.session());
+    let flagged: Vec<&str> = problems
+        .iter()
+        .filter(|p| p.code == invoicer_core::problem::ProblemCode::OldTemplateSyntax)
+        .filter_map(|p| p.file.as_ref().map(|f| f.as_str()))
+        .collect();
+    assert_eq!(flagged, ["invoices/tpl/classic.html"], "{problems:#?}");
+}
