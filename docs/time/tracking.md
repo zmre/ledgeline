@@ -9,7 +9,7 @@ tags: [invoicer, time]
 
 Track is a row of ten numbered slots, one per account you work on. Press a slot's number and its clock starts. Press another and the first one stops as the second starts, so only one clock ever runs. Press the running one again and it stops.
 
-The idea comes from an old accountant's job timer: a card with a client written next to each button, a lamp on the button that was running, and a printed slip of the day's totals. Starting costs one key, and correcting a mistake costs one more.
+The design follows an old accountant's job timer, which had a card with a client written next to each button, a lamp on the running button, and a printed slip of the day's totals. Starting a clock takes one key press, and correcting a mistake takes one more.
 
 Open it from the sidebar (**Time → Track**) or with <kbd>g</kbd> <kbd>r</kbd>.
 
@@ -56,7 +56,7 @@ While a clock runs, the tracker file holds a comment line under today's date tha
     ; ● running clients:acme:tax-return  since 15:00:00
 ```
 
-hledger ignores the comment. Because the running state is in the file, it survives the app quitting, a crash, a restart, and a second computer reading the same folder. The other computer shows the clock running too. Stopping replaces the comment with the minutes.
+hledger ignores the comment. Because the running state is in the file, the clock keeps running if the app quits or crashes, or the computer restarts. A second computer reading the same folder shows the clock running too. Stopping replaces the comment with the minutes.
 
 A clock running past midnight is split at 00:00 when it stops: the minutes before midnight go to the first day, the rest to the next, in next month's file if the month changed.
 
@@ -186,11 +186,11 @@ $ ledgeline-invoicer time stop
 Stopped clients:acme:tax-return (43m)
 ```
 
-The app picks up the change at once, light included.
+The app shows the change at once, including the light in the sidebar.
 
 ### Driving it from Raycast, Alfred or a Stream Deck
 
-Each command is one quick run with no window, which makes it easy to bind to a key or a button anywhere on your computer:
+Each command runs once, quickly, with no window, so you can bind it to a key or a button anywhere on your computer:
 
 - **Raycast**: make a script command per slot that runs `ledgeline-invoicer time toggle 1`, and give it a hotkey.
 - **Alfred**: a workflow with a hotkey trigger and a **Run Script** action running the same command.

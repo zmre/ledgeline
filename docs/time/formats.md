@@ -84,9 +84,9 @@ The invoicer reads timeclock files anywhere the roll-up includes them, and edits
 
 ### Tracking in timeclock
 
-With `record = "timeclock"` in your [settings](#book-settings), the tracker writes timeclock instead of timedot, to `time/<name>/YYYY-MM.timeclock`. Each start writes an `i` line and each stop its `o` line, both with seconds. Nothing is rounded, since the session is the record, and billing adds up the exact times before any [rounding](billing.md#rounding) the customer asks for.
+With `record = "timeclock"` in your [settings](#book-settings), the tracker writes timeclock instead of timedot, to `time/<name>/YYYY-MM.timeclock`. Each start writes an `i` line and each stop its `o` line, both with seconds. The tracker rounds nothing, since the session is the record, and billing adds up the exact times before any [rounding](billing.md#rounding) the customer asks for.
 
-There's no running line in timeclock: the open `i` line is what says a clock runs. The tracker can't write notes in this mode. Write the session's comment by hand.
+Timeclock has no running line. The open `i` line shows that a clock is running. The tracker can't write notes in this mode. Write the session's comment by hand.
 
 ## Writing rules
 
@@ -165,7 +165,7 @@ title = "Zeit"
 | `[time.tags]`   | A new name for any of `customer`, `billable`, `item`, `archived`, `person`, `invoice`, `bill`, `nobill`. The key is the default name. |
 | `[time.words]`  | `weekdays` (seven, Monday first) and `months` (twelve) for date lines and file headers; `clients`, `internal` and `admin` for the accounts setup seeds; `title` for the first word of a tracker file's header. |
 
-Paths are relative to the journal's folder, and must stay inside it. A value that isn't usable is ignored, and the default applies.
+Paths are relative to the journal's folder, and must stay inside it. The invoicer ignores a value it can't use and applies the default.
 
 When the invoicer writes a new time file the roll-up doesn't include yet, such as the first file in a new folder, it adds the `include` line the roll-up needs. It only adds lines, and leaves the ones you wrote alone.
 

@@ -7,7 +7,7 @@ tags: [development, invoicer]
 
 # Invoicer code layout
 
-Ledgeline Invoicer lives under `invoicer/` in the same Cargo and bun workspaces as Ledgeline, so it can move to its own repository later. It shares Ledgeline's version and release. The user manual for it is the [Invoicer](../invoicer/index.md) section.
+Ledgeline Invoicer is under `invoicer/` in the same Cargo and bun workspaces as Ledgeline, so it can move to its own repository later. It shares Ledgeline's version and release. The user manual for it is the [Invoicer](../invoicer/index.md) section.
 
 The design documents are in the repository:
 
@@ -31,7 +31,7 @@ crates/
 
 ## `invoicer/crates/invoicer-core`
 
-Everything except UI and platform code. It follows the same rules as `ledgeline-core`: no globals, `today` passed in rather than read from the clock, all file access through a Ledgeline `Vault`, no platform `cfg`. All journal writes go through `ledgeline-core` (plan 45's `accrual::ops` and its `ExternalChange` guard); the invoicer writes no journal text of its own.
+This crate holds everything except UI and platform code. It follows the same rules as `ledgeline-core`: no globals, `today` passed in rather than read from the clock, all file access through a Ledgeline `Vault`, no platform `cfg`. All journal writes go through `ledgeline-core` (plan 45's `accrual::ops` and its `ExternalChange` guard). The invoicer writes no journal text of its own.
 
 | Module                                                           | Holds                                                                                                                                          |
 |------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -53,11 +53,11 @@ Everything except UI and platform code. It follows the same rules as `ledgeline-
 | `views`                                                          | The serializable shapes the read commands and the API return, the dashboard among them.                                                        |
 | `problem`                                                        | What `check` reports.                                                                                                                          |
 
-Tests are in `tests/` (accrual and cash books flows, goldens, proptests, the dashboard). The benches in `benches/` run on a generated 5,000-invoice corpus; `just invoicer-bench-gate` fails when one is slower than `benches/baseline.json` allows.
+Tests are in `tests/` (accrual and cash books flows, goldens, proptests, the dashboard). The benches in `benches/` run on a generated 5,000-invoice corpus, and `just invoicer-bench-gate` fails when one is slower than `benches/baseline.json` allows.
 
 ## `invoicer/crates/ledgeline-invoicer`
 
-The binary. `main.rs` parses the command line with clap, opens the books and prints; each command is one `invoicer-core` call. `human.rs` formats the text output. The [CLI reference](../invoicer/cli.md) documents every command.
+This is the binary. `main.rs` parses the command line with clap, opens the books and prints the result. Each command is one `invoicer-core` call. `human.rs` formats the text output. The [CLI reference](../invoicer/cli.md) documents every command.
 
 Cargo features decide what is built:
 
@@ -76,15 +76,15 @@ The app, `src/app/`, is one axum server, headless or in-process behind the windo
 | `/.ledgeline-invoicer/*` | export links and the preview page                                          |
 | everything else          | mbr's router, unmodified, behind a session cookie                          |
 
-mbr sits at the root so it needs no base path; the SPA is under `/app`. `app::watch` follows file changes and runs the reconciler on every journal or markdown change. `app::pdf` and `pdf.rs` drive mbr's PDF export through the shell's event loop.
+mbr is at the root so it needs no base path, and the SPA is under `/app`. `app::watch` follows file changes and runs the reconciler on every journal or markdown change. `app::pdf` and `pdf.rs` drive mbr's PDF export through the shell's event loop.
 
-`starters.rs` embeds the starter templates and the invoice base from `templates/` (`classic.html`, `modern.html`, `classic-logo.html`, `modern-logo.html`, `_invoice_base.v1.html`); the base's comment header is its own documentation, mirrored for users on [Templates](../invoicer/templates.md). The fixtures carry a byte-identical copy of the base, which a test checks. `app/preview.rs` renders every preview with `invoicer_preview: true` in the note's frontmatter (never saved), so a template can show something in the app's preview alone, as the "with logo" starters' "Your logo" box.
+`starters.rs` embeds the starter templates and the invoice base from `templates/` (`classic.html`, `modern.html`, `classic-logo.html`, `modern-logo.html`, `_invoice_base.v1.html`). The base's comment header is its own documentation, mirrored for users on [Templates](../invoicer/templates.md). The fixtures carry a byte-identical copy of the base, which a test checks. `app/preview.rs` renders every preview with `invoicer_preview: true` in the note's frontmatter (never saved), so a template can show something only in the app's preview, such as the "Your logo" box in the "with logo" starters.
 
 `tests/cli.rs` runs the CLI on copies of the fixtures under `target/` and compares its JSON with `tests/snapshots/`. Those snapshots are worked examples of every `--json` shape.
 
 ## `invoicer/web`
 
-A SvelteKit SPA with `paths.base = "/app"`, built to static files and embedded in the binary. `just build-invoicer` builds it; `build.rs` mirrors the build into the crate, or writes a placeholder page when there is none.
+A SvelteKit SPA with `paths.base = "/app"`, built to static files and embedded in the binary. `just build-invoicer` builds it, and `build.rs` mirrors the build into the crate, or writes a placeholder page when there is none.
 
 - `src/routes/`: the dashboard (`+page.svelte`), invoices, customers, catalog, snippets, templates and the new-invoice page.
 - `src/lib/components/`: the pages' parts, each with its component test beside it.

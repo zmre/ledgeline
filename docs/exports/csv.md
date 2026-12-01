@@ -44,7 +44,7 @@ hledger 1.52 puts `credit` before `debit`. hledger 1.99.4 swapped the two. Ledge
 
 ## What is lost
 
-Very little, but some things have no column:
+These things have no column:
 
 - costs (`@` and `@@`), so a share purchase shows the share count in one row and the cash in another
 - balance assertions

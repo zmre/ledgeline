@@ -11,20 +11,20 @@ General educational material, not professional advice. See [Not professional adv
 
 ## Accruals and deferrals: the four timing adjustments
 
-On an [accrual basis](cash-and-accrual.md), cash and earning often happen at different times. Four kinds of entry bridge the gap:
+On an [accrual basis](cash-and-accrual.md), cash and earning often happen at different times. Four kinds of entry handle the difference:
 
 | | Cash moves first | Cash moves later |
 | --- | --- | --- |
 | **Expenses** | Prepaid expense (an asset) | Accrued expense or account payable (a liability) |
 | **Revenue** | Deferred revenue (a liability) | Account receivable (an asset) |
 
-When cash moves first, the entry is a **deferral**: you park the amount on the balance sheet and move it to the income statement as it is used up or earned. When cash moves later, the entry is an **accrual**: you record the expense or revenue now and the payment clears it later.
+When cash moves first, the entry is a **deferral**. You hold the amount on the balance sheet and move it to the income statement as it is used up or earned. When cash moves later, the entry is an **accrual**. You record the expense or revenue now and the payment clears it later.
 
 On a cash basis you skip all four and record only the cash.
 
 ## Prepaid expenses (paying in advance)
 
-A **prepaid expense** is something you have paid for but not used yet, such as a year of insurance or software paid upfront. Until you use it, it is an asset: you are owed the service.
+A **prepaid expense** is something you have paid for but not used yet, such as a year of insurance or software paid upfront. Until you use it, it is an asset, because you are owed the service.
 
 Record the payment to a prepaid asset account, then move one period's share to the expense each month.
 
@@ -50,7 +50,7 @@ If the amount is small, many businesses skip this and expense the whole payment.
 
 ## Deferred revenue (unearned revenue, customer prepayments)
 
-**Deferred revenue** is money a customer has paid you for work you haven't done yet, such as an annual subscription paid upfront or a deposit. Until you deliver, it is a liability: you owe the customer the service or a refund.
+**Deferred revenue** is money a customer has paid you for work you haven't done yet, such as an annual subscription paid upfront or a deposit. Until you deliver, it is a liability, because you owe the customer the service or a refund.
 
 ```journal
 2026-04-01 Contoso pays for a 12-month support plan
@@ -66,7 +66,7 @@ Each month moves one twelfth from the liability to revenue. At the end of April,
 
 ## Accrued expenses (owing for something already used)
 
-An **accrued expense** is a cost you have incurred but not been billed for or paid yet. Common ones: wages your staff earned in the last days of the month, interest building up on a loan, or electricity used before the bill arrives.
+An **accrued expense** is a cost you have incurred but not been billed for or paid yet. Common examples are wages your staff earned in the last days of the month, interest building up on a loan, or electricity used before the bill arrives.
 
 ```journal
 2026-06-30 Accrue June electricity, bill not yet received
@@ -78,7 +78,7 @@ An **accrued expense** is a cost you have incurred but not been billed for or pa
     assets:bank:checking                 $-310.00
 ```
 
-June carries the electricity it used. When the bill is paid in July, the payment clears the liability and July's expenses are untouched. If the bill comes in at a slightly different amount, post the difference to the same expense account.
+June's expenses include the electricity used in June. When you pay the bill in July, the payment clears the liability and July's expenses don't change. If the bill comes in at a slightly different amount, post the difference to the same expense account.
 
 ## Accounts payable (bills you owe suppliers)
 
@@ -98,7 +98,7 @@ A sub-account per supplier makes it easy to see who you owe. The `liabilities:pa
 
 ## Accounts receivable (money customers owe you)
 
-**Accounts receivable** (A/R) is the asset for invoices you have sent and not been paid for yet. It is the revenue-side twin of accounts payable.
+**Accounts receivable** (A/R) is the asset for invoices you have sent and not been paid for yet. It is the revenue-side counterpart of accounts payable.
 
 ```journal
 2026-05-10 Invoice 2051 to Tailspin Toys
@@ -114,11 +114,11 @@ An invoice that stays unpaid for a long time may never be paid. Writing it off m
 
 ## Adjusting entries at month end
 
-Accruals and deferrals are often posted together as **adjusting entries** at the end of each month or year, before you read the reports. A short checklist:
+Businesses often post accruals and deferrals together as **adjusting entries** at the end of each month or year, before reading the reports. A short checklist:
 
 1. Move this period's share of each prepaid expense to its expense.
 2. Move this period's earned share of deferred revenue to revenue.
-3. Accrue costs you have incurred but not been billed for: wages, interest, utilities.
+3. Accrue costs you have incurred but not been billed for, such as wages, interest, and utilities.
 4. Record invoices sent and bills received, if you haven't already.
 5. Post depreciation (see [Fixed assets](fixed-assets.md)).
 6. [Reconcile](reconciliation-and-closing.md#reconciling-bank-and-credit-card-accounts) bank and card accounts.

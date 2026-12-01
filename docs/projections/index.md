@@ -7,8 +7,9 @@ tags: [projections]
 
 # Projections
 
-The Projections tab asks one question — _if things carry on like this, when does
-the cash run out?_ — and lets you argue with the answer. The top half is the
+The Projections tab answers one question: _if things carry on like this, when
+does the cash run out?_ You can change the assumptions and watch the answer
+change. The top half is the
 scenario, a list of what you expect, seeded from your budget plus whatever your
 budget does not cover. The bottom half is that list read forward in time: the runway, and
 the same balance sheet, income statement and cash flow statement the Reports
@@ -18,11 +19,12 @@ anywhere, and <kbd>1</kbd> to <kbd>6</kbd> to switch between those readings
 
 A scenario is **an ordinary hledger journal file that nothing includes**, so it
 can be edited in your own editor, diffed, committed, and read by `hledger`
-itself. Playing with a what-if can never damage a plan of record.
+itself. Editing a what-if scenario never changes your main journal or your
+budget.
 
 ![The Projections tab seeded from the journal: the scenario picker, the Default cash account box, the filter chips, and the first seeded rules with their counter-accounts](images/seeded.png)
 
-This section has four pages:
+This section has five pages:
 
 - this one: the scenario list, the editor, where scenario files live and how saving works;
 - [The scenario file format](file-format.md): the `~` rules, the tag vocabulary, growth, and reading a scenario with hledger;
@@ -84,8 +86,8 @@ type when any of its postings has that type, the counter-account included, so a
 deferred-revenue rule is under both Income and Liability. The chip you choose is
 kept in the address bar (`?show=liability`).
 
-While a filter is on, entries can't be moved, because moving an entry past ones
-you can't see would be a guess. Choose **All** to reorder.
+While a filter is on, entries can't be moved, because Ledgeline cannot tell
+where you want an entry to go relative to ones you can't see. Choose **All** to reorder.
 
 ### Changing the list
 
@@ -187,8 +189,8 @@ transactions after it. They begin with a few **actual** periods, so you can see
 where the forecast starts from: the **Actuals** control sets how many (two by
 default; `0` shows the forecast alone). A rule and the word **Projected** mark
 the first projected column. The projection starts at the first period that is
-not yet complete; [What moves cash](cash.md#where-the-projection-starts) says
-exactly where.
+not yet complete; [What moves cash](cash.md#where-the-projection-starts) gives
+the exact rule.
 
 **Interval** and **Periods** set the columns for every reading. The depth
 slider rolls up the income statement's and cash flow statement's lines and the
@@ -198,7 +200,8 @@ the actual periods with the scenario as it would have projected them; see
 
 **Export .xlsx**, beside the tabs, downloads the reading you're looking at as an
 Excel workbook. In the statements and Accounts, every projected column's heading
-says **(projected)**, so the file can't pass a forecast off as an actual. The
+says **(projected)**, so nobody reading the file can mistake a forecast for an
+actual. The
 Runway workbook starts from the real opening balance. The Journal downloads in
 the same accountant-ready layout as the Journal tab's own export, holding exactly
 the transactions your search lists.
@@ -209,8 +212,8 @@ the transactions your search lists.
 
 ### Accounts
 
-The plain ledger the statements are built from, over the same columns, with
-the same Actual and Projected marking. Accounts are grouped by type, and each
+This reading is the plain ledger the statements are built from, over the same
+columns, with the same Actual and Projected marking. Accounts are grouped by type, and each
 group reads the way that kind of account is read:
 
 | Section | Each period's column | The last column |
@@ -242,7 +245,7 @@ commands for both readings and for the Journal, and the three ways they differ.
 
 ### Journal
 
-Only the generated transactions, never your real ones. This is
+This reading lists only the generated transactions, never your real ones. It is
 `hledger print --forecast=<cutoff>..<end> tag:generated`, in hledger's order:
 by date, then by where each rule sits in the file. Each transaction shows
 its date, its description (the rule's note, or `projection`), and a badge for
@@ -273,18 +276,17 @@ A link to an older `tab=net` or `tab=worth` reading opens Runway.
 ### The scan
 
 Ledgeline looks for `*.journal` files **in your main journal's own directory
-tree** — the same root an `include` is confined to. Files named
+tree**, the same root an `include` is confined to. Files named
 `projection-<something>.journal` are listed first, under "Projections"; every
 other journal is listed under "Other journals" so you can load a budget file or
 last year's ledger and project from it.
 
-The scan is deliberately narrow, and every one of these is a refusal you may
-notice:
+The scan is deliberately narrow. You may notice these limits:
 
 - **Symbolic links are skipped**, files and directories alike, and the listing
-  says so. Stricter than `include`, which resolves them — a walk that follows
-  links has to contend with cycles and with a target swapped between the walk
-  and the write, and refusing them removes all three at once.
+  says so. This is stricter than `include`, which resolves them. A walk that
+  follows links has to deal with cycles and with a target swapped between the
+  walk and the write. Skipping links avoids those problems.
 - **Hidden entries are skipped** (`.git/`, `.direnv/`, `.anything.journal`), as
   are `node_modules/`, `target/`, `vendor/`, `dist/`, `build/` and
   `__pycache__/`.
@@ -304,24 +306,24 @@ notice:
 
 **Saving is always Save As.** The Projections tab never writes to
 `budget.journal`, to your main journal, or to anything reachable by `include`
-from it — those files are offered for **loading** and are marked read-only.
-Playing with a what-if cannot damage a plan of record.
+from it. Those files are offered for **loading** and are marked read-only, so
+a what-if scenario cannot change them.
 
-The name governs both the display name and the file name. `Series A with a
+The name sets both the display name and the file name. `Series A with a
 hiring ramp` becomes `projection-series-a-with-a-hiring-ramp.journal`: lowercase,
 runs of non-alphanumerics collapsed to `-`, the ends trimmed. The dialog shows
 you the resulting path **before** it writes.
 
 - **Ledgeline never creates a directory.** The dialog offers the folders the
-  scan already found a journal in; making a new one is your job, in your own
-  file manager or shell.
-- **It never overwrites on a create.** The file is opened with `O_EXCL`, so the
-  refusal is the kernel's and is decided atomically — you get "a file already
-  exists there" and nothing is touched.
+  scan already found a journal in. To use a new folder, create it yourself in
+  your file manager or shell.
+- **It never overwrites on a create.** Ledgeline opens the file with `O_EXCL`,
+  so the kernel refuses atomically if a file is already there. You get "a file
+  already exists there" and nothing is touched.
 - **A save rewrites only what changed.** Your own comments, `account`
   directives, transactions, blank lines, tabs, column alignment and CRLF line
-  endings all survive. An entry you did not edit comes out the bytes it went in
-  as, even if you moved it, and a save that changes nothing writes nothing at
+  endings all survive. An entry you did not edit is written back byte for byte,
+  even if you moved it, and a save that changes nothing writes nothing at
   all.
 - **The header is rewritten on every save**: `created:` is carried forward from
   the file, and `updated:` is set to today by the engine's clock, not your
@@ -335,8 +337,7 @@ rather than silently shortening it.
 
 ### Your default scenario
 
-Once you have put work into a scenario, you can have the tab open it for you.
-Open the scenario and click the star next to the scenario picker. The picker
+You can have the tab open one scenario for you by default. Open the scenario and click the star next to the scenario picker. The picker
 then shows it as "<name> (default)". Click the filled star again to stop.
 Settings → Projections shows the same choice and can change it, or set it to
 None.
@@ -345,8 +346,8 @@ None.
 
 - **What opens.** When Ledgeline starts, or you reload the page, the tab opens
   your default scenario. If you go to another tab and come back, it keeps
-  whatever you had open, unsaved edits included. With no default, it behaves
-  as it always has: it reopens the last scenario you had open, or starts from
+  whatever you had open, unsaved edits included. With no default, it reopens
+  the last scenario you had open, or starts from
   your journal.
 - **The star works while you have unsaved edits.** It writes one line into the
   file's header (`; default-scenario: true`) and nothing else, so your edits
@@ -372,7 +373,7 @@ The line is plain hledger: a comment at the top of the file, which hledger
 ignores. [The scenario file format](file-format.md#the-tag-vocabulary)
 describes it.
 
-### One normalization to know about
+### Single-date rules load as one-offs
 
 A single-date rule, `~ 2027-03-01  Series A`, is a **one-off**, and the list
 badges it so. A recurring rule you give a single-date period loads back as a

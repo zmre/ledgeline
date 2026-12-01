@@ -84,10 +84,10 @@ While an account is pinned, the **Balances** tab of the insights panel shows a l
 
 - **Any pinned account gets a line,** including one that isn't in the Balances list, such as a brokerage account pinned from a report. The heading names the account, the commodity and the dates shown. Pinning doesn't switch tabs. Open **Balances** to see the line.
 - **The line covers the journal's date range.** The Balances list ignores the filter bar, but the line describes the rows you're looking at, so **Narrow to gap** narrows the chart and the table together. **All time** runs from the account's first posting to today. As in the column, every value includes everything before the range. The range only sets which part you see.
-- **One commodity, the chip's.** The line follows the pin chip's commodity picker.
-- **Values as written, with zero always in view.** A liability plots below zero, matching its Balance column.
+- **The line shows one commodity.** It follows the pin chip's commodity picker.
+- **Values are plotted as written, and zero is always in view.** A liability plots below zero, matching its Balance column.
 - **Each point is the balance at the end of its period.** The period is days for a short range, weeks for a few months, and months for a longer one, the same choice the Holdings value chart makes.
-- **A failing assertion is marked** with a diamond on the line, and a hollow dot where the line would be if the books matched the assertion. The distance between them is the amount it's off by. Hover a period to see its date, its balance and, for a failure, what was asserted, what hledger found and the difference. Passing assertions aren't drawn. The column already shows them.
+- **A failing assertion is marked** with a diamond on the line, and a hollow dot where the line would be if the books matched the assertion. The distance between them is the amount it's off by. Hover a period to see its date, its balance and, for a failure, what was asserted, what hledger found and the difference. Passing assertions aren't drawn, because the column already shows them.
 - **Click a period** to scroll the table to the newest transaction in it. If the filter hides that transaction, nothing happens.
 
 Like the pie, the line is hidden on narrow windows, so the table keeps its height. Remove the pin with its ✕ and the pie and totals come back.
@@ -98,7 +98,7 @@ hledger counts a posting with a `date:` tag on that date, not the transaction's.
 
 ## For hledger users
 
-The Balance column is `hledger reg -H <account> cur:<commodity>` laid beside the journal. The rows are in the same order, the figures are the same, and filtering the table is like adding query terms to `reg -H`: it hides rows without changing the running total.
+The Balance column is `hledger reg -H <account> cur:<commodity>` shown beside the journal. The rows are in the same order, the figures are the same, and filtering the table is like adding query terms to `reg -H`: it hides rows without changing the running total.
 
 ## Sharing a pinned view
 

@@ -9,7 +9,7 @@ tags: [accounting]
 
 General educational material, not professional advice. See [Not professional advice](index.md#not-professional-advice).
 
-Tax rules are where general guidance is least reliable. Rates, registration thresholds, filing dates, what is taxable and what can be reclaimed all depend on your country, state or province, and change often. Use this page to understand the shape of the entries, and an accountant or your tax authority for the rules that apply to you.
+Tax rules are where general guidance is least reliable. Rates, registration thresholds, filing dates, what is taxable and what can be reclaimed all depend on your country, state or province, and change often. Use this page to understand how the entries are structured, and an accountant or your tax authority for the rules that apply to you.
 
 ## Sales tax and VAT (money you collect for the government)
 
@@ -22,7 +22,7 @@ When you charge a customer sales tax or VAT (value-added tax, called GST in some
     liabilities:sales tax payable         $-100.00
 ```
 
-Your revenue is $1,000. The $100 sits in `liabilities:sales tax payable` until you file.
+Your revenue is $1,000. The $100 stays in `liabilities:sales tax payable` until you file.
 
 ## VAT paid on purchases (input tax you can reclaim)
 
@@ -35,7 +35,7 @@ In VAT and GST systems, a registered business can usually reclaim the tax it pay
     assets:bank:checking                   $-480.00
 ```
 
-US-style sales tax usually works differently: tax you pay on purchases is part of the cost and goes into the expense, because there is nothing to reclaim. If you aren't registered for VAT, the same applies to VAT you pay.
+US-style sales tax usually works differently. Tax you pay on purchases is part of the cost and goes into the expense, because there is nothing to reclaim. If you aren't registered for VAT, the same applies to VAT you pay.
 
 Some people keep collected and paid VAT in one liability account, so its balance is the net amount due.
 
@@ -69,7 +69,7 @@ When a business pays an employee, several amounts are involved:
 - **Gross pay**: the full wage or salary before deductions. It is the business's wage expense.
 - **Withholding**: income tax, social security and similar amounts deducted from the employee's pay, which the employer must pass to the government. Until it does, they are a liability.
 - **Other deductions**: pension or retirement contributions, health insurance premiums, union dues.
-- **Net pay**: what actually lands in the employee's account.
+- **Net pay**: what arrives in the employee's account.
 - **Employer taxes**: payroll taxes the employer owes on top of the wage, such as the employer's share of social security. These are an extra expense, not deducted from the employee.
 
 ```journal
@@ -86,7 +86,7 @@ When a business pays an employee, several amounts are involved:
     assets:bank:checking                   $-1,630.00
 ```
 
-The business's cost for June is $5,380: the gross wage plus employer taxes. The rates and deadlines are entirely jurisdiction-specific, and late payroll tax can carry heavy penalties, so most small businesses use a payroll service or accountant. Its reports give you the figures for entries like these.
+The business's cost for June is $5,380, the gross wage plus employer taxes. The rates and deadlines are entirely jurisdiction-specific, and late payroll tax can carry heavy penalties, so most small businesses use a payroll service or accountant. Its reports give you the figures for entries like these.
 
 ## Payroll from the employee's side
 

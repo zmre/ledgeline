@@ -13,7 +13,7 @@ What you are owed comes from your books, the same figures Ledgeline shows. In ac
 
 ## Getting paid
 
-The top row follows money through three steps:
+The top row has three cards, one for each step money goes through:
 
 | Card        | Shows                                                                 | Opens                                          |
 |-------------|-----------------------------------------------------------------------|------------------------------------------------|
@@ -52,7 +52,7 @@ With more than one currency, each gets its own panel.
 
 ## Recently updated
 
-Six cards for the invoices that changed most recently, newest first. Each card shows the number, the customer, what happened last and when ("Paid 2026-11-05"), the amount, and a coloured band with the status in words: paid, open, partly paid, overdue, draft or void. A void invoice's amount is struck through.
+This section shows six cards for the invoices that changed most recently, newest first. Each card shows the number, the customer, what happened last and when ("Paid 2026-11-05"), the amount, and a coloured band with the status in words: paid, open, partly paid, overdue, draft or void. A void invoice's amount is struck through.
 
 "What happened last" is the latest of: the invoice's date, the last time its file was saved, the day it was sent, the last payment, and the day it was voided. Nothing after today counts.
 
@@ -69,7 +69,7 @@ Six cards for the invoices that changed most recently, newest first. Each card s
 
 ## Time
 
-If you [track time](../time/index.md), a row of three tiles sits under the receivables. It isn't there until time tracking is set up and some time is recorded, so books that don't track time never show it.
+If you [track time](../time/index.md), a row of three tiles appears under the receivables. It isn't there until time tracking is set up and some time is recorded, so books that don't track time never show it.
 
 | Tile               | Shows                                                                                                                                                                                                                  | Opens                                             |
 |--------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------|
@@ -79,7 +79,7 @@ If you [track time](../time/index.md), a row of three tiles sits under the recei
 
 **Bill…** on the Unbilled tile opens the page that bills it, customer by customer. See [Billing time](../time/billing.md). With nothing unbilled the tile says *Nothing to bill*.
 
-The row loads on its own, so the rest of the page never waits for it, and it updates when a time file changes.
+The row loads separately, so the rest of the page doesn't wait for it, and it updates when a time file changes.
 
 ## Settings
 

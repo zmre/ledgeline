@@ -7,17 +7,17 @@ tags: [imports]
 
 # New transactions
 
-The New Transactions tab takes one statement file and walks it through to your journal. Nothing is written until you have seen exactly what hledger proposes and pressed **Write changes**.
+The New Transactions tab imports one statement file into your journal. Ledgeline writes nothing until you have seen exactly what hledger proposes and pressed **Write changes**.
 
 ## Drop a statement
 
-Drag a file onto the dashed panel, or press **Choose file…** to pick one. Ledgeline takes one file at a time, because one import is one statement going into one journal. A file in a format it can't read, such as a PDF, is refused with a sentence saying why.
+Drag a file onto the dashed panel, or press **Choose file…** to pick one. Ledgeline takes one file at a time, because one import is one statement going into one journal. If the file is in a format it can't read, such as a PDF, Ledgeline refuses it and says why.
 
 ![The New Transactions tab before a drop: the dashed drop panel with its Choose file button](images/new-transactions.png)
 
 Ledgeline converts the file to a CSV and shows a short preview of the rows it read. It also reports anything it had to guess, such as the delimiter, the text encoding, or which sheet of a workbook it read. If the statement's own totals don't match its rows, it says so, which usually means a column was misread.
 
-If the file is a QuickBooks Online Journal export, a different panel takes over. See [Importing from QuickBooks](quickbooks.md).
+If the file is a QuickBooks Online Journal export, Ledgeline opens a different panel. See [Importing from QuickBooks](quickbooks.md).
 
 ### A file with several accounts
 
@@ -29,7 +29,7 @@ Under **Read it with**, Ledgeline lists the `*.rules` files beside your journal 
 
 The last option, **Don't import, just save the CSV**, writes the converted file and leaves your journal alone.
 
-If no rules file fits, the list says so and offers **Create rules file…**. That drafts a new one from your data. See [Creating a rules file](create-rules.md). The same button sits under the list when files do fit, as **Create a new rules file…**. Use it when a file fits the columns but belongs to a different account. Every QBO file has the same columns, so a rules file written for one bank's QBO fits every other bank's too.
+If no rules file fits, the list says so and offers **Create rules file…**. That drafts a new one from your data. See [Creating a rules file](create-rules.md). The same button appears under the list when files do fit, as **Create a new rules file…**. Use it when a file fits the columns but belongs to a different account. Every QBO file has the same columns, so a rules file written for one bank's QBO fits every other bank's too.
 
 When files score the same percentage, the one whose name or `account1` shares a word with the statement's file name, or the account's last four digits, is listed first. With `amex-activity.qbo`, `amex.csv.rules` comes before `chase.csv.rules`.
 
@@ -40,7 +40,7 @@ The **Where it goes** box has two fields.
 - **CSV file** is where the converted CSV is saved, relative to the folder your journal is in. hledger keeps its import state, a `.latest` file, beside this CSV, so use the same name each time you import from the same account.
 - **Import into** is the journal file the transactions are appended to. Ledgeline lists the journal files it can see and can write to. In a journal split across `include`d files, pick the file for the year or account you are importing.
 
-Balances are always checked against the whole journal you opened, not only the file you are writing to. [Two journals](../development/imports-internals.md#two-journals-for-writing-and-for-reckoning) explains why that matters for split journals.
+Ledgeline always checks balances against the whole journal you opened, not only the file you are writing to. [Two journals](../development/imports-internals.md#two-journals-for-writing-and-for-reckoning) explains why that matters for split journals.
 
 ## Check the statement balance
 
@@ -64,7 +64,7 @@ If hledger rejects the import, the panel shows hledger's error output unedited. 
 
 ## Review before writing
 
-Once the dry run is ready, two buttons sit between the proposed transactions and **Write changes**. They open the same card-by-card [review](../journal/review.md) the Journal uses, over the transactions this import would add.
+Once the dry run is ready, two buttons appear between the proposed transactions and **Write changes**. They open the same card-by-card [review](../journal/review.md) the Journal uses, over the transactions this import would add.
 
 ![The dry-run panel's review strip, boxed: Review Unknowns 1 and Review All 5, a note that review is optional, and the Write changes button below it](images/review-before-write.png)
 
@@ -88,7 +88,7 @@ On an import card, Similar has two groups, each with its own count and its own c
 - **Similar in this import** lists other transactions in the same statement. Checking them changes what the import writes.
 - **Similar already in the journal** lists unreviewed transactions you imported before. Checking them edits those existing transactions.
 
-Edits to transactions already in the journal are held until **Write changes**, and then applied in the same write as the import. If you leave without writing, the journal is untouched. If the write fails, Ledgeline puts every file it changed back the way it was.
+Ledgeline holds edits to transactions already in the journal until you press **Write changes**, then applies them in the same write as the import. If you leave without writing, the journal is untouched. If the write fails, Ledgeline puts every file it changed back the way it was.
 
 The ⋯ menu on an import card has no **Open in full editor**, because the transaction isn't in a file yet, and no **Settings**, because the review always covers the whole import.
 
@@ -106,9 +106,9 @@ A card whose description or account you changed can save that change as a rule i
 **Then set** lists what the rule assigns, one line per change on the card.
 
 - Each account you changed is set through the field hledger uses for that posting. The second posting is `account2`. Account lines start ticked.
-- A new description is set as `description`. It starts ticked only when the rename is the card's only change, because a rule that renames every match is a bigger step than one tidy-up.
+- A new description is set as `description`. It starts ticked only when the rename is the card's only change, because a rule that renames every match changes more than a one-off rename does.
 
-The values follow the card. To change one, change the card.
+The values come from the card. To change one, change the card.
 
 Under that, a live check runs the import again with the rule added to a temporary copy of the rules file: "Matches 1 of 5 rows in checking.csv · 0 already categorised". The count covers the rows this import would add. "Already categorised" counts the matching rows another rule already handles. Expand "N would change" to see each affected row's lines before and after. A pattern that matches nothing gets a warning.
 
@@ -121,13 +121,13 @@ if %description hardware.*store
 
 A **whole record** match has no field name: `if hardware.*store`. A ticked description adds a `description Hardware Store` line.
 
-After saving, the dry run runs again with the new rule. Review edits the rule now covers are dropped, because the import produces them by itself. If the import can't be regenerated with the new rule, the review shows hledger's message above the cards. The rule is saved either way, and you can fix it under [Edit Rules](rules-editor.md). If the rule can't be saved, the card keeps your edits and the reason shows under the rule.
+After saving, the dry run runs again with the new rule. Ledgeline drops the review edits the rule now covers, because the import produces them by itself. If the import can't be regenerated with the new rule, the review shows hledger's message above the cards. The rule is saved either way, and you can fix it under [Edit Rules](rules-editor.md). If the rule can't be saved, the card keeps your edits and the reason shows under the rule.
 
 hledger reads `%` followed by a letter, digit, `_` or `-` in a rule's value as a CSV field reference. `%description` puts the row's description there, and an unknown name such as `%off` puts nothing there. hledger has no way to write a literal `%` before a letter, so a description such as "50%off" can't be set by a rule. The builder warns when a ticked line contains one. A `%` before a space, such as "50% off", is written as it is.
 
 ## Write the changes
 
-Press **Write changes**. Ledgeline appends the text you just saw, unaltered, to the journal you chose. Any review edits to transactions already in the journal are applied in the same write. It then tells hledger to record the import so the same rows aren't proposed again. If that last step fails, Ledgeline restores the journal to how it was and reports the whole import as failed.
+Press **Write changes**. Ledgeline appends the text you just saw, unaltered, to the journal you chose. It applies any review edits to transactions already in the journal in the same write. It then tells hledger to record the import so the same rows aren't proposed again. If that last step fails, Ledgeline restores the journal to how it was and reports the whole import as failed.
 
 The result panel lists every file it wrote.
 

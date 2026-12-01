@@ -67,7 +67,7 @@ This means hand formatting inside a comment, such as extra spaces or a different
 
 Saving an undeclared account adds a new `account` line. It goes right after the last `account` line in the target file, or at the end of the file if that file has none.
 
-**Remove account** deletes the declaration line when you save. Transactions that use the account are not touched, so the account goes back to being undeclared.
+**Remove account** deletes the declaration line when you save. The save doesn't touch transactions that use the account, so the account goes back to being undeclared.
 
 ## Where declarations live
 
@@ -87,21 +87,21 @@ The editor checks your input as you save, and the engine checks it again before 
 - an ordinary tag row that uses a special tag's name, such as `type`. Use the field for it instead
 - a note that would read back as a tag. A note like `see: invoice 12` contains a colon, so hledger would read it as a tag named `see`. Remove the colon or the comma before it
 
-If the file changed on disk after Ledgeline read it, the save is refused and nothing is written. Use **Reload and discard my changes**, then make the edit again.
+If the file changed on disk after Ledgeline read it, Ledgeline refuses the save and writes nothing. Use **Reload and discard my changes**, then make the edit again.
 
 ## Account types
 
-hledger's account types are what reports use to decide whether an account is an asset, a liability, income and so on. Ledgeline works out an account's effective type in this order:
+Reports use hledger's account types to decide whether an account is an asset, a liability, income and so on. Ledgeline works out an account's effective type in this order:
 
 1. The account's own `type:` tag.
 2. The `type:` tag of its nearest declared parent. A `type: L` on `liabilities` covers `liabilities:visa`.
 3. A guess from the name, the same convention hledger uses. A top-level name starting with `asset`, `liabilit`, `equity`, `revenue` or `income`, or `expense` gives that type. An asset account with a segment named `cash`, `bank`, `checking`, `chequing`, `savings`, `saving` or `current` is treated as Cash.
 4. For a parent row that a depth limit creates, the type its declared children agree on.
 
-An account none of these places has no type, and the type-based reports leave it out. If a report shows zero where you expect money, check the account's type here first. This matters most for charts of accounts that don't use English root names, such as `activo` or `gastos`. Those get nothing from step 3 and need a `type:` tag.
+If none of these steps gives an account a type, the type-based reports leave it out. If a report shows zero where you expect money, check the account's type here first. This matters most for charts of accounts that don't use English root names, such as `activo` or `gastos`. Those get nothing from step 3 and need a `type:` tag.
 
 Cash (`C`) counts as an Asset, Gain (`G`) as Revenue and Conversion (`V`) as Equity, matching hledger.
 
-A declared type always wins over the name, even when the two disagree. `expenses:prepaid ; type: A` is a fine way to keep prepaid expenses on the balance sheet. When a declared type disagrees with the name *and* with something else about the account, it is more likely a typo, and [Problems](../journal/problems.md#a-type-that-looks-like-a-typo) says so. The account is still classified by the type you declared.
+A declared type always wins over the name, even when the two disagree. `expenses:prepaid ; type: A` is a fine way to keep prepaid expenses on the balance sheet. When a declared type disagrees with the name *and* with something else about the account, it is more likely a typo, and [Problems](../journal/problems.md#a-type-that-looks-like-a-typo) says so. Ledgeline still classifies the account by the type you declared.
 
-The dropdown writes the single-letter codes. If you edit the file by hand, hledger also accepts the singular words (`Asset`, `Liability`, `Expense` and so on). Ledgeline also reads the plurals and `income`, which hledger rejects, so it classifies them sensibly rather than dropping them. Use the single letters if you also run hledger from a terminal.
+The dropdown writes the single-letter codes. If you edit the file by hand, hledger also accepts the singular words (`Asset`, `Liability`, `Expense` and so on). Ledgeline also reads the plurals and `income`, which hledger rejects, so it classifies those accounts instead of dropping them. Use the single letters if you also run hledger from a terminal.

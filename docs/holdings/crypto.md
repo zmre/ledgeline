@@ -38,9 +38,9 @@ commodity 1.00 USDC        ; type: crypto
   most ten decimals, so an ether quantity written to eighteen places (wei) is
   kept to ten.
 
-A `$` ledger is taken to be in US dollars. A base currency without a single
+Ledgeline treats a `$` ledger as US dollars. A base currency without a single
 ISO code (`¥`) gets no pair; Update prices then looks the coin up under its own
-symbol and says so. Give such a coin a `yahoo:` tag naming its pair.
+symbol with a message to the user. Give such a coin a `yahoo:` tag naming its pair.
 
 > [!NOTE]
 > **Untagged coins are priced as whatever Yahoo calls that symbol.** On Yahoo

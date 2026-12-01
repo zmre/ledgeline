@@ -11,7 +11,7 @@ Ledgeline Invoicer is a separate, optional app. You don't need it to use Ledgeli
 
 The invoicer writes your invoices, turns them into PDFs, and books them into the hledger journal that Ledgeline reads. It uses the same theme as Ledgeline.
 
-Every invoice is a markdown file in your books folder, and so is every customer. You can open them in any text editor, keep them in git, or search them with `grep`. The money side lives in the journal as ordinary hledger transactions, so `hledger` and Ledgeline report on your invoices without any extra step.
+Every invoice is a markdown file in your books folder, and so is every customer. You can open them in any text editor, keep them in git, or search them with `grep`. The money is recorded in the journal as ordinary hledger transactions, so `hledger` and Ledgeline report on your invoices without any extra step.
 
 ## What it does
 
@@ -28,7 +28,7 @@ Every invoice is a markdown file in your books folder, and so is every customer.
 
 **macOS.** Download `LedgelineInvoicer-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest), open it and drag **Ledgeline Invoicer** to Applications. It is signed and notarized. It runs on Apple silicon Macs only; on an Intel Mac, use Nix or Cargo below.
 
-**Windows (x64 and Arm).** Download `LedgelineInvoicer-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**.
+**Windows (x64 and Arm).** Download `LedgelineInvoicer-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only. The installers aren't signed yet, so SmartScreen says "Windows protected your PC". Choose **More info → Run anyway**.
 
 **Nix (macOS and Linux).** Installing Ledgeline from the flake installs the invoicer too, as the app and the `ledgeline-invoicer` command:
 
@@ -51,9 +51,9 @@ cargo install ledgeline-invoicer                                          # the 
 cargo install ledgeline-invoicer --no-default-features --features server  # no window, no PDF export
 ```
 
-The desktop build needs, on Linux, webkitgtk-4.1, gtk3, libsoup-3 and libxdo (Debian/Ubuntu: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev`). The build without a window serves the app to your browser: run `ledgeline-invoicer --server ~/books/books.journal` and open the address it prints. Exporting a PDF needs the window.
+On Linux, the desktop build needs webkitgtk-4.1, gtk3, libsoup-3 and libxdo (Debian/Ubuntu: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev`). The build without a window serves the app to your browser. Run `ledgeline-invoicer --server ~/books/books.journal` and open the address it prints. Exporting a PDF needs the window.
 
-It doesn't need hledger installed: it reads and writes the journal itself.
+It doesn't need hledger installed, because it reads and writes the journal itself.
 
 ## Opening your books
 
@@ -61,7 +61,7 @@ Give the app your books' main journal, the same file you open in Ledgeline. The 
 
 With no journal named, the app reopens the books you used last in either app. **File → Open…** picks another journal and **File → Open Recent** lists the ones you've had open. The list is shared with Ledgeline.
 
-The invoicer shares its theme and text size with Ledgeline: change them in either app's **Settings → Appearance**. A books folder pinned to a theme opens in that theme in both apps.
+The invoicer shares its theme and text size with Ledgeline. Change them in either app's **Settings → Appearance**. A books folder pinned to a theme opens in that theme in both apps.
 
 ## Getting around
 
@@ -102,11 +102,11 @@ A sent invoice can still be edited. Saving it re-books it to match, unless its d
 ## In this section
 
 - [Files and formats](files.md): the invoice, customer, catalog and snippet files, field by field, and the bill table's rules.
-- [Booking](booking.md): what lands in the journal and when, deposits, voids, and how the paid status is kept up to date.
+- [Booking](booking.md): what the invoicer writes into the journal and when, deposits, voids, and how the paid status is kept up to date.
 - [Templates](templates.md): changing how invoices look, for people who don't write HTML.
 - [Dashboard](dashboard.md): the receivables dashboard and the settings that shape it.
 - [Settings](settings.md): the Settings page, and every invoicer setting in `ledgeline.toml` with its default.
 - [Keyboard shortcuts](keyboard.md): every key, page by page.
 - [Command line](cli.md): every command and option.
-- [Scripting recipes](scripting.md): `grep`, `hledger` and the command line working on your invoices.
+- [Scripting recipes](scripting.md): using `grep`, `hledger` and the command line on your invoices.
 - [Time tracking](../time/index.md): tracking hours and billing them, in its own section.

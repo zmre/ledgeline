@@ -37,7 +37,7 @@ The detector reads expense transactions in the 24-month window and works in four
 3. It checks each cluster's timing. Every charge must land within 4 days of the cluster's usual day of the month. For monthly, the median gap between charges must be 26 to 35 days. For annual, it must be 330 to 400 days, and the charges must fall in the same month each year, give or take one.
 4. It requires enough repeats: at least 5 charges for monthly and 2 for annual. An annual pattern must also account for at least 80% of that payee's charges, so a supermarket you visit every week doesn't produce a false annual subscription.
 
-Several more rules keep the list honest:
+Several more rules remove false matches:
 
 - Accounts are classified by declared `type:` first, so costs booked outside an `expenses:` root still count. See [Settings → Accounts](../settings/accounts.md).
 - A transaction with a revenue leg is skipped. Without this, a paycheck with payroll-tax withholding would look like a large monthly subscription.

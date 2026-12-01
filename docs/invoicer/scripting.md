@@ -62,7 +62,7 @@ The paid status in the files is refreshed whenever the app is open and your book
 
 ## Reporting with hledger
 
-Every booked invoice carries an `invoice:` tag and every posting a `customer:` tag (see [Booking](booking.md#what-an-accrual-booking-looks-like)), so hledger can slice by them.
+Every booked invoice carries an `invoice:` tag and every posting a `customer:` tag (see [Booking](booking.md#what-an-accrual-booking-looks-like)), so hledger can filter and group by them.
 
 **One invoice's booking**, and its void if it has one:
 
@@ -113,7 +113,7 @@ hledger reg 'assets:accounts receivable' tag:invoice
 
 ## The command line with jq
 
-`ledgeline-invoicer` prints JSON with `--json`, which [jq](https://jqlang.org) can pick apart. See [Command line](cli.md) for every command.
+`ledgeline-invoicer` prints JSON with `--json`, which [jq](https://jqlang.org) can query. See [Command line](cli.md) for every command.
 
 **Overdue invoices, one per line:**
 
@@ -171,7 +171,7 @@ Drop `--dry-run` to write it. The blank account cells get the [default account](
 
 **Write the file yourself.** Any markdown file with `type: invoice`, `status: draft` and the fields in [Files and formats](files.md#frontmatter-fields) is a draft the app opens. `ledgeline-invoicer check` tells you what is missing, `recalc` fills in the amounts, and `send` books it.
 
-**Change a field** without touching anything else in the file:
+**Change a field** without changing anything else in the file:
 
 ```sh
 ledgeline-invoicer set 108 reference="PO #PY75334" sent_via=portal

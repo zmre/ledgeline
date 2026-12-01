@@ -29,7 +29,7 @@ hledger applies these rules only when it runs with `--auto`, and Ledgeline does 
 
 There is no separate switch in Ledgeline, so the app and hledger in your terminal always agree. `--auto` inside a command section such as `[balance]` only affects that hledger command, so Ledgeline ignores it. Rules never apply when the file's first word replaces hledger's command, because then none of its options take effect.
 
-Ledgeline re-reads the setting each time it reloads the journal. Change the file and the journal, reports and Problems drawer update.
+Ledgeline re-reads the setting each time it reloads the journal. When you change the file, the journal, reports and Problems drawer update.
 
 Rules in projection scenarios work differently: they always apply to that scenario's forecasts. See [Projections](../projections/index.md).
 
@@ -79,9 +79,9 @@ The tab also says whether `--auto` is on, and which config file says so. Change 
 
 The `^…(:|$)` query matches the account and its subaccounts, but not a sibling such as `revenue:sales2`. The balancing posting gets an explicit amount, because hledger refuses a blank one that fires twice in one transaction.
 
-Numbers are written the way your journal reads them. In a journal with `decimal-mark ,`, or a comma-style `D` or `commodity` directive, 8% is written `*0,08` and a fixed amount `1500,50 EUR`. Written with a `.`, hledger would read those as 800% and 150050 EUR.
+Numbers are written the way your journal reads them. In a journal with `decimal-mark ,`, or a comma-style `D` or `commodity` directive, 8% is written `*0,08` and a fixed amount `1500,50 EUR`. With a `.`, hledger would read those as 800% and 150050 EUR.
 
-Leave **forecasts only** unticked for a rule about your recorded transactions. Ticked, the query gains `tag:_generated-transaction`, so hledger applies the rule only to `--forecast` transactions. Ledgeline doesn't forecast your main journal, so such a rule never adds anything here.
+Leave **forecasts only** unticked for a rule about your recorded transactions. When it is ticked, the query gains `tag:_generated-transaction`, so hledger applies the rule only to `--forecast` transactions. Ledgeline doesn't forecast your main journal, so such a rule never adds anything here.
 
 Some rules can't be shown as a form: a `tag:` or `desc:` query with no account, virtual postings, posting comments, balance assertions. These open as text instead, and so does **Edit as text** on any rule. What you type is written exactly as typed.
 
@@ -89,7 +89,7 @@ A rule's postings must balance, or hledger refuses the whole journal under `--au
 
 **+ Add a rule** appends a new rule to the end of your main journal file. hledger applies a rule to every transaction, wherever the rule sits in the file. **Delete** asks once more, then removes the rule and the blank line above it.
 
-Each save rewrites only that rule's lines. The rest of the file, including your comments and alignment, is left byte for byte as it was. Nothing is written if the file changed on disk since the list was read, or if the journal would no longer read. An open edit stays with its rule when other rules are added or removed around it. If the rule itself is changed or removed in the file, the editor closes and says so, and your edit is not saved. A rule in a file Ledgeline can't write, such as a symlink, has no Edit button.
+Each save rewrites only that rule's lines. The rest of the file, including your comments and alignment, is left byte for byte as it was. Nothing is written if the file changed on disk since the list was read, or if the journal would no longer read. An open edit stays with its rule when other rules are added or removed around it. If the rule itself is changed or removed in the file, the editor closes and explains it to the user; your edit is not saved. A rule in a file Ledgeline can't write, such as a symlink, has no Edit button.
 
 ## Problems a rule can cause
 

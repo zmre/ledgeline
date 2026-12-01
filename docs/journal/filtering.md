@@ -7,7 +7,7 @@ tags: [journal]
 
 # Filtering the journal
 
-The filter bar at the top of the Journal tab decides which transactions the table, the insights panel and the totals footer show. It has three controls: a date range, an account picker and a search box.
+The filter bar at the top of the Journal tab sets which transactions the table, the insights panel and the totals footer show. It has three controls: a date range, an account picker and a search box.
 
 ![The filter bar with an expenses filter applied: the date preset and range boxed, the Accounts picker circled, and the active filter chip below](images/filter-bar.png)
 
@@ -27,7 +27,7 @@ The date button opens a list of presets:
 
 The two date fields beside it set a custom range. Both ends are inclusive. Clearing a field leaves that end open, so an empty "from" means "since the beginning".
 
-The journal opens on **Last 90 days**. A preset stays live: if you leave "Year to date" selected, it still means year to date tomorrow.
+The journal opens on **Last 90 days**. A preset is relative to today. If you leave "Year to date" selected, it still means year to date tomorrow.
 
 ## Accounts
 
@@ -76,7 +76,7 @@ This is most useful when you run Ledgeline as a server and open it in a browser.
 
 ## Arriving from another page
 
-Several pages open the journal already filtered. Pressing <kbd>Enter</kbd> on an account row in a [report](../reports/index.md), or on a holding in [Holdings](../holdings/index.md), shows that account's transactions over all dates. From the Balance Sheet, Net Worth and Holdings, the account's [running balance](running-balances.md) comes pinned too. Clicking an account in the insights panel's Balances tab filters to it and pins it without changing the date range. The [Problems](problems.md) drawer widens the date range just enough to include the transaction it is taking you to and leaves the other filters alone.
+Several pages open the journal already filtered. Pressing <kbd>Enter</kbd> on an account row in a [report](../reports/index.md), or on a holding in [Holdings](../holdings/index.md), shows that account's transactions over all dates. From the Balance Sheet, Net Worth and Holdings, the account's [running balance](running-balances.md) is pinned too. Clicking an account in the insights panel's Balances tab filters to it and pins it without changing the date range. The [Problems](problems.md) drawer widens the date range just enough to include the transaction it is taking you to and leaves the other filters alone.
 
 ## Related pages
 

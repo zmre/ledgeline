@@ -127,21 +127,21 @@ A sale with an income posting (a realized gain or loss) was booked at cost, so i
 
 Income paid into a brokerage's cash account with no security posting, such as the sample journal's dividends, has no security to name. It is written as `MiscInc` with its income account as the category.
 
-A transaction that moves a security but fits none of these is written the old way: the units become the cash they cost. The report counts each one and gives the reason. Examples are two securities in one transaction, or units bought for money with no written cost.
+Ledgeline writes a transaction that moves a security but fits none of these as cash, at the amount the units cost. The report counts each one and gives the reason. Examples are two securities in one transaction, or units bought for money with no written cost.
 
 An investment account has no Opening Balance record. Opening cash in one is an `XIn` from Ledgeline Adjustments, and opening shares are `ShrsIn`.
 
-Still not carried: lots and specific-lot identification, cost basis beyond each record's own amount, stock splits, and the prices of anything that isn't a security, such as a house booked as its own commodity.
+QIF still does not carry lots and specific-lot identification, cost basis beyond each record's own amount, stock splits, and the prices of anything that isn't a security, such as a house booked as its own commodity.
 
 ## Currency exchanges
 
-A cost on a bank account is a currency exchange, so Ledgeline keeps both currencies. The euros go into the euro account in the EUR file, and the dollars leave the checking account in the dollar file. Each side balances against Ledgeline Adjustments. Two commodities in one transaction with no written cost are handled the same way. Exchange rates (`P` directives between two currencies) have no QIF form and are counted as not exported.
+A cost on a bank account is a currency exchange, so Ledgeline keeps both currencies. The euros go into the euro account in the EUR file, and the dollars leave the checking account in the dollar file. Each side balances against Ledgeline Adjustments. Two commodities in one transaction with no written cost are handled the same way. Exchange rates (`P` directives between two currencies) have no QIF form, and the report counts them as not exported.
 
 ## What the report counts
 
 The report has two parts.
 
-Not exported. QIF has no place for these:
+The first part lists what was not exported, because QIF has no place for it:
 
 - balance assertions
 - market prices (`P` directives) of anything that is not a security, and security prices in a currency with no file for that security
@@ -153,7 +153,7 @@ Not exported. QIF has no place for these:
 - secondary dates and posting dates
 - unbalanced virtual postings, written `(account)`
 
-Changed to fit QIF:
+The second part lists what Ledgeline changed to fit QIF:
 
 - extra files for extra currencies
 - auto-posting rules, whose postings are written as ordinary splits

@@ -49,9 +49,9 @@ When you change a view setting in the app, Ledgeline saves only that key, and pi
 
 So a `ledgeline.toml` only ever holds the keys someone put in it. Changing the theme, for example, saves it to `ui-prefs.toml`, even in a ledger that has a `ledgeline.toml`. Once `theme` is in that file's `[ui]` table, whether you added it by hand or [ticked "Use for this ledger only"](#keeping-a-setting-for-one-ledger), theme changes made in that ledger are saved there instead.
 
-The journal columns are decided one column at a time. A change to the Status column is saved in `ledgeline.toml` only if its `[ui.columns]` table already has `status`. The other columns still go to `ui-prefs.toml`.
+Ledgeline picks the file for the journal columns one column at a time. A change to the Status column is saved in `ledgeline.toml` only if its `[ui.columns]` table already has `status`. The other columns still go to `ui-prefs.toml`.
 
-Opening the app and looking around writes nothing. Ledgeline creates `ui-prefs.toml` the first time you change a view setting. It creates `ledgeline.toml` only when you ask it to keep a setting for one ledger, link a bank account, or close the books through a date. Ledgeline Invoicer creates it only when you save its Settings page and confirm that it should.
+Opening the app and viewing your books writes nothing. Ledgeline creates `ui-prefs.toml` the first time you change a view setting. It creates `ledgeline.toml` only when you ask it to keep a setting for one ledger, link a bank account, or close the books through a date. Ledgeline Invoicer creates it only when you save its Settings page and confirm that it should.
 
 ## Keeping a setting for one ledger
 
@@ -63,7 +63,7 @@ The theme, the interface scale, the automatic price updates and the invoice matc
 
 Only `theme`, `uiScale`, `autoPrices`, `autoPricesWeeks`, the five sync keys, `autoRecognize` and the three invoice matching keys can be kept this way from the app. The Prices tab keeps its two keys together, and the Sync tab keeps `autoSync`, `autoSyncEveryHours`, `syncSourceDir`, `syncKeepSourceDays` and `manualRemindDays` together. The Books tab keeps `autoRecognize`, and each of `settlementLookbackDays`, `settlementLeadDays` and `settlementToleranceBps` on its own, with a box under each. For any other key, add it to `ledgeline.toml` by hand.
 
-Ledgeline Invoicer offers the same box, labelled "Use for these books only", for the theme, the text size and the same three matching keys. Its choice and Ledgeline's are one: a key kept for a ledger in either app is kept for it in both.
+Ledgeline Invoicer offers the same box, labelled "Use for these books only", for the theme, the text size and the same three matching keys. The two apps share this choice, so a key kept for a ledger in either app is kept for it in both.
 
 Ledgeline won't write to a `ledgeline.toml` that is a symbolic link, is larger than 64 KiB, or isn't valid TOML. In that case the box can't be ticked, and a notice says why. The checkbox isn't offered when [view settings are kept in the browser](#keeping-view-settings-in-the-browser).
 
@@ -84,7 +84,7 @@ holdingsPieDimension = "assetClass"
 status = false
 ```
 
-A symbolic link here is fine for reading, because dotfile managers often install config files that way. Ledgeline won't write through the link or replace it, though: home-manager, for one, links the file into a read-only folder. With a linked `ui-prefs.toml`, a change you make in the app lasts until Ledgeline quits, and a notice says the file is managed outside Ledgeline. To keep the change, put it in your dotfiles.
+A symbolic link here is fine for reading, because dotfile managers often install config files that way. Ledgeline won't write through the link or replace it, though, because home-manager, for example, links the file into a read-only folder. With a linked `ui-prefs.toml`, a change you make in the app lasts until Ledgeline quits, and a notice says the file is managed outside Ledgeline. To keep the change, put it in your dotfiles.
 
 If the file isn't valid TOML, is larger than 64 KiB, or isn't a regular file, Ledgeline ignores it and won't save over it. Fix or remove the file to start saving again.
 
@@ -147,7 +147,7 @@ Every key you list there overrides `ui-prefs.toml` in this ledger, and changes y
 - `[sync]` holds [bank sync](../imports/bank-sync.md#where-things-are-kept) connections and account links. Linking an account writes there, and creates the file if the ledger has none.
 - `[books]` holds the [revenue and expense recognition](../journal/accrual-recognition.md) settings described below.
 
-Ledgeline Invoicer adds a third, `[invoicer]`, described [below](#invoicer). Ledgeline also reads an `[ai]` table, described [below](#choosing-the-assistant-for-one-ledger), but never writes it. The rest of the file is left for later per-ledger settings.
+Ledgeline Invoicer adds a third, `[invoicer]`, described [below](#invoicer). Ledgeline also reads an `[ai]` table, described [below](#choosing-the-assistant-for-one-ledger), but never writes it. Ledgeline reserves the rest of the file for future per-ledger settings.
 
 To stop overriding a key, delete its line. The ledger then follows `ui-prefs.toml` for it again.
 
@@ -171,7 +171,7 @@ closed-through = "2026-09-30"
 | `recognition-file` | A path inside the journal's folder. It can't be the main journal, the budget file or a file the journal includes. | You, by hand |
 | `closed-through` | A date, `YYYY-MM-DD` | **Close books through…** in Settings → Books, which creates the file if needed. Or you, by hand. |
 
-Ledgeline checks each value the way it checks `[ui]`: a date that isn't one, a `basis` that isn't `cash` or `accrual`, or a path outside the folder is ignored, and a notice says why. None of these keys runs anything.
+Ledgeline checks each value the way it checks `[ui]`. It ignores a date that isn't one, a `basis` that isn't `cash` or `accrual`, or a path outside the folder, and a notice says why. None of these keys runs anything.
 
 Settings → Books shows the closed-through date, **Close books through…** and **Reopen…**, and the recognition and invoice matching preferences listed under [The keys](#the-keys).
 
@@ -202,18 +202,18 @@ profile = "local"   # the id of a profile in ui-prefs.toml
 # enabled = false   # never offer the assistant for these books
 ```
 
-`enabled = false` wins over everything else. A `profile` that names no existing profile is ignored, and the books use the default. Nothing else under `[ai]` is read: this file can't add a profile, name a server or model, or set an access level. Ledgeline never writes this table; edit it by hand.
+`enabled = false` overrides everything else. Ledgeline ignores a `profile` that names no existing profile, and the books use the default. Ledgeline reads nothing else under `[ai]`, so this file can't add a profile, name a server or model, or set an access level. Ledgeline never writes this table; edit it by hand.
 
-### It travels with the ledger
+### Sharing the file with the ledger
 
 If your books are in a git repository or a shared folder, `ledgeline.toml` goes wherever the journal goes. Since Ledgeline never writes keys you didn't put there, the file only changes when someone changes one of its own settings. That makes it reasonable to commit, so everyone who opens the ledger gets the same layout.
 
-A file somebody else wrote is treated as untrusted:
+Ledgeline treats a file somebody else wrote as untrusted:
 
-- It can only hold view settings, bank sync links, the books' own settings (`[books]` and `[invoicer]`) and a choice of assistant profile (`[ai]`). Ledgeline never reads the hledger path, a server address or an access token from it. Bank sync keeps its access keys in your keychain, and the paths a link names must be inside the journal's folder. If one of those keys is there, Ledgeline ignores it and says so.
-- Every value is checked. A number outside its range is clamped. A choice that isn't one of the allowed values, or a value of the wrong type, is ignored, and that key falls back to `ui-prefs.toml` or the default. A change you make to that key in the app replaces the bad value.
-- Unknown keys are ignored, and kept when Ledgeline saves.
-- A file larger than 64 KiB, a file that isn't valid TOML, and a symbolic link are ignored. Ledgeline won't save to any of them, so your changes go to `ui-prefs.toml` until you fix or remove the file.
+- It can only hold view settings, bank sync links, the books' own settings (`[books]` and `[invoicer]`) and a choice of assistant profile (`[ai]`). Ledgeline never reads the hledger path, a server address or an access token from it. Bank sync keeps its access keys in your keychain, and the paths a link names must be inside the journal's folder. If one of those keys is there, Ledgeline ignores it with a message.
+- Ledgeline checks every value. It clamps a number outside its range. It ignores a choice that isn't one of the allowed values, or a value of the wrong type, and that key falls back to `ui-prefs.toml` or the default. A change you make to that key in the app replaces the bad value.
+- Ledgeline ignores unknown keys, and keeps them when it saves.
+- Ledgeline ignores a file larger than 64 KiB, a file that isn't valid TOML, and a symbolic link. It won't save to any of them, so your changes go to `ui-prefs.toml` until you fix or remove the file.
 
 When Ledgeline ignores something in either file, a notice in the bottom corner lists what it skipped and why.
 
@@ -258,7 +258,7 @@ view = { kind = "bar", x = "account", y = ["total"] }
 | `transforms` | The steps applied to the table since, in order. Optional |
 | `view` | `kind = "table"`, or a chart kind with its `x` column and `y` value columns |
 
-Change `name` and `title` by hand if you like. Ledgeline keeps your comments and edits when it rewrites the file. The other keys are best left as Ledgeline wrote them.
+Change `name` and `title` by hand if you like. Ledgeline keeps your comments and edits when it rewrites the file. Leave the other keys as Ledgeline wrote them.
 
 Ledgeline treats the file as untrusted, since anything could have edited it. Before a report runs, Ledgeline checks it the same way it checks the assistant's own requests. It refuses an entry that has a key it doesn't know, uses any tool other than those four, has a step that doesn't parse, or has arguments the tool would refuse, such as an hledger command that isn't a read-only report. A refused entry stays in the list with the reason under it, and its **Run** button is off.
 
@@ -300,10 +300,10 @@ Ledgeline treats the file as untrusted, since anything could have edited it. Bef
 
 ## Keeping view settings in the browser
 
-Set `LEDGELINE_UI_PREFS_IN_BROWSER` to any non-empty value when you start `ledgeline --server`, and the server reads and writes no view-settings file at all. It answers the built-in defaults, and the web app keeps its view settings in the browser's storage, as versions before these files did. Ledgeline's own automated tests run this way, so a test never changes your `ui-prefs.toml` and each browser session starts clean. It also suits embedding the server somewhere that should leave no files behind.
+Set `LEDGELINE_UI_PREFS_IN_BROWSER` to any non-empty value when you start `ledgeline --server`, and the server reads and writes no view-settings file at all. It returns the built-in defaults, and the web app keeps its view settings in the browser's storage, as versions before these files did. Ledgeline's own automated tests run this way, so a test never changes your `ui-prefs.toml` and each browser session starts clean. It is also useful when you embed the server somewhere that should leave no files behind.
 
 ## Upgrading from an earlier version
 
 Earlier versions kept the hledger path in `prefs.json`. The first time Ledgeline starts and finds `prefs.json` but no `prefs.toml`, it writes `prefs.toml` with the same path and renames the old file to `prefs.json.migrated`. Nothing is deleted.
 
-Earlier versions also kept view settings in the browser's storage, which the desktop app lost every time it restarted. The first time Ledgeline finds view settings still in the browser's storage, it saves them the usual way, which normally means `ui-prefs.toml`, then removes them from the browser. A key the open ledger's `ledgeline.toml` sets is left out, because that ledger's own value wins anyway. If the save fails, the settings stay in the browser and are tried again next time. The address and access token of a separate Ledgeline server stay in the browser, because they describe your browser, not your books.
+Earlier versions also kept view settings in the browser's storage, which the desktop app lost every time it restarted. The first time Ledgeline finds view settings still in the browser's storage, it saves them the usual way, which normally means `ui-prefs.toml`, then removes them from the browser. A key the open ledger's `ledgeline.toml` sets is left out, because that ledger's own value wins anyway. If the save fails, the settings stay in the browser and Ledgeline tries again next time. The address and access token of a separate Ledgeline server stay in the browser, because they describe your browser, not your books.

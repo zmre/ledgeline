@@ -16,7 +16,7 @@ Ledgeline imports the **Journal** report from QuickBooks Online. That report is 
 > 2. Set the report period. **All dates** is a good choice. Re-importing skips transactions that are already in your journal, matched by QuickBooks' transaction number (Trans #), which Ledgeline stores as an `id:` tag.
 > 3. Optionally, use **Customize** to add the **Vendor**, **Customer** and **Class** columns. Ledgeline keeps them as tags when they are present.
 > 4. Run the report.
-> 5. Choose **Export**, then **Export to Excel**, to download an `.xlsx` file. Use the Excel export rather than CSV as it includes more data that we need.
+> 5. Choose **Export**, then **Export to Excel**, to download an `.xlsx` file. Use the Excel export rather than CSV, because it includes more of the data Ledgeline needs.
 
 ## Import the file
 
@@ -40,7 +40,7 @@ Any QuickBooks account your journal doesn't map yet appears in the **Map QuickBo
 
 ![The Map QuickBooks accounts table, first three rows, with the Your account field circled](images/quickbooks-mapping.png)
 
-Each mapping is saved as a plain hledger alias in your main journal, the file you opened. If that file can't be written, it goes in the first included file that already declares aliases and can be.
+Each mapping is saved as a plain hledger alias in your main journal, the file you opened. If Ledgeline can't write that file, it uses the first included file that already declares aliases and is writable.
 
 ```journal
 alias 1520 Computer & Office Equipment = assets:equipment:computers
@@ -95,7 +95,7 @@ Every line of a QuickBooks journal entry has its own **Name**, and on an invoice
 - an account tagged `kpi: deferred-revenue`
 - a receivable: an account tagged `kpi: receivable`, or an asset account whose last name segment contains `receivable` and that has no other `kpi:` tag
 
-The account is checked against your journal's own declarations, so declare and tag the accounts before importing. Names on expense lines, usually vendors and employees, are left alone as before.
+The account is checked against your journal's own declarations, so declare and tag the accounts before importing. Names on expense lines, usually vendors and employees, do not get a `customer:` tag.
 
 ```journal
 2026-01-31 Globex  ; id: 2210
@@ -119,17 +119,17 @@ Before writing, Ledgeline compares every transaction in the export with the tran
 - A transaction already in the journal, unchanged, is skipped.
 - A transaction already in the journal with different details is reported with the number of differing rows and left alone, unless you ask for it to be updated (below). From a terminal, each one is listed by id along with what differs, such as `postings: journal has 2, export has 18`.
 
-So you can export **All dates** every time, or overlapping periods, without creating duplicates.
+This means you can export **All dates** every time, or overlapping periods, without creating duplicates.
 
 To take QuickBooks' version of the transactions that differ, tick **Update transactions that changed in QuickBooks** before pressing **Import** (`--update-changed` from a terminal). Each one is replaced in place with the export's dates, description, postings and memos. Its cleared or pending status, code, secondary date and the comment beside its `id:` tag are kept, because QuickBooks doesn't export them. The option is off by default and has to be ticked for each import. Leave it off if you recategorize imported transactions by hand, because the update would put the export's accounts back.
 
-A difference usually means you edited the transaction after importing it, so your version wins. That includes marking it cleared with `*`, and changing an account mapping after the first import. Both make the old transactions differ from what the export now produces. It also happens when the transaction changed in QuickBooks after you imported it, for example when someone added a line to a journal entry. Your journal keeps the old version until you update it.
+A difference usually means you edited the transaction after importing it, so Ledgeline keeps your version. That includes marking it cleared with `*`, and changing an account mapping after the first import. Both make the old transactions differ from what the export now produces. It also happens when the transaction changed in QuickBooks after you imported it, for example when someone added a line to a journal entry. Your journal keeps the old version until you update it.
 
-One limit follows from the matching. QuickBooks numbers transactions per company, so the same Trans # can exist in two different companies. Import each company into its own journal.
+Matching by Trans # has one limit. QuickBooks numbers transactions per company, so the same Trans # can exist in two different companies. Import each company into its own journal.
 
 ## From a terminal
 
-The same import runs without the window:
+You can run the same import from the command line:
 
 ```sh
 ledgeline import -i Journal.xlsx -j main.journal

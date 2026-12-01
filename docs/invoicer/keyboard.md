@@ -7,7 +7,7 @@ tags: [invoicer]
 
 # Keyboard shortcuts
 
-You can write, send and export an invoice without touching the mouse. The invoicer uses the same keys as [Ledgeline](../journal/keyboard.md): <kbd>j</kbd> and <kbd>k</kbd> move, <kbd>/</kbd> searches, and <kbd>g</kbd> followed by a letter goes somewhere.
+You can write, send and export an invoice without using the mouse. The invoicer uses the same keys as [Ledgeline](../journal/keyboard.md): <kbd>j</kbd> and <kbd>k</kbd> move, <kbd>/</kbd> searches, and <kbd>g</kbd> followed by a letter goes to a page.
 
 ## Press `?` for help
 
@@ -104,9 +104,9 @@ In the search box, <kbd>Esc</kbd> clears what you typed, and a second <kbd>Esc</
 | <kbd>D</kbd>                | Discard the changes, after asking                          |
 | <kbd>P</kbd>                | Export the PDF                                             |
 
-Send, Re-book, Void and Discard each open a confirmation with the focus on Cancel, so a stray key does nothing until you choose. Apply payment opens on the best-matching deposit: <kbd>↑</kbd> and <kbd>↓</kbd> choose another, and the payment is applied only from the Apply payment button, which waits for the preview.
+Send, Re-book, Void and Discard each open a confirmation with the focus on Cancel, so a stray key does nothing until you choose. Apply payment opens with the best-matching deposit chosen. <kbd>↑</kbd> and <kbd>↓</kbd> choose another. Only the Apply payment button applies the payment, and it waits for the preview.
 
-In the customer field, <kbd>↓</kbd> opens the list of customers; <kbd>↑</kbd> and <kbd>↓</kbd> move, <kbd>Enter</kbd> chooses.
+In the customer field, <kbd>↓</kbd> opens the list of customers. Then <kbd>↑</kbd> and <kbd>↓</kbd> move through it, and <kbd>Enter</kbd> chooses one.
 
 ## The bill table
 

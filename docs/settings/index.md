@@ -24,7 +24,7 @@ Settings has up to ten tabs. Press <kbd>1</kbd>–<kbd>9</kbd> to switch between
 | Books | The closed-through date, and the recognition and invoice matching preferences | [`[books]`](settings-files.md#books) |
 | Assistant | Whether the optional assistant is on, and its profiles: which model server it talks to, and what it may do with your books | [Assistant](../assistant.md) |
 
-Accounts, Account Aliases and Automatic postings write to your journal files directly; hledger config writes to your `hledger.conf`; Projections writes one header line in your scenario files. Each save checks that the file has not changed on disk since Ledgeline read it. If it has, nothing is written, and the screen offers a button to reload and discard your edit. No tab can be changed when Ledgeline was started without a journal open for editing. In that case the tab shows what the journal declares and says it is read-only.
+Accounts, Account Aliases and Automatic postings write to your journal files directly; hledger config writes to your `hledger.conf`; Projections writes one header line in your scenario files. Each save checks that the file has not changed on disk since Ledgeline read it. If it has, Ledgeline writes nothing, and the screen offers a button to reload and discard your edit. If Ledgeline was started without a journal open for editing, you can't change anything on these tabs. Each tab then shows what the journal declares and says it is read-only.
 
 Ledgeline also keeps a few settings of its own in TOML files: the hledger path, and the view settings it remembers, such as which columns and panels you left open. A ledger can override any of those with a file of its own. See [Settings files](settings-files.md).
 

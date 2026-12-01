@@ -11,15 +11,16 @@ tags: [development]
 (plan 42). The Rust core (`crates/ledgeline-ffi`, `mobile` feature) runs
 in-process, linked as a static library. The app's web view loads
 `ledgeline://localhost/`, and a URL scheme handler passes every request to the
-core's router. There's no socket and no port. The Swift ↔ Rust contract is in
-`crates/ledgeline-ffi/README.md`; the page ↔ Swift bridge is in plan 42.
+core's router. There's no socket and no port. The contract between Swift and
+Rust is in `crates/ledgeline-ffi/README.md`, and the bridge between the page
+and Swift is in plan 42.
 
 The Swift is split so the invoicer's app (plan 51) can share it:
 
 - `apple/ios/Shared/` is the shell: the scheme handler, the native bridge,
   the saved-books list and its App Group storage, the session, the list and
   ledger screens, Face ID, pinch, share sheet and pickers. It never names
-  `LedgelineApp`; it talks to an `Engine` (`Shared/Model/Engine.swift`).
+  `LedgelineApp`. It calls an `Engine` (`Shared/Model/Engine.swift`).
 - `apple/ios/Ledgeline/` is Ledgeline's own: the `App` entry,
   `LedgelineShell.swift` (the `LedgelineApp` adapter, the sample and the
   `ShellConfig`: scheme, start page, names, icons) and
@@ -34,19 +35,19 @@ journal (`sample_journal()`). The invoicer's **Sample books** are that same
 journal plus a small side business: a company note, four customers, a
 catalog, a payment snippet, eight invoices (paid, part paid against a deposit,
 voided and reissued, overdue, not yet due, a draft) and a week of unbilled
-time. Rust makes them through the invoicer's own code, every date relative to
-the device's today (`write_sample_books()`, `ledgeline_invoicer::sample`).
+time. Rust generates them with the invoicer's own code, with every date relative
+to the device's current date (`write_sample_books()`, `ledgeline_invoicer::sample`).
 
 Both apps are in the App Group `group.com.zmre.ledgeline`
-(`Ledgeline/Ledgeline.entitlements`). The saved list lives in the group's
+(`Ledgeline/Ledgeline.entitlements`). The saved list is stored in the group's
 defaults and the config folder (`ui-prefs.toml`) in the group container, so
-both apps share them. Bookmarks are per app: an entry this app has no grant
+both apps share them. Bookmarks are per app, so an entry this app has no grant
 for shows "Allow access". On its first launch after the update, Ledgeline
 copies its old list and config folder into the group once and leaves the old
 copies in place. Without the group (a build signed without it), the app falls
 back to its own list and folder, and the log says so.
 
-You need macOS with Xcode 26, the Nix dev shell (it carries the iOS Rust
+You need macOS with Xcode 26, the Nix dev shell (it includes the iOS Rust
 targets), and `bun`.
 
 ## Commands
@@ -63,7 +64,7 @@ Each recipe calls `apple/ios/build.sh [--app ledgeline|invoicer] <mode>`, and
 the modes are `rust`, `build`, `run`, `device`, `install` and `test`.
 `--app` defaults to `ledgeline`; `--app invoicer` builds the invoicer's app
 (`invoicer-ffi`, `apple/ios/Generated/Invoicer/`). The script's header
-lists its environment variables. The ones you'll use most:
+lists its environment variables. These are the ones you'll use most:
 
 - `LEDGELINE_IOS_DEVICE=<udid>`: the phone to build for and install on. Get
   the UDID from `xcrun devicectl list devices`. A development profile needs a
@@ -111,8 +112,8 @@ aren't committed.
   first, and `SIMCTL_CHILD_LEDGELINE_DEBUG_JS='…'` runs a script about 1.5 s
   after the first load, for example to click a button or open the problems
   drawer. The script is a function body, so `return` hands a value back to the
-  log. Take the shot with `xcrun simctl io booted screenshot out.png`.
-- The web view runs under the native bar: `env(safe-area-inset-top)` is
+  log. Take the screenshot with `xcrun simctl io booted screenshot out.png`.
+- The web view runs under the native bar. `env(safe-area-inset-top)` is
   116 px on an iPhone 17 and `innerHeight` is the whole screen. Anything
   `position: fixed` near the top has to use `--ll-top-inset` (`app.css`).
 - App logs go to stderr under `simctl launch --console-pty` and to the

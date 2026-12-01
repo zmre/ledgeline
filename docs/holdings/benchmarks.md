@@ -25,9 +25,8 @@ Switching back to Value hides the benchmark lines; your ticks are kept.
 | Small cap (IWM)        | iShares Russell 2000 ETF |
 | Gold (GLD)             | SPDR Gold Shares |
 
-Each ticked benchmark is a dashed line in its own colour — always the same
-colour, whichever others are showing — and the legend under the chart names
-it. Ledgeline saves your choices with your other view settings (see [Settings files](../settings/settings-files.md)). None are ticked by default.
+Each ticked benchmark is a dashed line in its own colour, which stays the same
+whichever others are showing. The legend under the chart names it. Ledgeline saves your choices with your other view settings (see [Settings files](../settings/settings-files.md)). None are ticked by default.
 
 When the chart is narrowed to some holdings (see
 [the Holdings menu](index.md#the-value-over-time-chart)), your line is the
@@ -64,9 +63,9 @@ been reinvested.
 ## Where the prices come from, and the cache file
 
 Your journal is not touched. The chart draws your portfolio from local data
-first; the ticked benchmarks are then fetched together in the background by the
-Ledgeline server, in one request (the page itself never contacts Yahoo), and
-their lines appear when it arrives. Ticking another box fetches just that one.
+first. The Ledgeline server then fetches the ticked benchmarks together in the
+background, in one request (the page itself never contacts Yahoo), and their
+lines appear when it arrives. Ticking another box fetches just that one.
 If Yahoo cannot be reached for a benchmark, its box says so, with a retry, and
 the rest of the chart is unaffected. Refreshing, updating prices or editing the
 journal redraws the portfolio line and requests the benchmark lines again with
@@ -81,7 +80,7 @@ P 2025-09-29 SPY 656.5962 USD
 P 2025-09-30 SPY 659.0695 USD
 ```
 
-It is deliberately **not included** in your journal and must not be: these are
+It is deliberately **not included** in your journal and must not be. These are
 adjusted closes, not market prices, and would misvalue a real holding of the
 same fund. Ledgeline never adds an `include` for it, and the live-reload
 watcher ignores it. When a chart needs days
@@ -90,6 +89,6 @@ downloaded again in one request. That keeps every cached day on the same
 dividend adjustment, because Yahoo re-bases the adjusted history each time a
 fund pays a dividend.
 
-It is **safe to delete** at any time. The next comparison simply downloads the
+It is **safe to delete** at any time. The next comparison downloads the
 history again. A read-only session (one that cannot edit the journal) writes no
 file at all: it keeps the fetched history in memory until the server stops.

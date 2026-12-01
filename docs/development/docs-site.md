@@ -7,7 +7,7 @@ tags: [development]
 
 # The docs site
 
-This manual is the `docs/` folder, built into a static site by [mbr](https://github.com/zmre/mbr-markdown-browser) and published at <https://zmre.github.io/ledgeline/>. The same Markdown files read fine on GitHub.
+This manual is the `docs/` folder, built into a static site by [mbr](https://github.com/zmre/mbr-markdown-browser) and published at <https://zmre.github.io/ledgeline/>. The same Markdown files also render on GitHub.
 
 ## Previewing and building
 
@@ -21,7 +21,7 @@ just docs-build ./site       # the same, into another folder
 
 Run `just docs-build` before you push a docs change. It is the check CI runs, and it fails on a link to a page that doesn't exist.
 
-mbr doesn't check `#anchor` fragments, so a link to a renamed heading still builds. mbr and GitHub also make heading ids differently: GitHub drops punctuation, while mbr turns each piece into an extra `-`. `## Income, and the sign` would be `income-and-the-sign` on GitHub but `income--and-the-sign` in mbr. To keep anchors working in both places, don't put punctuation (commas, colons, semicolons, apostrophes, backticks) in a heading that something links to.
+mbr doesn't check `#anchor` fragments, so a link to a renamed heading still builds. mbr and GitHub also make heading ids differently. GitHub drops punctuation, while mbr turns each piece into an extra `-`. `## Income, and the sign` would be `income-and-the-sign` on GitHub but `income--and-the-sign` in mbr. To keep anchors working in both places, don't put punctuation (commas, colons, semicolons, apostrophes, backticks) in a heading that something links to.
 
 ## Screenshots
 
@@ -29,7 +29,7 @@ mbr doesn't check `#anchor` fragments, so a link to a renamed heading still buil
 just docs-screenshots
 ```
 
-This regenerates every PNG under `docs/**/images/` from the Playwright harness in `web/docs-screenshots/`. The harness starts the same engine and preview servers as the e2e suite, pins the clock to 2026-07-08, and loads the fixture journals under `fixtures/`, so the images come out the same on every machine. Circles, arrows and boxes are drawn in the page as an SVG overlay before the shot is taken, so they move with the UI when it changes. Commit the regenerated images.
+This regenerates every PNG under `docs/**/images/` from the Playwright harness in `web/docs-screenshots/`. It starts the same engine and preview servers as the e2e suite, pins the clock to 2026-07-08, and loads the fixture journals under `fixtures/`, so the images come out the same on every machine. Circles, arrows and boxes are drawn in the page as an SVG overlay before the shot is taken, so they follow the UI when it changes. Commit the regenerated images.
 
 Images live next to the page that uses them, in an `images/` folder, and are linked with relative paths.
 
@@ -70,7 +70,7 @@ A few more rules come from mbr:
 | Run by hand (workflow dispatch) | Build, link-check, deploy |
 | A pull request touches `docs/**` | Build and link-check only |
 
-The job builds mbr with Nix from the release pinned in `MBR_FLAKE`: tag v0.7.5, named by its commit (`github:zmre/mbr-markdown-browser/8967402…#mbr`) so that moving the tag cannot change what builds the site. mbr's CI pushes each release's build to the `zmre` Cachix, so this downloads in seconds; the earlier pin was a commit no cache held and took 16 to 27 minutes to compile. mbr's Linux release binary is no shortcut: it links into `/nix/store` and won't start on a stock runner. It then runs `mbr -b --fail-on-broken-links`. The output is tarred by hand with `--dereference`, because mbr symlinks its assets and `upload-pages-artifact` would drop the `.mbr/` folder that holds the theme and the search index.
+The job builds mbr with Nix from the release pinned in `MBR_FLAKE`, which is tag v0.7.5, named by its commit (`github:zmre/mbr-markdown-browser/8967402…#mbr`) so that moving the tag cannot change what builds the site. mbr's CI pushes each release's build to the `zmre` Cachix, so this downloads in seconds. The earlier pin was a commit no cache held, and it took 16 to 27 minutes to compile. mbr's Linux release binary can't be used instead, because it links into `/nix/store` and won't start on a stock runner. The job then runs `mbr -b --fail-on-broken-links`. The output is tarred by hand with `--dereference`, because mbr symlinks its assets and `upload-pages-artifact` would drop the `.mbr/` folder that holds the theme and the search index.
 
 ### One-time repository setup
 

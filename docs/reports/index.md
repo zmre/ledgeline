@@ -26,7 +26,7 @@ Insights is the tab that opens first. The digit shortcuts work only while the Re
 
 ## The controls bar
 
-The grey bar under the tabs shows only the controls the current tab reads. Settings carry over when you switch tabs, so a setting you change on one tab is still there when you come back. The one exception is the end date, which every tab shares (see [One end date across tabs](#one-end-date-across-tabs)).
+The grey bar under the tabs shows only the controls the current tab uses. Settings carry over when you switch tabs, so a setting you change on one tab is still there when you come back. The one exception is the end date, which every tab shares (see [One end date across tabs](#one-end-date-across-tabs)).
 
 - **As of** sets the date for the Balance Sheet. The date is inclusive.
 - **From** and **To** set the date range for the P&L and for Cash Flow. Both ends are inclusive. Each tab keeps its own range.
@@ -62,7 +62,7 @@ To fix it, add a `P` directive for the commodity, or fetch prices from the Holdi
 
 ## Sharing a report
 
-The URL records the tab and every control the tab uses. Copy the address and anyone with the same journal sees the same report, even after the today-based defaults have moved on.
+The URL records the tab and every control the tab uses. Copy the address and anyone with the same journal sees the same report, even after the defaults based on today's date have changed.
 
 Links saved before Cash Flow switched to From and To, and before the P&L had an Interval, still work. A P&L link with no `interval` opens at Total. A Cash Flow link with `end` and `count` but no `from` opens on the same columns it used to show, and the address bar switches to the From/To form. See [Cash flow](cash-flow.md).
 
@@ -81,7 +81,7 @@ On those four tabs, the workbook holds the report you are looking at, with a tit
 | Cash Flow | `2025-08-01 to 2026-07-08, monthly, depth 3` | `cash-flow-2025-08-01-to-2026-07-08-monthly.xlsx` |
 | Net Worth | the period span and depth | `net-worth-<end>.xlsx` |
 
-The button appears only once the report on screen matches the current controls. That stops a file named for one report from holding another report's figures while a refetch is in flight.
+The button appears only once the report on screen matches the current controls. This stops a file named for one report from holding another report's figures while a refetch is still running.
 
 The Balance Sheet and P&L exports use a conventional statement layout meant for sharing. The in-app view rolls lines up and lets you drill in. The export code is in [`web/src/lib/export/xlsx.ts`](https://github.com/zmre/ledgeline/blob/main/web/src/lib/export/xlsx.ts).
 

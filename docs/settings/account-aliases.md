@@ -49,7 +49,7 @@ A row can carry three badges:
 
 ## Aliases that are not used for imports
 
-An alias stays in your journal and on screen but is not passed to an import when:
+An alias stays in your journal and on screen, but Ledgeline doesn't pass it to an import, when:
 
 - an `end aliases` line later in the same file closes it. hledger's aliases apply from their line to the end of the file, or until `end aliases`. `--alias` applies everywhere and can't express a scope that stops, so Ledgeline leaves a closed alias out instead of applying it too widely
 - one side is empty
@@ -57,11 +57,11 @@ An alias stays in your journal and on screen but is not passed to an import when
 - it is too long to put on a command line
 - the journal declares more than 200 aliases, which is the most Ledgeline passes to one import
 
-Every alias that is not closed by `end aliases` is passed on, whichever file it lives in.
+Ledgeline passes on every alias that `end aliases` doesn't close, whichever file it is in.
 
 ## Lines the editor won't rewrite
 
-Some `alias` lines are shown read-only because rewriting them would mean guessing what their author meant.
+The editor shows some `alias` lines read-only, because rewriting them would mean guessing what their author meant.
 
 | Reason | Example | Why |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ The same rules apply to what you type. The editor tells you, before you save, if
 
 ## Seeing what an alias did to an import
 
-When you import a statement on [New Transactions](../imports/new-transactions.md), the preview reports which accounts your aliases rewrote, with each rename next to the alias that caused it when Ledgeline can tell which one did. Ledgeline measures this by running the same import once without aliases and comparing the results, so the list is hledger's own answer. When no alias matched anything in the statement, the section is hidden.
+When you import a statement on [New Transactions](../imports/new-transactions.md), the preview reports which accounts your aliases rewrote, with each rename next to the alias that caused it when Ledgeline can tell which one did. Ledgeline measures this by running the same import once without aliases and comparing the results, so the list comes from hledger itself. When no alias matched anything in the statement, the preview hides the section.
 
 ## Matching the command line with hledger.conf
 
@@ -109,6 +109,6 @@ A converted alias can match slightly more than the original. A `.` matches any c
 
 The [QuickBooks Journal import](../imports/quickbooks.md) asks you to map each QuickBooks account to one of yours. Each mapping you enter there is saved as a plain `alias` line, through the same save this tab uses, so it appears here afterwards. You can edit or delete it like any other alias. A mapping on a parent account also covers its QuickBooks sub-accounts.
 
-This is the one place Ledgeline applies an alias itself, because a QuickBooks Journal export can't go through `hledger import`. It only uses plain aliases there. A regular expression alias never maps a QuickBooks account, and the account is reported as unmapped instead.
+This is the one place Ledgeline applies an alias itself, because a QuickBooks Journal export can't go through `hledger import`. It only uses plain aliases there. A regular expression alias never maps a QuickBooks account, and the import reports the account as unmapped instead.
 
 For the full reasoning behind these rules, and the hledger behaviour each one was checked against, see [Account aliases](../development/imports-internals.md#account-aliases) in the import internals.

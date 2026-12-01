@@ -9,7 +9,7 @@ tags: [development]
 
 These pages are for people working on Ledgeline itself. If you only want to use the app, start at the [home page](../index.md).
 
-- [Architecture](architecture.md) describes the layering: the core library, the axum server around it, the hosts that run it (desktop, headless, iOS in-process), and where a native UI would plug in.
+- [Architecture](architecture.md) describes the layers: the core library, the axum server around it, the hosts that run it (desktop, headless, iOS in-process), and where a native UI would plug in.
 - [Building and CI](building.md) covers the Nix dev shell, the pre-push hook, crane caching, how the SPA is embedded in the binary, the macOS app bundle, the Cachix cache and CI.
 - [Invoicer code layout](invoicer.md) maps Ledgeline Invoicer's crates, its SPA, the shared `packages/ui`, its fixtures and its `just` recipes.
 - [The iOS app](ios.md) covers building, running and installing the iOS/iPadOS shell in `apple/ios`.

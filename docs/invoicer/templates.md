@@ -9,7 +9,7 @@ tags: [invoicer]
 
 A template decides how an invoice looks: in the app's preview, in the PDF you send, and in [mbr](https://github.com/zmre/mbr-markdown-browser) if you browse your books with it. The app's own theme never changes an invoice. Your customer sees what the template says, whether you use the app in dark mode or not.
 
-You don't need to know HTML to change the colours, the font, the paper size or the logo. This page shows the few lines each change takes. Copy them, change the values, and watch the preview.
+You don't need to know HTML to change the colours, the font, the paper size or the logo. This page shows the few lines each change takes. Copy them, change the values, and check the preview.
 
 ## The starters
 
@@ -24,11 +24,11 @@ The app comes with four templates:
 
 If you have a logo, pick one of the "with logo" starters. When an invoice has no logo yet, the preview shows a dashed "Your logo" box where it will go. The box is only in the preview: the PDF and every other copy of the invoice leave it out, and your company's name moves to the left edge. [Your logo](#your-logo) says how to add one.
 
-A starter is copied into your books folder, under `invoices/tpl/`, the first time an invoice uses it. From then on the copy is yours: the app never overwrites a copy you've changed. (A copy you never changed of a version the app no longer ships is updated; see [Upgrading from 0.3 or earlier](#upgrading-from-03-or-earlier).) Until then, the Templates page lists the starter as read-only.
+A starter is copied into your books folder, under `invoices/tpl/`, the first time an invoice uses it. From then on the copy is yours, and the app never overwrites it once you've changed it. (A copy you never changed of a version the app no longer ships is updated; see [Upgrading from 0.3 or earlier](#upgrading-from-03-or-earlier).) Until then, the Templates page lists the starter as read-only.
 
 ## Choosing a template
 
-- **For one invoice.** In the invoice editor, the Template field (<kbd>t</kbd> jumps to it). On a saved invoice, the template picker previews another template, and **Use this template** switches to it.
+- **For one invoice.** Use the Template field in the invoice editor (<kbd>t</kbd> jumps to it). On a saved invoice, the template picker previews another template, and **Use this template** switches to it.
 - **For a customer.** The customer's default template is what their new invoices start with.
 - **For these books.** A new invoice for a customer with no default uses the Default template [setting](settings.md#new-invoices), in **Settings → These books → New invoices**. It can be one of your templates or a starter.
 - **For everything else.** With no Default template set, a new invoice uses the first template in your books, or Classic when there is none. The same happens when the Default template is no longer in your books, and the app says so.
@@ -52,11 +52,11 @@ A starter you haven't used opens read-only, with two buttons:
 - **Customize** copies the starter into your books under its own name. You then edit the copy, and every invoice using that starter uses your copy.
 - **Duplicate…** asks for a name and makes a new template from it, leaving the starter as it is. Use this to keep Classic and have "Classic, blue" beside it.
 
-**Duplicate…** works on your own templates too. Save first: it copies the saved file, not unsaved changes.
+**Duplicate…** works on your own templates too. Save first, because it copies the saved file, not unsaved changes.
 
 **New template** on the Templates page asks for a name and what to start from: the invoice base as it comes, a starter, or a copy of one of your templates.
 
-**Delete…** removes a template from your books. It is refused while any invoice or customer uses it; switch them to another template first. The base stays.
+**Delete…** removes a template from your books. The app refuses while any invoice or customer uses it, so switch them to another template first. The base stays.
 
 ## How a template is built
 
@@ -69,7 +69,7 @@ Every template the app makes starts with two lines:
 
 The first line is the name and the kinds of document, which the editor shows as fields. The second says "start from the invoice base". With nothing more, the template looks exactly like the base: your company and the customer side by side with their addresses, emails and phones, a line of dates, then the bill table with ruled cells, and a Draft, Void or Paid mark beside the title.
 
-The base, `_invoice_base.v1.html`, sits beside your templates in `invoices/tpl/`. It is divided into named **blocks**. A template changes the look by giving its own version of a block. Everything it doesn't mention comes from the base.
+The base, `_invoice_base.v1.html`, is beside your templates in `invoices/tpl/`. It is divided into named **blocks**. A template changes the look by giving its own version of a block. Everything it doesn't mention comes from the base.
 
 A block looks like this:
 
@@ -87,7 +87,7 @@ The rest of this section takes the blocks in page order, with an example for eac
 
 ### settings
 
-Choices made before anything is drawn. Two are useful:
+This block holds choices made before anything is drawn. Two are useful.
 
 ```text
 {% block settings %}
@@ -107,7 +107,7 @@ Choices made before anything is drawn. Two are useful:
 
 ### ready
 
-Tells the PDF export when the page is ready to print, after fonts and images have loaded. Leave it alone. An empty `ready` block prints as soon as the page loads, which can print before a font or image has loaded.
+This block tells the PDF export when the page is ready to print, after fonts and images have loaded. Leave it alone. An empty `ready` block prints as soon as the page loads, which can print before a font or image has loaded.
 
 ### head
 
@@ -123,7 +123,7 @@ A path starting with `/` is from your books folder.
 
 ### theme
 
-The look of the sheet: colours, font, spacing, paper. This is the block most templates change. The base names its colours so you can change them in one place:
+This block sets the look of the sheet: colours, font, spacing and paper. It is the block most templates change. The base names its colours so you can change them in one place:
 
 | Name      | Colours                        |
 |-----------|--------------------------------|
@@ -155,7 +155,7 @@ To keep the base's layout and change only colours, font and paper, write `{{ sup
 
 ### header
 
-The top of the sheet: your logo, then the title with the number, and the Draft, Void or Paid mark. This version adds a line under the title:
+This block draws the top of the sheet: your logo, then the title with the number, and the Draft, Void or Paid mark. This version adds a line under the title:
 
 ```text
 {% block header %}
@@ -168,7 +168,7 @@ Style the new line in your `theme` block, for example `.tagline { color: var(--m
 
 ### parties
 
-Who the invoice is from and who pays: name, address, email and phone. This version shows only the customer:
+This block shows who the invoice is from and who pays it: name, address, email and phone. This version shows only the customer:
 
 ```text
 {% block parties %}
@@ -185,7 +185,7 @@ The long line after the address keeps the address's line breaks and makes it saf
 
 ### details
 
-The line of facts under the parties: date, due date, terms, reference, and what a deposit is for. To add a field of your own, such as `project: Harbor bridge` in an invoice, keep the base's line and add yours under it:
+This block is the line of facts under the parties: date, due date, terms, reference, and what a deposit is for. To add a field of your own, such as `project: Harbor bridge` in an invoice, keep the base's line and add yours under it:
 
 ```text
 {% block details %}
@@ -198,7 +198,7 @@ The line of facts under the parties: date, due date, terms, reference, and what 
 
 ### body
 
-The invoice's own text, the bill table included. You rarely change it, but you can add something to every invoice:
+This block holds the invoice's own text, the bill table included. You rarely change it, but you can add something to every invoice:
 
 ```text
 {% block body %}
@@ -209,7 +209,7 @@ The invoice's own text, the bill table included. You rarely change it, but you c
 
 ### footer
 
-The bottom of the sheet. The base leaves it empty.
+This block is the bottom of the sheet. The base leaves it empty.
 
 ```text
 {% block footer %}
@@ -263,7 +263,7 @@ logo: logo.png
 
 The image can be a PNG, JPEG, GIF, SVG or WebP file. `logo.png` and `"[[logo.png]]"` look beside the company note first, then from the books folder. `/assets/logo.png` is from the books folder only. A web address, a file outside the books folder or a missing file means no logo.
 
-A draft always shows your company's details as they are now, the logo included: set the logo, and every draft has it in its preview, its PDF and when you send it. Sending writes the logo's path into the invoice's `invoicer_logo` field with your address, so a sent invoice keeps the logo it was sent with. To give a sent invoice your new logo, use **Update from company** on its page (see [Your company's details](files.md#your-companys-details)).
+A draft always shows your company's details as they are now, the logo included. Once you set the logo, every draft has it in its preview, its PDF and when you send it. Sending writes the logo's path into the invoice's `invoicer_logo` field with your address, so a sent invoice keeps the logo it was sent with. To give a sent invoice your new logo, use **Update from company** on its page (see [Your company's details](files.md#your-companys-details)).
 
 The base's `header` block shows the logo above the title, no larger than 2.5 inches wide and 0.8 inches tall, with your company's name as its description for screen readers. Classic and Modern put it above your company's name. Classic with logo and Modern with logo show it larger, up to about 2.5 inches wide and 1 inch tall, with your company's name beside it. To place it yourself in your own `header` block, write:
 
@@ -306,7 +306,7 @@ A template only changes how invoices look. Nothing you do in the template editor
 
 ## Upgrading from 0.3 or earlier
 
-Templates are now read as Tera 2, the version of the template language MBR uses. Version 0.3 and earlier used Tera 1, and a template written for it doesn't load: its invoices show an error page.
+The invoicer now reads templates as Tera 2, the version of the template language MBR uses. Version 0.3 and earlier used Tera 1, and a template written for it doesn't load: its invoices show an error page.
 
 - **Starters you never edited** (`classic.html`, `modern.html`, the "with logo" ones and `_invoice_base.v1.html` in your templates folder) are replaced with the current version when the books open. Your invoices look the same.
 - **Starters you edited, and your own templates**, are left as they are. `check` (and the app's problem list) names each one still in Tera 1, with its line. Make these changes:

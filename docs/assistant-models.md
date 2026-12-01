@@ -7,13 +7,13 @@ tags: []
 
 # Models for the assistant
 
-Ledgeline tests the [assistant](assistant.md) against real models with a fixed set of tasks. The books are invented, never anyone's own. This page lists the results for each model tried, so you can pick one that does what you need.
+Ledgeline tests the [assistant](assistant.md) against real models with a fixed set of tasks. The books are invented. This page lists the results for each model tried, so you can pick one that does what you need.
 
-The results are a guide, not a guarantee. Each task ran twice per model, so one failure is worth noticing but proves little. The times depend on the machine running the model, so compare them only between models measured on the same machine.
+Treat the results as a rough guide. Each task ran twice per model, so a single failure may be chance. The times depend on the machine running the model, so compare them only between models measured on the same machine.
 
 ## Recommendations
 
-- **gemma 4 31B is the one to use so far,** on either machine. It did every task twice over on both, including the hardest (turning a house into a priced commodity), with the fewest lookups. It averaged 60 seconds a task on the Mac and 64 on the Strix Halo machine. Qwen 3.8 Flash Next is the only other model to manage the house, once in two tries.
+- **gemma 4 31B is the best choice so far,** on two different machine. It passed every task in both runs, including the hardest (turning a house into a priced commodity), with the fewest lookups. It averaged 60 seconds a task on the Mac and 64 on the Strix Halo machine. Qwen 3.8 Flash Next is the only other model to manage the house, once in two tries.
 - **For reading and charts,** gemma 4 31B and Inkling 2 mini answered every question correctly.
 - **Inkling 2 mini** is faster, and did every everyday change, but it reads the manuals more than it needs to. On a long task that can use up its [tool rounds](assistant.md#tool-rounds) before it finishes.
 - **Qwen 3.6 35B-A3B** is much the fastest, but less careful: it sometimes said what it would do next and then stopped. Use it for quick questions.
@@ -66,7 +66,7 @@ Each task ran twice, on 2026-11-28, with Ledgeline 0.3.0 and 10 tool rounds per 
 
 gemma 4 31B on the Mac is its third run, with prompt version 6 on an otherwise idle machine. The first, with version 5, also passed every task, averaging 78 seconds. A second, on version 6 while the Mac was busy with other work, took about two and a half times as long everywhere (7 tokens a second) and ran out of time on the order email and the house. All three are in the raw results.
 
-Both Qwen models reported the net worth as $2,142,004.00, 100 times the real $21,420.04. That was Ledgeline's fault, not theirs: its reports sent each amount as a whole number plus a count of decimal places, and the Qwen models read the whole number as the amount. Reports now send amounts as plain decimals like `21420.04`. Run again after the fix, both Qwen models got the net worth right in both attempts.
+Both Qwen models reported the net worth as $2,142,004.00, 100 times the real $21,420.04. The bug was in Ledgeline, not the models. Its reports sent each amount as a whole number plus a count of decimal places, and the Qwen models read the whole number as the amount. Reports now send amounts as plain decimals like `21420.04`. Run again after the fix, both Qwen models got the net worth right in both attempts.
 
 Qwen 3.6's average time is inflated by two attempts that hit the time limit: one waiting on the house task, and one where the connection to its server failed. Prompt version 6 adds a reference of the proposal format to the manuals the assistant searches, and a warning on the last tool round. Inkling 2 mini ran out of rounds on version 5, which is what those changes are for.
 

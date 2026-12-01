@@ -38,7 +38,7 @@ Short definitions of the terms in this guide, with the hledger equivalent where 
 - **Depreciation:** spreading a fixed asset's cost over its useful life. See [Fixed assets](fixed-assets.md).
 - **Double entry:** the system in which every transaction is recorded in at least two accounts and the amounts sum to zero.
 - **Draw:** money an owner takes out of a sole proprietorship or partnership. Reduces equity; not an expense.
-- **Equity:** the owner's stake: assets minus liabilities. A credit (negative) balance in hledger. hledger type `E`.
+- **Equity:** the owner's stake, equal to assets minus liabilities. A credit (negative) balance in hledger. hledger type `E`.
 - **Expense:** a cost used up in a period. A debit (positive) balance in hledger. hledger type `X`.
 - **Fiscal year:** the 12-month period a business reports on. It need not be the calendar year.
 - **Fixed asset:** a long-lived asset used in the business, such as equipment or vehicles.
@@ -60,10 +60,10 @@ Short definitions of the terms in this guide, with the hledger equivalent where 
 - **Net income (net profit):** revenue minus expenses for a period.
 - **Normal balance:** the side, debit or credit, an account type usually carries. See [Normal balances](double-entry.md).
 - **Opening balances:** the entry that sets each account's starting balance when you begin your books.
-- **Posting:** one line of a transaction: an account and an amount.
+- **Posting:** one line of a transaction, with an account and an amount.
 - **Prepaid expense:** something paid for in advance and not yet used. An asset.
 - **Principal:** the amount borrowed on a loan, as opposed to the interest charged on it.
-- **Realized gain:** the profit from selling an asset: proceeds minus cost basis.
+- **Realized gain:** the profit from selling an asset, equal to proceeds minus cost basis.
 - **Reconciliation:** checking your books against a bank, card or other statement and resolving the differences.
 - **Retained earnings:** profits kept in the business over its life, rather than paid to owners. Part of equity.
 - **Revenue (income):** what you earned in a period. A credit (negative) balance in hledger. hledger type `R`.

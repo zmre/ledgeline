@@ -18,7 +18,7 @@ The page has four parts, top to bottom:
 - The transaction table lists the matching transactions.
 - The totals footer counts them, nets them, and exports them.
 
-Every screen refreshes itself within a few seconds while the window is visible. If you edit the journal in a text editor, the change shows up on whatever you are looking at, including reports and holdings, without a restart or switching screens.
+Every screen refreshes within a few seconds while the window is visible. If you edit the journal in a text editor, the change shows up on whatever you are looking at, including reports and holdings, without a restart or switching screens.
 
 ## The transaction table
 
@@ -96,7 +96,7 @@ The box is disabled while a posting is uncategorized. <kbd>v</kbd> toggles it. A
 
 #### Suggestions
 
-The card suggests a category the way a review card does. On a new transaction, pick a payee from the description's list and the card offers the category that payee usually gets. If the payee is a recurring charge, the suggestion also carries its usual amount and the account it's paid from, for example "streaming · $15.49 from liabilities:visa". Click it, or press <kbd>Tab</kbd> in the first account, to fill those in. <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> takes the selected suggestion and saves in one step. It doesn't change the Mark reviewed box.
+The card suggests a category the way a review card does. On a new transaction, pick a payee from the description's list and the card offers the category that payee usually gets. If the payee is a recurring charge, the suggestion also includes its usual amount and the account it's paid from, for example "streaming · $15.49 from liabilities:visa". Click it, or press <kbd>Tab</kbd> in the first account, to fill those in. <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> takes the selected suggestion and saves in one step. It doesn't change the Mark reviewed box.
 
 When you edit an existing transaction, the card also offers [Similar](review.md#similar-transactions) transactions to apply the same change to, and **Remember as a rule** when the transaction came from an import. Neither appears on a new transaction.
 
@@ -112,7 +112,7 @@ Ledgeline refuses a transaction that doesn't balance and shows the reason on the
 
 ### Revenue and expense recognition
 
-On accrual books, a **Recognition** button joins the toolbar. It posts each month's share of prepaid revenue and prepaid expenses from schedules you set up in the editor, and matches invoices to their payments. See [Revenue and expense recognition](accrual-recognition.md) and [Invoice matching](invoice-matching.md). Household and cash-basis ledgers don't show it.
+On accrual books, the toolbar has a **Recognition** button. It posts each month's share of prepaid revenue and prepaid expenses from schedules you set up in the editor, and matches invoices to their payments. See [Revenue and expense recognition](accrual-recognition.md) and [Invoice matching](invoice-matching.md). Household and cash-basis ledgers don't show it.
 
 ### Deleting a transaction
 
@@ -132,7 +132,7 @@ The panel above the table has two tabs. Click the panel's header to collapse it.
 - A commodity picker when the period uses more than one, and a category picker (expenses by default).
 - An **Account depth** slider that rolls the chart up to fewer, broader accounts.
 
-**Balances** answers "how much cash do I have right now". It ignores the filter bar and reads the whole journal as of today. It lists cash on hand, short-term liabilities and net cash, then each bank and card account with its balance and the date it last changed. A balance confirmed by a balance assertion in the journal is marked *checked*. Click an account, or press <kbd>Enter</kbd> on it, to filter the journal to that account and add its [running balance](running-balances.md) to the table. While an account is pinned, the totals are hidden and the pie becomes a line of that account's [balance over time](running-balances.md#balance-over-time).
+**Balances** shows how much cash you have right now. It ignores the filter bar and reads the whole journal as of today. It lists cash on hand, short-term liabilities and net cash, then each bank and card account with its balance and the date it last changed. A balance confirmed by a balance assertion in the journal is marked *checked*. Click an account, or press <kbd>Enter</kbd> on it, to filter the journal to that account and add its [running balance](running-balances.md) to the table. While an account is pinned, the totals are hidden and the pie becomes a line of that account's [balance over time](running-balances.md#balance-over-time).
 
 Which accounts count as cash or short-term debt comes from the `type:` and `bsterm:` account tags, the same ones the [balance sheet](../reports/balance-sheet.md) uses. See [Accounts](../settings/accounts.md) for declaring them. A negative cash balance shows in red here and also appears in [Problems](problems.md).
 

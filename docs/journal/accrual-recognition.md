@@ -7,13 +7,13 @@ tags: [journal, account-tags, accrual]
 
 # Revenue and expense recognition
 
-On accrual books, money received for a year of service isn't a year of revenue on the day it arrives. It sits in deferred revenue and moves to revenue one month at a time. Prepaid expenses such as an annual insurance policy work the same way in reverse. In most bookkeeping tools somebody enters those monthly journal entries by hand.
+On accrual books, money received for a year of service is not all revenue on the day it arrives. It sits in deferred revenue and moves to revenue one month at a time. Prepaid expenses such as an annual insurance policy work the same way in reverse. In most bookkeeping tools somebody enters those monthly journal entries by hand.
 
 Ledgeline keeps a **schedule** for each prepaid amount, writes the schedule as ordinary hledger rules, and posts each month's entry when it falls due. You see what is due, check that it ties to the account balance, and post it with one button.
 
 ## When the helpers appear
 
-The helpers are for accrual books only. A household or cash-basis ledger sees none of this: no button, no editor section, no filter chip.
+The helpers are for accrual books only. A household or cash-basis ledger shows none of them. There is no button, no editor section, and no filter chip.
 
 They turn on when an account has one of these roles:
 
@@ -61,7 +61,7 @@ Under the fields, a preview lists every period with its date and amount, and sho
 
 Several deferred lines with the same terms, such as a subscription and a support line both starting on the same day for a year, form one schedule. Each month gets one entry with a pair of postings per line. A line with different terms gets a schedule of its own. Fees, one-time items and the bank leg are never scheduled.
 
-When the customer already has a schedule, the form fills in from their latest one, so a renewal takes a click. A banner says where it came from, for example "Prefilled from Customer X · Dec 2025 · 12 months · cx1217". Every field stays editable, and the contract is marked as a renewal.
+When the customer already has a schedule, the form fills in from their latest one, so a renewal takes one click. A banner says where it came from, for example "Prefilled from Customer X · Dec 2025 · 12 months · cx1217". Every field stays editable, and the contract is marked as a renewal.
 
 **Save** writes the transaction, with the schedule's tags on its deferred line, and then the rules. On the first save, Ledgeline asks before it creates the recognition file.
 
@@ -81,7 +81,7 @@ Schedules live in `recognition.journal`, beside your main journal. It holds hled
     revenue:subscriptions           $-833.37  ; customer: Customer Y
 ```
 
-Your journal does **not** `include` this file, and it shouldn't. Included, hledger and the Budget tab would read every schedule as a budget goal. Ledgeline warns if you include it (see [Problems](problems.md#recognition-file-included)). To read the schedules with hledger, name both files with `-f`, as in [Check it with hledger](#check-it-with-hledger).
+Don't `include` this file in your journal. If it is included, hledger and the Budget tab read every schedule as a budget goal. Ledgeline warns if you include it (see [Problems](problems.md#recognition-file-included)). To read the schedules with hledger, name both files with `-f`, as in [Check it with hledger](#check-it-with-hledger).
 
 Rules are never used as [projection](../projections/index.md) scenarios or [budget](../budget.md) goals. To include upcoming recognition in a forecast, copy the file to a `projection-*.journal` and remove the rules' `to` dates.
 
@@ -91,7 +91,7 @@ You can write rules by hand. Ledgeline reads them like its own and posts them. I
 
 ## Tags
 
-Everything Ledgeline needs is in the journal, as tags:
+Ledgeline stores everything it needs in the journal as tags:
 
 | Tag | Where | Value |
 | --- | --- | --- |
@@ -190,7 +190,7 @@ In Insights, a month's recognition entries count as one line among Top Transacti
 
 ## Problems
 
-Six [Problems](problems.md) checks watch the schedules: the recognition file included by mistake, a period posted twice, a schedule that no longer adds up, a schedule with no rule or no source, an entry due in a closed period, and a rule that posts to an undeclared account.
+Six [Problems](problems.md) checks cover the schedules: the recognition file included by mistake, a period posted twice, a schedule that no longer adds up, a schedule with no rule or no source, an entry due in a closed period, and a rule that posts to an undeclared account.
 
 ## Check it with hledger
 
@@ -281,7 +281,7 @@ Balance changes in 2026-08-01..2026-10-31:
                        || $-4,533.33  $-4,433.33  $-5,033.33 
 ```
 
-Why `-f` and not `include`: an included `~` rule is also a budget goal, so `hledger bal --budget` and Ledgeline's Budget tab would treat every schedule as one. And don't use `--budget` to check recognition. A budget report compares rules against postings, which is not what a schedule is.
+Use `-f` rather than `include` because an included `~` rule is also a budget goal, so `hledger bal --budget` and Ledgeline's Budget tab would treat every schedule as one. Don't use `--budget` to check recognition either. A budget report compares rules against postings, which is not what a schedule is.
 
 ## Related pages
 

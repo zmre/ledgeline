@@ -15,11 +15,10 @@ tags: [holdings, prices]
 | Other holdings    | Explicit `P` **plus** prices inferred from `@`/`@@` costs   |
 | Stocks holdings   | `P` first, then a cost annotation as a per-symbol fallback  |
 
-The Other tab infers from cost annotations for a specific reason: the common case
-is a single `1 HOME @ $420,000.00` and no `P` directive at all. Reading only
-explicit directives would report that house as unpriced — technically defensible,
-practically useless. The balance sheet stays strict because it is claiming parity
-with `hledger bs -V`.
+The Other tab infers prices from cost annotations because the common case is a
+single `1 HOME @ $420,000.00` and no `P` directive at all. Reading only explicit
+directives would report that house as unpriced, which helps nobody. The balance
+sheet stays strict because it promises to match `hledger bs -V`.
 
 ## Updating prices from Yahoo Finance
 
@@ -36,26 +35,27 @@ write to, at least one stock currently held, and somewhere to put a price.
 
 | Your journal                                        | Where the update goes                   |
 |-----------------------------------------------------|-----------------------------------------|
-| Some file already holds `P` directives               | That file — the one holding the most     |
+| Some file already holds `P` directives               | The file that holds the most             |
 | No file anywhere holds a `P` directive               | A new `prices.journal`, `include`d for you |
 | No `P` anywhere, but a `prices.journal` already sits beside your journal | Nothing is created or overwritten; the update goes to a file with no transactions in it, else your main journal |
 
 **"Already holds prices" is decided by the directives, not by the filename.** If
 your prices live in `history.journal`, `kurse.journal` or `2026/prices.j`,
 Ledgeline finds them there and keeps writing there. It only creates a file when
-no file in the whole include tree prices anything — and it will never write over
-a `prices.journal` it did not create.
+no file in the whole include tree prices anything, and it never writes over a
+`prices.journal` it did not create.
 
 The new file is created beside your main journal, holding a comment and nothing
 else, and `include prices.journal` is appended to the **end** of your main
-journal. Both writes are proved to reparse before either one happens.
+journal. Ledgeline checks that both files will reparse before it writes either
+one.
 
 ### The yahoo tag
 
 Prices are looked up under the commodity's own symbol. When Yahoo Finance knows
-a holding by a different ticker than your journal does — which is common, because
-hledger commodity symbols cannot contain every character a ticker can — say so on
-the `commodity` directive:
+a holding by a different ticker than your journal does, name that ticker on the
+`commodity` directive. This happens often, because hledger commodity symbols
+cannot contain every character a ticker can.
 
 ```journal
 commodity 1.0000 BRKB   ; yahoo: BRK-B
@@ -68,8 +68,8 @@ commodity 1.0000 VTSAX  ; yahoo: VTSAX
 | `type: crypto` or `assetclass: crypto`     | the coin's pair in your base currency: `BTC-USD`, `BTC-EUR` |
 | neither                                    | the commodity symbol                             |
 
-The tag goes on the `commodity` directive line itself — not on an indented line
-under it — and lives happily beside any other tag you keep there. Anything Yahoo
+The tag goes on the `commodity` directive line itself, not on an indented line
+under it. It can sit beside any other tag you keep there. Anything Yahoo
 Finance quotes works: stocks, ETFs, mutual funds by their NAV, and index symbols
 like `^GSPC`.
 
@@ -78,12 +78,12 @@ Finance `BTC`, `ETH` and `USDC` are other securities (`BTC` is a Grayscale
 ETF), so an untagged `BTC` is priced as that ETF, and the summary and the
 Holdings page say so. See [Crypto](crypto.md).
 
-### What a press actually does
+### What a press does
 
-- **Runs twice, writes once.** A symbol that already has a `P` line for the
+- **It never writes the same price twice.** A symbol that already has a `P` line for the
   fetched date is reported as *already current* and nothing is appended, so
   pressing the button repeatedly does not grow the file.
-- **Reports per symbol, fails as a whole for nothing.** A ticker Yahoo has no
+- **One failed symbol does not stop the others.** A ticker Yahoo has no
   quote for, or a request that fails outright, is listed by name in the summary;
   every other symbol is still written. Each written price names what Yahoo
   priced ("Bitcoin USD"), so a ticker that points at the wrong instrument is
@@ -120,21 +120,21 @@ Turn on **Settings → Prices → Keep stock prices up to date in the background
 and Ledgeline keeps the prices current for you while it is open:
 
 - **Shortly after it starts**, and then **about once an hour**, it checks your
-  journal for stocks missing the **latest closing price** — today's once US
+  journal for stocks missing the **latest closing price**: today's once US
   markets have closed (after 21:30 UTC on a weekday), otherwise the previous
   weekday's. A coin's latest close is yesterday's (midnight UTC) on every day
   of the week; see [Crypto](crypto.md).
 - **It fills in weekly history.** For each of the last *N* Monday-to-Sunday
   weeks (6 by default, 0 to 52), a stock with no `P` line anywhere in that week
-  gets the week's Friday close — or the week's last trading day, when the
+  gets the week's Friday close, or the week's last trading day when the
   Friday was a holiday. A price on any day of the week counts, so prices you
   add yourself mid-week are respected. Set the weeks to 0 to fetch only the
   latest close.
 - **It prices what you held.** A stock needs a price for a date if you held it
   at some point between that date and today. A stock bought last month still
-  gets the weeks before you bought it — that is the history a chart of it
-  shows — but a stock you sold all of in September gets nothing after the week
-  you sold it, and one sold yesterday does not need today's close.
+  gets the weeks before you bought it, because a chart of it shows that
+  history. A stock you sold all of in September gets nothing after the week you
+  sold it, and one sold yesterday does not need today's close.
 
 New lines go where **Update prices** would put them, in date order, in your own
 style. A line already there for that date is never duplicated.
@@ -150,7 +150,7 @@ updates* until you do.
 
 A read-only journal is never written to.
 
-### Going easy on Yahoo Finance
+### Limits on requests to Yahoo Finance
 
 - The hourly check is done **on your own journal**, with no network at all. A
   request goes out only for a stock that is actually missing a price.
@@ -161,8 +161,8 @@ A read-only journal is never written to.
   automatic updates pause for an hour, then two, four, and so on up to a day.
   Holdings says when they resume. The **Update prices** button still works
   during a pause.
-- A stock Yahoo has nothing new for — a market holiday, a delisted ticker — is
-  asked about once per trading day, not every hour.
+- A stock Yahoo has nothing new for, such as on a market holiday or for a
+  delisted ticker, is asked about once per trading day, not every hour.
 - [Today's delayed quotes](index.md#the-value-over-time-chart) on the 1 week
   and 1 month views use the same pacing, skip any stock priced in the last 15
   minutes, and stop for 15 minutes after a *too many requests*. They are never
@@ -176,6 +176,6 @@ run did, such as *Prices auto-updated 2 h ago*.
 The setting is shared by every ledger unless you tick **Use for this ledger
 only** on the Prices settings tab, which keeps both the on/off switch and the
 number of weeks in that ledger's `ledgeline.toml` (see
-[Settings files](../settings/settings-files.md)). That way your real books can
-update themselves while a sample ledger you demo with does not. The keys are
+[Settings files](../settings/settings-files.md)). This lets your real books
+update automatically while a sample ledger you use for demos does not. The keys are
 `autoPrices` and `autoPricesWeeks`.

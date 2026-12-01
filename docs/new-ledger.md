@@ -29,13 +29,15 @@ Ledgeline opens the new journal and adds it to **File → Open Recent**.
 
 Pick the app you're coming from, such as Quicken, Banktivity, Moneydance, GnuCash, Xero, QuickBooks Online, YNAB, Monarch or Copilot, or a bank statement. The wizard says where that app keeps its export. Then choose the exported file.
 
-The currency and folder steps are the same as above. Ledgeline creates an empty ledger, then opens the [Imports](imports/index.md) screen with your file already loaded. There you map the export's accounts and categories to hledger accounts, then choose what to write. Since the new ledger has no accounts yet, Ledgeline suggests a name for each one from the export itself (a bank register becomes `assets:bank:…`, a spending category `expenses:…`), so most of the work is checking its suggestions. See [Importing a QIF file](imports/qif.md), [Importing from other apps](imports/other-apps.md) and [Importing from QuickBooks](imports/quickbooks.md) for what each export brings over.
+The currency and folder steps are the same as above. Ledgeline creates an empty ledger, then opens the [Imports](imports/index.md) screen with your file already loaded. There you map the export's accounts and categories to hledger accounts, then choose what to write. Since the new ledger has no accounts yet, Ledgeline suggests a name for each one from the export itself (a bank register becomes `assets:bank:…`, a spending category `expenses:…`), so most of your work is checking those suggestions. See [Importing a QIF file](imports/qif.md), [Importing from other apps](imports/other-apps.md) and [Importing from QuickBooks](imports/quickbooks.md) for what each export brings over.
 
 A bank statement (OFX, QFX or CSV) goes through the ordinary statement import instead, with a rules file. If Ledgeline can't read the file at all, the wizard says so. It still creates the ledger, and you can import the file later.
 
 ## Try with sample data
 
 The first step has a **Try with sample data** link. It opens a copy of the sample journal used throughout this manual: a household with bank accounts, a brokerage account, a mortgage, and a few years of transactions. The copy lives in Ledgeline's cache folder, and each click starts from a fresh copy, so feel free to change it. Its dates are moved forward by whole months so that its newest transactions fall in the current month, and the journal's default view (the last 90 days) opens on data.
+
+The sample also has a budget, a monthly household budget and a yearly travel goal, so the Budget tab has bars to show. Beside the journal is a saved projection scenario, `projection-household-plan.journal`, which the Projections tab lists as **Household plan**. Its dates move forward with the journal's.
 
 ## The files the wizard writes
 

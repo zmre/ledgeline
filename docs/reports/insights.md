@@ -36,27 +36,27 @@ Each box and list has an (i) icon after its title. Hover over it, tab to it or t
 
 ### Revenue
 
-Total income over the current period.
+Revenue is total income over the current period.
 
 ### Expenses
 
-Total expenses over the current period.
+Expenses is the total of expenses over the current period.
 
 ### Net Worth
 
-Assets minus liabilities at the end of the current period, valued in your base currency.
+Net Worth is assets minus liabilities at the end of the current period, valued in your base currency.
 
 ### Avg Monthly Costs
 
-Expenses divided by the number of months in the period. Accounts under `expenses:tax` and `expenses:taxes` are left out, so the figure reflects what it costs to live rather than what you owe the government.
+Avg Monthly Costs is expenses divided by the number of months in the period. Accounts under `expenses:tax` and `expenses:taxes` are left out, so the figure shows living costs without tax.
 
 ### Investment Performance
 
-The change in market value of your holdings over the current period, with the percent gain. The small line shows the previous period's own performance, not the difference between the two.
+Investment Performance is the change in market value of your holdings over the current period, with the percent gain. The small line shows the previous period's own performance, not the difference between the two.
 
 ### Cash Balance
 
-The total of your cash accounts at the end of the current period.
+Cash Balance is the total of your cash accounts at the end of the current period.
 
 Figures are in the base currency, which is the commodity your price directives most often price things in (`$` if you have none). When a box also holds other commodities, they appear on a smaller line under the big figure.
 
@@ -66,15 +66,15 @@ Each list shows up to five rows from the current period, except Top Payees, whic
 
 ### Biggest Expense Changes and Biggest Revenue Changes
 
-The accounts whose totals moved the most compared with the previous period, ranked by the size of the move in money. Swings under 10 in the base currency are ignored. An account that had no activity in the previous period has nothing to compare against, so it isn't listed. An account that stopped entirely shows an **ended** badge. When a parent account has postings of its own as well as subaccounts, its own postings appear as a separate row labelled `(own)`.
+These lists show the accounts whose totals moved the most compared with the previous period, ranked by the size of the move in money. Swings under 10 in the base currency are ignored. An account that had no activity in the previous period has nothing to compare against, so it isn't listed. An account that stopped entirely shows an **ended** badge. When a parent account has postings of its own as well as subaccounts, its own postings appear as a separate row labelled `(own)`.
 
 ### Biggest Movers
 
-Your stocks ranked by their percent move over the current period, with the gain in money alongside. The move is measured from the market value at the start of the period. If there is no `P` price before that date, Ledgeline falls back to the purchase cost, marks the symbol with an asterisk, and says so under the list. In that case the figure is closer to an all-time gain, and adding `P` directives fixes it.
+This list ranks your stocks by their percent move over the current period, with the gain in money alongside. The move is measured from the market value at the start of the period. If there is no `P` price before that date, Ledgeline falls back to the purchase cost, marks the symbol with an asterisk, and explains the asterisk under the list. In that case the figure is closer to an all-time gain, and adding `P` directives fixes it.
 
 ### Top Transactions
 
-The transactions in the current period with the biggest effect on income and expenses. Each transaction is scored by its revenue and expense postings only, valued in your base currency: add up those postings' debits, add up their credits, and take the larger of the two. The amount shown is that score.
+This list shows the transactions in the current period with the biggest effect on income and expenses. Each transaction is scored by its revenue and expense postings only, valued in your base currency: add up those postings' debits, add up their credits, and take the larger of the two. The amount shown is that score.
 
 A transaction that touches no revenue or expense account scores zero and drops out. So do closing entries. That leaves out the entries that only move money you have already counted:
 
@@ -91,7 +91,7 @@ Revenue debits in a transaction that credits a deferred revenue account (`kpi: d
 
 ### Top Payees
 
-Who got the most of your spending this period. Each row shows what you spent with that payee in the current period, what you spent in the previous one, and the change in amount and percent. A payee you didn't pay in the previous period shows **new** instead of a change.
+This list shows the payees you spent the most with this period. Each row shows what you spent with that payee in the current period, what you spent in the previous one, and the change in amount and percent. A payee you didn't pay in the previous period shows **new** instead of a change.
 
 The payee is the part of a transaction's description before `|`, so `Costco | groceries` and `Costco | household` both count towards **Costco**. Case and extra spaces don't matter: `COSTCO`, `Costco` and `costco ` are one payee, shown with the spelling you used most this period.
 
@@ -113,7 +113,7 @@ Accounts under `expenses:tax` and `expenses:taxes` are left out, as in Avg Month
 
 ## When boxes hide
 
-A box that has nothing useful to say is hidden, and the boxes after it move up to fill the gap:
+A box with nothing to show is hidden, and the boxes after it move up to fill the gap:
 
 | Box | Hidden when |
 | --- | --- |
@@ -125,7 +125,7 @@ A household journal with a positive net worth and stocks keeps all eleven boxes.
 
 ### Runway
 
-When Net Worth is hidden and the current period holds at least one complete calendar month, a **Runway** box takes its slot. Net worth is a household measure. For a business that is spending its way to growth, the question is how long the cash lasts.
+When Net Worth is hidden and the current period holds at least one complete calendar month, a **Runway** box takes its slot. Net worth is a household measure. For a business that spends to grow, the more useful figure is how long the cash will last.
 
 **Runway = cash ÷ average burn.** Cash is the total of the `type: C` accounts at the end of the current period's last complete calendar month. Net burn is the cash used in a month, leaving out financing, averaged over the last three complete months, or fewer if the journal is younger:
 
@@ -135,7 +135,7 @@ net burn = −(change in cash − financing cash flow)
 
 Financing is the financing section of the [cash flow statement](cash-flow.md), so a funding round or a new loan doesn't make the business look as if it were earning cash. Tag those accounts `cfsection: financing` if they don't land there already.
 
-When the journal has a deferred revenue account (`kpi: deferred-revenue`) or a receivable, runway uses net burn **adjusted for prepayments** instead. A customer who pays a year up front raises cash in one month, and plain net burn would read that month as a windfall. The adjusted burn reads it as if every customer paid when they were served:
+When the journal has a deferred revenue account (`kpi: deferred-revenue`) or a receivable, runway uses net burn **adjusted for prepayments** instead. A customer who pays a year up front raises cash in one month, and plain net burn would count that month as a large cash gain. The adjusted burn treats it as if every customer paid in the month they were served:
 
 ```text
 adjusted burn = net burn + change in deferred revenue − change in receivables

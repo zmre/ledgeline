@@ -30,8 +30,8 @@ Each rules file only needs to know its own side. The checking rules send "AMEX E
 This is standard bookkeeping practice, and it keeps your reports right:
 
 - When both sides have arrived, the clearing account nets to zero, and every report reads as if you had entered one transfer.
-- A balance left on a clearing account is money in transit, a missing import, or a rule that sent something to the wrong place. It's the to-do list.
-- A transfer sent on December 31 and received on January 2 really was in transit over the year end. The clearing account shows $500 on December 31, which is correct. Merging the two sides into one transaction would lose that.
+- A balance left on a clearing account is money in transit, a missing import, or a rule that sent something to the wrong place. Each one needs a look.
+- A transfer sent on December 31 and received on January 2 was in transit over the year end. The clearing account shows $500 on December 31, which is correct. Merging the two sides into one transaction would lose that.
 
 Use one clearing account per kind of transfer, such as `transfers:internal-bank` between bank accounts and `transfers:creditcard-payment` for card payments. Find Matches only pairs postings on the same clearing account.
 
@@ -109,7 +109,7 @@ When the lookback leaves older pairs out, the first screen says how many, for ex
 
 Each card names the transfer, such as **checking → amex $500.00**. Each side is the end of its account name, with just enough of the name to tell it apart from your other accounts: with two checking accounts, they read *bank1:checking* and *bank2:checking*. The card says whether it's clear or to check, and how many days apart the halves are. Below that are both halves side by side, each with its date, status, description, real account and amount, the clearing account it went "via", and the file it's in.
 
-The descriptions are editable, with the same completion as the review card. The transfer row in the journal shows the outgoing half's description, so that's the one worth tidying. A pair to check lists the other halves that fit as choices, nearest first. <kbd>c</kbd> moves to the next choice.
+The descriptions are editable, with the same completion as the review card. The transfer row in the journal shows the outgoing half's description, so that's the one to clean up. A pair to check lists the other halves that fit as choices, nearest first. <kbd>c</kbd> moves to the next choice.
 
 The footer:
 
@@ -149,7 +149,7 @@ If nothing fits, Find match says so, for example "No unlinked −$506.55 on tran
 
 If the transaction is already linked, Find match lists each link with all its postings and an **Unlink** button. The transaction editor shows the link too, with its own **Unlink**. Unlink asks first, then removes the `match:` id from every posting in the link.
 
-After a link or an ignore, Find match closes if the transaction has nothing more to match. Opened from the editor, the editor comes back with the transaction as it now reads.
+After a link or an ignore, Find match closes if the transaction has nothing more to match. If you opened it from the editor, the editor comes back with the transaction as it now reads.
 
 ### After an import
 
@@ -195,34 +195,34 @@ A group link writes the same id on every posting in the group, here a combinatio
 
 Ignore this side writes `match:ignore` on that one posting.
 
-Nothing else changes: not the description (unless you edited it on the card), not the amounts, not the layout. Amounts left blank stay blank. Unlinking removes the tag from every posting that carries it, and the file reads byte for byte as it did before the link.
+Nothing else changes. The description, the amounts and the layout stay as they were, unless you edited the description on the card. Amounts left blank stay blank. Unlinking removes the tag from every posting that carries it, and the file reads byte for byte as it did before the link.
 
 ## Linked transfers in the journal
 
-Each linked pair shows as one **transfer row** with a ⇄ icon. The row shows the date and description of the half it sits at, "→ Jan 2" when the other half has a different date, and its two real accounts in the accounts column (*assets:checking → liabilities:amex*), shortened the same way as any other row's when the column is narrow. They're read-only there, because they belong to two different transactions; expand the row to edit either half.
+Each linked pair shows as one **transfer row** with a ⇄ icon. The row shows the date and description of the half it sits at, "→ Jan 2" when the other half has a different date, and its two real accounts in the accounts column (*assets:checking → liabilities:amex*), shortened the same way as any other row's when the column is narrow. They're read-only there, because they belong to two different transactions. Expand the row to edit either half.
 
 ![October in the journal: two linked transfer rows, checking → amex and checking → savings, among ordinary rows](images/transfer-row.png)
 
 - Click ▸ beside the row, or press <kbd>l</kbd> on it, to show both transactions as ordinary rows underneath. Each opens in the editor like any other row. Press <kbd>l</kbd> again to collapse it.
 
   ![The checking → amex transfer row expanded: its checking half and its Amex half underneath](images/transfer-row-expanded.png)
-- Hover the description and click the unlink icon to unlink the pair. A bar above the table confirms first: both halves stay, and only their `match:` tags go.
+- Hover the description and click the unlink icon to unlink the pair. A bar above the table asks you to confirm first. Both halves stay, and only their `match:` tags are removed.
 - A posting with a `nomatch:` id shows a small ≠. Click it to forget the rejection, after confirming, and let the pair be proposed again.
 
-With no account filter, the row sits at the earlier half. Filtered to one account, it sits at that account's half and shows that side's amount, so the Amex register reads in Amex's own order. If only one half passes the filter, the row still appears there and still expands to both. Searching for either description finds it.
+With no account filter, the row appears at the earlier half's date. Filtered to one account, it appears at that account's half and shows that side's amount, so the Amex register reads in Amex's own order. If only one half passes the filter, the row still appears there and still expands to both. Searching for either description finds it.
 
-Totals, charts and reports are unchanged: the clearing postings cancel within a pair, and every report adds up postings, not rows. While any pair is collapsed, the footer counts **rows** instead of transactions.
+Totals, charts and reports are unchanged, because the clearing postings cancel within a pair, and every report adds up postings, not rows. While any pair is collapsed, the footer counts **rows** instead of transactions.
 
 A transaction in two links at once, such as a transfer and a fee through the same clearing account, isn't collapsed. Nor is a group link of three or more postings. Their transactions show as ordinary rows, each with the ⇄ icon. Open one in the editor to see or unlink its link.
 
 ## Problems
 
-Three [Problems](problems.md) checks watch the clearing accounts:
+Three [Problems](problems.md) checks cover the clearing accounts:
 
 | Check | Severity | What it means |
 | --- | --- | --- |
 | In transit | info | A clearing posting more than 10 days old has no partner or combination to propose. Usually a missing import, a wrong rule, or a partner older than the lookback. Its fix is **Find match**. |
-| Broken match | warning | A `match:` id is on only one posting, on postings in different clearing accounts or in one transaction, on a posting outside a clearing account, or on postings that no longer add up to zero, usually because one was edited after linking. Its fix is **Unlink**; then match again. |
+| Broken match | warning | A `match:` id is on only one posting, on postings in different clearing accounts or in one transaction, on a posting outside a clearing account, or on postings that no longer add up to zero, usually because one was edited after linking. Its fix is **Unlink**, then match again. |
 | Unusual clearing posting | info | A clearing posting has a cost or a balance assertion, so it can never be matched. |
 
 A clearing posting that really has no other half, such as an opening balance, should be marked with Ignore this side, so it stops showing as in transit.
@@ -245,7 +245,7 @@ The balance of a clearing account on a date is the money in transit on that date
 hledger bal tag:clearing -e 2027-01-01
 ```
 
-On the example above, that shows $500 on `transfers:creditcard-payment`: the payment left checking on December 31 and reached Amex on January 2. Both sides are in the journal, and they are linked, but on December 31 the money was in transit. Linking doesn't change that, which is the point of linking rather than merging.
+On the example above, that shows $500 on `transfers:creditcard-payment`: the payment left checking on December 31 and reached Amex on January 2. Both sides are in the journal, and they are linked, but on December 31 the money was in transit. Linking doesn't change that, which is why Ledgeline links the two halves rather than merging them.
 
 ## From the command line
 

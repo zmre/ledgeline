@@ -7,7 +7,7 @@ tags: [projections]
 
 # The scenario file format
 
-This is the whole of it:
+A complete scenario file looks like this:
 
 ```journal
 ; Ledgeline projection
@@ -63,7 +63,7 @@ account equity:unrealized gains  ; type: E
     assets:checking         $-300
 ```
 
-Every line of it is hledger's own syntax. Nothing here is a Ledgeline format.
+Every line is standard hledger syntax. Ledgeline adds no format of its own.
 
 Files written before counter-accounts existed use unbalanced virtual postings,
 `(expenses:rent) $4200`, with no counter-account. They still load and project
@@ -92,8 +92,8 @@ not declare it, Ledgeline declares it in the scenario file
 classify it the same way and your main journal is not touched.
 
 **`; projection: <name>` is the display name and the only marker.** A file
-without it still loads — any journal with budget-like entries can be used as a
-projection — and takes its name from its filename. `; created:` and
+without it still loads and takes its name from its filename. Any journal with
+budget-like entries can be used as a projection. `; created:` and
 `; updated:` are the dates Ledgeline stamps when it writes the file; you can
 delete them and nothing breaks.
 
@@ -108,22 +108,22 @@ first by file name is the one that opens, and the tab shows a warning until you
 star one of them. Ledgeline reads it only from `projection-*.journal` files.
 
 **`growth:` reads `3%/yr`, `2.5%/mo`, `-1%/wk` and `0.03/year`.** The percent
-sign is optional and the unit spelling is generous, because this is a tag a
-human types into a journal by hand. Anything it cannot read makes the line
-**flat** — never a failed file.
+sign is optional and Ledgeline accepts several spellings of the unit, because
+people type this tag into a journal by hand. A value it cannot read makes the
+line **flat**. It never makes the file fail to load.
 
-**`opening:` is the only tag that is not optional decoration.** It belongs to an
-asset row and nothing else, it carries a bare number in the row's own commodity
-(hledger ends a tag's value at a comma, so `$200,000` would read back as `$200`),
-and [Asset rows](asset-rows.md#the-opening-tag-restates-the-balance-and-says-so) says exactly
-what the engine does with it.
+**`opening:` belongs to an asset row and nothing else.** It carries a bare
+number in the row's own commodity, because hledger ends a tag's value at a
+comma, so `$200,000` would read back as `$200`.
+[Asset rows](asset-rows.md#the-opening-tag-restates-the-balance-and-says-so)
+describes what the engine does with it.
 
-**`line:` is what links the two steps of a step change.** A step is a permanent
+**`line:` links the two steps of a step change.** A step is a permanent
 change to a recurring line: payroll jumps from `$50k/mo` to `$120k/mo` in April
 and stays there, growing from the new base. That is two bounded `~` rules for
 the same account. The shared `line:` tag tells the list they belong together,
 so each card shows `step 1 of 2` or `step 2 of 2` and links to the other.
-Without the tag they are still two good rules. They just aren't linked.
+Without the tag they are still two valid rules, but the list does not link them.
 
 **Ledgeline writes `line:` only for a step change.** A rule with one step
 needs no tag, so a save writes none, and drops the `line: gap:…` tags older
@@ -301,15 +301,15 @@ so a copy is never mistaken for a step.
 
 ## Growth is stepwise, not smoothly compounded
 
-A line marked `+3%/yr` holds flat for twelve months and then bumps 3%. That is
-how a rent increase or a salary review actually lands. The stepped figure is a
-real number you could have typed, so it is rounded back to the amount's own
-display precision **at every step** — which is why a `$1,875.00` line is written
+A line marked `+3%/yr` holds flat for twelve months and then rises 3%. Rent
+increases and salary reviews work the same way. Each stepped figure is a real
+amount you could have typed, so Ledgeline rounds it back to the amount's own
+display precision **at every step**. This is why a `$1,875.00` line is written
 with its cents even when the figure is round.
 
 Growth anniversaries are counted from the line's `from` date when it has one,
-and from the start of the projection otherwise. That is what makes the second
-segment of a step change grow from its **new** base.
+and from the start of the projection otherwise. This is why the second segment
+of a step change grows from its **new** base.
 
 ## When a rule fires
 
@@ -371,7 +371,7 @@ a projection file's rules to every projected transaction, always, whatever your
 `hledger.conf` says about `--auto`. It never applies them to recorded
 transactions.
 
-- **`tag:_generated-transaction`** in the query is what tells *hledger* to do
+- **`tag:_generated-transaction`** in the query tells *hledger* to do
   the same. Without it, `hledger --auto` would also apply the rule to your
   recorded transactions. Ledgeline still keeps the rule to the projection, and
   its warnings say so.
@@ -468,25 +468,24 @@ $ hledger -f projection-series-a.journal print --forecast=2026-10-01..2029-10-01
 
 **What hledger will not do is apply `growth:`**, and it never sees the future
 prices Ledgeline uses to grow a stock holding (see [Asset rows](asset-rows.md)).
-Both are shown flat by hledger. hledger has no arithmetic in
-amounts — `$1200 * 1.03` is a parse error — so a journal file cannot state a
-growing amount. `growth:` is a comment to hledger, and a `balance --budget`
+hledger shows both flat. hledger has no arithmetic in amounts, so a journal file
+cannot state a growing amount: `$1200 * 1.03` is a parse error. `growth:` is a comment to hledger, and a `balance --budget`
 report over a projection file shows the **base** amount in every period, in year
 five exactly as in year one. Only Ledgeline expands it.
 
-That was a deliberate trade. The alternative is writing the file out expanded,
-one bounded rule per growth step, which plain hledger would read correctly and
-which no human could then edit. The compact form won, and this paragraph is the
-price of it. (Nothing is lost permanently: the tag is already there, so an
-expanded export is possible later without a format change.)
+This is a deliberate trade-off. The alternative was to write the file out
+expanded, one bounded rule per growth step. Plain hledger would read that
+correctly, but nobody could edit it by hand. Ledgeline keeps the compact form
+and accepts that hledger shows growth flat. The tag is already in the file, so
+an expanded export is possible later without a format change.
 
 > **Never round-trip a scenario through `hledger print`.** It drops `~` rules
 > entirely, so the file would come back with every scenario line gone and
-> nothing to say it had happened. Ledgeline writes these files itself.
+> no sign that anything had changed. Ledgeline writes these files itself.
 
 ## Reading a projection file by hand
 
-Everything the tab shows, you can get from `hledger` — minus growth.
+You can get everything the tab shows from `hledger`, except growth.
 
 ```console
 # The goals, as written, month by month.

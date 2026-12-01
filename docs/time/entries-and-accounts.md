@@ -7,7 +7,7 @@ tags: [invoicer, time]
 
 # Entries and accounts
 
-Track is for the clock. **Entries** is for everything else you do with time: adding an hour you forgot, fixing a wrong account, writing a day off. **Accounts** decides what each time account means for billing.
+Track is for the clock. **Entries** is for everything else you do with time: adding an hour you forgot, fixing a wrong account, writing a day off. On **Accounts** you set how each time account bills.
 
 ## Entries
 
@@ -63,7 +63,7 @@ Tick the box at the start of each line, or press <kbd>x</kbd> on the line under 
 
 In **Week**, every cell is a field. Type the day's new total for that account (`2h`, `1h30`, `0:45`) and press <kbd>Enter</kbd> or leave the cell. More time goes onto the day's open line, or a new one. Less comes off the open line.
 
-Billed and clocked time is never changed from the grid. A cell holding some is marked, and a cut that would need it is refused, with the reason. To add a row for an account with no time that week yet, pick it under the grid. ← and → step through the weeks, and **This week** comes back.
+Billed and clocked time is never changed from the grid. The grid marks a cell that holds some, and refuses a cut that would need it, with the reason. To add a row for an account with no time that week yet, pick it under the grid. ← and → step through the weeks, and **This week** comes back.
 
 ### Warnings
 
@@ -98,7 +98,7 @@ Time accounts don't have to sit under one root. Any account that has time in a f
 - **Customer** links the account and everything under it to an Invoicer customer. Start typing to pick one, or choose **New customer "…"…** to create it. Leave it empty to use the parent's.
 - **Billable**: **Yes**, **No**, or not set, which follows the parent. With nothing set anywhere above, the account isn't billable.
 - **Default item** is the catalog item its time bills as: the rate and the revenue account. **Billing time** suggests it.
-- **Archived (hidden from pickers)** keeps the account out of Track's search and slots. Its past time still reports.
+- **Archived (hidden from pickers)** keeps the account out of Track's search and slots. Its past time still shows in reports.
 
 Save writes the tags onto the account's line in `time-accounts.journal`. If an account names a customer with no Invoicer customer note, the row shows **Create customer**.
 
