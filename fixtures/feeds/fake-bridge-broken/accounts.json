@@ -38,8 +38,8 @@
       "name": "Checking \u2022\u20224821",
       "conn_id": "CON-lakeside",
       "currency": "USD",
-      "balance": "32292.23",
-      "available-balance": "32292.23",
+      "balance": "31668.23",
+      "available-balance": "31668.23",
       "balance-date": 1784073600,
       "transactions": [
         {
@@ -93,7 +93,7 @@
       "name": "Visa Signature \u2022\u20223310",
       "conn_id": "CON-harbor",
       "currency": "USD",
-      "balance": "-603.24",
+      "balance": "-1619.01",
       "balance-date": 1784073600,
       "transactions": []
     },

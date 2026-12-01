@@ -93,18 +93,34 @@ test("budget: the gaps section starts collapsed and is not fetched until it is o
     expect(requests).toEqual([]);
 
     await toggle.check();
-    // `sample.journal` declares no `~` rules, so every income and expense
-    // category it has is a gap — the section is the one place that shows them.
+    // `sample.journal`'s `~` rules budget food, electric, fuel, subscriptions
+    // and travel only, so rent, taxes and income are gaps — the section is the
+    // one place that shows them.
     await expect(page.getByTestId("budget-gaps-headline")).toBeVisible();
     await expect(section).toContainText("Unbudgeted expenses");
     await expect(section).toContainText("expenses:housing");
     expect(requests.length).toBeGreaterThan(0);
 });
 
+// The engine serving `fixtures/saas/startup.journal` on :5094 (see
+// playwright.config.ts), because `fixtures/sample.journal` now carries `~`
+// goals and so never shows the empty state. startup.journal declares no `~`
+// rules and includes nothing that does. That engine serves the fixture in
+// place, which is safe only because nothing here writes: the offer below is
+// read, never clicked. startupMetrics.e2e.ts shares the engine the same way.
+const NO_GOALS_API_URL = "http://127.0.0.1:5094";
+
 test("budget: a journal with no goals offers to start one, and says exactly what it will do", async ({page}) => {
-    // `fixtures/sample.journal` declares no `~` rules, so this is the state every
-    // new user opens the tab in — and the one where getting the wording wrong
-    // costs the most, because the button writes two files.
+    // A journal with no `~` rules is the state every new user opens the tab in
+    // — and the one where getting the wording wrong costs the most, because
+    // the button writes two files. This init script runs after beforeEach's,
+    // so it repoints the SPA at the goal-less engine.
+    await page.addInitScript(
+        ([url, token]) => {
+            localStorage.setItem("ledgeline.settings.v1", JSON.stringify({serverUrl: url, serverToken: token}));
+        },
+        [NO_GOALS_API_URL, API_TOKEN]
+    );
     await page.goto("/budget");
 
     const empty = page.getByTestId("no-goals");

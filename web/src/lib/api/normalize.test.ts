@@ -380,16 +380,19 @@ describe("UNIT normalizeTransactions over the fixtures/api/v1.52 snapshot", () =
 
     it("normalizes every transaction and posting", () => {
         // 185 → 189 and 420 → 429 when plans/14 added the home and car opening
-        // positions and two depreciation entries to sample.journal.
-        expect(txns).toHaveLength(189);
-        expect(txns.reduce((n, t) => n + t.postings.length, 0)).toBe(429);
+        // positions and two depreciation entries to sample.journal; then → 280
+        // and → 611 with its 91 two-posting subscription charges.
+        expect(txns).toHaveLength(280);
+        expect(txns.reduce((n, t) => n + t.postings.length, 0)).toBe(611);
     });
 
     it("preserves the status distribution", () => {
         const counts = {cleared: 0, pending: 0, unmarked: 0};
         for (const txn of txns) counts[txn.status] += 1;
-        // All four new entries are `*` cleared, so only that count moved.
-        expect(counts).toEqual({cleared: 175, pending: 1, unmarked: 13});
+        // The plans/14 entries are all `*` cleared; of the 91 subscription
+        // charges, the four in June/July 2026 are unmarked like the rest of the
+        // unreconciled tail.
+        expect(counts).toEqual({cleared: 262, pending: 1, unmarked: 17});
     });
 
     it("carries exact Dec quantities (opening checking balance)", () => {
@@ -407,7 +410,7 @@ describe("UNIT normalizeTransactions over the fixtures/api/v1.52 snapshot", () =
         // edit failed as `expected undefined` instead of naming what moved. The
         // index is still asserted, one line down.
         const flight = txns.find((t) => t.description.startsWith("Delta Airlines"));
-        expect(flight?.index).toBe(188);
+        expect(flight?.index).toBe(278);
         expect(flight?.status).toBe("pending");
         expect(flight?.date).toBe("2026-07-02");
         expect(flight?.postings.map((p) => p.account)).toContain("expenses:travel:flights");

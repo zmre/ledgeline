@@ -10,9 +10,11 @@
 //
 // Fixture facts for that split, verified against the live /api/insights response:
 //   - revenue      $68,007.50 (prev $64,843.75, +4.9%)
-//   - expenses     $44,908.85 (+ EUR 933.25 as a secondary commodity line)
-//   - cash balance $50,277.56
-//   - cost of living $27,388.85 over 12 months = $2,282.40/mo — i.e. expenses
+//   - expenses     $49,069.49 (+ EUR 933.25 as a secondary commodity line);
+//     `hledger bal expenses -b 2025-07-01 -e 2026-07-01`, including the
+//     $3,500.00 car depreciation and $660.64 of expenses:subscriptions
+//   - cash balance $49,653.56 (`hledger bal type:C -e 2026-07-01`)
+//   - cost of living $31,549.49 over 12 months = $2,629.12/mo — i.e. expenses
 //     MINUS the default tax exclusion (federal $13,800 + state $3,720)
 //   - biggest expense changes are LEAF accounts only (no parent rollups)
 //   - movers: AAPL +58.6%, VTI +31.0% (windowed over the current half)
@@ -48,15 +50,15 @@ test("insights: is the default reports tab and renders the core metric boxes", a
 
     // Boxes 1-3 headline figures.
     await expect(page.getByTestId("insights-box-revenue-big")).toHaveText("$68,007.50");
-    await expect(page.getByTestId("insights-box-expenses-big")).toHaveText("$48,408.85");
+    await expect(page.getByTestId("insights-box-expenses-big")).toHaveText("$49,069.49");
     await expect(page.getByTestId("insights-box-networth")).toBeVisible();
 
     // Box 4: cost of living is the monthly average EXCLUDING taxes, so it is well
-    // below the raw monthly expense rate ($48,408.85 / 12 = $4,034).
-    await expect(page.getByTestId("insights-box-costofliving-big")).toHaveText("$2,574.07");
+    // below the raw monthly expense rate ($49,069.49 / 12 = $4,089).
+    await expect(page.getByTestId("insights-box-costofliving-big")).toHaveText("$2,629.12");
 
     // Box 6: cash balance at the end of the current period.
-    await expect(page.getByTestId("insights-box-cash-big")).toHaveText("$50,277.56");
+    await expect(page.getByTestId("insights-box-cash-big")).toHaveText("$49,653.56");
 
     // Revenue rose, so its delta line is the "good" (success) colour with a percent.
     const revenueDelta = page.getByTestId("insights-box-revenue").locator(".text-success");

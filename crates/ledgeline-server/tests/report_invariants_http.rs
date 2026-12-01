@@ -249,9 +249,9 @@ async fn served_rows_roll_up_from_their_served_children() {
 /// sheet, over a window with no equity postings and no cost conversions.
 ///
 /// ```text
-/// $ hledger -f fixtures/sample.journal bal type:AL -e 2026-03-01 --depth 1 → $41,188.44
-/// $ hledger -f fixtures/sample.journal bal type:AL -e 2026-02-01 --depth 1 → $39,245.09
-/// $ hledger -f fixtures/sample.journal is -b 2026-02-01 -e 2026-03-01      → Net: $1,943.35
+/// $ hledger -f fixtures/sample.journal bal type:AL -e 2026-03-01 --depth 1 → $-272,313.96
+/// $ hledger -f fixtures/sample.journal bal type:AL -e 2026-02-01 --depth 1 → $-274,226.84
+/// $ hledger -f fixtures/sample.journal is -b 2026-02-01 -e 2026-03-01      → Net: $1,912.88
 /// ```
 #[tokio::test]
 async fn served_income_statement_net_equals_the_served_balance_sheet_delta() {
@@ -285,8 +285,8 @@ async fn served_income_statement_net_equals_the_served_balance_sheet_delta() {
     // Tie to the hledger-verified figure so a shared sign error cannot pass.
     assert_eq!(
         canon(&delta),
-        Canon::from([("$".to_string(), (194_335, 2))]),
-        "…and it is $1,943.35"
+        Canon::from([("$".to_string(), (191_288, 2))]),
+        "…and it is $1,912.88"
     );
 }
 

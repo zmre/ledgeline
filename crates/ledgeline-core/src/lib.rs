@@ -128,6 +128,17 @@ pub use reports::ReportError;
 /// folder).
 pub const SAMPLE_JOURNAL: &str = include_str!("sample.journal");
 
+/// The saved projection scenario that ships with the sample,
+/// `fixtures/sample-projection.journal` byte for byte (pinned beside
+/// [`SAMPLE_JOURNAL`]). It is written next to the sample as
+/// [`SAMPLE_PROJECTION_FILE`], moved through time with it
+/// ([`date_shift::shift_alongside`]), so the Projections tab lists it.
+pub const SAMPLE_PROJECTION: &str = include_str!("sample-projection.journal");
+
+/// The name [`SAMPLE_PROJECTION`] is written under, beside the sample: a
+/// `projection-*.journal` name is what the Projections tab lists first.
+pub const SAMPLE_PROJECTION_FILE: &str = "projection-household-plan.journal";
+
 /// Parse `text` and serialize its transactions to the hledger-compatible JSON
 /// array in one step.
 ///

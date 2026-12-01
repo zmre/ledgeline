@@ -179,16 +179,33 @@ pub fn canonical_dir(path: &Path) -> Result<std::path::PathBuf, MobileError> {
 #[cfg(feature = "mobile")]
 pub const MOBILE_ORIGIN: &str = "ledgeline://localhost";
 
-/// The sample journal with its dates moved by whole months so its newest
-/// transaction falls in the month of `today_iso` (`YYYY-MM-DD`, the device's
-/// local date). The app writes this over its sample copy every time the sample
-/// ledger is opened, so the sample is always pristine and always current. An
-/// unreadable `today_iso` returns the sample as authored.
+/// One file of the sample ledger: its name in the sample folder and its text.
+#[cfg(feature = "mobile")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(target_vendor = "apple", derive(uniffi::Record))]
+pub struct SampleFile {
+    pub name: String,
+    pub text: String,
+}
+
+/// The sample ledger's files, the journal first (the file to open) and then
+/// its saved projection scenario, with their dates moved by whole months so
+/// the journal's newest transaction falls in the month of `today_iso`
+/// (`YYYY-MM-DD`, the device's local date). The app writes these over its
+/// sample copy every time the sample ledger is opened, so the sample is
+/// always pristine and always current. An unreadable `today_iso` returns the
+/// files as authored.
 #[cfg(feature = "mobile")]
 #[cfg_attr(target_vendor = "apple", uniffi::export)]
 #[must_use]
-pub fn sample_journal(today_iso: String) -> String {
-    ledgeline::current_sample_journal(&today_iso)
+pub fn sample_files(today_iso: String) -> Vec<SampleFile> {
+    ledgeline::current_sample_files(&today_iso)
+        .into_iter()
+        .map(|(name, text)| SampleFile {
+            name: name.to_string(),
+            text,
+        })
+        .collect()
 }
 
 /// The result of a [`LedgelineApp::refresh`].

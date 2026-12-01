@@ -110,19 +110,20 @@ enum LedgelineShell {
 
     static let sampleFile = "sample.journal"
 
-    /// Writes the sample journal into `folder`, every time the sample is
-    /// opened: always the pristine sample, its dates moved (by the Rust core,
-    /// in whole months) so the newest transaction is in this month and the
-    /// default "last 90 days" view opens on data. Edits to the sample do not
-    /// survive a reopen.
+    /// Writes the sample journal and its saved projection scenario into
+    /// `folder`, every time the sample is opened: always the pristine sample,
+    /// its dates moved (by the Rust core, in whole months) so the newest
+    /// transaction is in this month and the default "last 90 days" view opens
+    /// on data. Edits to the sample do not survive a reopen.
     @Sendable
     static func installSample(in folder: URL) async throws {
         try await Task.detached(priority: .userInitiated) {
-            let target = folder.appending(path: sampleFile)
-            let text = sampleJournal(todayIso: SampleBooks.localToday())
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try Data(text.utf8).write(to: target, options: .atomic)
-            Log.info("sample journal written at \(target.path(percentEncoded: false))")
+            for file in sampleFiles(todayIso: SampleBooks.localToday()) {
+                let target = folder.appending(path: file.name)
+                try Data(file.text.utf8).write(to: target, options: .atomic)
+                Log.info("sample file written at \(target.path(percentEncoded: false))")
+            }
         }.value
     }
 }

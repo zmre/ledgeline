@@ -51,7 +51,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2836113,
+                    mantissa: 2855944,
                     places: 2,
                 },
                 Commodity(
@@ -67,7 +67,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: -2836113,
+                    mantissa: -2855944,
                     places: 2,
                 },
                 Commodity(
@@ -88,7 +88,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2119514650,
+                    mantissa: 2103116950,
                     places: 4,
                 },
             },
@@ -98,7 +98,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2119514650,
+                    mantissa: 2103116950,
                     places: 4,
                 },
             },
@@ -119,7 +119,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2836113,
+                    mantissa: 2855944,
                     places: 2,
                 },
                 Commodity(
@@ -163,7 +163,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 4840256,
+                    mantissa: 4777856,
                     places: 2,
                 },
                 Commodity(
@@ -179,7 +179,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 4840256,
+                    mantissa: 4777856,
                     places: 2,
                 },
                 Commodity(

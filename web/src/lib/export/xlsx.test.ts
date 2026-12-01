@@ -552,8 +552,8 @@ describe("UNIT export/xlsx", () => {
                 throw new Error(`no ${label} row`);
             };
             const total = rowOf("Total Assets");
-            // $525,834.01 at the end of April … $548,112.615 as of July 8, rounded as the screen rounds.
-            expect([2, 3, 4, 5].map((col) => ws.getCell(total, col).value)).toEqual([525834.01, 527772.79, 549987.62, 548112.62]);
+            // $525,210.01 at the end of April … $547,488.615 as of July 8, rounded as the screen rounds.
+            expect([2, 3, 4, 5].map((col) => ws.getCell(total, col).value)).toEqual([525210.01, 527148.79, 549363.62, 547488.62]);
             // GLD and TSLA could not be valued: the NEWEST column's leftovers.
             expect(ws.getCell(total, 6).value).toBe("5 GLD, -2 TSLA");
             // Every column balances, so the verdict row says so once.
@@ -619,20 +619,20 @@ describe("UNIT export/xlsx", () => {
             expect(ws.getCell("B10").value).toBe(34010); // Total Revenue
             expect(ws.getCell("B10").numFmt).toBe('"$"#,##0.00');
             expect(ws.getCell("C10").value).toBe(39397.5); // the prior window's
-            // Row 33: the outline's rows end at Utilities' one account.
-            expect(ws.getCell("B33").value).toBe(28626.48); // Total Expenses
-            expect(ws.getCell("C33").value).toBe(28516.71);
-            expect(ws.getCell("B33").font.bold).toBe(true);
+            // Row 35: the outline's rows end at Utilities' one account.
+            expect(ws.getCell("B35").value).toBe(28824.79); // Total Expenses
+            expect(ws.getCell("C35").value).toBe(28994.53);
+            expect(ws.getCell("B35").font.bold).toBe(true);
         });
 
         it("writes the % change as a real percent, not as pre-rendered text", async () => {
             const ws = await readBack(await build(), "Income Statement");
 
-            // Excel's % format multiplies by 100, so 0.004 renders "0.4%" — and
-            // stays sortable, chartable and re-totalable, which "0.4%" as a
-            // string is not. Expenses $28,626.48 against $28,516.71.
-            expect(ws.getCell("D33").value).toBe(0.004);
-            expect(ws.getCell("D33").numFmt).toBe("0.0%");
+            // Excel's % format multiplies by 100, so -0.006 renders "-0.6%" — and
+            // stays sortable, chartable and re-totalable, which "-0.6%" as a
+            // string is not. Expenses $28,824.79 against $28,994.53.
+            expect(ws.getCell("D35").value).toBe(-0.006);
+            expect(ws.getCell("D35").numFmt).toBe("0.0%");
             expect(ws.getCell("D10").value).toBe(-0.137); // revenue, against $39,397.50
             // …and it is free of the float noise `pct / 100` would leave behind:
             // Utilities fell 11.3%, which that division stores as
@@ -703,16 +703,16 @@ describe("UNIT export/xlsx", () => {
             // A disclosure triangle is a way to read a long statement on a
             // screen; an exported statement missing the accounts the reader
             // happened to have closed is just an incomplete document.
-            expect(column(ws, 20, 4)).toEqual(["Taxes", "Federal", "State", "Transport"]);
+            expect(column(ws, 22, 4)).toEqual(["Taxes", "Federal", "State", "Transport"]);
         });
 
         it("keeps a line that ran in only one period, with an explicit zero on the other side", async () => {
             const ws = await readBack(await build(), "Income Statement");
 
             // `expenses:travel:flights` is current-only, `…:activities` prior-only.
-            expect(column(ws, 26, 3)).toEqual(["Activities", "Flights", "Lodging"]);
-            expect([ws.getCell("B26").value, ws.getCell("C26").value]).toEqual([0, 39.6]);
-            expect([ws.getCell("B27").value, ws.getCell("C27").value]).toEqual([412.8, 0]);
+            expect(column(ws, 28, 3)).toEqual(["Activities", "Flights", "Lodging"]);
+            expect([ws.getCell("B28").value, ws.getCell("C28").value]).toEqual([0, 39.6]);
+            expect([ws.getCell("B29").value, ws.getCell("C29").value]).toEqual([412.8, 0]);
         });
 
         it("ends on net income, and restates nothing above it", async () => {
@@ -723,15 +723,15 @@ describe("UNIT export/xlsx", () => {
             // figures is already a `Total …` row above, so the block was
             // duplicated totals in a document whose whole point is that nothing
             // is printed twice.
-            expect(column(ws, 35, 3)).toEqual(["Net income (revenue − expenses)", null, null]);
-            expect(ws.getCell("A35").border?.top?.style).toBe("medium");
+            expect(column(ws, 37, 3)).toEqual(["Net income (revenue − expenses)", null, null]);
+            expect(ws.getCell("A37").border?.top?.style).toBe("medium");
             // `isSummary` is shared with the view precisely so the workbook cannot
             // claim a different bottom line — or a different margin — from the
             // page it was exported from.
-            expect(ws.getCell("B35").value).toBe(5383.52);
-            expect(ws.getCell("C35").value).toBe(10880.79);
-            expect(ws.getCell("D35").value).toBe(-0.505);
-            expect(ws.getCell("A35").font.bold).toBe(true);
+            expect(ws.getCell("B37").value).toBe(5185.21);
+            expect(ws.getCell("C37").value).toBe(10402.97);
+            expect(ws.getCell("D37").value).toBe(-0.502);
+            expect(ws.getCell("A37").font.bold).toBe(true);
         });
 
         it("writes each section total exactly once, in its own box's footer", async () => {
@@ -740,7 +740,7 @@ describe("UNIT export/xlsx", () => {
 
             // The claim the summary block used to break: the expense total
             // appeared as "Total Expenses" AND as "Less: Expenses" four rows later.
-            expect(amounts.filter((v) => v === 28626.48)).toHaveLength(1);
+            expect(amounts.filter((v) => v === 28824.79)).toHaveLength(1);
             expect(amounts.filter((v) => v === 34010)).toHaveLength(1);
         });
 
@@ -820,10 +820,10 @@ describe("UNIT export/xlsx", () => {
             });
             const ws = await readBack(await build(unpriced), "Income Statement");
 
-            expect(ws.getCell("A35").value).toBe("Net income (revenue − expenses)");
-            expect(ws.getCell("B35").value).toBe(5383.52);
-            expect(ws.getCell("C35").value).toBe("5 GLD"); // no prior and no % here, so the extras are in C
-            expect(ws.getCell("D35").value).toBeNull();
+            expect(ws.getCell("A37").value).toBe("Net income (revenue − expenses)");
+            expect(ws.getCell("B37").value).toBe(5383.52);
+            expect(ws.getCell("C37").value).toBe("5 GLD"); // no prior and no % here, so the extras are in C
+            expect(ws.getCell("D37").value).toBeNull();
         });
 
         it("attributes each period's unconverted commodities to that period's own column", async () => {
@@ -842,9 +842,9 @@ describe("UNIT export/xlsx", () => {
             });
             const ws = await readBack(await build(unpriced), "Income Statement");
 
-            expect(ws.getCell("A35").value).toBe("Net income (revenue − expenses)");
-            expect(ws.getCell("E35").value).toBe("5 GLD"); // the current window's, and ONLY the current window's — not "5 GLD, 3 GLD"
-            expect(ws.getCell("F35").value).toBe("3 GLD"); // the prior window's
+            expect(ws.getCell("A37").value).toBe("Net income (revenue − expenses)");
+            expect(ws.getCell("E37").value).toBe("5 GLD"); // the current window's, and ONLY the current window's — not "5 GLD, 3 GLD"
+            expect(ws.getCell("F37").value).toBe("3 GLD"); // the prior window's
             // A line with nothing unconverted writes neither cell.
             expect(ws.getCell("E10").value).toBeNull();
             expect(ws.getCell("F10").value).toBeNull();
@@ -879,14 +879,14 @@ describe("UNIT export/xlsx", () => {
             // …and a multi-commodity one joins in ONE cell, per period, sorted
             // and rounded on the Dec — the same figures the screen renders as
             // headline-plus-footnotes for a no-base report.
-            expect(ws.getCell("B35").value).toBe("5383.52 $, 5 GLD");
-            expect(ws.getCell("C35").value).toBe("10880.79 $, 3 GLD");
+            expect(ws.getCell("B37").value).toBe("5383.52 $, 5 GLD");
+            expect(ws.getCell("C37").value).toBe("10880.79 $, 3 GLD");
             // No base: no single figure to take a change of (`pctChange` is
             // null, as on screen) and NO extras column written — the leftovers are in
             // the Amount cells, and repeating them would print them twice.
-            expect(ws.getCell("D35").value).toBeNull();
-            expect(ws.getCell("E35").value).toBeNull();
-            expect(ws.getCell("F35").value).toBeNull();
+            expect(ws.getCell("D37").value).toBeNull();
+            expect(ws.getCell("E37").value).toBeNull();
+            expect(ws.getCell("F37").value).toBeNull();
         });
     });
 
@@ -911,8 +911,8 @@ describe("UNIT export/xlsx", () => {
             const at = net ?? 0;
             const months = MONTHS.map((_, i) => ws.getCell(at, i + 2).value as number);
             expect(months.every((value) => typeof value === "number")).toBe(true);
-            expect(ws.getCell(at, 9).value).toBe(5383.52);
-            expect(months.reduce((sum, value) => sum + value, 0)).toBeCloseTo(5383.52, 2);
+            expect(ws.getCell(at, 9).value).toBe(5185.21);
+            expect(months.reduce((sum, value) => sum + value, 0)).toBeCloseTo(5185.21, 2);
             // No percentage anywhere in the sheet.
             for (const row of rows) for (let col = 2; col <= 10; col += 1) expect(ws.getCell(row, col).numFmt).not.toBe("0.0%");
         });

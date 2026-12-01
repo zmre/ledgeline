@@ -200,11 +200,11 @@ fn tindexes(body: &Value) -> Vec<u64> {
 async fn rows_window_the_filtered_journal_in_display_order() {
     let state = sample_state();
     let all = json(&state, "/api/journal/rows?limit=1000").await;
-    assert_eq!(all["total"], 189, "the e2e footer's all-time count");
+    assert_eq!(all["total"], 280, "the e2e footer's all-time count");
     assert_eq!(all["offset"], 0);
     assert!(all["generation"].as_str().is_some_and(|g| !g.is_empty()));
     let order = tindexes(&all);
-    assert_eq!(order.len(), 189);
+    assert_eq!(order.len(), 280);
     let dates: Vec<&str> = all["rows"]
         .as_array()
         .expect("rows")
@@ -217,7 +217,7 @@ async fn rows_window_the_filtered_journal_in_display_order() {
     );
 
     let window = json(&state, "/api/journal/rows?offset=10&limit=5").await;
-    assert_eq!(window["total"], 189);
+    assert_eq!(window["total"], 280);
     assert_eq!(window["offset"], 10);
     assert_eq!(tindexes(&window), order[10..15]);
 
@@ -317,7 +317,7 @@ async fn rows_refuse_a_bad_order_or_date_and_cap_the_limit() {
 async fn summary_answers_the_footer_and_the_selectors() {
     let state = sample_state();
     let body = json(&state, "/api/journal/summary").await;
-    assert_eq!(body["total"], 189);
+    assert_eq!(body["total"], 280);
     assert_eq!(body["primary"], "$");
     assert_eq!(body["commodities"][0], "$");
     assert!(body["maxDepth"].as_u64().expect("depth") >= 2);
@@ -383,7 +383,7 @@ async fn position_locates_a_transaction_in_the_filtered_view() {
     let target = order[42];
     let found = json(&state, &format!("/api/journal/position?index={target}")).await;
     assert_eq!(found["position"], 42);
-    assert_eq!(found["total"], 189);
+    assert_eq!(found["total"], 280);
     let date = found["date"].as_str().expect("a date").to_string();
 
     let hidden = json(

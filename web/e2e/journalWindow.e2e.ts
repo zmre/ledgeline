@@ -68,12 +68,12 @@ test("journal: the editor opens on the transaction the engine has now", async ({
 test("journal: a search narrows the rows and the footer together", async ({page}) => {
     await page.goto("/?preset=all");
     const footer = page.locator("footer");
-    await expect(footer).toContainText("189 transactions");
+    await expect(footer).toContainText("280 transactions");
 
     await page.getByLabel("Search transactions").fill("  SAFEWAY ");
     // Case and surrounding space are ignored, exactly as before the search
     // moved into the engine.
-    await expect(footer).not.toContainText("189 transactions");
+    await expect(footer).not.toContainText("280 transactions");
     const rows = page.locator("tbody tr[data-txn]");
     await expect(rows.first()).toContainText("Safeway");
     const count = await rows.count();

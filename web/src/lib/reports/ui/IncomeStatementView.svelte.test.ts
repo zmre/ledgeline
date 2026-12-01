@@ -119,7 +119,7 @@ describe("COMPONENT IncomeStatementView", () => {
             expect(expenses.textContent).toContain("$3,500.00"); // Depreciation
             expect(expenses.textContent).toContain("$1,654.38"); // Food
             expect(expenses.textContent).toContain("$13,125.00"); // Housing
-            expect(expenses.textContent).toContain("$28,626.48"); // the section total
+            expect(expenses.textContent).toContain("$28,824.79"); // the section total
         });
 
         it("reports its state through aria-expanded", () => {
@@ -238,11 +238,11 @@ describe("COMPONENT IncomeStatementView", () => {
 
             expect(screen.getAllByRole("columnheader", {name: "% change"}).length).toBeGreaterThan(0);
             expect(screen.queryByText("% of revenue")).toBeNull();
-            // (28,626.48 − 28,516.71) / 28,516.71 = +0.38% → "0.4%".
-            expect(screen.getByTestId("is-section-opex").textContent).toContain("0.4%");
+            // (28,824.79 − 28,994.53) / 28,994.53 = −0.585% → "-0.6%".
+            expect(screen.getByTestId("is-section-opex").textContent).toContain("-0.6%");
             expect(screen.getByTestId("is-section-revenue").textContent).toContain("-13.7%"); // against $39,397.50
             // +6.986% → "7.0%", not "7%": the trailing zero says the column has a
-            // decimal place, which is what makes 0.4% and 13.7% read as a column.
+            // decimal place, which is what makes -0.6% and 13.7% read as a column.
             expect(screen.getByTestId("is-section-opex").textContent).toContain("7.0%");
         });
 
@@ -413,15 +413,15 @@ describe("COMPONENT IncomeStatementView", () => {
             const box = screen.getByTestId("is-net-income");
 
             expect(box.textContent).toContain("Net income");
-            expect(box.textContent).toContain("$5,383.52");
-            expect(box.textContent).toContain("$10,880.79"); // the prior period's
-            expect(box.textContent).toContain("-50.5%"); // its change
+            expect(box.textContent).toContain("$5,185.21");
+            expect(box.textContent).toContain("$10,402.97"); // the prior period's
+            expect(box.textContent).toContain("-50.2%"); // its change
         });
 
         // REGRESSION: this panel rendered prior BEFORE current, so it read
-        // "$10,880.79  $5,383.52" — inviting anyone who had just read the
-        // Amount / Prior / % headers above to take net income as $10,880.79 when
-        // the period earned $5,383.52. `toContain` above cannot see order, and
+        // "$10,402.97  $5,185.21" — inviting anyone who had just read the
+        // Amount / Prior / % headers above to take net income as $10,402.97 when
+        // the period earned $5,185.21. `toContain` above cannot see order, and
         // this is the one place on the page with no column header to disambiguate,
         // so pin the sequence — and pin it against the workbook's order too, since
         // `setIsAmounts` writes current into Amount and prior into Prior.
@@ -429,8 +429,8 @@ describe("COMPONENT IncomeStatementView", () => {
             mount();
             const text = screen.getByTestId("is-net-income").textContent ?? "";
 
-            expect(text.indexOf("$5,383.52")).toBeLessThan(text.indexOf("$10,880.79"));
-            expect(text.indexOf("$10,880.79")).toBeLessThan(text.indexOf("-50.5%"));
+            expect(text.indexOf("$5,185.21")).toBeLessThan(text.indexOf("$10,402.97"));
+            expect(text.indexOf("$10,402.97")).toBeLessThan(text.indexOf("-50.2%"));
         });
 
         it("restates nothing the boxes already showed", () => {
@@ -510,7 +510,7 @@ describe("COMPONENT IncomeStatementView", () => {
             mount(MONTHLY);
             const net = screen.getByTestId("is-net-income");
             expect([...net.querySelectorAll("thead th")].map((th) => th.textContent?.trim()).slice(1)).toEqual([...MONTHS, "Total"]);
-            expect(net.querySelector("[data-column='total']")?.textContent).toContain("$5,383.52");
+            expect(net.querySelector("[data-column='total']")?.textContent).toContain("$5,185.21");
             expect(net.querySelectorAll("tbody td")).toHaveLength(MONTHS.length + 1);
         });
 

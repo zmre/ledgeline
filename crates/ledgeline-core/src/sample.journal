@@ -25,6 +25,18 @@
 ;     `bsterm: noncurrent`, which switches the balance sheet's Current /
 ;     Non-current subheadings on. Everything else defaults: cash is current, and
 ;     the built-in Investments group is non-current without being told.
+;   - budget: a `~ monthly` household budget over groceries, restaurants,
+;     electric, fuel and subscriptions, plus a `~ yearly` travel goal on the
+;     parent expenses:travel. Amounts are pitched for a mix of over, near and
+;     under bars; rent, taxes and income stay unbudgeted.
+;   - subscriptions (expenses:subscriptions): Netflix monthly on the Visa,
+;     Spotify monthly with a price rise ($10.99 to $11.99 from 2025-04), Apple
+;     iCloud+ monthly, Amazon Prime yearly (2024-08, 2025-08), and Ironworks Gym
+;     monthly from checking until it is cancelled after 2025-10 (it must drop off
+;     the Subscriptions tab).
+;   - projection scenario: projection-household-plan.journal ships beside this
+;     file (fixtures/sample-projection.journal, embedded in ledgeline-core) and
+;     is written next to the sample wherever the sample is written.
 ;
 ; Deliberate problem records for WP-08/WP-10 (do not "fix" these):
 ;   - 2026-06-20  posting to expenses:unknown (also left undeclared)
@@ -75,6 +87,7 @@ account expenses:travel:lodging
 account expenses:travel:activities
 account expenses:travel:flights
 account expenses:shopping
+account expenses:subscriptions        ; type: X
 account expenses:depreciation         ; type: X
 
 ; ---------- commodity declarations (display styles) ----------
@@ -105,6 +118,24 @@ P 2026-06-30 EUR $1.16
 P 2026-06-30 AAPL $270.25
 P 2026-06-30 VTI $310.75
 
+; ---------- budget (the Budget tab's goals) ----------
+
+; hledger `~` periodic rules: `hledger bal --budget` and the Budget tab both
+; read them, and they change no actual total. Pitched against the spending
+; below so the bars disagree: subscriptions run over, electric and travel sit
+; near their goals, and groceries, eating out and fuel come in under. Rent,
+; taxes and income are left unbudgeted, so the "Not budgeted" section has
+; something to show.
+~ monthly  household budget
+    (expenses:food:groceries)        $210.00
+    (expenses:food:restaurants)       $75.00
+    (expenses:utilities:electric)    $110.00
+    (expenses:transport:fuel)         $35.00
+    (expenses:subscriptions)          $25.00
+
+~ yearly  travel fund
+    (expenses:travel)              $1,500.00
+
 ; ---------- 2024 ----------
 
 2024-07-01 * Opening balances
@@ -132,6 +163,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2024-07-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2024-07-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2024-07-08 * Safeway | weekly groceries
     expenses:food:groceries      $187.42
     liabilities:cc:visa
@@ -140,9 +179,17 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $132.50
     assets:bank:checking
 
+2024-07-12 * Spotify | Premium
+    expenses:subscriptions        $10.99
+    liabilities:cc:visa
+
 2024-07-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
+
+2024-07-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 2024-07-21 * Thai Basil | dinner out
     expenses:food:restaurants     $84.20
@@ -158,6 +205,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2024-08-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2024-08-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2024-08-08 * Costco | groceries
     expenses:food:groceries      $203.18  ; receipt: yes
     liabilities:cc:visa
@@ -166,12 +221,24 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $141.75
     assets:bank:checking
 
+2024-08-12 * Spotify | Premium
+    expenses:subscriptions        $10.99
+    liabilities:cc:visa
+
+2024-08-14 * Amazon | Prime annual membership
+    expenses:subscriptions       $139.00
+    liabilities:cc:visa
+
 2024-08-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
 
 2024-08-19 * Shell | fuel
     expenses:transport:fuel       $58.40
+    liabilities:cc:visa
+
+2024-08-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
     liabilities:cc:visa
 
 2024-08-27 * Acme Corp | August salary  ; payroll: acme
@@ -188,6 +255,14 @@ P 2026-06-30 VTI $310.75
     assets:broker:taxable:cash  $3,000.00
     assets:bank:checking
 
+2024-09-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2024-09-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2024-09-08 * Trader Joe's | groceries
     expenses:food:groceries      $176.55
     liabilities:cc:visa
@@ -196,6 +271,10 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $118.20
     assets:bank:checking
 
+2024-09-12 * Spotify | Premium
+    expenses:subscriptions        $10.99
+    liabilities:cc:visa
+
 2024-09-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
@@ -203,6 +282,10 @@ P 2026-06-30 VTI $310.75
 2024-09-16 * Fidelity | buy AAPL
     assets:broker:taxable:aapl    10 AAPL @ $220.00  ; name: Apple Inc.
     assets:broker:taxable:cash
+
+2024-09-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 2024-09-21 * La Fonda | dinner out
     expenses:food:restaurants     $96.75
@@ -218,6 +301,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2024-10-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2024-10-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 ; Quarterly transfer to savings per the household financial plan.
 2024-10-05 * transfer to savings
     assets:bank:savings          $500.00
@@ -231,12 +322,20 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $102.35
     assets:bank:checking
 
+2024-10-12 * Spotify | Premium
+    expenses:subscriptions        $10.99
+    liabilities:cc:visa
+
 2024-10-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
 
 2024-10-19 * Chevron | fuel
     expenses:transport:fuel       $61.22
+    liabilities:cc:visa
+
+2024-10-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
     liabilities:cc:visa
 
 2024-10-27 * Acme Corp | October salary  ; payroll: acme
@@ -249,6 +348,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2024-11-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2024-11-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2024-11-08 * Costco | groceries
     expenses:food:groceries      $198.76
     liabilities:cc:visa
@@ -257,6 +364,10 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $115.80
     assets:bank:checking
 
+2024-11-12 * Spotify | Premium
+    expenses:subscriptions        $10.99
+    liabilities:cc:visa
+
 2024-11-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
@@ -264,6 +375,10 @@ P 2026-06-30 VTI $310.75
 2024-11-15 * Fidelity | AAPL dividend
     assets:broker:taxable:cash    $12.50
     income:dividends
+
+2024-11-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 2024-11-21 * Thai Basil | dinner out
     expenses:food:restaurants     $78.50
@@ -279,6 +394,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2024-12-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2024-12-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2024-12-08 * Safeway | holiday groceries
     expenses:food:groceries      $245.33
     liabilities:cc:visa
@@ -287,12 +410,20 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $128.44
     assets:bank:checking
 
+2024-12-12 * Spotify | Premium
+    expenses:subscriptions        $10.99
+    liabilities:cc:visa
+
 2024-12-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
 
 2024-12-19 * Shell | fuel
     expenses:transport:fuel       $55.18
+    liabilities:cc:visa
+
+2024-12-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
     liabilities:cc:visa
 
 2024-12-27 * Acme Corp | December salary  ; payroll: acme
@@ -307,6 +438,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2025-01-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2025-01-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2025-01-05 * transfer to savings
     assets:bank:savings          $500.00
     assets:bank:checking
@@ -319,9 +458,17 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $134.90
     assets:bank:checking
 
+2025-01-12 * Spotify | Premium
+    expenses:subscriptions        $10.99
+    liabilities:cc:visa
+
 2025-01-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
+
+2025-01-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 2025-01-21 * Bistro Nouveau | anniversary dinner  ; occasion: anniversary
     expenses:food:restaurants    $112.40
@@ -337,6 +484,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2025-02-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2025-02-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2025-02-08 * Costco | groceries
     expenses:food:groceries      $224.87
     liabilities:cc:visa
@@ -344,6 +499,10 @@ P 2026-06-30 VTI $310.75
 2025-02-12 * City Power & Light | electricity
     expenses:utilities:electric  $129.35
     assets:bank:checking
+
+2025-02-12 * Spotify | Premium
+    expenses:subscriptions        $10.99
+    liabilities:cc:visa
 
 2025-02-14 * Fidelity | AAPL dividend
     assets:broker:taxable:cash    $12.50
@@ -365,6 +524,10 @@ P 2026-06-30 VTI $310.75
     assets:broker:taxable:vti     15 VTI @ $265.40  ; name: Vanguard Total Market
     assets:broker:taxable:cash
 
+2025-02-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
+
 2025-02-27 * Acme Corp | February salary  ; payroll: acme
     income:salary             $-5,400.00
     expenses:taxes:federal     $1,050.00
@@ -375,6 +538,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2025-03-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2025-03-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2025-03-08 * Safeway | weekly groceries
     expenses:food:groceries      $206.41
     liabilities:cc:visa
@@ -383,9 +554,17 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $108.62
     assets:bank:checking
 
+2025-03-12 * Spotify | Premium
+    expenses:subscriptions        $10.99
+    liabilities:cc:visa
+
 2025-03-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
+
+2025-03-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 2025-03-21 * La Fonda | dinner out
     expenses:food:restaurants     $88.20
@@ -401,6 +580,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2025-04-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2025-04-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2025-04-05 * transfer to savings
     assets:bank:savings          $500.00
     assets:bank:checking
@@ -413,12 +600,21 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric   $96.47
     assets:bank:checking
 
+; Spotify's price rise: $10.99 to $11.99, close enough to stay one subscription.
+2025-04-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
 2025-04-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
 
 2025-04-19 * Shell | fuel
     expenses:transport:fuel       $59.90
+    liabilities:cc:visa
+
+2025-04-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
     liabilities:cc:visa
 
 2025-04-27 * Acme Corp | April salary  ; payroll: acme
@@ -431,6 +627,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2025-05-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2025-05-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2025-05-08 * Costco | groceries
     expenses:food:groceries      $218.90
     liabilities:cc:visa
@@ -438,6 +642,10 @@ P 2026-06-30 VTI $310.75
 2025-05-12 * City Power & Light | electricity
     expenses:utilities:electric   $92.13
     assets:bank:checking
+
+2025-05-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
 
 2025-05-15 * Fidelity | fund brokerage account
     assets:broker:taxable:cash  $1,500.00
@@ -455,6 +663,10 @@ P 2026-06-30 VTI $310.75
     assets:broker:taxable:aapl    5 AAPL @ $205.75  ; name: Apple Inc.
     assets:broker:taxable:cash
 
+2025-05-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
+
 2025-05-21 * Bistro Nouveau | dinner out
     expenses:food:restaurants    $104.65
     liabilities:cc:visa
@@ -469,6 +681,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2025-06-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2025-06-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2025-06-08 * Safeway | weekly groceries
     expenses:food:groceries      $182.73
     liabilities:cc:visa
@@ -481,12 +701,20 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $110.28
     assets:bank:checking
 
+2025-06-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
 2025-06-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
 
 2025-06-19 * Chevron | fuel
     expenses:transport:fuel       $66.35
+    liabilities:cc:visa
+
+2025-06-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
     liabilities:cc:visa
 
 2025-06-27 * Acme Corp | June salary  ; payroll: acme
@@ -507,6 +735,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,800.00
     assets:bank:checking
 
+2025-07-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2025-07-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2025-07-05 * transfer to savings
     assets:bank:savings          $500.00
     assets:bank:checking
@@ -519,9 +755,17 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $138.72
     assets:bank:checking
 
+2025-07-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
 2025-07-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
+
+2025-07-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 2025-07-21 * Thai Basil | dinner out
     expenses:food:restaurants     $93.10
@@ -537,6 +781,14 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,875.00
     assets:bank:checking
 
+2025-08-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2025-08-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
+    assets:bank:checking
+
 2025-08-08 * Costco | groceries
     expenses:food:groceries      $226.14
     liabilities:cc:visa
@@ -544,6 +796,14 @@ P 2026-06-30 VTI $310.75
 2025-08-12 * City Power & Light | electricity
     expenses:utilities:electric  $144.95
     assets:bank:checking
+
+2025-08-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
+2025-08-14 * Amazon | Prime annual membership
+    expenses:subscriptions       $139.00
+    liabilities:cc:visa
 
 2025-08-15 * Fidelity | AAPL dividend
     assets:broker:taxable:cash    $18.75
@@ -564,6 +824,10 @@ P 2026-06-30 VTI $310.75
     assets:broker:taxable:gld     5 GLD
     equity:transfers          $-1,000.00 @ 0.005 GLD
 
+2025-08-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
+
 2025-08-27 * Acme Corp | August salary  ; payroll: acme
     income:salary             $-5,660.00
     expenses:taxes:federal     $1,150.00
@@ -572,6 +836,14 @@ P 2026-06-30 VTI $310.75
 
 2025-09-01 * Oakview Properties | rent
     expenses:housing:rent      $1,875.00
+    assets:bank:checking
+
+2025-09-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+2025-09-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
     assets:bank:checking
 
 2025-09-08 * Safeway | weekly groceries
@@ -586,6 +858,10 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $121.40
     assets:bank:checking
 
+2025-09-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
 2025-09-14 * Curry 36 | dinner  ; trip: berlin
     expenses:food:restaurants    23,50 EUR
     assets:bank:wise:eur
@@ -597,6 +873,10 @@ P 2026-06-30 VTI $310.75
 2025-09-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
+
+2025-09-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 2025-09-21 * Pho Corner | dinner out
     expenses:food:restaurants     $45.30
@@ -610,6 +890,16 @@ P 2026-06-30 VTI $310.75
 
 2025-10-01 * Oakview Properties | rent
     expenses:housing:rent      $1,875.00
+    assets:bank:checking
+
+2025-10-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
+; Last gym charge: the membership was cancelled after this one, so the
+; Subscriptions tab drops it once the account has three newer months.
+2025-10-03 * Ironworks Gym | monthly membership
+    expenses:subscriptions        $39.00
     assets:bank:checking
 
 2025-10-05 * transfer to savings
@@ -632,12 +922,20 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric   $99.85
     assets:bank:checking
 
+2025-10-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
 2025-10-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
 
 2025-10-19 * Chevron | fuel
     expenses:transport:fuel       $64.08
+    liabilities:cc:visa
+
+2025-10-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
     liabilities:cc:visa
 
 2025-10-27 * Acme Corp | October salary  ; payroll: acme
@@ -649,6 +947,10 @@ P 2026-06-30 VTI $310.75
 2025-11-01 * (2101) Oakview Properties | rent (paid by check)
     expenses:housing:rent      $1,875.00
     assets:bank:checking
+
+2025-11-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
 
 2025-11-05 * Fidelity | buy NVDA
     assets:broker:taxable:nvda    12 NVDA @ $190.25
@@ -662,6 +964,10 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $117.53
     assets:bank:checking
 
+2025-11-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
 2025-11-14 * Fidelity | AAPL dividend
     assets:broker:taxable:cash    $18.75
     income:dividends
@@ -669,6 +975,10 @@ P 2026-06-30 VTI $310.75
 2025-11-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
+
+2025-11-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 2025-11-21 * La Fonda | dinner out
     expenses:food:restaurants     $86.90
@@ -684,6 +994,10 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,875.00
     assets:bank:checking
 
+2025-12-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
 2025-12-08 * Safeway | holiday groceries
     expenses:food:groceries      $252.80
     liabilities:cc:visa
@@ -692,12 +1006,20 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $131.66
     assets:bank:checking
 
+2025-12-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
 2025-12-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
 
 2025-12-19 * Shell | fuel
     expenses:transport:fuel       $60.45
+    liabilities:cc:visa
+
+2025-12-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
     liabilities:cc:visa
 
 2025-12-27 * Acme Corp | December salary  ; payroll: acme
@@ -712,6 +1034,10 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,875.00
     assets:bank:checking
 
+2026-01-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
 2026-01-05 * transfer to savings
     assets:bank:savings          $500.00
     assets:bank:checking
@@ -724,6 +1050,10 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $139.28
     assets:bank:checking
 
+2026-01-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
 2026-01-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
@@ -731,6 +1061,10 @@ P 2026-06-30 VTI $310.75
 2026-01-20 * Fidelity | sell NVDA (close position)
     assets:broker:taxable:nvda    -12 NVDA @ $205.60
     assets:broker:taxable:cash
+
+2026-01-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 2026-01-21 * Bistro Nouveau | birthday dinner  ; occasion: birthday
     expenses:food:restaurants    $118.75
@@ -746,6 +1080,10 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,875.00
     assets:bank:checking
 
+2026-02-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
 2026-02-08 * Costco | groceries
     expenses:food:groceries      $217.62
     liabilities:cc:visa
@@ -753,6 +1091,10 @@ P 2026-06-30 VTI $310.75
 2026-02-12 * City Power & Light | electricity
     expenses:utilities:electric  $126.84
     assets:bank:checking
+
+2026-02-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
 
 2026-02-13 * Fidelity | AAPL dividend
     assets:broker:taxable:cash    $25.00
@@ -766,6 +1108,10 @@ P 2026-06-30 VTI $310.75
     expenses:transport:fuel       $62.19
     liabilities:cc:visa
 
+2026-02-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
+
 2026-02-27 * Acme Corp | February salary  ; payroll: acme
     income:salary             $-5,660.00
     expenses:taxes:federal     $1,150.00
@@ -775,6 +1121,10 @@ P 2026-06-30 VTI $310.75
 2026-03-01 * Oakview Properties | rent
     expenses:housing:rent      $1,875.00
     assets:bank:checking
+
+2026-03-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
 
 2026-03-08 * Safeway | weekly groceries
     expenses:food:groceries      $205.93
@@ -788,9 +1138,17 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric  $105.47
     assets:bank:checking
 
+2026-03-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
 2026-03-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
+
+2026-03-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 2026-03-21 * Thai Basil | dinner out
     expenses:food:restaurants     $91.35
@@ -806,6 +1164,10 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,875.00
     assets:bank:checking
 
+2026-04-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
 ; Seventh quarterly transfer; assert the running savings balance.
 2026-04-05 * transfer to savings
     assets:bank:savings          $500.00 = $13,500.00
@@ -819,6 +1181,10 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric   $94.60
     assets:bank:checking
 
+2026-04-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
 2026-04-14 * Fidelity | sell VTI (partial)
     assets:broker:taxable:vti     -8 VTI @ $301.55  ; name: Vanguard Total Market
     assets:broker:taxable:cash
@@ -831,6 +1197,10 @@ P 2026-06-30 VTI $310.75
     expenses:transport:fuel       $58.83
     liabilities:cc:visa
 
+2026-04-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
+
 2026-04-27 * Acme Corp | April salary  ; payroll: acme
     income:salary             $-5,660.00
     expenses:taxes:federal     $1,150.00
@@ -840,6 +1210,10 @@ P 2026-06-30 VTI $310.75
 2026-05-01 * Oakview Properties | rent
     expenses:housing:rent      $1,875.00
     assets:bank:checking
+
+2026-05-02 * Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
 
 2026-05-08 * Wise | convert USD to EUR (Munich trip float)
     assets:bank:wise:eur        500,00 EUR @ $1.1420
@@ -853,6 +1227,10 @@ P 2026-06-30 VTI $310.75
     expenses:utilities:electric   $90.22
     assets:bank:checking
 
+2026-05-12 * Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
+
 2026-05-15 * Fidelity | AAPL dividend
     assets:broker:taxable:cash    $25.00
     income:dividends
@@ -860,6 +1238,10 @@ P 2026-06-30 VTI $310.75
 2026-05-15 * Chase | visa autopay
     liabilities:cc:visa          $300.00
     assets:bank:checking
+
+2026-05-20 * Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 2026-05-21 * Bistro Nouveau | dinner out
     expenses:food:restaurants    $107.90
@@ -877,6 +1259,10 @@ P 2026-06-30 VTI $310.75
     expenses:housing:rent      $1,875.00
     assets:bank:checking
 
+2026-06-02 Netflix | streaming
+    expenses:subscriptions        $15.49
+    liabilities:cc:visa
+
 2026-06-08 Safeway | weekly groceries
     expenses:food:groceries      $184.15
     liabilities:cc:visa
@@ -884,6 +1270,10 @@ P 2026-06-30 VTI $310.75
 2026-06-12 City Power & Light | electricity
     expenses:utilities:electric  $112.75
     assets:bank:checking
+
+2026-06-12 Spotify | Premium
+    expenses:subscriptions        $11.99
+    liabilities:cc:visa
 
 2026-06-15 Chase | visa autopay
     liabilities:cc:visa          $300.00
@@ -904,6 +1294,10 @@ P 2026-06-30 VTI $310.75
 2026-06-20 Venmo payment
     expenses:unknown              $75.00  ; WP-08 problem record: uncategorized
     assets:bank:checking
+
+2026-06-20 Apple | iCloud+ storage
+    expenses:subscriptions         $2.99
+    liabilities:cc:visa
 
 ; WP-10 problem record: TSLA sold but never bought (→ stock-negative).
 2026-06-22 Fidelity | sell TSLA (position was never entered)
@@ -932,6 +1326,10 @@ P 2026-06-30 VTI $310.75
 
 2026-07-02 ! Delta Airlines | flight to Denver  ; trip: denver
     expenses:travel:flights      $412.80
+    liabilities:cc:visa
+
+2026-07-02 Netflix | streaming
+    expenses:subscriptions        $15.49
     liabilities:cc:visa
 
 2026-07-03 Safeway | weekly groceries

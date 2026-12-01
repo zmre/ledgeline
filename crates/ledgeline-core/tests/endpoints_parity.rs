@@ -34,8 +34,8 @@ fn accountnames_match_snapshot() {
 
     assert_eq!(
         expected.as_array().map(Vec::len),
-        Some(50),
-        "snapshot should contain 50 account names"
+        Some(51),
+        "snapshot should contain 51 account names"
     );
     if let Err(message) = compare("$", &expected, &actual) {
         panic!("accountnames parity mismatch at {message}");
@@ -84,12 +84,12 @@ fn accounts_name_to_tags_contract_matches_snapshot() {
     let expected_contract = account_contract(&expected);
     let actual_contract = account_contract(&actual);
 
-    // 49 posting-referenced accounts + the synthetic root (declared-but-unused
+    // 50 posting-referenced accounts + the synthetic root (declared-but-unused
     // `expenses:shopping` is intentionally absent — it is only in /accountnames).
     assert_eq!(
         expected_contract.len(),
-        50,
-        "snapshot should expose 50 account nodes"
+        51,
+        "snapshot should expose 51 account nodes"
     );
     assert_eq!(
         actual_contract, expected_contract,

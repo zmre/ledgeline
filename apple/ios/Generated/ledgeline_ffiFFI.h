@@ -432,9 +432,9 @@ int8_t uniffi_ledgeline_ffi_fn_func_materializes_dataless_files(RustCallStatus *
 void uniffi_ledgeline_ffi_fn_func_set_materialize_dataless_files(int8_t materialize, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_FUNC_SAMPLE_JOURNAL
-#define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_FUNC_SAMPLE_JOURNAL
-RustBuffer uniffi_ledgeline_ffi_fn_func_sample_journal(RustBuffer today_iso, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_FUNC_SAMPLE_FILES
+#define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_FUNC_SAMPLE_FILES
+RustBuffer uniffi_ledgeline_ffi_fn_func_sample_files(RustBuffer today_iso, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_LEDGELINE_FFI_RUSTBUFFER_ALLOC
@@ -709,9 +709,9 @@ uint16_t uniffi_ledgeline_ffi_checksum_func_set_materialize_dataless_files(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_FUNC_SAMPLE_JOURNAL
-#define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_FUNC_SAMPLE_JOURNAL
-uint16_t uniffi_ledgeline_ffi_checksum_func_sample_journal(void
+#ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_FUNC_SAMPLE_FILES
+#define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_FUNC_SAMPLE_FILES
+uint16_t uniffi_ledgeline_ffi_checksum_func_sample_files(void
     
 );
 #endif

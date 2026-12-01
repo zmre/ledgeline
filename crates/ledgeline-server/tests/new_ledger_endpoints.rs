@@ -14,7 +14,8 @@ use axum::body::Body;
 use axum::http::{HeaderName, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use ledgeline::{
-    AccessToken, AppDirs, AppState, DesktopHost, SAMPLE_JOURNAL, Security, current_sample_journal,
+    AccessToken, AppDirs, AppState, DesktopHost, SAMPLE_JOURNAL, SAMPLE_PROJECTION,
+    SAMPLE_PROJECTION_FILE, Security, current_sample_journal, current_sample_projection,
     router_with_security, router_with_state,
 };
 use serde_json::{Value, json};
@@ -517,6 +518,16 @@ async fn the_sample_opens_from_the_app_cache() {
     let today = ledgeline_core::reports::periods::iso_from_days(i64::try_from(days).unwrap());
     let written = std::fs::read_to_string(&copy).unwrap();
     assert_eq!(written, current_sample_journal(&today));
+    // Its saved projection scenario is written beside it, moved as far.
+    let scenario = copy.with_file_name(SAMPLE_PROJECTION_FILE);
+    assert_eq!(
+        std::fs::read_to_string(&scenario).unwrap(),
+        current_sample_projection(&today)
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({"folder": "sample", "files": ["sample.journal", SAMPLE_PROJECTION_FILE]})
+    );
     assert!(
         written.contains(&format!("\n{}-", &today[..7])),
         "the newest transaction is in {}",
@@ -533,6 +544,16 @@ fn the_embedded_sample_is_the_fixture() {
     assert_eq!(
         SAMPLE_JOURNAL, fixture,
         "copy fixtures/sample.journal to crates/ledgeline-core/src/sample.journal"
+    );
+}
+
+#[test]
+fn the_embedded_sample_projection_is_the_fixture() {
+    let fixture =
+        std::fs::read_to_string(common::fixtures_dir().join("sample-projection.journal")).unwrap();
+    assert_eq!(
+        SAMPLE_PROJECTION, fixture,
+        "copy fixtures/sample-projection.journal to crates/ledgeline-core/src/sample-projection.journal"
     );
 }
 

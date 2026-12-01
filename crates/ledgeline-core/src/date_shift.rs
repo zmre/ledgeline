@@ -21,13 +21,18 @@
 //! - posting dates written as `[2026-01-05]`, `[=2026-01-07]` or both, in any
 //!   transaction or posting comment;
 //! - full dates in the value of any `name:value` tag (`reviewed:2026-01-05`,
-//!   `date:2026-01-05`) in a transaction or posting comment;
+//!   `date:2026-01-05`) in a transaction or posting comment, and in the
+//!   file's opening comment block (a projection's `; created: 2026-07-04`);
+//! - a turned-off entry: a `~` or `=` rule commented out line by line
+//!   (`; ~ monthly from 2027-01-01  …` and its `;     posting` lines), which
+//!   moves as the rule would;
 //! - the `Y` / `year` / `apply year` default year, by whole years once the
 //!   months cross a January. A yearless date (`01-05` under `Y 2026`) is
 //!   resolved against the ORIGINAL default year and written back with its year,
 //!   because its shifted year need not be the shifted default's.
 //!
-//! What does not: free comment text (a column-0 `;` line, a `comment` block),
+//! What does not: free comment text (a column-0 `;` line that is neither a
+//! tag in the opening block nor a turned-off rule, a `comment` block),
 //! `include` paths, account and payee names, amounts, and a year on its own in
 //! a period expression (`~ yearly from 2026`), which a month shift cannot
 //! express without changing what the rule means. A balance assertion has no
@@ -70,6 +75,17 @@ pub fn shift_into_month_of(text: &str, today: &str) -> String {
     months_until(text, today).map_or_else(|| text.to_string(), |months| shift_months(text, months))
 }
 
+/// `text` moved by the months that put `anchor`'s newest transaction in the
+/// month of `today`: a file that travels with a journal (the sample's
+/// projection scenario, which has no transactions of its own) moves exactly
+/// as far as the journal does. Unchanged when [`months_until`] has no answer
+/// for `anchor`.
+#[must_use]
+pub fn shift_alongside(anchor: &str, text: &str, today: &str) -> String {
+    months_until(anchor, today)
+        .map_or_else(|| text.to_string(), |months| shift_months(text, months))
+}
+
 /// `text` with every date it carries (see the module docs for which) moved by
 /// `months` calendar months, clamping the day to the target month's length.
 #[must_use]
@@ -96,6 +112,16 @@ pub fn shift_months(text: &str, months: i64) -> String {
                 Kind::AutoRule => shifter.auto_rule(body),
                 Kind::Year { at } => shifter.year_directive(body, at),
                 Kind::Indented => shifter.after_comment_mark(body, 0),
+                Kind::OpeningComment => shifter.column_zero_comment(body),
+                Kind::CommentedOut { at, rule } => {
+                    let (prefix, rest) = body.split_at(at);
+                    let shifted = match rule {
+                        Some(CommentedRule::Periodic) => shifter.periodic(rest),
+                        Some(CommentedRule::Auto) => shifter.auto_rule(rest),
+                        None => shifter.after_comment_mark(rest, 0),
+                    };
+                    format!("{prefix}{shifted}")
+                }
                 Kind::Other => body.to_string(),
             };
             shifted + ending
@@ -118,8 +144,27 @@ enum Kind {
     Year { at: usize },
     /// A posting, or a comment line belonging to a transaction or rule.
     Indented,
+    /// A column-0 comment line in the file's opening comment block, before
+    /// any directive or entry: a projection's `; created:` header.
+    OpeningComment,
+    /// A line of a turned-off entry: the comment prefix runs to byte `at`,
+    /// and the rest is the rule's first line (`rule` says which kind) or one
+    /// of its indented lines (`None`).
+    CommentedOut {
+        at: usize,
+        rule: Option<CommentedRule>,
+    },
     /// Anything else: column-0 comments, `comment` blocks, other directives.
     Other,
+}
+
+/// Which rule a turned-off entry's first line opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CommentedRule {
+    /// `; ~ PERIOD  description`.
+    Periodic,
+    /// `; = QUERY`.
+    Auto,
 }
 
 /// The line-to-line state the classification needs.
@@ -127,12 +172,28 @@ enum Kind {
 struct Scanner {
     /// Inside a `comment` … `end comment` block.
     in_block_comment: bool,
+    /// A directive, entry or non-comment line has been seen: the opening
+    /// comment block is over.
+    past_opening_comments: bool,
+    /// Inside a turned-off entry: the comment prefix its first line used.
+    commented_rule: Option<String>,
     /// The year a `Y` directive set, as written in the original text.
     default_year: Option<i64>,
 }
 
 impl Scanner {
     fn classify(&mut self, line: &str) -> Kind {
+        let kind = self.classify_line(line);
+        if !matches!(kind, Kind::CommentedOut { .. }) {
+            self.commented_rule = None;
+        }
+        if kind != Kind::OpeningComment && !line.trim().is_empty() {
+            self.past_opening_comments = true;
+        }
+        kind
+    }
+
+    fn classify_line(&mut self, line: &str) -> Kind {
         if self.in_block_comment {
             if line.trim_end() == "end comment" {
                 self.in_block_comment = false;
@@ -150,6 +211,9 @@ impl Scanner {
             self.in_block_comment = true;
             return Kind::Other;
         }
+        if line.starts_with([';', '#', '*']) {
+            return self.column_zero_comment(line);
+        }
         if line.starts_with(|c: char| c.is_ascii_digit()) {
             return Kind::Header;
         }
@@ -162,6 +226,51 @@ impl Scanner {
             Some(word) if word.starts_with('~') => Kind::Periodic,
             Some(word) if word.starts_with('=') => Kind::AutoRule,
             _ => Kind::Other,
+        }
+    }
+}
+
+impl Scanner {
+    /// A column-0 comment line: part of a turned-off entry (as Ledgeline
+    /// writes one: after the comment mark and at most one space, the first
+    /// line starts with `~ ` or `= `, and every later line has the same prefix
+    /// followed by indentation), an opening-block header line, or free text.
+    fn column_zero_comment(&mut self, line: &str) -> Kind {
+        let space = usize::from(line[1..].starts_with(' '));
+        let prefix_len = 1 + space;
+        let rest = &line[prefix_len..];
+        // `~ ` / `= ` with the space: `; ~24 months` is prose, not a rule.
+        let spaced = |mark: char| {
+            rest.strip_prefix(mark)
+                .is_some_and(|after| after.starts_with([' ', '\t']))
+        };
+        let rule = if spaced('~') {
+            Some(CommentedRule::Periodic)
+        } else if spaced('=') {
+            Some(CommentedRule::Auto)
+        } else {
+            None
+        };
+        if let Some(rule) = rule {
+            self.commented_rule = Some(line[..prefix_len].to_string());
+            return Kind::CommentedOut {
+                at: prefix_len,
+                rule: Some(rule),
+            };
+        }
+        if let Some(prefix) = &self.commented_rule
+            && line.starts_with(prefix.as_str())
+            && line[prefix.len()..].starts_with([' ', '\t'])
+        {
+            return Kind::CommentedOut {
+                at: prefix.len(),
+                rule: None,
+            };
+        }
+        if self.past_opening_comments {
+            Kind::Other
+        } else {
+            Kind::OpeningComment
         }
     }
 }
@@ -383,6 +492,13 @@ impl Shifter {
             Some(year) => format!("{}{year}{}", &line[..at], &line[at + value.len()..]),
             None => line.to_string(),
         }
+    }
+
+    /// A column-0 comment line (`;`, `#` or `*`) with the dates in its tag
+    /// values moved, as a transaction comment's are.
+    fn column_zero_comment(&self, line: &str) -> String {
+        let (mark, body) = line.split_at(1);
+        format!("{mark}{}", self.comment(body))
     }
 
     /// `line` with the comment that starts at its first `;` at or after
@@ -627,6 +743,91 @@ mod tests {
                         comment\n2026-01-05 not a transaction\nend comment\n\
                         2026-02-05 Paid 2026-01-04 invoice\n    a  $2024.07\n    b  1.000,00 EUR\n";
         assert_eq!(shift_months(text, 1), expected);
+    }
+
+    #[test]
+    fn opening_block_tags_move_and_later_comments_do_not() {
+        let text = "; Ledgeline projection\n; projection: Plan 2026-07-04\n\
+                    ; created: 2026-07-04\n# updated:2026-07-05, cash: assets:bank\n\n\
+                    commodity $1,000.00\n\n; reviewed: 2026-07-04\n";
+        let expected = "; Ledgeline projection\n; projection: Plan 2026-09-04\n\
+                        ; created: 2026-09-04\n# updated:2026-09-05, cash: assets:bank\n\n\
+                        commodity $1,000.00\n\n; reviewed: 2026-07-04\n";
+        assert_eq!(shift_months(text, 2), expected);
+    }
+
+    #[test]
+    fn a_turned_off_rule_moves_as_the_rule_would() {
+        let text = "commodity $1.00\n\n\
+                    ; The alternative, turned off.\n\
+                    ; ~ monthly from 2027-01-01 to 2027-06  consulting  ; note: 2027-01-02\n\
+                    ;     income:consulting  $-6000  ; date: 2027-01-05\n\
+                    ;     assets:checking\n\
+                    ; Not part of it: 2027-01-01\n\
+                    #= expenses date:2027-01..2027-03\n\
+                    #    (liabilities:tax)  *0.1\n\
+                    ;    assets:checking  ; date: 2027-01-05\n\
+                    ; ~24 months (2024-07 .. 2026-07)\n";
+        let expected = "commodity $1.00\n\n\
+                        ; The alternative, turned off.\n\
+                        ; ~ monthly from 2027-02-01 to 2027-07  consulting  ; note: 2027-02-02\n\
+                        ;     income:consulting  $-6000  ; date: 2027-02-05\n\
+                        ;     assets:checking\n\
+                        ; Not part of it: 2027-01-01\n\
+                        #= expenses date:2027-02..2027-04\n\
+                        #    (liabilities:tax)  *0.1\n\
+                        ;    assets:checking  ; date: 2027-01-05\n\
+                        ; ~24 months (2024-07 .. 2026-07)\n";
+        assert_eq!(shift_months(text, 1), expected);
+    }
+
+    #[test]
+    fn a_file_shifted_alongside_moves_as_far_as_its_anchor() {
+        let anchor = "2026-07-03 x\n    a  $1\n    b\n";
+        let scenario = "; created: 2026-07-04\n\n~ 2027-06-15  trip\n    (expenses:travel)  $1\n";
+        assert_eq!(
+            shift_alongside(anchor, scenario, "2026-12-01"),
+            "; created: 2026-12-04\n\n~ 2027-11-15  trip\n    (expenses:travel)  $1\n"
+        );
+        assert_eq!(shift_alongside(anchor, scenario, "nope"), scenario);
+        assert_eq!(
+            shift_alongside("; no transactions\n", scenario, "2026-12-01"),
+            scenario
+        );
+    }
+
+    #[test]
+    fn the_sample_projection_moves_with_the_sample() {
+        let projection = include_str!("../../../fixtures/sample-projection.journal");
+        let today = "2027-02-10";
+        let months = months_until(SAMPLE, today).expect("the sample has transactions");
+        let shifted = shift_alongside(SAMPLE, projection, today);
+        assert_eq!(shifted, shift_months(projection, months));
+        // Every full date in the file moved by the sample's months, wherever
+        // it is: the header stamps, the step boundary and the one-off.
+        let dates = |text: &str| -> Vec<String> {
+            text.split(|c: char| !(c.is_ascii_digit() || c == '-'))
+                .filter(|word| is_iso_date(word))
+                .map(str::to_string)
+                .collect()
+        };
+        let before = dates(projection);
+        assert!(before.len() >= 5, "{before:?}");
+        let moved: Vec<String> = before.iter().map(|date| add_months(date, months)).collect();
+        assert_eq!(dates(&shifted), moved);
+        // Every scenario date still falls after the shifted sample's newest
+        // transaction, as it does as authored.
+        let newest = parse_journal(&shift_into_month_of(SAMPLE, today), "sample.journal")
+            .expect("the shifted sample parses")
+            .transactions
+            .iter()
+            .map(|txn| txn.date.clone())
+            .max()
+            .expect("transactions");
+        assert!(
+            moved.iter().all(|date| *date > newest),
+            "{moved:?} vs {newest}"
+        );
     }
 
     #[test]

@@ -55,7 +55,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 4874334,
+                    mantissa: 4936498,
                     places: 2,
                 },
                 Commodity(
@@ -71,7 +71,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 4860900,
+                    mantissa: 4962713,
                     places: 2,
                 },
             },
@@ -81,7 +81,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 13434,
+                    mantissa: -26215,
                     places: 2,
                 },
                 Commodity(
@@ -93,7 +93,7 @@ InsightsReport {
             },
         ),
         pct: Some(
-            0.2763685737209087,
+            -0.5282392916938663,
         ),
     },
     net_worth: MetricDelta {
@@ -102,7 +102,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2119514650,
+                    mantissa: 2103116950,
                     places: 4,
                 },
             },
@@ -112,7 +112,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 167694750000,
+                    mantissa: 166676620000,
                     places: 6,
                 },
             },
@@ -122,13 +122,13 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 44256715000,
+                    mantissa: 43635075000,
                     places: 6,
                 },
             },
         ),
         pct: Some(
-            26.391234668944612,
+            26.17948156136116,
         ),
     },
     cost_of_living: CostOfLiving {
@@ -137,7 +137,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 4874334,
+                    mantissa: 4936498,
                     places: 2,
                 },
                 Commodity(
@@ -153,7 +153,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 4860900,
+                    mantissa: 4962713,
                     places: 2,
                 },
             },
@@ -191,7 +191,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 4840256,
+                    mantissa: 4777856,
                     places: 2,
                 },
                 Commodity(
@@ -207,7 +207,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2693821,
+                    mantissa: 2643121,
                     places: 2,
                 },
                 Commodity(
@@ -223,7 +223,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2146435,
+                    mantissa: 2134735,
                     places: 2,
                 },
                 Commodity(
@@ -235,7 +235,7 @@ InsightsReport {
             },
         ),
         pct: Some(
-            79.67994161453193,
+            80.76569328456775,
         ),
     },
     expense_changes: [
@@ -297,6 +297,25 @@ InsightsReport {
             kind: Changed,
         },
         ChangeRow {
+            account: "expenses:subscriptions",
+            current: Dec {
+                mantissa: 62164,
+                places: 2,
+            },
+            previous: Dec {
+                mantissa: 101813,
+                places: 2,
+            },
+            delta: Dec {
+                mantissa: -39649,
+                places: 2,
+            },
+            pct: Some(
+                -38.94296406156385,
+            ),
+            kind: Changed,
+        },
+        ChangeRow {
             account: "expenses:food:groceries",
             current: Dec {
                 mantissa: 235815,
@@ -312,25 +331,6 @@ InsightsReport {
             },
             pct: Some(
                 -11.63708308508605,
-            ),
-            kind: Changed,
-        },
-        ChangeRow {
-            account: "expenses:taxes:state",
-            current: Dec {
-                mantissa: 372000,
-                places: 2,
-            },
-            previous: Dec {
-                mantissa: 360000,
-                places: 2,
-            },
-            delta: Dec {
-                mantissa: 12000,
-                places: 2,
-            },
-            pct: Some(
-                3.3333333333333335,
             ),
             kind: Changed,
         },
@@ -421,7 +421,7 @@ InsightsReport {
     ],
     top_txns: [
         TopTxn {
-            index: 96,
+            index: 149,
             date: "2025-07-27",
             description: "Acme Corp | July salary (raise)",
             amount: Dec {
@@ -431,7 +431,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 104,
+            index: 162,
             date: "2025-08-27",
             description: "Acme Corp | August salary",
             amount: Dec {
@@ -441,7 +441,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 113,
+            index: 175,
             date: "2025-09-27",
             description: "Acme Corp | September salary",
             amount: Dec {
@@ -451,7 +451,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 122,
+            index: 188,
             date: "2025-10-27",
             description: "Acme Corp | October salary",
             amount: Dec {
@@ -461,7 +461,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 130,
+            index: 199,
             date: "2025-11-27",
             description: "Acme Corp | November salary",
             amount: Dec {

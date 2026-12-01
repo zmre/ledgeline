@@ -17,6 +17,9 @@ E
 Nexpenses:shopping
 E
 ^
+Nexpenses:subscriptions
+E
+^
 Nexpenses:taxes:federal
 E
 ^
@@ -122,6 +125,12 @@ CX
 POakview Properties | rent
 Lexpenses:housing:rent
 ^
+D07/03/2024
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
+^
 D07/12/2024
 T-132.50
 CX
@@ -151,6 +160,12 @@ T-1800.00
 CX
 POakview Properties | rent
 Lexpenses:housing:rent
+^
+D08/03/2024
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
 ^
 D08/12/2024
 T-141.75
@@ -188,6 +203,12 @@ CX
 PFidelity | fund brokerage account
 L[assets:broker:taxable]
 ^
+D09/03/2024
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
+^
 D09/12/2024
 T-118.20
 CX
@@ -217,6 +238,12 @@ T-1800.00
 CX
 POakview Properties | rent
 Lexpenses:housing:rent
+^
+D10/03/2024
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
 ^
 D10/05/2024
 T-500.00
@@ -254,6 +281,12 @@ CX
 POakview Properties | rent
 Lexpenses:housing:rent
 ^
+D11/03/2024
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
+^
 D11/12/2024
 T-115.80
 CX
@@ -284,6 +317,12 @@ CX
 POakview Properties | rent
 Lexpenses:housing:rent
 ^
+D12/03/2024
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
+^
 D12/12/2024
 T-128.44
 CX
@@ -313,6 +352,12 @@ T-1800.00
 CX
 POakview Properties | rent
 Lexpenses:housing:rent
+^
+D01/03/2025
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
 ^
 D01/05/2025
 T-500.00
@@ -350,6 +395,12 @@ CX
 POakview Properties | rent
 Lexpenses:housing:rent
 ^
+D02/03/2025
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
+^
 D02/12/2025
 T-129.35
 CX
@@ -386,6 +437,12 @@ CX
 POakview Properties | rent
 Lexpenses:housing:rent
 ^
+D03/03/2025
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
+^
 D03/12/2025
 T-108.62
 CX
@@ -415,6 +472,12 @@ T-1800.00
 CX
 POakview Properties | rent
 Lexpenses:housing:rent
+^
+D04/03/2025
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
 ^
 D04/05/2025
 T-500.00
@@ -452,6 +515,12 @@ CX
 POakview Properties | rent
 Lexpenses:housing:rent
 ^
+D05/03/2025
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
+^
 D05/12/2025
 T-92.13
 CX
@@ -487,6 +556,12 @@ T-1800.00
 CX
 POakview Properties | rent
 Lexpenses:housing:rent
+^
+D06/03/2025
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
 ^
 D06/10/2025
 T-1085.00
@@ -525,6 +600,12 @@ CX
 POakview Properties | rent
 Lexpenses:housing:rent
 ^
+D07/03/2025
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
+^
 D07/05/2025
 T-500.00
 CX
@@ -561,6 +642,12 @@ CX
 POakview Properties | rent (new lease)
 Lexpenses:housing:rent
 ^
+D08/03/2025
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
+^
 D08/12/2025
 T-144.95
 CX
@@ -591,6 +678,12 @@ CX
 POakview Properties | rent
 Lexpenses:housing:rent
 ^
+D09/03/2025
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
+^
 D09/12/2025
 T-121.40
 CX
@@ -620,6 +713,12 @@ T-1875.00
 CX
 POakview Properties | rent
 Lexpenses:housing:rent
+^
+D10/03/2025
+T-39.00
+CX
+PIronworks Gym | monthly membership
+Lexpenses:subscriptions
 ^
 D10/05/2025
 T-500.00
@@ -1131,11 +1230,29 @@ CX
 POpening Balance
 L[liabilities:cc:visa]
 ^
+D07/02/2024
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D07/08/2024
 T-187.42
 CX
 PSafeway | weekly groceries
 Lexpenses:food:groceries
+^
+D07/12/2024
+T-10.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D07/20/2024
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D07/21/2024
 T-84.20
@@ -1143,11 +1260,29 @@ CX
 PThai Basil | dinner out
 Lexpenses:food:restaurants
 ^
+D08/02/2024
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D08/08/2024
 T-203.18
 CX
 PCostco | groceries
 Lexpenses:food:groceries
+^
+D08/12/2024
+T-10.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D08/14/2024
+T-139.00
+CX
+PAmazon | Prime annual membership
+Lexpenses:subscriptions
 ^
 D08/19/2024
 T-58.40
@@ -1155,11 +1290,35 @@ CX
 PShell | fuel
 Lexpenses:transport:fuel
 ^
+D08/20/2024
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
+D09/02/2024
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D09/08/2024
 T-176.55
 CX
 PTrader Joe's | groceries
 Lexpenses:food:groceries
+^
+D09/12/2024
+T-10.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D09/20/2024
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D09/21/2024
 T-96.75
@@ -1167,11 +1326,23 @@ CX
 PLa Fonda | dinner out
 Lexpenses:food:restaurants
 ^
+D10/02/2024
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D10/08/2024
 T-231.09
 CX
 PSafeway | weekly groceries
 Lexpenses:food:groceries
+^
+D10/12/2024
+T-10.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
 ^
 D10/19/2024
 T-61.22
@@ -1179,11 +1350,35 @@ CX
 PChevron | fuel
 Lexpenses:transport:fuel
 ^
+D10/20/2024
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
+D11/02/2024
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D11/08/2024
 T-198.76
 CX
 PCostco | groceries
 Lexpenses:food:groceries
+^
+D11/12/2024
+T-10.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D11/20/2024
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D11/21/2024
 T-78.50
@@ -1191,11 +1386,23 @@ CX
 PThai Basil | dinner out
 Lexpenses:food:restaurants
 ^
+D12/02/2024
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D12/08/2024
 T-245.33
 CX
 PSafeway | holiday groceries
 Lexpenses:food:groceries
+^
+D12/12/2024
+T-10.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
 ^
 D12/19/2024
 T-55.18
@@ -1203,11 +1410,35 @@ CX
 PShell | fuel
 Lexpenses:transport:fuel
 ^
+D12/20/2024
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
+D01/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D01/08/2025
 T-189.64
 CX
 PTrader Joe's | groceries
 Lexpenses:food:groceries
+^
+D01/12/2025
+T-10.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D01/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D01/21/2025
 T-112.40
@@ -1215,11 +1446,23 @@ CX
 PBistro Nouveau | anniversary dinner
 Lexpenses:food:restaurants
 ^
+D02/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D02/08/2025
 T-224.87
 CX
 PCostco | groceries
 Lexpenses:food:groceries
+^
+D02/12/2025
+T-10.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
 ^
 D02/19/2025
 T-63.75
@@ -1227,11 +1470,35 @@ CX
 PChevron | fuel
 Lexpenses:transport:fuel
 ^
+D02/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
+D03/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D03/08/2025
 T-206.41
 CX
 PSafeway | weekly groceries
 Lexpenses:food:groceries
+^
+D03/12/2025
+T-10.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D03/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D03/21/2025
 T-88.20
@@ -1239,11 +1506,23 @@ CX
 PLa Fonda | dinner out
 Lexpenses:food:restaurants
 ^
+D04/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D04/08/2025
 T-194.28
 CX
 PTrader Joe's | groceries
 Lexpenses:food:groceries
+^
+D04/12/2025
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
 ^
 D04/19/2025
 T-59.90
@@ -1251,11 +1530,35 @@ CX
 PShell | fuel
 Lexpenses:transport:fuel
 ^
+D04/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
+D05/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D05/08/2025
 T-218.90
 CX
 PCostco | groceries
 Lexpenses:food:groceries
+^
+D05/12/2025
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D05/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D05/21/2025
 T-104.65
@@ -1263,11 +1566,23 @@ CX
 PBistro Nouveau | dinner out
 Lexpenses:food:restaurants
 ^
+D06/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D06/08/2025
 T-182.73
 CX
 PSafeway | weekly groceries
 Lexpenses:food:groceries
+^
+D06/12/2025
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
 ^
 D06/19/2025
 T-66.35
@@ -1275,11 +1590,35 @@ CX
 PChevron | fuel
 Lexpenses:transport:fuel
 ^
+D06/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
+D07/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D07/08/2025
 T-209.55
 CX
 PTrader Joe's | groceries
 Lexpenses:food:groceries
+^
+D07/12/2025
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D07/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D07/21/2025
 T-93.10
@@ -1287,11 +1626,29 @@ CX
 PThai Basil | dinner out
 Lexpenses:food:restaurants
 ^
+D08/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D08/08/2025
 T-226.14
 CX
 PCostco | groceries
 Lexpenses:food:groceries
+^
+D08/12/2025
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D08/14/2025
+T-139.00
+CX
+PAmazon | Prime annual membership
+Lexpenses:subscriptions
 ^
 D08/19/2025
 T-57.62
@@ -1299,11 +1656,35 @@ CX
 PShell | fuel
 Lexpenses:transport:fuel
 ^
+D08/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
+D09/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D09/08/2025
 T-171.98
 CX
 PSafeway | weekly groceries
 Lexpenses:food:groceries
+^
+D09/12/2025
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D09/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D09/21/2025
 T-45.30
@@ -1311,11 +1692,23 @@ CX
 PPho Corner | dinner out
 Lexpenses:food:restaurants
 ^
+D10/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D10/08/2025
 T-233.47
 CX
 PTrader Joe's | groceries
 Lexpenses:food:groceries
+^
+D10/12/2025
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
 ^
 D10/19/2025
 T-64.08
@@ -1323,11 +1716,35 @@ CX
 PChevron | fuel
 Lexpenses:transport:fuel
 ^
+D10/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
+D11/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D11/08/2025
 T-201.26
 CX
 PCostco | groceries
 Lexpenses:food:groceries
+^
+D11/12/2025
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D11/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D11/21/2025
 T-86.90
@@ -1335,11 +1752,23 @@ CX
 PLa Fonda | dinner out
 Lexpenses:food:restaurants
 ^
+D12/02/2025
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D12/08/2025
 T-252.80
 CX
 PSafeway | holiday groceries
 Lexpenses:food:groceries
+^
+D12/12/2025
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
 ^
 D12/19/2025
 T-60.45
@@ -1347,11 +1776,35 @@ CX
 PShell | fuel
 Lexpenses:transport:fuel
 ^
+D12/20/2025
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
+D01/02/2026
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D01/08/2026
 T-190.37
 CX
 PTrader Joe's | groceries
 Lexpenses:food:groceries
+^
+D01/12/2026
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D01/20/2026
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D01/21/2026
 T-118.75
@@ -1359,11 +1812,23 @@ CX
 PBistro Nouveau | birthday dinner
 Lexpenses:food:restaurants
 ^
+D02/02/2026
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D02/08/2026
 T-217.62
 CX
 PCostco | groceries
 Lexpenses:food:groceries
+^
+D02/12/2026
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
 ^
 D02/19/2026
 T-62.19
@@ -1371,11 +1836,35 @@ CX
 PChevron | fuel
 Lexpenses:transport:fuel
 ^
+D02/20/2026
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
+D03/02/2026
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D03/08/2026
 T-205.93
 CX
 PSafeway | weekly groceries
 Lexpenses:food:groceries
+^
+D03/12/2026
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D03/20/2026
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D03/21/2026
 T-91.35
@@ -1383,11 +1872,23 @@ CX
 PThai Basil | dinner out
 Lexpenses:food:restaurants
 ^
+D04/02/2026
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D04/08/2026
 T-196.71
 CX
 PTrader Joe's | groceries
 Lexpenses:food:groceries
+^
+D04/12/2026
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
 ^
 D04/19/2026
 T-58.83
@@ -1395,11 +1896,35 @@ CX
 PShell | fuel
 Lexpenses:transport:fuel
 ^
+D04/20/2026
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
+D05/02/2026
+T-15.49
+CX
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D05/08/2026
 T-221.48
 CX
 PCostco | groceries
 Lexpenses:food:groceries
+^
+D05/12/2026
+T-11.99
+CX
+PSpotify | Premium
+Lexpenses:subscriptions
+^
+D05/20/2026
+T-2.99
+CX
+PApple | iCloud+ storage
+Lexpenses:subscriptions
 ^
 D05/21/2026
 T-107.90
@@ -1407,21 +1932,41 @@ CX
 PBistro Nouveau | dinner out
 Lexpenses:food:restaurants
 ^
+D06/02/2026
+T-15.49
+PNetflix | streaming
+Lexpenses:subscriptions
+^
 D06/08/2026
 T-184.15
 PSafeway | weekly groceries
 Lexpenses:food:groceries
+^
+D06/12/2026
+T-11.99
+PSpotify | Premium
+Lexpenses:subscriptions
 ^
 D06/19/2026
 T-65.52
 PChevron | fuel
 Lexpenses:transport:fuel
 ^
+D06/20/2026
+T-2.99
+PApple | iCloud+ storage
+Lexpenses:subscriptions
+^
 D07/02/2026
 T-412.80
 C*
 PDelta Airlines | flight to Denver
 Lexpenses:travel:flights
+^
+D07/02/2026
+T-15.49
+PNetflix | streaming
+Lexpenses:subscriptions
 ^
 D07/03/2026
 T-56.24

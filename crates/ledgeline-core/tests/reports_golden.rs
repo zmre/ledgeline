@@ -186,13 +186,13 @@ fn balance_sheet_depth_3_matches_golden() {
 /// the CLI directly (hledger 1.52):
 /// ```text
 /// hledger -f fixtures/sample.journal bal 'type:A' -e 2026-07-01 --depth 2
-///     $43,667.81, 566,75 EUR                                assets:bank
+///     $43,043.81, 566,75 EUR                                assets:bank
 ///     $6,609.75, 19.5000 AAPL, 5.0 GLD, -2.0 TSLA, 17.0 VTI assets:broker
 ///     1.0 HOME                                              assets:property
 ///     $20,500.00                                            assets:vehicles
-///   total $70,777.56, 19.5000 AAPL, 566,75 EUR, 5.0 GLD, 1.0 HOME, -2.0 TSLA, 17.0 VTI
+///   total $70,153.56, 19.5000 AAPL, 566,75 EUR, 5.0 GLD, 1.0 HOME, -2.0 TSLA, 17.0 VTI
 /// hledger … bal 'type:L' -e 2026-07-01 --depth 2
-///     $-336,000.00 liabilities:mortgage / $-62.11 liabilities:cc
+///     $-336,000.00 liabilities:mortgage / $-1,062.39 liabilities:cc
 /// ```
 #[test]
 fn balance_sheet_depth_2_matches_embedded_cli_values() {
@@ -225,12 +225,12 @@ fn balance_sheet_depth_2_matches_embedded_cli_values() {
 
     assert_eq!(
         by_account["assets:bank"],
-        entry(&[("$", 4_366_781, 2), ("EUR", 56_675, 2)])
+        entry(&[("$", 4_304_381, 2), ("EUR", 56_675, 2)])
     );
     let mut broker = entry(&[("$", 660_975, 2)]);
     broker.extend(entry(&stocks));
     assert_eq!(by_account["assets:broker"], broker);
-    assert_eq!(by_account["liabilities:cc"], entry(&[("$", 6211, 2)]));
+    assert_eq!(by_account["liabilities:cc"], entry(&[("$", 106_239, 2)]));
 
     // The WP-14 other holdings: the home is a HOME unit at this (unvalued)
     // basis, the car is plain dollars, and the mortgage funds them.
@@ -250,16 +250,16 @@ fn balance_sheet_depth_2_matches_embedded_cli_values() {
         ("VTI", 17, 0),
     ];
 
-    let mut assets_total = entry(&[("$", 7_077_756, 2), ("EUR", 56_675, 2)]);
+    let mut assets_total = entry(&[("$", 7_015_356, 2), ("EUR", 56_675, 2)]);
     assets_total.extend(entry(&positions));
     assert_eq!(canon_map(&report.sections[0].total), assets_total);
     assert_eq!(
         canon_map(&report.sections[1].total),
-        entry(&[("$", 33_606_211, 2)])
+        entry(&[("$", 33_706_239, 2)])
     );
 
     // A − L, and the mortgage makes it negative: $70,777.56 − $336,062.11.
-    let mut grand = entry(&[("$", -26_528_455, 2), ("EUR", 56_675, 2)]);
+    let mut grand = entry(&[("$", -26_690_883, 2), ("EUR", 56_675, 2)]);
     grand.extend(entry(&positions));
     assert_eq!(canon_map(&report.grand_total), grand);
 }

@@ -97,7 +97,7 @@ describe("UNIT nativeDecode — SectionedReport over the balancesheet golden", (
         const assets = report.sections[0];
         expect(assets.rows[0]).toMatchObject({account: "assets", depth: 1});
         // {mantissa, places} → Dec {m: bigint, p: number}
-        expect(assets.rows[0].inclusive.get("$")).toEqual({m: 6890256n, p: 2});
+        expect(assets.rows[0].inclusive.get("$")).toEqual({m: 6827856n, p: 2});
         expect(assets.rows[0].inclusive.get("AAPL")).toEqual({m: 195n, p: 1});
         // places 0 stays places 0, and a negative mantissa survives
         expect(assets.rows[0].inclusive.get("TSLA")).toEqual({m: -2n, p: 0});
@@ -107,11 +107,11 @@ describe("UNIT nativeDecode — SectionedReport over the balancesheet golden", (
         // a parent account's OWN amount is an empty object → an empty Map
         expect(assets.rows[0].own.size).toBe(0);
         expect(assets.rows[1]).toMatchObject({account: "assets:bank", depth: 2});
-        expect(assets.total.get("$")).toEqual({m: 6890256n, p: 2});
+        expect(assets.total.get("$")).toEqual({m: 6827856n, p: 2});
 
-        // $531.15 of credit card, plus the $336,000 mortgage that funds the home.
-        expect(report.sections[1].total.get("$")).toEqual({m: 33653115n, p: 2});
-        expect(report.grandTotal.get("$")).toEqual({m: -26762859n, p: 2});
+        // $1,546.92 of credit card, plus the $336,000 mortgage that funds the home.
+        expect(report.sections[1].total.get("$")).toEqual({m: 33754692n, p: 2});
+        expect(report.grandTotal.get("$")).toEqual({m: -26926836n, p: 2});
     });
 
     it("carries from/to on a range report (the incomestatement golden)", () => {
@@ -411,8 +411,8 @@ describe("UNIT nativeDecode — IncomeStatementReport (grouped)", () => {
 
         // hledger 1.52, `is -V -b 2026-01-01 -e 2026-07-09`.
         expect(report.sections[0].total.current.get("$")).toEqual({m: 3401000n, p: 2});
-        expect(report.sections[1].total.current.get("$")).toEqual({m: 2862648n, p: 2});
-        expect(report.netIncome.current.get("$")).toEqual({m: 538352n, p: 2});
+        expect(report.sections[1].total.current.get("$")).toEqual({m: 2882479n, p: 2});
+        expect(report.netIncome.current.get("$")).toEqual({m: 518521n, p: 2});
     });
 
     it("decodes the prior window and every figure inside it", () => {
@@ -420,7 +420,7 @@ describe("UNIT nativeDecode — IncomeStatementReport (grouped)", () => {
         // day, less the 188-day span.
         expect(report.prior).toEqual({from: "2025-06-26", to: "2025-12-31"});
         expect(report.sections[0].total.prior?.get("$")).toEqual({m: 3939750n, p: 2});
-        expect(report.netIncome.prior?.get("$")).toEqual({m: 1088079n, p: 2});
+        expect(report.netIncome.prior?.get("$")).toEqual({m: 1040297n, p: 2});
     });
 
     it("decodes groups with their resolution source and member rows", () => {
@@ -641,9 +641,9 @@ describe("UNIT nativeDecode — IncomeStatementReport (interval mode)", () => {
         const net = report.netIncome;
         expect(net.values).toHaveLength(7);
         expect(net.prior).toBeUndefined();
-        // $5,383.52 — the same net income the Total statement reports, because
+        // $5,185.21 — the same net income the Total statement reports, because
         // nothing on sample.journal is revalued between the month ends.
-        expect(net.current.get("$")).toEqual({m: 53835200n, p: 4});
+        expect(net.current.get("$")).toEqual({m: 51852100n, p: 4});
         expect(report.sections[0].groups[0].rows[0].amounts.values).toHaveLength(7);
     });
 
@@ -709,8 +709,8 @@ describe("UNIT nativeDecode — PeriodReport over the networth golden", () => {
         // 6 decimal places: a computed value, not a parsed one.
         // 2026-05-31: the stock portfolio plus the home at its then-current
         // $445,000 price and the car at $24,000 — the Other tab's first trend point.
-        expect(report.rows[0].values[0].get("$")).toEqual({m: 528729101000n, p: 6});
-        expect(report.totals[2].get("$")).toEqual({m: 2119514650n, p: 4});
+        expect(report.rows[0].values[0].get("$")).toEqual({m: 528105101000n, p: 6});
+        expect(report.totals[2].get("$")).toEqual({m: 2103116950n, p: 4});
     });
 
     // Literal: sample.journal leaves nothing unpriced, so `meta` never appears in
@@ -776,18 +776,18 @@ describe("UNIT nativeDecode — BudgetGaps over the budget-gaps golden", () => {
         expect(gaps.from).toBe("2026-05-01");
         expect(gaps.to).toBe("2026-07-08");
 
-        // sample.journal declares no `~` rules at all, so every income and
-        // expense category with activity is a gap — and nothing else is: no
-        // asset, liability or equity account appears in either list.
+        // sample.journal budgets food, utilities, transport, subscriptions and
+        // travel, so the gaps are every OTHER income and expense category with
+        // activity — and nothing else: no asset, liability or equity account
+        // appears in either list.
         expect(gaps.revenue.map((row) => row.account)).toEqual(["income:salary", "income:dividends"]);
         expect(gaps.revenue[0]).toMatchObject({account: "income:salary", depth: 2});
         // Credit-normal, exactly as the journal writes it.
         expect(gaps.revenue[0].total.get("$")).toEqual({m: -1132000n, p: 2});
         expect(gaps.expense.every((row) => row.account.startsWith("expenses:"))).toBe(true);
-        // Largest first, and multi-commodity rows survive as multi-commodity.
-        expect(gaps.expense[0].account).toBe("expenses:housing");
-        const food = gaps.expense.find((row) => row.account === "expenses:food");
-        expect(food?.total.get("EUR")).toEqual({m: 1875n, p: 2});
+        // Largest first.
+        expect(gaps.expense.map((row) => row.account)).toEqual(["expenses:housing", "expenses:depreciation", "expenses:taxes", "expenses:unknown"]);
+        expect(gaps.expense[0].total.get("$")).toEqual({m: 562500n, p: 2});
     });
 
     it("throws when a row's total is absent, rather than rendering it as zero", () => {
@@ -809,21 +809,27 @@ describe("UNIT nativeDecode — BudgetReport over the budget golden", () => {
         expect(report.kind).toBe("budget");
         expect(report.buckets).toEqual(["2026-05", "2026-06", "2026-07"]);
 
-        // sample.journal declares no periodic transactions, so everything lands in
-        // the <unbudgeted> catch-all, whose goal is always null.
+        // What no `~` rule budgets lands in the <unbudgeted> catch-all, whose
+        // goal is always null.
         const unbudgeted = report.rows[0];
         expect(unbudgeted).toMatchObject({account: "<unbudgeted>", depth: 1});
-        expect(unbudgeted.cells[0].actual.get("$")).toEqual({m: -57100n, p: 2});
+        expect(unbudgeted.cells[0].actual.get("$")).toEqual({m: -435607n, p: 2});
         expect(unbudgeted.cells[0].actual.get("EUR")).toEqual({m: 50000n, p: 2});
         expect(unbudgeted.cells[0].goal).toBeNull();
-        expect(unbudgeted.cells[2].actual.size).toBe(0);
+        expect(unbudgeted.cells[2].actual.get("$")).toEqual({m: -235953n, p: 2});
         expect(report.totals[1].actual.get("TSLA")).toEqual({m: -2n, p: 0});
-        expect(report.totals[1].goal).toBeNull();
+        // The household budget's $455.00 a month.
+        expect(report.totals[1].goal?.get("$")).toEqual({m: 45500n, p: 2});
+        const food = report.rows.find((row) => row.account === "expenses:food");
+        expect(food?.cells[0].actual.get("$")).toEqual({m: 32938n, p: 2});
+        expect(food?.cells[0].goal?.get("$")).toEqual({m: 28500n, p: 2});
+        // Travel's goal is yearly and lands in January: in May it is budgeted
+        // but zero, an empty goal rather than a null one.
+        const travel = report.rows.find((row) => row.account === "expenses:travel");
+        expect(travel?.cells[0].goal?.size).toBe(0);
     });
 
-    // Literal: needs a `~` periodic transaction, which fixtures/sample.journal has
-    // none of (the budget goldens live in fixtures/budget/ and are exercised by
-    // crates/ledgeline-server/tests/report_endpoints.rs).
+    // Literal: the decoder's own guard, pinned on a minimal body.
     it("keeps null goal (unbudgeted) distinct from an empty-object goal (budgeted-but-zero)", () => {
         const report = decodeBudgetReport({
             buckets: ["2026-01", "2026-02"],
@@ -1225,7 +1231,7 @@ describe("UNIT nativeDecode — InsightsReport over the insights golden", () => 
         expect(report.revenue.pct).toBeCloseTo(0.0367674, 6);
         // a multi-commodity metric keeps every commodity
         expect(report.expenses.delta.get("EUR")).toEqual({m: -47575n, p: 2});
-        expect(report.netWorth.current.get("$")).toEqual({m: 2119514650n, p: 4});
+        expect(report.netWorth.current.get("$")).toEqual({m: 2103116950n, p: 4});
         expect(report.cashBalance.delta.get("$")).toEqual({m: 1523496n, p: 2});
     });
 
@@ -1233,8 +1239,8 @@ describe("UNIT nativeDecode — InsightsReport over the insights golden", () => 
         const report = decodeInsightsReport(raw);
         // +$3,500 on the current side alone: the 2026-06-30 vehicle depreciation
         // is an expense, and the 2025-06-30 one falls before the previous window.
-        expect(report.costOfLiving.currentTotal.get("$")).toEqual({m: 1772613n, p: 2});
-        expect(report.costOfLiving.previousTotal.get("$")).toEqual({m: 1550676n, p: 2});
+        expect(report.costOfLiving.currentTotal.get("$")).toEqual({m: 1790895n, p: 2});
+        expect(report.costOfLiving.previousTotal.get("$")).toEqual({m: 1600007n, p: 2});
         expect(report.costOfLiving.monthsCurrent).toBe(6);
         expect(report.costOfLiving.monthsPrevious).toBe(6);
 
@@ -1263,9 +1269,10 @@ describe("UNIT nativeDecode — InsightsReport over the insights golden", () => 
 
         // The index moved 141 → 144 when sample.journal gained three earlier
         // entries (two 2024-07-01 opening positions and the 2025-06-30
-        // depreciation); the transaction itself is the same one.
+        // depreciation), then to 219 with the 75 subscription charges before
+        // it; the transaction itself is the same one.
         const top = report.topTxns[0];
-        expect(top).toMatchObject({index: 144, date: "2026-01-27", description: "Acme Corp | January salary"});
+        expect(top).toMatchObject({index: 219, date: "2026-01-27", description: "Acme Corp | January salary"});
         expect(top.amount).toEqual({m: 566000n, p: 2});
     });
 
@@ -1353,7 +1360,7 @@ describe("UNIT nativeDecode — SaasReport over the saas golden (plans/37)", () 
         expect(report.current.billingCustomers).toBeNull();
         expect(report.months[0]).toMatchObject({month: "2025-07", partial: false, customers: null, bridge: null, cogs: null, deferredEnd: null});
         expect(report.months[0].revenue).toEqual({m: 566000n, p: 2});
-        expect(report.months[0].cashEnd).toEqual({m: 31784490000n, p: 6});
+        expect(report.months[0].cashEnd).toEqual({m: 31277490000n, p: 6});
         expect(report.months.at(-1)?.partial).toBe(true);
         expect(report.current.arr).toBeNull();
         expect(report.current.bridge).toBeNull();
@@ -1543,7 +1550,7 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
         expect(rent.manual).toBe(false);
     });
 
-    it("finds no annual subscription in the golden, and that is deliberate", () => {
+    it("finds Prime as the only annual subscription, and that is deliberate", () => {
         const report = decodeSubscriptionsReport(raw);
 
         // This briefly listed `annual vehicle depreciation`. plans/14 gave
@@ -1558,7 +1565,13 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
         // assertion is the guard: if a future fixture edit makes the demo
         // journal claim a depreciation charge is a subscription again, it fails
         // here rather than being noticed by a user browsing the demo.
-        expect(report.annual).toEqual([]);
+        expect(report.annual.map((row) => row.payee)).toEqual(["Amazon"]);
+        expect(report.annual[0]).toMatchObject({cadence: "annual", occurrences: 2, nextExpected: "2026-08-14", accounts: ["expenses:subscriptions"]});
+        expect(report.annual[0].typicalAmount).toEqual({m: 13900n, p: 2});
+        // And the gym, cancelled after 2025-10, has dropped off; Spotify shows
+        // its new price, the median of its charges in the window.
+        expect(report.monthly.map((row) => row.payee)).toEqual(["Oakview Properties", "Netflix", "Spotify", "Apple"]);
+        expect(report.monthly[2].typicalAmount).toEqual({m: 1199n, p: 2});
     });
 
     // Literal: sample.journal carries no `subscription:true` tag, so the manual
@@ -3031,28 +3044,21 @@ describe("UNIT nativeDecode — renaming any wire key is detected, not absorbed"
     // FIXTURE, not in the decoder: the field's value in fixtures/sample.journal
     // happens to equal the value the decoder falls back to, so dropping the key
     // is indistinguishable from keeping it. Closing them needs journal data
-    // sample.journal does not have (a `~` periodic transaction, a
-    // `subscription:true` tag, an annual charge, a losing position).
+    // sample.journal does not have (a `subscription:true` tag, a losing
+    // position, an overall budget verdict that carries an amount).
     //
     // This list must only ever SHRINK. A new entry means a newly-added field can
     // be renamed in Rust and silently absorbed here — the DRY-3 bug, returning.
+    // (The sample's budget closed both `goal` entries and its Prime membership
+    // narrowed `$.annual` to `$.annual[].manual`; the one entry it added is a
+    // path the golden never had before, because the budget summary was empty.)
     const TOLERATED = new Set([
-        "budget $.rows[].cells[].goal", // every goal in the golden is already null
-        "budget $.totals[].goal", // ditto
+        // The budget summary's overall verdict over the golden's span is
+        // `onPlan`, which carries no amount, so the key reads as absent either
+        // way. Every bar's label is checked: subscriptions' `over` has one.
+        "budget $.summary.sections[].overall.label.amount",
         "subscriptions $.monthly[].manual", // no `subscription:true` tag in sample.journal
-        // The whole array, because sample.journal has no annual subscription and
-        // the golden's `annual` is `[]`.
-        //
-        // It briefly did: plans/14's two vehicle-depreciation entries shared one
-        // description a year apart, which is exactly the shape the cadence
-        // detector matches, and that shrank this list to `$.annual[].manual`.
-        // The entries have since been described distinctly, because a non-cash
-        // write-down listed under Subscriptions is the demo journal teaching
-        // something false — a worse cost than this gap. So this is the same
-        // entry that was here before plans/14, not a new one; the list did not
-        // grow. Closing it honestly needs a real annual charge in
-        // sample.journal (an insurance premium, a domain renewal).
-        "subscriptions $.annual",
+        "subscriptions $.annual[].manual", // ditto, on the one annual row (Prime)
         "holdings $.topLosers", // nothing is down as of 2026-07-08 → [] either way
         // Plan 33 D19: an ABSENT `isDefault` must decode as false, because an
         // engine from before the marker sends none — so on a golden whose file

@@ -1741,3 +1741,39 @@ fn the_period_identity_holds_for_every_month_the_journal_covers() {
         "2026-04 carries the partial VTI sale"
     );
 }
+
+/// The sample's `~` budget rules are goals, not activity: with them blanked
+/// out (each line replaced by an empty one, so every source position stays
+/// put) every account's actual total is the same, and the rules exist only
+/// as periodic rules. `hledger bal` agrees: it reads `~` rules only under
+/// `--budget` or `--forecast`.
+#[test]
+fn the_samples_budget_rules_change_no_actual_total() {
+    let text = std::fs::read_to_string(common::fixtures_dir().join("sample.journal"))
+        .expect("read sample.journal");
+    let mut in_rule = false;
+    let without: String = text
+        .lines()
+        .map(|line| {
+            if line.starts_with('~') {
+                in_rule = true;
+            } else if !line.starts_with([' ', '\t']) {
+                in_rule = false;
+            }
+            if in_rule { "" } else { line }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let with = parse_journal(&text, "sample.journal").expect("the sample parses");
+    let bare = parse_journal(&without, "sample.journal").expect("the stripped sample parses");
+    assert!(
+        !with.periodic_transactions.is_empty(),
+        "the sample has a budget"
+    );
+    assert!(bare.periodic_transactions.is_empty());
+    assert_eq!(with.transactions, bare.transactions);
+    assert_eq!(
+        direct_totals(&with.transactions, None, None),
+        direct_totals(&bare.transactions, None, None)
+    );
+}
