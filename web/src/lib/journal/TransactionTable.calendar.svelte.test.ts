@@ -184,7 +184,11 @@ describe("COMPONENT TransactionTable calendar view", () => {
         await press("h");
         expect(filters.value).toMatchObject({from: "2026-03-01", to: "2026-03-31"});
         await press("t");
-        expect(filters.value.from?.slice(0, 7)).toBe(new Date().toISOString().slice(0, 7));
+        // The LOCAL month, as `t` means it: `toISOString()` is UTC, which is
+        // already next month on the evening of a month's last day here.
+        const now = new Date();
+        const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+        expect(filters.value.from?.slice(0, 7)).toBe(month);
     });
 
     it("stands the list's own keys down, keeping add and the view switch", async () => {
