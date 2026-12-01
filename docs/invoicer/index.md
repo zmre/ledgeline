@@ -59,13 +59,15 @@ It doesn't need hledger installed, because it reads and writes the journal itsel
 
 Give the app your books' main journal, the same file you open in Ledgeline. The folder that journal is in is your books folder, and everything the invoicer reads or writes stays inside it.
 
-With no journal named, the app reopens the books you used last in either app. **File → Open…** picks another journal and **File → Open Recent** lists the ones you've had open. The list is shared with Ledgeline.
+With no journal named, the app reopens the books you used last in either app. **File → Open Books…** picks another journal and **File → Open Recent** lists the ones you've had open. The list is shared with Ledgeline. **File → Open Sample Books** opens the [sample books](#the-sample-books).
 
 From Ledgeline, **Open Ledgeline Invoicer** on its [Invoices page](../journal/invoice-matching.md#invoice-matching-and-ledgeline-invoicer) opens the books Ledgeline has open here.
 
 ### The sample books
 
-To try the app before using your own books, open Ledgeline's sample: **File → New**, then [Try with sample data](../new-ledger.md#try-with-sample-data). Ledgeline's sample and the Invoicer's are the same books, so its Invoices page then opens them here. On iPhone and iPad, **Sample books** is in the Invoicer's own list. Each open writes a fresh copy, with every date moved into the current month.
+To try the app before using your own books, choose **File → Open Sample Books**. On iPhone and iPad, **Sample books** is in the Invoicer's own list. Each open writes a fresh copy, with every date moved into the current month, so feel free to change it.
+
+On the desktop the copy lives in the app's cache folder, in the same folder Ledgeline's [Try with sample data](../new-ledger.md#try-with-sample-data) uses, and it goes into the recent list both apps share. Opening the sample in either app replaces that copy, including any changes you made in the other app.
 
 The sample is Juniper Studio, a household's side business that builds websites for small businesses:
 

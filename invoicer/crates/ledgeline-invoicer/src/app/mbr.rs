@@ -421,7 +421,7 @@ pub(crate) fn no_books() -> Response {
         [(header::CACHE_CONTROL, security::no_store())],
         Html(
             "<!doctype html><html><head><meta charset=\"utf-8\"><title>Ledgeline Invoicer</title>\
-             </head><body><p>No books are open. Choose File → Open….</p></body></html>",
+             </head><body><p>No books are open. Choose File → Open Books…, or File → Open Sample Books to try the app.</p></body></html>",
         ),
     )
         .into_response()

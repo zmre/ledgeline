@@ -39,6 +39,9 @@ pub const HLEDGER_ENV: &str = "LEDGELINE_HLEDGER";
 pub const IGNORE_USER_CONF_ENV: &str = "LEDGELINE_IGNORE_USER_HLEDGER_CONF";
 /// Application subdirectory under the OS config and cache dirs.
 const APP_DIR: &str = "ledgeline";
+/// The sample books' folder under the cache directory
+/// ([`AppDirs::sample_books_dir`]).
+pub const SAMPLE_DIR: &str = "sample";
 
 /// The app's own directories, plus the one app-level binary override.
 ///
@@ -142,6 +145,20 @@ impl AppDirs {
             .try_for_each(std::fs::create_dir_all)
     }
 
+    /// Where the desktop apps write the sample books
+    /// (`ledgeline_core::sample_books`): [`SAMPLE_DIR`] under the cache
+    /// directory, else under the temp directory. Every app on the shell
+    /// shares the cache directory, so Ledgeline's "Try with sample data" and
+    /// the Invoicer's File → Open Sample Books write and open one folder, and
+    /// the shared recent list holds one entry for it.
+    #[must_use]
+    pub fn sample_books_dir(&self) -> PathBuf {
+        self.cache_dir
+            .as_ref()
+            .unwrap_or(&self.temp_dir)
+            .join(SAMPLE_DIR)
+    }
+
     /// The file `name` inside [`config_dir`](Self::config_dir), if there is one.
     #[must_use]
     pub fn config_file(&self, name: &str) -> Option<PathBuf> {
@@ -198,6 +215,17 @@ mod tests {
             ..AppDirs::under("/x")
         };
         assert_eq!(dirs.config_file("recent.json"), None);
+    }
+
+    #[test]
+    fn the_sample_books_live_in_the_cache_dir_else_the_temp_dir() {
+        let dirs = AppDirs::under("/x");
+        assert_eq!(dirs.sample_books_dir(), Path::new("/x/cache/sample"));
+        let no_cache = AppDirs {
+            cache_dir: None,
+            ..dirs
+        };
+        assert_eq!(no_cache.sample_books_dir(), Path::new("/x/tmp/sample"));
     }
 
     /// `from_env` reads this process's real environment, which the test

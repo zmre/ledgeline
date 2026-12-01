@@ -292,7 +292,7 @@ pub(crate) fn no_books(unopened: Option<&super::Unopened>) -> ApiError {
         .with("problem", Value::String(unopened.problem.clone())),
         None => ApiError::status(
             StatusCode::CONFLICT,
-            "no books are open; choose File → Open",
+            "no books are open; choose File → Open, or File → Open Sample Books to try the app",
         ),
     }
 }
@@ -330,8 +330,13 @@ pub(crate) fn today(given: Option<&str>) -> Result<String, ApiError> {
         Some(date) => Err(ApiError::bad_request(format!(
             "today={date}: not a date (YYYY-MM-DD)"
         ))),
-        None => Ok(chrono::Local::now().format("%Y-%m-%d").to_string()),
+        None => Ok(local_today()),
     }
+}
+
+/// Today's local date (`YYYY-MM-DD`), as the CLI reads it.
+pub(crate) fn local_today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
 async fn version() -> Response {

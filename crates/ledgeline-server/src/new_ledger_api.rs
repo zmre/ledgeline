@@ -39,6 +39,7 @@ use ledgeline_core::new_ledger::{
     SymbolSide, TemplateAccount,
 };
 use ledgeline_core::vault::LocalVault;
+use ledgeline_shell::app_dirs::SAMPLE_DIR;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -50,9 +51,6 @@ use crate::security::no_store_json;
 /// (`fixtures/sample.journal`, which a test pins), and the saved projection
 /// scenario written beside it.
 pub use ledgeline_core::{SAMPLE_JOURNAL, SAMPLE_PROJECTION, SAMPLE_PROJECTION_FILE};
-
-/// The folder under the cache directory the sample books are written into.
-const SAMPLE_DIR: &str = "sample";
 
 /// What the native shell does for the server: the wizard's folder picker and
 /// journal hand-off, and opening Ledgeline Invoicer on the open books (the
@@ -405,12 +403,8 @@ fn create_ledger(state: &AppState, request: WireCreate) -> Result<WireCreated, A
 fn open_sample(state: &AppState) -> Result<WireCreated, AppError> {
     use ledgeline_core::sample_books::{self, SampleError};
     let desktop = state.desktop().ok_or_else(needs_desktop)?;
-    let base = state
-        .app_dirs()
-        .cache_dir
-        .clone()
-        .unwrap_or_else(|| state.app_dirs().temp_dir.clone());
-    let dir = base.join(SAMPLE_DIR);
+    // Shared with Ledgeline Invoicer's File → Open Sample Books.
+    let dir = state.app_dirs().sample_books_dir();
     // The app's own copy, so it is simply rewritten: "Try with sample data"
     // always starts from the pristine sample books, moved up to this month.
     // This month is the local one: the day Recognition's due set is read as
