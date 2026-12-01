@@ -8,6 +8,7 @@ pub(crate) const SHIPPED: &[(&str, &[&str])] = &[
         "_invoice_base.v1.html",
         &[
             "5ef42b2f971e9f194a46844ff5d99d3d04a20545a0237ec49b07ee1a9377b5ae",
+            "667bc5b961e2ff60847dd1ec226fc417b92024156f9ecddc8029dffd2bc2a2da",
             "8ca5b82c9628e543cca0fa48ec4fd0b11df36d3496513b91f002abe4de6dc0cf",
             "d062c13d2b81e213b5db4a28846ce7241ba23e7e3bc650e4e29b3910faaa31fa",
         ],
