@@ -695,7 +695,7 @@ fn old_template_syntax(session: &Session) -> Vec<Problem> {
                 .in_file(&e.path)
                 .at_line(Some(line))
                 .with_fix(
-                    "update it as docs/invoicer/templates.md says under \"Upgrading from 0.4 \
+                    "update it as docs/invoicer/templates.md says under \"Upgrading from 0.3 \
                      or earlier\" (as_str → str, linebreaksbr → newlines_to_br)",
                     None,
                 ),

@@ -24,7 +24,7 @@ The app comes with four templates:
 
 If you have a logo, pick one of the "with logo" starters. When an invoice has no logo yet, the preview shows a dashed "Your logo" box where it will go. The box is only in the preview: the PDF and every other copy of the invoice leave it out, and your company's name moves to the left edge. [Your logo](#your-logo) says how to add one.
 
-A starter is copied into your books folder, under `invoices/tpl/`, the first time an invoice uses it. From then on the copy is yours: the app never overwrites a copy you've changed. (A copy you never changed of a version the app no longer ships is updated; see [Upgrading from 0.4 or earlier](#upgrading-from-04-or-earlier).) Until then, the Templates page lists the starter as read-only.
+A starter is copied into your books folder, under `invoices/tpl/`, the first time an invoice uses it. From then on the copy is yours: the app never overwrites a copy you've changed. (A copy you never changed of a version the app no longer ships is updated; see [Upgrading from 0.3 or earlier](#upgrading-from-03-or-earlier).) Until then, the Templates page lists the starter as read-only.
 
 ## Choosing a template
 
@@ -304,9 +304,9 @@ The `extends` line must be the second line, right after the name line. Tera, the
 
 A template only changes how invoices look. Nothing you do in the template editor changes an invoice file or your books.
 
-## Upgrading from 0.4 or earlier
+## Upgrading from 0.3 or earlier
 
-Templates are now read as Tera 2, the version of the template language MBR uses. Version 0.4 and earlier used Tera 1, and a template written for it doesn't load: its invoices show an error page.
+Templates are now read as Tera 2, the version of the template language MBR uses. Version 0.3 and earlier used Tera 1, and a template written for it doesn't load: its invoices show an error page.
 
 - **Starters you never edited** (`classic.html`, `modern.html`, the "with logo" ones and `_invoice_base.v1.html` in your templates folder) are replaced with the current version when the books open. Your invoices look the same.
 - **Starters you edited, and your own templates**, are left as they are. `check` (and the app's problem list) names each one still in Tera 1, with its line. Make these changes:

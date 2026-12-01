@@ -24,8 +24,10 @@
   Put the file beside this one (MBR finds a base by name in the same
   folder). Its name starts with `_`, so the invoicer never lists it as a
   template. Copied in with the starter templates, it is yours: the invoicer
-  never overwrites it. A fix ships as a new file (`_invoice_base.v2.html`),
-  so templates that extend this one keep looking as they do.
+  replaces it only while it is byte for byte a version it shipped (0.4's
+  move to Tera 2 did that), never once you've edited it. A fix ships as a
+  new file (`_invoice_base.v2.html`), so templates that extend this one keep
+  looking as they do.
 
   The blocks, in page order (each one replaces the base's own when a
   template defines it; `{{ super() }}` inside it keeps the base's):

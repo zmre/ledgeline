@@ -707,7 +707,7 @@ mod tests {
         assert!(vault.stat(&base).unwrap().is_none());
     }
 
-    /// The base and Classic as 0.4.0 shipped them (Tera 1).
+    /// The base and Classic as 0.3.x shipped them (Tera 1).
     const OLD_BASE: &str = include_str!("../tests/data/tera1/_invoice_base.v1.html");
     const OLD_CLASSIC: &str = include_str!("../tests/data/tera1/classic.html");
 
