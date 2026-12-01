@@ -3515,7 +3515,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mbr-core"
-version = "0.7.5"
+version = "0.8.0"
 dependencies = [
  "aho-corasick",
  "ammonia",
@@ -3560,7 +3560,7 @@ dependencies = [
 
 [[package]]
 name = "mbr-markdown-browser"
-version = "0.7.5"
+version = "0.8.0"
 dependencies = [
  "embed-resource",
  "gio",
@@ -3592,7 +3592,7 @@ dependencies = [
 
 [[package]]
 name = "mbr-server"
-version = "0.7.5"
+version = "0.8.0"
 dependencies = [
  "aho-corasick",
  "arc-swap",
