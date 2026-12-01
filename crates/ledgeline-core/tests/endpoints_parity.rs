@@ -65,8 +65,8 @@ fn prices_match_snapshot() {
 
     assert_eq!(
         expected.as_array().map(Vec::len),
-        Some(14),
-        "snapshot should contain 14 market prices"
+        Some(26),
+        "snapshot should contain 26 market prices"
     );
     if let Err(message) = compare("$", &expected, &actual) {
         panic!("prices parity mismatch at {message}");

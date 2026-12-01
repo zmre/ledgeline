@@ -442,7 +442,17 @@ describe("UNIT reports/ui/incomeStatementRows — over the committed engine gold
         const box = (kind: string) => isDisplayModel(GOLDEN, NONE).boxes.find((b) => b.kind === kind);
 
         expect(box("revenue")?.total.current.get("$")).toMatchObject({m: 3401000n}); // $34,010.00
-        expect(box("opex")?.rows.map((r) => r.label)).toEqual(["Depreciation", "Food", "Housing", "Subscriptions", "Taxes", "Transport", "Travel", "Unknown", "Utilities"]);
+        expect(box("opex")?.rows.map((r) => r.label)).toEqual([
+            "Depreciation",
+            "Food",
+            "Housing",
+            "Subscriptions",
+            "Taxes",
+            "Transport",
+            "Travel",
+            "Unknown",
+            "Utilities",
+        ]);
         expect(fmtPct(box("revenue")?.totalPct ?? null)).toBe("-13.7%"); // against $39,397.50
         expect(fmtPct(box("opex")?.totalPct ?? null)).toBe("-0.6%");
     });

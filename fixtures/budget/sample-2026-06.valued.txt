@@ -1,0 +1,14 @@
+Budget performance in 2026-06, valued at period ends:
+
+                             ||                                      Jun 
+=============================++==========================================
+ expenses                    ||             $7,610.37 [1673% of $455.00] 
+ expenses:subscriptions      ||                $30.47 [ 122% of  $25.00] 
+ expenses:food:groceries     ||               $184.15 [  88% of $210.00] 
+ expenses:food:restaurants   ||                $63.88 [  85% of  $75.00] 
+ expenses:transport:fuel     ||                $65.52 [ 187% of  $35.00] 
+ expenses:travel             ||               $243.60                    
+ expenses:utilities:electric ||               $112.75 [ 102% of $110.00] 
+ <unbudgeted>                || $-6,980.37, -2.0 TSLA                    
+-----------------------------++------------------------------------------
+                             ||    $630.00, -2.0 TSLA [         $455.00] 

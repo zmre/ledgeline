@@ -1,0 +1,14 @@
+Budget performance in 2025-09, valued at period ends:
+
+                             ||                          Sep 
+=============================++==============================
+ expenses                    ||  $4,532.19 [996% of $455.00] 
+ expenses:subscriptions      ||     $69.47 [278% of  $25.00] 
+ expenses:food:groceries     ||    $171.98 [ 82% of $210.00] 
+ expenses:food:restaurants   ||     $71.62 [ 95% of  $75.00] 
+ expenses:transport:fuel     ||          0 [  0% of  $35.00] 
+ expenses:travel             ||    $762.72                   
+ expenses:utilities:electric ||    $121.40 [110% of $110.00] 
+ <unbudgeted>                || $-4,532.19                   
+-----------------------------++------------------------------
+                             ||          0 [  0% of $455.00] 

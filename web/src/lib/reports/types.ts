@@ -683,8 +683,12 @@ export interface BudgetReport {
 /** How a bar is doing. `behind` is the unhealthy side of pace in either column; `over` is an expense past its whole goal. */
 export type BudgetHealth = "healthy" | "behind" | "over";
 
-/** Which sentence goes under a bar; the amount it quotes travels beside it. */
-export type BudgetLabelKind = "onPlan" | "behindPace" | "aboveTarget" | "toGo" | "over" | "aheadOfPace" | "left";
+/**
+ * Which sentence goes under a bar; the amount it quotes travels beside it.
+ * `unpriced` is a line whose actual still holds a commodity the journal has no
+ * price for in the goal's commodity: its amount is that unconverted part.
+ */
+export type BudgetLabelKind = "onPlan" | "behindPace" | "aboveTarget" | "toGo" | "over" | "aheadOfPace" | "left" | "unpriced";
 
 /**
  * One bullet bar, computed by the engine (`reports/budget_summary.rs`). Every
@@ -703,7 +707,10 @@ export interface BudgetBar {
     pace: MixedAmount;
     /** `goal − actual`. */
     remaining: MixedAmount;
-    /** null for a multi-commodity line: no single bar to draw, no verdict to give. */
+    /**
+     * null for a line with no single comparison: an actual holding a commodity
+     * with no price in the goal's, or a goal in several commodities.
+     */
     health: BudgetHealth | null;
     label: {kind: BudgetLabelKind; amount: MixedAmount | null};
 }

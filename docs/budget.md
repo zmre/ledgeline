@@ -16,7 +16,7 @@ The bars and the goals share one table. Each goal sits on the same row as its
 progress, and you change a goal by clicking its budgeted amount. See
 [The budget table](#the-budget-table).
 
-![The Budget tab for January to May 2026: the controls, then a bar for each budgeted expense, some under their goals and some over](images/budget-overview.png)
+![The Budget tab for the year to 8 July 2026: the controls, then a bar for each budgeted expense. Subscriptions is over its goal and the other five are under, travel included](images/budget-overview.png)
 
 The design notes and the reasons for each decision are in
 [`plans/15-budget-editor.md`](https://github.com/zmre/ledgeline/blob/main/plans/15-budget-editor.md).
@@ -331,6 +331,21 @@ the end of the range, so a range starting mid-month still starts its first bar
 on the 1st. The tab shows the real span under the heading. A category's journal
 link uses that same span, so the transactions you open always add up to the bar
 you clicked.
+
+### Spending in another currency
+
+A goal is in one commodity, such as `$`. If a category's spending also
+includes another commodity, such as euros spent on a trip, Ledgeline converts
+it to the goal's commodity before drawing the bar. It uses your journal's `P`
+price directives, at the price in effect on the last day of the span. This
+matches what `hledger balance --budget -V` prints for the same dates. Prices
+implied by `@` costs are not used, which is also hledger's default. The goal
+itself is never converted.
+
+If no price connects a commodity to the goal's commodity, that part is left as
+it is. The row then shows both amounts, draws no bar, and says
+`no price for EUR` (or whichever commodity it is) under **Remaining**. Add a
+`P` directive for that commodity and the row gets its bar.
 
 ### Pace: where you should be by now
 

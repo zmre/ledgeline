@@ -505,20 +505,20 @@ InsightsReport {
             pct: None,
         },
         PayeeRow {
-            payee: "Safeway",
+            payee: "Hotel Laimer Hof",
             current: Dec {
-                mantissa: 24039,
-                places: 2,
+                mantissa: 2415000,
+                places: 4,
             },
             previous: None,
             delta: None,
             pct: None,
         },
         PayeeRow {
-            payee: "Hotel Laimer Hof",
+            payee: "Safeway",
             current: Dec {
-                mantissa: 239820000,
-                places: 6,
+                mantissa: 24039,
+                places: 2,
             },
             previous: None,
             delta: None,
@@ -591,8 +591,8 @@ InsightsReport {
         PayeeRow {
             payee: "Bäckerei Rischart",
             current: Dec {
-                mantissa: 21412500,
-                places: 6,
+                mantissa: 215625,
+                places: 4,
             },
             previous: None,
             delta: None,

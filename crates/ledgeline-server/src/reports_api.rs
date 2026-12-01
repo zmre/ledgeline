@@ -46,8 +46,8 @@ use ledgeline_core::reports::{
     GapRow, GroupSource, IS_GROUP_TAG, IncomeStatementReport, InsightsOpts, InsightsPeriod,
     InsightsReport, Interval, InvestmentPerf, IsGroup, IsOpts, IsRow, IsSection, IsSectionKind,
     IsSubtotal, IsSubtotalKind, LabelKind, MetricDelta, MixedAmount, MoverRow, NetWorthOpts,
-    PayeeRow, PerfPoint, PeriodReport, PeriodRow, ReportError, ReportMeta, ReportRow, RowKind,
-    Section, SectionedReport, Subscription, SubscriptionOpts, SubscriptionsReport, TopTxn,
+    PayeeRow, PerfPoint, PeriodReport, PeriodRow, PriceDb, ReportError, ReportMeta, ReportRow,
+    RowKind, Section, SectionedReport, Subscription, SubscriptionOpts, SubscriptionsReport, TopTxn,
     Valuation, account_decls, account_sections, balance_sheet, balance_sheet_columns,
     balance_sheet_grouped, budget_gaps, budget_report, budget_summary, cash_flow_statement,
     compared_windows, declared_groups, declared_types, detect_subscriptions, gap_totals,
@@ -4534,7 +4534,9 @@ pub(crate) async fn networth(
     .await
 }
 
-/// `GET /api/budget` — actuals vs. periodic-rule goals per bucket.
+/// `GET /api/budget` — actuals vs. periodic-rule goals per bucket. The
+/// per-bucket cells are unvalued (`hledger bal -M --budget`); the summary's
+/// bars value each actual in its goal's commodity at the span end.
 pub(crate) async fn budget(
     State(state): State<AppState>,
     Query(query): Query<BudgetQuery>,
@@ -4563,7 +4565,10 @@ pub(crate) async fn budget(
             &snapshot.journal.periodic_transactions,
             &opts,
         )?;
-        let summary = budget_summary(&report, &declared, &window.end, &as_of)?;
+        // Valued like `hledger bal --budget -V`: explicit `P` prices only, at
+        // the span's last day (see `budget_summary`'s module docs).
+        let prices = PriceDb::build(&snapshot.journal.prices);
+        let summary = budget_summary(&report, &declared, &prices, &window.end, &as_of)?;
         Ok(WireBudgetReport::new(&report, &summary))
     })
     .await

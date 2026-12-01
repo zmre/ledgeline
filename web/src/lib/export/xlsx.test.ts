@@ -552,8 +552,9 @@ describe("UNIT export/xlsx", () => {
                 throw new Error(`no ${label} row`);
             };
             const total = rowOf("Total Assets");
-            // $525,210.01 at the end of April … $547,488.615 as of July 8, rounded as the screen rounds.
-            expect([2, 3, 4, 5].map((col) => ws.getCell(total, col).value)).toEqual([525210.01, 527148.79, 549363.62, 547488.62]);
+            // $525,218.88 at the end of April … $547,488.615 as of July 8, rounded as the screen rounds
+            // (`hledger bs -V -e 2026-06-01` prints May's $527,188.565 half-even, as .56).
+            expect([2, 3, 4, 5].map((col) => ws.getCell(total, col).value)).toEqual([525218.88, 527188.57, 549363.62, 547488.62]);
             // GLD and TSLA could not be valued: the NEWEST column's leftovers.
             expect(ws.getCell(total, 6).value).toBe("5 GLD, -2 TSLA");
             // Every column balances, so the verdict row says so once.

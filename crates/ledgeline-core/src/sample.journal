@@ -3,7 +3,9 @@
 ;
 ; Coverage checklist (plans/09-fixtures-testing.md, stock additions per plans/10):
 ;   - multi-commodity: USD ($), EUR (comma-decimal, symbol right), AAPL bought with @ cost
-;   - P price directives for EUR, AAPL, and VTI at several dates
+;   - P price directives for AAPL and VTI at several dates, and for EUR at every
+;     month end while EUR is held (2025-06 on), so a Budget tab span that ends
+;     in any month values its EUR spending at that month's price
 ;   - deep accounts (4 segments): assets:broker:taxable:aapl, assets:bank:wise:eur
 ;   - account declarations with type: tags; commodity declarations with digit groups
 ;   - all three statuses: * cleared (most), ! pending (2026-07-02), unmarked (June/July 2026)
@@ -28,7 +30,8 @@
 ;   - budget: a `~ monthly` household budget over groceries, restaurants,
 ;     electric, fuel and subscriptions, plus a `~ yearly` travel goal on the
 ;     parent expenses:travel. Amounts are pitched for a mix of over, near and
-;     under bars; rent, taxes and income stay unbudgeted.
+;     under bars; rent, taxes and income stay unbudgeted. The two trips spend
+;     EUR against these $ goals, which the Budget tab values in dollars.
 ;   - subscriptions (expenses:subscriptions): Netflix monthly on the Visa,
 ;     Spotify monthly with a price rise ($10.99 to $11.99 from 2025-04), Apple
 ;     iCloud+ monthly, Amazon Prime yearly (2024-08, 2025-08), and Ironworks Gym
@@ -101,18 +104,30 @@ commodity 1.0 NVDA
 commodity 1.0 TSLA
 commodity 1.0 HOME
 
-; ---------- market prices (net-worth valuation) ----------
+; ---------- market prices (net-worth and budget valuation) ----------
 
 P 2024-07-01 HOME $420,000.00
 P 2024-09-30 EUR $1.11
 P 2024-09-30 AAPL $228.00
+P 2024-12-31 EUR $1.04
 P 2025-03-31 EUR $1.08
 P 2025-03-31 AAPL $221.50
 P 2025-03-31 VTI $268.90
 P 2025-06-30 HOME $445,000.00
+P 2025-06-30 EUR $1.09
+P 2025-07-31 EUR $1.10
+P 2025-08-31 EUR $1.11
+P 2025-09-30 EUR $1.12
+P 2025-10-31 EUR $1.11
+P 2025-11-30 EUR $1.09
 P 2025-12-31 EUR $1.10
 P 2025-12-31 AAPL $255.00
 P 2025-12-31 VTI $298.40
+P 2026-01-31 EUR $1.11
+P 2026-02-28 EUR $1.12
+P 2026-03-31 EUR $1.13
+P 2026-04-30 EUR $1.13
+P 2026-05-31 EUR $1.15
 P 2026-06-30 HOME $468,000.00
 P 2026-06-30 EUR $1.16
 P 2026-06-30 AAPL $270.25
@@ -122,10 +137,12 @@ P 2026-06-30 VTI $310.75
 
 ; hledger `~` periodic rules: `hledger bal --budget` and the Budget tab both
 ; read them, and they change no actual total. Pitched against the spending
-; below so the bars disagree: subscriptions run over, electric and travel sit
-; near their goals, and groceries, eating out and fuel come in under. Rent,
-; taxes and income are left unbudgeted, so the "Not budgeted" section has
-; something to show.
+; below so the bars disagree. In the year to 2026-07-08 (the e2e clock),
+; subscriptions run over, groceries and electric come close to their goals,
+; and eating out, fuel and travel come in under. The Munich trip's EUR
+; lodging and breakfast are valued in dollars there, as
+; `hledger bal --budget -V` values them. Rent, taxes and income are left
+; unbudgeted, so the "Not budgeted" section has something to show.
 ~ monthly  household budget
     (expenses:food:groceries)        $210.00
     (expenses:food:restaurants)       $75.00

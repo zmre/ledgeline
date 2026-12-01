@@ -102,6 +102,29 @@ test("budget: the gaps section starts collapsed and is not fetched until it is o
     expect(requests.length).toBeGreaterThan(0);
 });
 
+test("budget: EUR spending is valued in the goal's dollars, so the sample's Travel row draws a bar", async ({page}) => {
+    // The default view is the year to date, 2026-01-01 to the pinned
+    // 2026-07-08, which holds the sample's Munich trip: $412.80 of flights
+    // beside 210,00 EUR of lodging, and 18,75 EUR among the restaurants. Each
+    // EUR is valued at the span's last day ($1.16, `P 2026-06-30`), as
+    // `hledger bal --budget -V -b 2026-01-01 -e 2026-07-09` prints them:
+    // travel $656.40, restaurants $381.88.
+    await page.goto("/budget");
+    const table = page.getByTestId("budget-table-expense");
+    const row = (account: string) => table.getByTestId("budget-row").filter({has: page.getByText(account, {exact: true})});
+
+    const travel = row("expenses:travel");
+    await expect(travel.getByTestId("budget-bar-fill")).toBeVisible();
+    await expect(travel).toContainText("$656.40");
+    await expect(travel).not.toContainText("EUR");
+    await expect(travel.getByTestId("budget-remaining")).toHaveText("$843.60 left");
+
+    const restaurants = row("expenses:food:restaurants");
+    await expect(restaurants.getByTestId("budget-bar-fill")).toBeVisible();
+    await expect(restaurants).toContainText("$381.88");
+    await expect(restaurants).not.toContainText("EUR");
+});
+
 // The engine serving `fixtures/saas/startup.journal` on :5094 (see
 // playwright.config.ts), because `fixtures/sample.journal` now carries `~`
 // goals and so never shows the empty state. startup.journal declares no `~`

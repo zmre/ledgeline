@@ -709,7 +709,9 @@ describe("UNIT nativeDecode — PeriodReport over the networth golden", () => {
         // 6 decimal places: a computed value, not a parsed one.
         // 2026-05-31: the stock portfolio plus the home at its then-current
         // $445,000 price and the car at $24,000 — the Other tab's first trend point.
-        expect(report.rows[0].values[0].get("$")).toEqual({m: 528105101000n, p: 6});
+        // 795,50 EUR at `P 2026-05-31 EUR $1.15`; `hledger bal assets
+        // --value=end,'$' --infer-market-prices -e 2026-06-01` prints $528,111.46.
+        expect(report.rows[0].values[0].get("$")).toEqual({m: 5281114650n, p: 4});
         expect(report.totals[2].get("$")).toEqual({m: 2103116950n, p: 4});
     });
 
@@ -1360,7 +1362,8 @@ describe("UNIT nativeDecode — SaasReport over the saas golden (plans/37)", () 
         expect(report.current.billingCustomers).toBeNull();
         expect(report.months[0]).toMatchObject({month: "2025-07", partial: false, customers: null, bridge: null, cogs: null, deferredEnd: null});
         expect(report.months[0].revenue).toEqual({m: 566000n, p: 2});
-        expect(report.months[0].cashEnd).toEqual({m: 31277490000n, p: 6});
+        // 1.000,00 EUR at `P 2025-07-31 EUR $1.10`; `hledger bal type:C -V -e 2025-08-01` prints $31,292.49.
+        expect(report.months[0].cashEnd).toEqual({m: 312924900n, p: 4});
         expect(report.months.at(-1)?.partial).toBe(true);
         expect(report.current.arr).toBeNull();
         expect(report.current.bridge).toBeNull();
@@ -3053,10 +3056,6 @@ describe("UNIT nativeDecode — renaming any wire key is detected, not absorbed"
     // narrowed `$.annual` to `$.annual[].manual`; the one entry it added is a
     // path the golden never had before, because the budget summary was empty.)
     const TOLERATED = new Set([
-        // The budget summary's overall verdict over the golden's span is
-        // `onPlan`, which carries no amount, so the key reads as absent either
-        // way. Every bar's label is checked: subscriptions' `over` has one.
-        "budget $.summary.sections[].overall.label.amount",
         "subscriptions $.monthly[].manual", // no `subscription:true` tag in sample.journal
         "subscriptions $.annual[].manual", // ditto, on the one annual row (Prime)
         "holdings $.topLosers", // nothing is down as of 2026-07-08 → [] either way

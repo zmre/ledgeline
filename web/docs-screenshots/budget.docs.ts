@@ -5,12 +5,11 @@
 // near and over their goals, and leave rent, taxes and income for the
 // "Not budgeted" section.
 //
-// The range is January to May 2026, not the default year to date: June and
-// July hold the sample's Munich trip, whose restaurant and hotel spending is in
-// EUR, and a row in two commodities draws no bar at all. January to May is all
-// dollars, so every row has a bar: subscriptions over, groceries and electric
-// at their goals, restaurants and fuel under, and the yearly travel fund not
-// yet touched.
+// The default view: the year to date at the pinned 2026-07-08. It holds the
+// Munich trip, whose lodging and breakfast are in EUR; the engine values them
+// in dollars at the span's last day, so travel and restaurants draw bars like
+// every other row: subscriptions over, groceries and electric close to their
+// goals, restaurants, fuel and travel under.
 import {annotate, expect, shot, test} from "./harness";
 
 const SECTION = "budget";
@@ -18,7 +17,7 @@ const SECTION = "budget";
 test.use({journal: "sample"});
 
 test.beforeEach(async ({page}) => {
-    await page.goto("/budget?from=2026-01-01&to=2026-05-31");
+    await page.goto("/budget");
     await expect(page.getByTestId("budget-table-expense").getByText("expenses:food:groceries", {exact: true}).first()).toBeVisible();
 });
 

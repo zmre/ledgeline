@@ -579,8 +579,8 @@ InsightsReport {
         PayeeRow {
             payee: "Hotel Adlon",
             current: Dec {
-                mantissa: 699825000,
-                places: 6,
+                mantissa: 7159500,
+                places: 4,
             },
             previous: None,
             delta: None,
@@ -643,8 +643,8 @@ InsightsReport {
         PayeeRow {
             payee: "Hotel Laimer Hof",
             current: Dec {
-                mantissa: 239820000,
-                places: 6,
+                mantissa: 2415000,
+                places: 4,
             },
             previous: None,
             delta: None,

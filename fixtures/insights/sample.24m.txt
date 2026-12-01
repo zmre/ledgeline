@@ -112,8 +112,8 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 166676620000,
-                    places: 6,
+                    mantissa: 1666816200,
+                    places: 4,
                 },
             },
         ),
@@ -122,13 +122,13 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 43635075000,
-                    places: 6,
+                    mantissa: 436300750,
+                    places: 4,
                 },
             },
         ),
         pct: Some(
-            26.17948156136116,
+            26.175696516508545,
         ),
     },
     cost_of_living: CostOfLiving {
@@ -563,8 +563,8 @@ InsightsReport {
         PayeeRow {
             payee: "Hotel Adlon",
             current: Dec {
-                mantissa: 699825000,
-                places: 6,
+                mantissa: 7159500,
+                places: 4,
             },
             previous: None,
             delta: None,
@@ -605,8 +605,8 @@ InsightsReport {
         PayeeRow {
             payee: "Hotel Laimer Hof",
             current: Dec {
-                mantissa: 239820000,
-                places: 6,
+                mantissa: 2415000,
+                places: 4,
             },
             previous: None,
             delta: None,
