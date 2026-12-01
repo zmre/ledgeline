@@ -655,6 +655,20 @@ jobs:
             if (Select-String -Path $index -Pattern "SPA not built" -SimpleMatch -Quiet) { throw "$index is the placeholder SPA" }
           }
 
+      # .cargo/config.toml links the C runtime statically. A fresh Windows has
+      # no VCRUNTIME140.dll, but every runner does, so nothing else here would
+      # notice an .exe that needs it (0.4.0's first dry-run MSIs did).
+      - name: Assert neither binary needs the Visual C++ runtime
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\**\dumpbin.exe" | Select-Object -First 1
+          if (-not $dumpbin) { throw "dumpbin.exe not found" }
+          foreach ($exe in "target\release\ledgeline.exe", "target\release\ledgeline-invoicer.exe") {
+            $deps = & $dumpbin /nologo /dependents $exe | Out-String
+            Write-Output "== $exe"; Write-Output $deps
+            if ($deps -match '(?im)^\s*(vcruntime|msvcp|api-ms-win-crt-)\S*\.dll') { throw "$exe imports the C runtime: $($Matches[0].Trim())" }
+          }
+
       - name: Fetch hledger ${{ env.HLEDGER_VERSION }}
         run: |
           $zip = "$env:RUNNER_TEMP\hledger.zip"
