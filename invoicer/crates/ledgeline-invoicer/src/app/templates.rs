@@ -505,10 +505,15 @@ fn render_body(books: &OpenBooks, request: PreviewBody) -> Result<Value, ApiErro
     }
 }
 
-/// Tera's error (MBR's chain: "template `/x.html` failed to render: Failed
-/// to parse …\n --> 3:5 …") in plain words, with its line and column in
-/// the body when Tera gives them, else the first line holding the name the
-/// error is about (an unknown variable or filter, a missing include).
+/// Tera's error in plain words, with its line and column in the body when
+/// Tera gives them, else the first line holding the name the error is about
+/// (an unknown variable or filter, a missing include).
+///
+/// MBR's message is "template `/x.html` failed to render: " and then Tera 2's
+/// report: `error: <sentence>`, a ` --> <file>:<line>:<col>` line, and the
+/// template's line with a caret under the problem. Only the sentence is
+/// words; the editor shows the line itself. A missing parent is a plain
+/// sentence with no position.
 pub(crate) fn plain_problem(message: &str, body: &str) -> TemplateProblem {
     let (line, column) = position(message).unzip();
     let (text, needle) = reason_of(message);
@@ -526,14 +531,21 @@ pub(crate) fn plain_problem(message: &str, body: &str) -> TemplateProblem {
     }
 }
 
-/// The ` --> L:C` Tera puts under a syntax error.
+/// The ` --> <file>:<line>:<col>` under Tera's sentence, when the file is
+/// the template being previewed (MBR names it first: "template `/x.html`
+/// failed …"). A line of the base, or of another file beside it, would point
+/// at the wrong line of the body being edited, so it is dropped.
 fn position(message: &str) -> Option<(u32, u32)> {
     let at = message.find("--> ")?;
-    let rest = &message[at + 4..];
-    let end = rest
-        .find(|c: char| !c.is_ascii_digit() && c != ':')
-        .unwrap_or(rest.len());
-    let (line, column) = rest[..end].split_once(':')?;
+    let place = message[at + 4..].split_whitespace().next()?;
+    let (place, column) = place.rsplit_once(':')?;
+    let (file, line) = place.rsplit_once(':')?;
+    let template = between(message, "template", '`', '`');
+    if template
+        .is_some_and(|template| template.trim_start_matches('/') != file.trim_start_matches('/'))
+    {
+        return None;
+    }
     Some((line.parse().ok()?, column.parse().ok()?))
 }
 
@@ -544,76 +556,80 @@ fn between<'a>(text: &'a str, after: &str, open: char, close: char) -> Option<&'
     Some(&rest[..rest.find(close)?])
 }
 
-/// The error's own sentence (without the template's name or the caret
-/// drawing) and the name it is about, to find its line.
+/// Whether Tera's sentence is about the template's text rather than what it
+/// did with the invoice: the parser's "Found `}}` but expected …" and
+/// "Unknown tag", the lexer's "unexpected escape character" and unclosed
+/// strings.
+fn is_syntax(sentence: &str) -> bool {
+    sentence.starts_with("Found ")
+        || sentence.starts_with("Unknown tag")
+        || sentence.starts_with("unexpected ")
+        || sentence.contains("missing its closing")
+}
+
+/// Tera's sentence (without the template's name or the caret drawing) in
+/// plain words, and the name it is about, to find its line.
 fn reason_of(message: &str) -> (String, Option<String>) {
     // "template `/…` failed to render: …": drop the subject.
     let rest = message
         .split_once("failed to render: ")
         .map_or(message, |(_, r)| r);
-    if let Some(expected) = rest
-        .lines()
-        .map(str::trim)
-        .find_map(|l| l.strip_prefix("= "))
-    {
-        return (format!("The template doesn't read here: {expected}."), None);
-    }
-    // A chain "A: B: C" ends with its root cause; Tera's outer layers name
-    // the template ("Failed to render '/x.html'").
-    let cause = rest
-        .split(": ")
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .filter(|p| !p.starts_with("Failed to render") && !p.starts_with("Failed to parse"))
-        .collect::<Vec<_>>()
-        .join(": ");
-    let cause = if cause.is_empty() {
-        rest.trim()
-    } else {
-        &cause
-    };
-    if let Some(name) = between(cause, "Variable", '`', '`') {
+    // The report's first line is its sentence; the rest is the position and
+    // the drawing.
+    let first = rest.lines().next().unwrap_or_default().trim();
+    let sentence = first.strip_prefix("error: ").unwrap_or(first);
+    let named = |kind: &str| between(sentence, kind, '`', '`').map(str::to_string);
+    if let Some(name) = named("Variable").or_else(|| named("Field")) {
         return (
             format!(
                 "Nothing called {name} is available to the template: check the spelling, \
                  or give a field some invoices lack a default (| default(value=\"\"))."
             ),
-            Some(name.to_string()),
+            Some(name),
         );
     }
-    if let Some(name) = between(cause, "Filter", '\'', '\'') {
+    // Something undefined handed to a filter (`fm.vat | trim` on an invoice
+    // without `vat`): Tera names the type, not the field.
+    if sentence.contains("but got `undefined`") {
         return (
-            format!("There's no filter called {name}."),
-            Some(name.to_string()),
+            "Something here isn't set on this invoice: check the spelling, or give a field \
+             some invoices lack a default (| default(value=\"\"))."
+                .to_string(),
+            None,
         );
     }
-    if let Some(name) = between(cause, "Function", '\'', '\'') {
+    for (kind, words) in [
+        ("Unknown filter", "There's no filter called"),
+        ("Unknown test", "There's no test called"),
+        ("Unknown function", "There's no function called"),
+    ] {
+        if let Some(name) = named(kind) {
+            return (format!("{words} {name}."), Some(name));
+        }
+    }
+    if let Some(name) = named("Unknown template") {
         return (
-            format!("There's no function called {name}."),
-            Some(name.to_string()),
+            format!("There's no file {name} beside the template to include."),
+            Some(name),
         );
     }
-    if let Some(parent) = between(cause, "is inheriting from", '\'', '\'') {
+    if let Some(parent) = between(sentence, "is inheriting from", '\'', '\'') {
         return (
             format!("It extends {parent}, which isn't in the templates folder."),
             Some(parent.to_string()),
         );
     }
-    if let Some(name) = between(cause, "Template", '[', ']') {
-        return (
-            format!("There's no file {name} beside the template to include."),
-            Some(name.to_string()),
-        );
+    let sentence = sentence.trim_end_matches('.');
+    if is_syntax(sentence) {
+        let mut chars = sentence.chars();
+        let lowered = chars
+            .next()
+            .map(|first| first.to_lowercase().chain(chars).collect::<String>())
+            .unwrap_or_default();
+        return (format!("The template doesn't read here: {lowered}."), None);
     }
-    // Anything else: Tera's sentence, without the template's own name.
-    let mut text = cause
-        .replace("in context while rendering", "")
-        .split(" '/")
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .trim_end_matches('.')
-        .to_string();
+    // Anything else: Tera's sentence.
+    let mut text = sentence.to_string();
     if let Some(first) = text.chars().next() {
         text.replace_range(..first.len_utf8(), &first.to_uppercase().to_string());
     }
@@ -624,34 +640,71 @@ fn reason_of(message: &str) -> (String, Option<String>) {
 mod tests {
     use super::*;
 
+    /// MBR's message around a Tera 2 report, as `render_body` gets it.
+    fn report(sentence: &str, place: &str, source: &str, caret: &str) -> String {
+        format!(
+            "template `/invoices/tpl/x.html` failed to render: error: {sentence}\n \
+             --> {place}\n  |\n{source}\n  |{caret}"
+        )
+    }
+
     #[test]
     fn tera_errors_in_plain_words_with_their_line() {
-        assert_eq!(position("x\n --> 3:15\n  |"), Some((3, 15)));
-        assert_eq!(position("no arrow"), None);
         let body = "{% extends \"_invoice_base.v1.html\" %}\n{% block footer %}\n{{ nope.nope }}\n{% endblock footer %}\n";
         let problem = plain_problem(
-            "template `/invoices/tpl/x.html` failed to render: Failed to render '/invoices/tpl/x.html': \
-             Variable `nope.nope` not found in context while rendering '/invoices/tpl/x.html'",
+            &report(
+                "Variable `nope` is not defined. Available variables: fm",
+                "/invoices/tpl/x.html:3:4",
+                "3 | {{ nope.nope }}",
+                "    ^^^^",
+            ),
             body,
         );
-        assert_eq!(problem.line, Some(3));
+        assert_eq!((problem.line, problem.column), (Some(3), Some(4)));
         assert!(
-            problem.message.starts_with("Nothing called nope.nope"),
+            problem.message.starts_with("Nothing called nope "),
             "{problem:?}"
         );
         assert!(!problem.message.contains("/invoices"), "{problem:?}");
+        assert!(!problem.message.contains("Available"), "{problem:?}");
+
         let problem = plain_problem(
-            "template `/invoices/tpl/x.html` failed to render: Failed to parse '/invoices/tpl/x.html'\n \
-             --> 2:26\n  |\n2 | {{ 1 + }}\n  |  ^---\n  |\n  = expected an integer or an expression",
+            &report(
+                "Found `}}` but expected one of: integer, float, string, bool, ident, `-`, `not`, `<`, `{`, `[` or `(`",
+                "/invoices/tpl/x.html:2:26",
+                "2 | {{ 1 + }}",
+                "        ^^",
+            ),
             body,
         );
         assert_eq!((problem.line, problem.column), (Some(2), Some(26)));
-        assert_eq!(
-            problem.message,
-            "The template doesn't read here: expected an integer or an expression."
+        assert!(
+            problem
+                .message
+                .starts_with("The template doesn't read here: found `}}` but expected one of:"),
+            "{problem:?}"
         );
+        assert!(!problem.message.contains('\n'), "{problem:?}");
+
         let problem = plain_problem(
-            "x failed to render: Template '[missing.html]' not found",
+            &report(
+                "Unknown filter `as_str`",
+                "/invoices/tpl/x.html:3:14",
+                "3 | {{ fm.paid | as_str }}",
+                "              ^^^^^^",
+            ),
+            body,
+        );
+        assert_eq!(problem.message, "There's no filter called as_str.");
+        assert_eq!(problem.line, Some(3));
+
+        let problem = plain_problem(
+            &report(
+                "Unknown template `missing.html`",
+                "/invoices/tpl/x.html:2:12",
+                "2 | {% include \"missing.html\" %}",
+                "            ^^^^^^^^^^^^^^",
+            ),
             "a\n{% include \"missing.html\" %}",
         );
         assert_eq!(
@@ -659,5 +712,48 @@ mod tests {
             "There's no file missing.html beside the template to include."
         );
         assert_eq!(problem.line, Some(2));
+
+        let problem = plain_problem(
+            &report(
+                "Invalid type for the value, expected `string` but got `undefined`",
+                "/invoices/tpl/x.html:3:4",
+                "3 | {{ fm.vat | trim }}",
+                "    ^^",
+            ),
+            body,
+        );
+        assert!(
+            problem.message.starts_with("Something here isn't set"),
+            "{problem:?}"
+        );
+        assert_eq!(problem.line, Some(3));
+
+        // A missing parent: a plain sentence, no position; its line is found.
+        let problem = plain_problem(
+            "template `/invoices/tpl/x.html` failed to render: Template '/invoices/tpl/x.html' is \
+             inheriting from 'nope_base.html', which doesn't exist or isn't loaded.",
+            "{% extends \"nope_base.html\" %}\n",
+        );
+        assert_eq!(
+            problem.message,
+            "It extends nope_base.html, which isn't in the templates folder."
+        );
+        assert_eq!((problem.line, problem.column), (Some(1), None));
+
+        // A problem in the base: its line is the base's, not the body's.
+        let problem = plain_problem(
+            &report(
+                "Unknown tag",
+                "_invoice_base.v1.html:40:4",
+                "40 | {% endblock theme %}",
+                "     ^^^^^^^^",
+            ),
+            body,
+        );
+        assert_eq!((problem.line, problem.column), (None, None));
+        assert_eq!(
+            problem.message,
+            "The template doesn't read here: unknown tag."
+        );
     }
 }

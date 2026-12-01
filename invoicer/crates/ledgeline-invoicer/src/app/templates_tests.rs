@@ -168,7 +168,8 @@ async fn a_new_child_is_edited_previewed_saved_used_and_deleted() {
     assert!(html.contains("<base href="), "links resolve from the note");
     assert_eq!(read(&app, "invoices/tpl/ocean-blue.html"), text, "unsaved");
 
-    // A broken body: the problem in words, with its line; no page.
+    // A broken body: the problem in words, with its line; no page. Tera 2
+    // names the undefined variable (`nope`), not the whole path.
     let answer = preview(
         &app,
         "/invoices/tpl/ocean-blue.html",
@@ -181,7 +182,7 @@ async fn a_new_child_is_edited_previewed_saved_used_and_deleted() {
         answer["problem"]["message"]
             .as_str()
             .unwrap()
-            .starts_with("Nothing called nope.nope"),
+            .starts_with("Nothing called nope "),
         "{answer}"
     );
     let answer = preview(

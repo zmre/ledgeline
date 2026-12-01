@@ -50,7 +50,10 @@
 
   What a template sees (MBR's context): `frontmatter` (here also `fm`), the
   rendered `markdown`, and these, set below: `kind` ("Invoice", "Estimate"
-  or "Credit note"), `paid` (the `paid:` value as text) and `chrome`.
+  or "Credit note"), `paid` (the `paid:` value as text), `paid_in_full`
+  (true when `paid:` is a date) and `chrome`.
+
+  The template language is MBR's: Tera 2.
 
   Your logo: put `logo: logo.png` (or `logo: "[[logo.png]]"`) on your
   company's note, naming a PNG, JPEG, GIF, SVG or WebP image beside the
@@ -75,7 +78,10 @@
 {%- set fm = frontmatter -%}
 {%- set kind = "Invoice" -%}
 {%- if fm.type == "estimate" %}{% set kind = "Estimate" %}{% elif fm.type == "credit-note" %}{% set kind = "Credit note" %}{% endif -%}
-{%- set paid = fm.paid | default(value="") | as_str -%}
+{%- set paid = fm.paid | default(value="") | str -%}
+{#- `paid:` is `no`, `partial <date> <amount>`, or the date it was paid in
+    full, the only one that starts with a date. Tera has no regex test. -#}
+{%- set paid_in_full = paid[:1] in "0123456789" and paid[4:5] == "-" and paid[7:8] == "-" -%}
 {%- set chrome = server_mode | default(value=false) -%}
 {%- block settings %}{% endblock settings -%}
 <!doctype html>
@@ -209,7 +215,7 @@
     <span class="status void">Void</span>
     {%- elif fm.status == "draft" %}
     <span class="status draft">Draft</span>
-    {%- elif paid is matching("^\d{4}-\d{2}-\d{2}") %}
+    {%- elif paid_in_full %}
     <span class="status paid">Paid</span>
     {%- endif %}
   </div>
@@ -219,7 +225,7 @@
     <div class="from">
       <p class="party-head">From {{ fm.invoicer_name | default(value="") }}</p>
       {%- if fm.invoicer_address %}
-      <p class="party-line">{{ fm.invoicer_address | trim | escape | linebreaksbr | safe }}</p>
+      <p class="party-line">{{ fm.invoicer_address | trim | escape | newlines_to_br | safe }}</p>
       {%- endif %}
       {%- if fm.invoicer_email %}
       <p class="party-line">{{ fm.invoicer_email }}</p>
@@ -231,7 +237,7 @@
     <div class="bill-to">
       <p class="party-head">Bill to {{ fm.invoicee_name | default(value="") }}</p>
       {%- if fm.invoicee_address %}
-      <p class="party-line">{{ fm.invoicee_address | trim | escape | linebreaksbr | safe }}</p>
+      <p class="party-line">{{ fm.invoicee_address | trim | escape | newlines_to_br | safe }}</p>
       {%- endif %}
       {%- if fm.invoicee_email %}
       <p class="party-line">{{ fm.invoicee_email }}</p>

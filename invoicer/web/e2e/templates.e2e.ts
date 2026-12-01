@@ -188,7 +188,7 @@ test.describe("the template editor over the accrual fixture (:5199)", () => {
         await code(page).fill('{% extends "_invoice_base.v1.html" %}\n{% block footer %}\n{{ nope.nope }}\n{% endblock footer %}\n');
         const problem = page.getByTestId("template-problem");
         await expect(problem).toContainText("Line 3:");
-        await expect(problem).toContainText("Nothing called nope.nope");
+        await expect(problem).toContainText("Nothing called nope ");
         await expect(problem).not.toContainText("/invoices/");
         await expect(page.getByTestId("template-code-problem-line")).toHaveText("3");
         await page.getByTestId("template-problem-go").click();

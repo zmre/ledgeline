@@ -184,10 +184,10 @@ html2text = { version = "0.17.4", optional = true }
 dirs = "7"
 # Desktop GUI stack (gated by the `gui` feature). On macOS wry links the system
 # WKWebView; Linux needs webkitgtk (see flake.nix).
-wry = { version = "0.57", optional = true }
-tao = { version = "0.37", optional = true }
-muda = { version = "0.21", optional = true }
-rfd = { version = "0.17", optional = true }
+wry = { version = "0.58", optional = true }
+tao = { version = "0.38", optional = true }
+muda = { version = "0.22", optional = true }
+rfd = { version = "0.18", optional = true }
 # macOS hands a double-clicked document to the app as a `file://` URL, which tao
 # surfaces as `Event::Opened { urls: Vec<url::Url> }`. tao does NOT re-export
 # `url`, so we depend on it directly to call `Url::to_file_path()` (which undoes

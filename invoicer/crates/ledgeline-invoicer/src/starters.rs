@@ -26,6 +26,10 @@
 //! first (create-new, like the starter), so the starter never lands
 //! without what it extends. The base is versioned in its name because the
 //! user owns the copy: a fix ships as `v2`, and children of `v1` keep it.
+//! The one exception so far is MBR's move from Tera 1 to Tera 2, which
+//! changed `v1` in place: the page it renders is the same, and a Tera 1
+//! copy (`as_str`, `linebreaksbr`, a `matching` test) doesn't load under
+//! Tera 2 at all, so there was no look to keep.
 //! A preview through a starter that isn't copied in, in books that don't
 //! have the base either, renders the starter folded into the shipped base
 //! ([`preview_source`]): MBR reads a template's siblings from disk only.
