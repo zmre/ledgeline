@@ -525,14 +525,9 @@ async fn the_sample_opens_from_the_app_cache() {
         "the old copy is gone"
     );
     let copy = folder.join(sample_books::MAIN_FILE);
-    // The sample books, moved up to this month (UTC, as the server reads the
-    // clock): the household and the side business the Invoicer bills.
-    let days = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        / 86_400;
-    let today = ledgeline_core::reports::periods::iso_from_days(i64::try_from(days).unwrap());
+    // The sample books, moved up to this month: the local month, as the
+    // Invoicer moves the same sample and Recognition reads the clock.
+    let today = chrono::Local::now().date_naive().to_string();
     let files = sample_books::files_for(&today).unwrap();
     for (path, text) in &files {
         assert_eq!(

@@ -413,8 +413,12 @@ fn open_sample(state: &AppState) -> Result<WireCreated, AppError> {
     let dir = base.join(SAMPLE_DIR);
     // The app's own copy, so it is simply rewritten: "Try with sample data"
     // always starts from the pristine sample books, moved up to this month.
-    // The messages carry no path.
-    let today = crate::reports_api::today_utc();
+    // This month is the local one: the day Recognition's due set is read as
+    // of (`accrual_api::server_today`), and the date the Invoicer moves the
+    // same sample by. A UTC month would put the sample a month ahead of both
+    // for the hours around midnight at a month's end. The messages carry no
+    // path.
+    let today = crate::accrual_api::server_today();
     let main = sample_books::write(&dir, &today).map_err(|error| match error {
         SampleError::NotASample => AppError::Conflict(error.to_string()),
         SampleError::BadDate(_) | SampleError::Failed(_) => AppError::Internal(error.to_string()),

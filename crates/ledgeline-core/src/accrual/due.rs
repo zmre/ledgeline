@@ -641,6 +641,21 @@ account assets:bank  ; type: C
     }
 
     #[test]
+    fn an_entry_falls_due_on_its_own_date_not_the_day_before() {
+        // The boundary both apps count by (Ledgeline's badge, the
+        // Invoicer's Home): an entry is due on or before `today`, the
+        // period's first day, not its end.
+        let (_, book, index) = setup(BOOKS);
+        assert!(due(&index, &book, "2026-03-04", None).is_empty());
+        let set = due(&index, &book, "2026-03-05", None);
+        assert_eq!(dates(&set.open), vec!["2026-03-05"]);
+        assert_eq!(set.through("2026-03-05"), set.open);
+        assert!(set.through("2026-03-04").is_empty());
+        let end_of_period = due(&index, &book, "2026-04-04", None);
+        assert_eq!(dates(&end_of_period.open), vec!["2026-03-05"]);
+    }
+
+    #[test]
     fn posting_is_idempotent_and_ties() {
         let (journal, book, index) = setup(BOOKS);
         let set = due(&index, &book, "2026-04-05", None);

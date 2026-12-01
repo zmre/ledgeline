@@ -510,3 +510,40 @@ fn home(folder: &Path, today: &str) -> Vec<serde_json::Value> {
         board["recognition"]["due"].clone(),
     ]
 }
+
+/// Home's Recognition due on the checked-in sample counts what Ledgeline's
+/// **Post through ‹today›** would post: every open entry dated on or before
+/// `today`. The same days as Ledgeline's own check
+/// (`crates/ledgeline-server/tests/sample_recognition.rs`), which compares
+/// its `/api/accrual` with this count.
+#[test]
+fn home_counts_the_recognition_ledgeline_would_post() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    sample_books::write(dir.path(), REFERENCE_DATE).expect("writes");
+    let session = open(dir.path());
+    let options = dashboard::DashboardOptions::of(session.settings());
+    let loaded = ledgeline_core::accrual::ops::Books::open(&dir.path().join(MAIN_FILE))
+        .expect("books")
+        .load()
+        .expect("loads");
+    for (today, expected) in [
+        (REFERENCE_DATE, 2),
+        ("2026-07-08", 2),
+        ("2026-07-09", 3),
+        ("2026-07-31", 3),
+        ("2026-08-01", 3),
+        ("2026-05-08", 0),
+    ] {
+        let board = dashboard::dashboard_for(&session, today, &options);
+        let recognition = board
+            .recognition
+            .expect("the sample has a recognition file");
+        let set = loaded.due(today);
+        assert_eq!(
+            (recognition.due, recognition.closed),
+            (set.through(today).len(), set.closed.len()),
+            "{today}"
+        );
+        assert_eq!(recognition.due, expected, "{today}");
+    }
+}
