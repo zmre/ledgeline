@@ -350,7 +350,8 @@ mod tests {
         assert!(a.is_file());
         assert_eq!(a.size, 4);
         assert_eq!(a.availability, Availability::Local);
-        assert!(a.identity.is_some());
+        // `FileIdentity::of` is `(dev, ino)`, which only Unix has.
+        assert_eq!(a.identity.is_some(), cfg!(unix));
         assert!(vault.stat(&vp("sub")).unwrap().unwrap().is_dir());
         assert!(vault.is_dir(&VaultPath::root()));
         assert_eq!(vault.stat(&vp("missing")).unwrap(), None);
@@ -394,7 +395,7 @@ mod tests {
         let (bytes, revision) = vault.read_pinned(&vp("sub/a.journal"), None).unwrap();
         assert_eq!(bytes, b"; a\n");
         assert!(Revision::of_bytes(b"; a\n").matches(&revision));
-        assert!(revision.identity.is_some());
+        assert_eq!(revision.identity.is_some(), cfg!(unix));
         let too_big = vault
             .read_pinned(&vp("sub/a.journal"), Some(3))
             .unwrap_err();
@@ -460,7 +461,7 @@ mod tests {
     fn create_new_is_exclusive_and_write_atomic_is_not() {
         let (dir, vault) = fixture("create");
         let created = vault.create_new(&vp("sub/new.journal"), b"x").unwrap();
-        assert!(created.identity.is_some());
+        assert_eq!(created.identity.is_some(), cfg!(unix));
         let again = vault.create_new(&vp("sub/new.journal"), b"y").unwrap_err();
         assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
         vault.write_atomic(&vp("sub/new.journal"), b"z").unwrap();

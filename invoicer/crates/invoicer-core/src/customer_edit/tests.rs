@@ -1,4 +1,5 @@
 use super::*;
+use crate::attachment::tests::{NOT_A_LOCAL_FILE_URL, file_url};
 use crate::customers::find_customer;
 use crate::doc::Money;
 use crate::settings::Settings;
@@ -984,7 +985,7 @@ fn po_attachments_are_set_kept_and_removed_by_key() {
     // What doesn't read is refused, naming the PO.
     for (bad, says) in [
         (
-            json!([{"reference": "PO #105", "attachment": "file://server/x.pdf", "was": "PO #105"}]),
+            json!([{"reference": "PO #105", "attachment": NOT_A_LOCAL_FILE_URL, "was": "PO #105"}]),
             "PO #105's attachment",
         ),
         (
@@ -1046,7 +1047,7 @@ fn contracts_take_outside_files_and_refuse_what_doesnt_read() {
         &p,
         &hash_of(&vault, &p),
         &fields(
-            json!({"contracts": ["~/Documents/MSA.pdf", "file:///Volumes/Share/SOW%201.pdf", " "]}),
+            json!({"contracts": ["~/Documents/MSA.pdf", file_url("/Volumes/Share/SOW%201.pdf"), " "]}),
         ),
     )
     .expect("saves");
@@ -1060,7 +1061,7 @@ fn contracts_take_outside_files_and_refuse_what_doesnt_read() {
         &vault,
         &p,
         &done.hash,
-        &fields(json!({"contracts": ["file://server/MSA.pdf"]})),
+        &fields(json!({"contracts": [NOT_A_LOCAL_FILE_URL]})),
     );
     assert!(
         matches!(&refused, Err(CustomerError::Invalid(m)) if m.starts_with("a contract:")),

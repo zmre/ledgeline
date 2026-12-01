@@ -31,8 +31,13 @@
 //! `store_in`, which take the store path explicitly. That is the same shape
 //! `recents.rs`'s own tests use.
 //!
-//! No test requires a real `hledger`: every resolution test points at a shell
-//! stub written into a tempdir.
+//! No test requires a real `hledger`: every resolution test points at a stub
+//! written into a tempdir (`common::write_stub`: a shell script, or a batch
+//! file on Windows). A test whose stub must do more than print a version banner
+//! is a shell script and Unix-only, as are the sibling tests, which need the
+//! stub to be a real `hledger.exe` on Windows.
+
+mod common;
 
 // `app_dirs` is the shared shell's (`ledgeline_shell::app_dirs`); naming it
 // here is what lets `crate::app_dirs` inside the two sources below resolve.
@@ -41,11 +46,18 @@ use ledgeline_shell::app_dirs;
 #[path = "../src/prefs.rs"]
 mod prefs;
 
+// Off Unix the invocation tests, the only users of most of `Invocation` and
+// `Output` here, are compiled out (their stubs are shell scripts), so the
+// dead-code lint is relaxed there and only there.
 #[path = "../src/hledger.rs"]
+#[cfg_attr(not(unix), allow(dead_code))]
 mod hledger;
 
 use app_dirs::AppDirs;
-use hledger::{Hledger, HledgerError, MIN_HLEDGER, NO_CONF, Version};
+use common::{stub_path, write_stub};
+#[cfg(unix)]
+use hledger::NO_CONF;
+use hledger::{Hledger, HledgerError, MIN_HLEDGER, Version};
 use prefs::{Prefs, PrefsError};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -65,20 +77,6 @@ const CHILD_DIR_ENV: &str = "LEDGELINE_TEST_CHILD_DIR";
 /// the real environment lookup.
 fn resolve(prefs: &Prefs) -> Result<Hledger, HledgerError> {
     Hledger::resolve(prefs, &AppDirs::from_env())
-}
-
-/// Write an executable `hledger` stub that prints `banner` on stdout, and return
-/// its absolute path.
-///
-/// A stub rather than the real binary so the whole suite is hermetic: `cargo
-/// test` must pass on a machine with no hledger installed, which is the standing
-/// rule for this repo (`plans/11-enhanced-import.md`, "Definition of done").
-fn write_stub(dir: &Path, name: &str, banner: &str) -> PathBuf {
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\nprintf '%s\\n' '{banner}'\n"))
-        .expect("write hledger stub");
-    make_executable(&path);
-    path
 }
 
 /// Write a non-executable regular file and return its path.
@@ -144,6 +142,7 @@ fn run_child(test_name: &str, env: &[(&str, &Path)]) {
 ///
 /// A Rust test binary links libstd statically, so the copy runs standalone with
 /// no `@rpath` fixups.
+#[cfg(unix)]
 fn run_child_beside(test_name: &str, dir: &Path, env: &[(&str, &Path)]) {
     let exe = std::env::current_exe().expect("locate this test binary");
     let copy = dir.join("ledgeline-test-harness");
@@ -177,6 +176,7 @@ fn run_child_beside(test_name: &str, dir: &Path, env: &[(&str, &Path)]) {
 /// child until the child `exec`s, and Linux refuses to run a file anyone holds
 /// open for writing. The same race `hledger::spawn_retrying_while_busy` closes
 /// for the stubs; the window is microseconds, so a short poll covers it.
+#[cfg(unix)]
 fn output_retrying_while_busy(command: &mut Command) -> std::io::Result<std::process::Output> {
     let give_up = std::time::Instant::now() + std::time::Duration::from_secs(2);
     loop {
@@ -258,7 +258,12 @@ fn the_stored_toml_uses_camel_case_keys() {
     .expect("store");
 
     let text = std::fs::read_to_string(&store).expect("read the store back");
-    assert!(text.contains("\nhledgerPath = \""), "got: {text}");
+    // A plain TOML string; which quotes is toml_edit's choice (a Windows path's
+    // `\` makes it a literal `'…'` string).
+    assert!(
+        text.contains("\nhledgerPath = \"") || text.contains("\nhledgerPath = '"),
+        "got: {text}"
+    );
     assert!(text.starts_with("# Ledgeline preferences."), "got: {text}");
 }
 
@@ -916,7 +921,7 @@ fn the_config_dir_env_var_redirects_the_store() {
     assert_eq!(
         prefs::load_from(&store),
         Prefs {
-            hledger_path: Some(dir.path().join("hledger")),
+            hledger_path: Some(stub_path(dir.path(), "hledger")),
         }
     );
 }
@@ -1074,13 +1079,10 @@ fn version_displays_as_major_dot_minor() {
 #[test]
 fn resolve_honours_the_env_var() {
     let dir = TempDir::new().expect("temp dir");
-    write_stub(dir.path(), "hledger", "hledger 1.52, mac-aarch64");
+    let stub = write_stub(dir.path(), "hledger", "hledger 1.52, mac-aarch64");
     run_child(
         "child_resolve_uses_the_env_var",
-        &[
-            ("LEDGELINE_HLEDGER", &dir.path().join("hledger")),
-            (CHILD_DIR_ENV, dir.path()),
-        ],
+        &[("LEDGELINE_HLEDGER", &stub), (CHILD_DIR_ENV, dir.path())],
     );
 }
 
@@ -1088,7 +1090,7 @@ fn resolve_honours_the_env_var() {
 #[ignore = "child process: driven by resolve_honours_the_env_var"]
 fn child_resolve_uses_the_env_var() {
     let Some(dir) = child_dir() else { return };
-    let expected = dir.join("hledger");
+    let expected = stub_path(&dir, "hledger");
 
     let resolved = resolve(&Prefs::default()).expect("the stub must resolve");
     assert_eq!(resolved.path(), expected);
@@ -1109,11 +1111,11 @@ fn child_resolve_uses_the_env_var() {
 fn a_preference_outranks_the_env_var() {
     let dir = TempDir::new().expect("temp dir");
     write_stub(dir.path(), "from-prefs", "hledger 1.52, mac-aarch64");
-    write_stub(dir.path(), "from-env", "hledger 1.44, mac-aarch64");
+    let from_env = write_stub(dir.path(), "from-env", "hledger 1.44, mac-aarch64");
     run_child(
         "child_preference_outranks_the_env_var",
         &[
-            ("LEDGELINE_HLEDGER", &dir.path().join("from-env")),
+            ("LEDGELINE_HLEDGER", &from_env),
             (CHILD_DIR_ENV, dir.path()),
         ],
     );
@@ -1126,15 +1128,15 @@ fn child_preference_outranks_the_env_var() {
 
     // Sanity: with no preference, the env var wins and we get 1.44.
     let from_env = resolve(&Prefs::default()).expect("env stub resolves");
-    assert_eq!(from_env.path(), dir.join("from-env"));
+    assert_eq!(from_env.path(), stub_path(&dir, "from-env"));
     assert_eq!(from_env.version().minor, 44);
 
     // With a preference set, it takes precedence — and the version proves it.
     let preferred = resolve(&Prefs {
-        hledger_path: Some(dir.join("from-prefs")),
+        hledger_path: Some(stub_path(&dir, "from-prefs")),
     })
     .expect("preferred stub resolves");
-    assert_eq!(preferred.path(), dir.join("from-prefs"));
+    assert_eq!(preferred.path(), stub_path(&dir, "from-prefs"));
     assert_eq!(
         preferred.version().minor,
         52,
@@ -1148,13 +1150,10 @@ fn child_preference_outranks_the_env_var() {
 #[test]
 fn an_old_hledger_is_refused_as_too_old() {
     let dir = TempDir::new().expect("temp dir");
-    write_stub(dir.path(), "hledger", "hledger 1.39, mac-aarch64");
+    let stub = write_stub(dir.path(), "hledger", "hledger 1.39, mac-aarch64");
     run_child(
         "child_an_old_stub_is_too_old",
-        &[
-            ("LEDGELINE_HLEDGER", &dir.path().join("hledger")),
-            (CHILD_DIR_ENV, dir.path()),
-        ],
+        &[("LEDGELINE_HLEDGER", &stub), (CHILD_DIR_ENV, dir.path())],
     );
 }
 
@@ -1186,13 +1185,10 @@ fn child_an_old_stub_is_too_old() {
 fn too_old_does_not_fall_through_to_a_newer_candidate() {
     let dir = TempDir::new().expect("temp dir");
     write_stub(dir.path(), "old", "hledger 1.30, mac-aarch64");
-    write_stub(dir.path(), "new", "hledger 1.52, mac-aarch64");
+    let new = write_stub(dir.path(), "new", "hledger 1.52, mac-aarch64");
     run_child(
         "child_too_old_is_terminal",
-        &[
-            ("LEDGELINE_HLEDGER", &dir.path().join("new")),
-            (CHILD_DIR_ENV, dir.path()),
-        ],
+        &[("LEDGELINE_HLEDGER", &new), (CHILD_DIR_ENV, dir.path())],
     );
 }
 
@@ -1202,7 +1198,7 @@ fn child_too_old_is_terminal() {
     let Some(dir) = child_dir() else { return };
 
     let error = resolve(&Prefs {
-        hledger_path: Some(dir.join("old")),
+        hledger_path: Some(stub_path(&dir, "old")),
     })
     .expect_err("an old preference must be reported, not skipped");
 
@@ -1228,6 +1224,7 @@ fn child_too_old_is_terminal() {
 /// The assertion is on the resolved PATH, not merely on success, so the test
 /// still proves the sibling was used on a developer machine that has a real
 /// hledger installed and on `$PATH`.
+#[cfg(unix)] // the sibling must be `hledger.exe` on Windows, which no stub can be
 #[test]
 fn resolve_finds_an_hledger_next_to_the_executable() {
     let dir = TempDir::new().expect("temp dir");
@@ -1239,6 +1236,7 @@ fn resolve_finds_an_hledger_next_to_the_executable() {
     );
 }
 
+#[cfg(unix)] // the sibling must be `hledger.exe` on Windows, which no stub can be
 #[test]
 #[ignore = "child process: driven by resolve_finds_an_hledger_next_to_the_executable"]
 fn child_resolve_uses_the_sibling() {
@@ -1262,6 +1260,7 @@ fn child_resolve_uses_the_sibling() {
 /// path in the settings form to work around a bad bundled hledger would be
 /// silently ignored — and "I set the path and it used a different one" is
 /// exactly the failure the resolution order exists to prevent.
+#[cfg(unix)] // the sibling must be `hledger.exe` on Windows, which no stub can be
 #[test]
 fn an_explicit_path_outranks_a_sibling() {
     let dir = TempDir::new().expect("temp dir");
@@ -1278,6 +1277,7 @@ fn an_explicit_path_outranks_a_sibling() {
     );
 }
 
+#[cfg(unix)] // the sibling must be `hledger.exe` on Windows, which no stub can be
 #[test]
 #[ignore = "child process: driven by an_explicit_path_outranks_a_sibling"]
 fn child_explicit_outranks_the_sibling() {
@@ -1302,13 +1302,10 @@ fn child_explicit_outranks_the_sibling() {
 #[test]
 fn a_stale_preference_falls_through_to_the_next_candidate() {
     let dir = TempDir::new().expect("temp dir");
-    write_stub(dir.path(), "hledger", "hledger 1.52, mac-aarch64");
+    let stub = write_stub(dir.path(), "hledger", "hledger 1.52, mac-aarch64");
     run_child(
         "child_stale_preference_falls_through",
-        &[
-            ("LEDGELINE_HLEDGER", &dir.path().join("hledger")),
-            (CHILD_DIR_ENV, dir.path()),
-        ],
+        &[("LEDGELINE_HLEDGER", &stub), (CHILD_DIR_ENV, dir.path())],
     );
 }
 
@@ -1328,7 +1325,7 @@ fn child_stale_preference_falls_through() {
         .unwrap_or_else(|error| panic!("{stale:?} should fall through, got {error:?}"));
         assert_eq!(
             resolved.path(),
-            dir.join("hledger"),
+            stub_path(&dir, "hledger"),
             "{stale:?} must fall through to $LEDGELINE_HLEDGER"
         );
     }
@@ -1372,13 +1369,10 @@ fn child_nothing_is_not_found() {
 #[test]
 fn a_binary_that_is_not_hledger_is_unrunnable() {
     let dir = TempDir::new().expect("temp dir");
-    write_stub(dir.path(), "hledger", "ledger 3.3.2");
+    let stub = write_stub(dir.path(), "hledger", "ledger 3.3.2");
     run_child(
         "child_not_hledger_is_unrunnable",
-        &[
-            ("LEDGELINE_HLEDGER", &dir.path().join("hledger")),
-            (CHILD_DIR_ENV, dir.path()),
-        ],
+        &[("LEDGELINE_HLEDGER", &stub), (CHILD_DIR_ENV, dir.path())],
     );
 }
 
@@ -1393,6 +1387,12 @@ fn child_not_hledger_is_unrunnable() {
 
 // ---------------------------------------------------------------------------
 // hledger: the invocation helper
+//
+// Unix-only, every one: each stub here is a shell script that echoes its
+// arguments, reads stdin, writes stderr or fails, and Windows runs no `#!`
+// script. There a `#!/bin/sh` stub cannot spawn, so resolution falls through
+// to whatever hledger the machine has (CI sets `$LEDGELINE_HLEDGER`) and the
+// assertions would be made against the wrong program.
 // ---------------------------------------------------------------------------
 
 /// The invariant the whole preview feature rests on: stdout and stderr are
@@ -1400,6 +1400,7 @@ fn child_not_hledger_is_unrunnable() {
 /// transactions to stdout and its `would import N new transactions` status line
 /// to stderr, and merging them would put a status line in the middle of journal
 /// text.
+#[cfg(unix)] // a shell-script stub; see the section note
 #[test]
 fn stdout_and_stderr_are_captured_separately() {
     let dir = TempDir::new().expect("temp dir");
@@ -1439,6 +1440,7 @@ fn stdout_and_stderr_are_captured_separately() {
 /// Arguments go through as a `Vec<OsString>` — no shell, so no quoting, no
 /// word-splitting and no substitution. Every one of these would be mangled if
 /// the call went through `sh -c`.
+#[cfg(unix)] // a shell-script stub; see the section note
 #[test]
 fn arguments_are_passed_verbatim_with_no_shell() {
     let dir = TempDir::new().expect("temp dir");
@@ -1490,6 +1492,7 @@ fn arguments_are_passed_verbatim_with_no_shell() {
 /// probe therefore retries once without it, and this pins that: the user of an
 /// ancient hledger gets a number to act on instead of "could not run hledger"
 /// about a binary that is sitting right there.
+#[cfg(unix)] // a shell-script stub; see the section note
 #[test]
 fn a_binary_that_predates_the_flag_still_reports_its_version() {
     let dir = TempDir::new().expect("temp dir");
@@ -1528,6 +1531,7 @@ fn a_binary_that_predates_the_flag_still_reports_its_version() {
 
 /// `arg` and `args` extend the same list in order — the shape the import lane
 /// builds a call with (fixed flags, then a path it computed).
+#[cfg(unix)] // a shell-script stub; see the section note
 #[test]
 fn arg_and_args_append_in_order() {
     let dir = TempDir::new().expect("temp dir");
@@ -1571,6 +1575,7 @@ fn arg_and_args_append_in_order() {
 /// stdin is how the balance check is done: hledger's balance ASSERTIONS do not
 /// aggregate across two `-f` flags, so combined verification is
 /// `cat A B | hledger -f- check`. This is that pipe, without a shell.
+#[cfg(unix)] // a shell-script stub; see the section note
 #[test]
 fn stdin_is_delivered_to_the_child() {
     let dir = TempDir::new().expect("temp dir");
@@ -1601,6 +1606,7 @@ fn stdin_is_delivered_to_the_child() {
 /// the case a naive `wait()`-then-`read()` hangs on, and it is exactly the size
 /// an `import --dry-run` of a few hundred transactions produces — so it is the
 /// realistic case, not an exotic one.
+#[cfg(unix)] // a shell-script stub; see the section note
 #[test]
 fn a_payload_larger_than_a_pipe_buffer_does_not_deadlock() {
     let dir = TempDir::new().expect("temp dir");
@@ -1632,6 +1638,7 @@ fn a_payload_larger_than_a_pipe_buffer_does_not_deadlock() {
 
 /// A child that never exits is killed at the deadline rather than hanging the
 /// GUI forever. `TimedOut` names the budget so the banner can say what happened.
+#[cfg(unix)] // a shell-script stub; see the section note
 #[test]
 fn a_hung_child_is_killed_at_the_timeout() {
     let dir = TempDir::new().expect("temp dir");
@@ -1668,6 +1675,7 @@ fn a_hung_child_is_killed_at_the_timeout() {
 /// A non-zero exit is REPORTED, not turned into an `Err`: hledger exits non-zero
 /// for a failed `check` or a rules error, and its stderr is good enough to show
 /// the user verbatim. Swallowing it as an error would lose that text.
+#[cfg(unix)] // a shell-script stub; see the section note
 #[test]
 fn a_non_zero_exit_is_reported_with_its_output() {
     let dir = TempDir::new().expect("temp dir");
@@ -1697,6 +1705,7 @@ fn a_non_zero_exit_is_reported_with_its_output() {
 
 /// The child gets no stdin unless we supply some, so nothing can block reading a
 /// terminal a windowed app does not have.
+#[cfg(unix)] // a shell-script stub; see the section note
 #[test]
 fn the_child_never_inherits_our_stdin() {
     let dir = TempDir::new().expect("temp dir");
@@ -1769,6 +1778,7 @@ fn a_binary_that_is_still_open_for_writing_is_waited_for() {
 
 /// Resolve a stub by absolute path through the ordinary preference route, so the
 /// invocation tests exercise the same `Hledger` a real caller would hold.
+#[cfg(unix)]
 fn resolve_stub(path: &Path) -> Hledger {
     resolve(&Prefs {
         hledger_path: Some(path.to_path_buf()),

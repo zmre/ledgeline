@@ -1798,17 +1798,31 @@ mod tests {
 
     #[test]
     fn document_launch_resolves_the_first_usable_file_url() {
+        // A Windows file URL carries its drive (`file:///C:/…`) and decodes to
+        // `C:\…`; one without a drive is no local file there.
+        let url = |unix: &str| {
+            let drive = if cfg!(windows) { "/C:" } else { "" };
+            format!("file://{drive}{unix}")
+        };
+        let path = |unix: &str| {
+            if cfg!(windows) {
+                PathBuf::from(format!("C:{}", unix.replace('/', "\\")))
+            } else {
+                PathBuf::from(unix)
+            }
+        };
+
         // The ordinary Finder double-click.
         assert_eq!(
-            first_file_path(&urls(&["file:///tmp/main.journal"])),
-            Some(PathBuf::from("/tmp/main.journal"))
+            first_file_path(&urls(&[&url("/tmp/main.journal")])),
+            Some(path("/tmp/main.journal"))
         );
 
         // Finder percent-encodes spaces; `to_file_path` is what decodes them back
         // into the path that actually exists on disk.
         assert_eq!(
-            first_file_path(&urls(&["file:///Users/me/My%20Books/main.journal"])),
-            Some(PathBuf::from("/Users/me/My Books/main.journal"))
+            first_file_path(&urls(&[&url("/Users/me/My%20Books/main.journal")])),
+            Some(path("/Users/me/My Books/main.journal"))
         );
 
         // A deeplink we do not implement is skipped rather than opened.
@@ -1824,10 +1838,10 @@ mod tests {
         assert_eq!(
             first_file_path(&urls(&[
                 "ledgeline://open",
-                "file:///tmp/second.journal",
-                "file:///tmp/third.journal",
+                &url("/tmp/second.journal"),
+                &url("/tmp/third.journal"),
             ])),
-            Some(PathBuf::from("/tmp/second.journal"))
+            Some(path("/tmp/second.journal"))
         );
     }
 }

@@ -664,8 +664,14 @@ mod tests {
         } else {
             assert_eq!(parsed.unwrap().as_str(), "Q: what next.md");
         }
-        // Not drive-shaped anywhere.
-        assert_eq!(vp("Re: notes.md").as_str(), "Re: notes.md");
+        // Not drive-shaped anywhere — but a `:` is not portable either, so
+        // on Windows this is refused too.
+        let not_a_drive = VaultPath::new("Re: notes.md");
+        if cfg!(windows) {
+            assert!(not_a_drive.is_err());
+        } else {
+            assert_eq!(not_a_drive.unwrap().as_str(), "Re: notes.md");
+        }
     }
 
     /// Every shape Windows refuses, refused by name on every platform.
@@ -960,6 +966,9 @@ mod tests {
         ) {
             let depth = head.split('/').count();
             let input = format!("{head}/{}{name}", "../".repeat(depth));
+            // `[a-z]` spells `con` and `aux`, device names Windows refuses
+            // (elsewhere they are ordinary names, so this rejects nothing).
+            prop_assume!(portability_error(&input).is_none() || cfg!(not(windows)));
             let parsed = VaultPath::new(&input).unwrap();
             prop_assert_eq!(parsed.as_str(), name.as_str());
         }
@@ -980,6 +989,8 @@ mod tests {
         /// `starts_with` agrees with `ancestors`.
         #[test]
         fn prop_ancestors_are_prefixes(input in "[a-z]{1,4}(/[a-z]{1,4}){0,5}") {
+            // As in `prop_balanced_traversal_cancels`: Windows refuses `con`.
+            prop_assume!(portability_error(&input).is_none() || cfg!(not(windows)));
             let p = VaultPath::new(&input).unwrap();
             for ancestor in p.ancestors() {
                 prop_assert!(p.starts_with(&ancestor));

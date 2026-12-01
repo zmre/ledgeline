@@ -663,7 +663,10 @@ mod tests {
             page_url(&vp("invoices/2026-11-10 Customer X Invoice 105.md")),
             "/invoices/2026-11-10%20Customer%20X%20Invoice%20105/"
         );
+        // `?` is no part of a name on Windows, so no such note exists there.
+        #[cfg(not(windows))]
         assert_eq!(page_url(&vp("a/b#c?.markdown")), "/a/b%23c%3F/");
+        assert_eq!(page_url(&vp("a/b#c.markdown")), "/a/b%23c/");
         assert_eq!(page_url(&vp("x.MD")), "/x/");
         assert_eq!(page_url(&vp("Café (1).md")), "/Caf%C3%A9%20(1)/");
     }
