@@ -25,13 +25,19 @@ for _ in $(seq 1 50); do
 done
 curl -fsS "$BASE/version" >/dev/null # fail loudly if it never came up
 
-# /version returns a JSON string like "1.52"; sanitize into a directory name.
-VERSION=$(curl -fsS "$BASE/version" | tr -d '"' | cut -d',' -f1 | tr -d ' ')
+# /version returns a JSON string like "1.52.4". The snapshots are keyed by
+# the API level, major.minor: patch releases share one directory (the tests
+# read fixtures/api/v1.52/), and version.json records that level, which is
+# what Ledgeline's own /version reports (endpoints_parity.rs compares them).
+FULL=$(curl -fsS "$BASE/version" | tr -d '"' | cut -d',' -f1 | tr -d ' ')
+VERSION=$(echo "$FULL" | cut -d. -f1-2)
 OUT="fixtures/api/v$VERSION"
 mkdir -p "$OUT"
 
-for ep in version transactions accountnames prices commodities accounts; do
+for ep in transactions accountnames prices commodities accounts; do
     curl -fsS "$BASE/$ep" > "$OUT/$ep.json"
 done
+printf '"%s"' "$VERSION" > "$OUT/version.json"
+echo "hledger-web $FULL"
 
 echo "snapshotted 6 endpoints into $OUT"
