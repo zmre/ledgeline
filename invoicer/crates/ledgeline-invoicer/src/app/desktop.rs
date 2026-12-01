@@ -10,7 +10,8 @@
 //! **PDF** is MBR's `pdf_export::ExportSession` (MBR-CHANGES M4): a hidden
 //! window and webview on the page, its readiness signal (or `load` plus
 //! fonts), then the system's print to a verified file. Its progress events
-//! come back through the same proxy.
+//! come back through the same proxy. On Windows its WebView2 profile lives
+//! in our cache folder ([`export_webview_dir`]), not mbr's.
 //!
 //! **Share…** is `NSSharingServicePicker` anchored at the SPA's button
 //! (macOS only: Windows' share sheet needs a packaged app's identity, and
@@ -24,14 +25,15 @@
 //! Explorer) and Linux (`xdg-open`).
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ::mbr::errors::PdfError as MbrPdfError;
 use ::mbr::pdf_export::{
-    self, ExportEvent, ExportSession, ExportSink, JobId, OutputTarget, PdfFlags, PdfOptions,
-    PendingOutput, ReadySignal,
+    self, ExportEvent, ExportSession, ExportSink, ExportViewOptions, JobId, OutputTarget, PdfFlags,
+    PdfOptions, PendingOutput, ReadySignal,
 };
+use ledgeline_shell::AppDirs;
 use ledgeline_shell::gui as shell;
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::window::Window;
@@ -200,9 +202,40 @@ pub(crate) fn export_sink<E: Send + 'static>(
     })
 }
 
+/// Where the PDF export's hidden webview keeps its WebView2 profile
+/// (cookies, caches): `<cache dir>/webview2/ledgeline-invoicer-export`, the
+/// temp folder standing in when there is no cache folder. Left unnamed, the
+/// export would use mbr's own `%LOCALAPPDATA%\mbr\WebView2`: the folder of
+/// mbr the app, not ours.
+///
+/// Beside the window's profile (`<cache dir>/webview2/<log_prefix>`, see
+/// ledgeline-shell's Windows glue), not inside it. WebView2 refuses a second
+/// environment on a folder whose environment has different options, so
+/// sharing would hold only while the window's webview and mbr's export view
+/// are built with identical environment options, and nothing checks that:
+/// an option added to the window later would break every export. The export
+/// also runs from `--server` and the `pdf` command, which have no window,
+/// possibly while the app is open in another process. It needs nothing from
+/// the window's profile (it opens a one-time export link), so its own folder
+/// costs nothing but a little disk.
+///
+/// Only Windows uses it: mbr ignores the folder on macOS (WKWebView has
+/// none) and Linux (it would split WebKitGTK's profile from the default). It
+/// is computed everywhere so that every platform builds and tests the same
+/// path.
+pub(crate) fn export_webview_dir(dirs: &AppDirs) -> PathBuf {
+    dirs.cache_dir
+        .as_ref()
+        .unwrap_or(&dirs.temp_dir)
+        .join("webview2")
+        .join(format!("{}-export", APP.log_prefix))
+}
+
 /// The loop thread's half: exports in flight, and the Share… picker.
 pub(crate) struct DesktopHost {
     sink: ExportSink,
+    /// The export webview's choices: its WebView2 profile folder.
+    view: ExportViewOptions,
     exports: HashMap<JobId, (ExportSession, Reply<Printed>)>,
     /// The picker shown last, kept alive while it is on screen.
     #[cfg(target_os = "macos")]
@@ -210,9 +243,10 @@ pub(crate) struct DesktopHost {
 }
 
 impl DesktopHost {
-    pub(crate) fn new(sink: ExportSink) -> Self {
+    pub(crate) fn new(sink: ExportSink, dirs: &AppDirs) -> Self {
         Self {
             sink,
+            view: ExportViewOptions::new().with_webview_data_dir(export_webview_dir(dirs)),
             exports: HashMap::new(),
             #[cfg(target_os = "macos")]
             picker: None,
@@ -278,7 +312,14 @@ impl DesktopHost {
         // AppKit. A template's own `@page` wins over it.
         let options = PdfOptions::resolve(&job.pdf, &flags, pdf_export::default_paper);
         let started = PendingOutput::prepare(OutputTarget::File(job.output)).and_then(|output| {
-            ExportSession::start(target, &job.url, options, output, Arc::clone(&self.sink))
+            ExportSession::start_with_view_options(
+                target,
+                &job.url,
+                options,
+                output,
+                Arc::clone(&self.sink),
+                self.view.clone(),
+            )
         });
         match started {
             Ok(session) => {
@@ -779,6 +820,28 @@ mod tests {
         };
         let (x, y, w, h) = picker_rect(Some(wild), 1000.0, 600.0, false);
         assert!(x == 0.0 && (0.0..=600.0).contains(&y) && w >= 1.0 && h >= 1.0);
+    }
+
+    #[test]
+    fn the_export_profile_sits_beside_the_windows_in_the_cache() {
+        let dirs = AppDirs::under("/books-host");
+        assert_eq!(
+            export_webview_dir(&dirs),
+            Path::new("/books-host/cache/webview2/ledgeline-invoicer-export")
+        );
+        // Not the window's own folder (`webview2/<log_prefix>`).
+        assert_ne!(
+            export_webview_dir(&dirs),
+            Path::new("/books-host/cache/webview2").join(APP.log_prefix)
+        );
+        let no_cache = AppDirs {
+            cache_dir: None,
+            ..AppDirs::under("/books-host")
+        };
+        assert_eq!(
+            export_webview_dir(&no_cache),
+            Path::new("/books-host/tmp/webview2/ledgeline-invoicer-export")
+        );
     }
 
     #[test]

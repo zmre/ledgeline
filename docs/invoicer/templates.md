@@ -24,7 +24,7 @@ The app comes with four templates:
 
 If you have a logo, pick one of the "with logo" starters. When an invoice has no logo yet, the preview shows a dashed "Your logo" box where it will go. The box is only in the preview: the PDF and every other copy of the invoice leave it out, and your company's name moves to the left edge. [Your logo](#your-logo) says how to add one.
 
-A starter is copied into your books folder, under `invoices/tpl/`, the first time an invoice uses it. From then on the copy is yours: the app never overwrites it. Until then, the Templates page lists the starter as read-only.
+A starter is copied into your books folder, under `invoices/tpl/`, the first time an invoice uses it. From then on the copy is yours: the app never overwrites a copy you've changed. (A copy you never changed of a version the app no longer ships is updated; see [Upgrading from 0.3 or earlier](#upgrading-from-03-or-earlier).) Until then, the Templates page lists the starter as read-only.
 
 ## Choosing a template
 
@@ -175,7 +175,7 @@ Who the invoice is from and who pays: name, address, email and phone. This versi
   <div class="parties">
     <div class="bill-to">
       <p class="party-head">Bill to {{ fm.invoicee_name }}</p>
-      <p class="party-line">{{ fm.invoicee_address | default(value="") | trim | escape | linebreaksbr | safe }}</p>
+      <p class="party-line">{{ fm.invoicee_address | default(value="") | trim | escape | newlines_to_br | safe }}</p>
     </div>
   </div>
 {% endblock parties %}
@@ -240,9 +240,9 @@ A template reads the invoice's fields through `fm`. Write a field as `{{ fm.name
 [Files and formats](files.md#frontmatter-fields) lists every field. Two habits avoid most errors:
 
 - A field some invoices don't have needs a fallback: `{{ fm.reference | default(value="") }}`, or wrap the line in `{% if fm.reference %}…{% endif %}`.
-- Addresses go through `| trim | escape | linebreaksbr | safe`, as in the parties example, so their lines stay apart.
+- Addresses go through `| trim | escape | newlines_to_br | safe`, as in the parties example, so their lines stay apart.
 
-Templates use the [Tera](https://keats.github.io/tera/docs/) template language. Its documentation lists everything else you can write.
+Templates use the [Tera](https://keats.github.io/tera/docs/) template language, version 2. Its documentation lists everything else you can write.
 
 ## What a template can't do
 
@@ -250,7 +250,7 @@ Templates are files people share, so a template can only show the invoice:
 
 - Images, stylesheets and fonts load from your books folder only. One from a web address doesn't load, in the app or in the PDF, so a template can't send an invoice's details anywhere. Put the file in the books folder and write its path, such as `/assets/fonts.css`.
 - A `<script>` written in a template doesn't run, and the preview runs no scripts at all.
-- Tera's `get_env`, which reads the computer's environment variables, is turned off.
+- A template can't read the computer's environment variables (Tera 2 has no `get_env`).
 - HTML in an invoice's text or in a bill-table cell is cleaned before it shows. Formatting such as `<br>` and `<b>` stays; scripts, `style` attributes, forms and frames are removed. To show such HTML as text instead, put `raw_html = "escape"` in `.mbr/config.toml` in your books folder.
 
 ## Your logo
@@ -293,15 +293,32 @@ If the code can't be read or refers to something that isn't there, the preview k
 
 | The notice says                                                       | It usually means                                                           | Do this                                                                                                  |
 |-----------------------------------------------------------------------|----------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------|
-| Nothing called fm.project is available to the template                | a field name is misspelled, or the preview invoice doesn't have that field | Check the spelling. For a field some invoices lack, add `\| default(value="")` or wrap it in `{% if %}`. |
-| The template doesn't read here: expected …                            | a `{% %}` or `{{ }}` isn't finished, or an `if` or `block` isn't closed    | Look at the line, and the line above it, for a missing `%}`, `}}`, `{% endif %}` or `{% endblock %}`.    |
+| Nothing called project is available to the template                   | a field name is misspelled, or the preview invoice doesn't have that field | Check the spelling. For a field some invoices lack, add `\| default(value="")` or wrap it in `{% if %}`. |
+| The template doesn't read here: found … but expected …                | a `{% %}` or `{{ }}` isn't finished, or an `if` or `block` isn't closed    | Look at the line, and the line above it, for a missing `%}`, `}}`, `{% endif %}` or `{% endblock %}`.    |
 | There's no filter called …                                            | a misspelled word after a `\|`                                             | Fix the spelling. `default`, `trim`, `escape`, `upper` and `date` are common ones.                       |
+| Something here isn't set on this invoice                              | a field the preview invoice doesn't have goes through a filter, such as `\| trim` | Add `\| default(value="")` before the filter, or wrap the line in `{% if %}`.                            |
 | It extends _invoice_base.v1.html, which isn't in the templates folder | the base file was moved or deleted                                         | Copy a starter in with **Customize**; that brings the base back. Or put the file back from git.          |
 | There's no file … beside the template to include                      | an `include` names a file that isn't in the templates folder               | Fix the name or add the file.                                                                            |
 
 The `extends` line must be the second line, right after the name line. Tera, the template language, allows only one comment before it. Your own comments go after it.
 
 A template only changes how invoices look. Nothing you do in the template editor changes an invoice file or your books.
+
+## Upgrading from 0.3 or earlier
+
+Templates are now read as Tera 2, the version of the template language MBR uses. Version 0.3 and earlier used Tera 1, and a template written for it doesn't load: its invoices show an error page.
+
+- **Starters you never edited** (`classic.html`, `modern.html`, the "with logo" ones and `_invoice_base.v1.html` in your templates folder) are replaced with the current version when the books open. Your invoices look the same.
+- **Starters you edited, and your own templates**, are left as they are. `check` (and the app's problem list) names each one still in Tera 1, with its line. Make these changes:
+
+| Tera 1                                  | Tera 2                                                        |
+|-----------------------------------------|---------------------------------------------------------------|
+| `\| as_str`                             | `\| str`                                                      |
+| `\| linebreaksbr`                       | `\| newlines_to_br`                                           |
+| `paid is matching("^\d{4}-\d{2}-\d{2}")` | `paid_in_full` (set by the base; there is no `matching` test) |
+| `\d` or another unknown `\` escape in a quoted string | gone: only `\"`, `\'`, `\\`, `\n`, `\t`, `\r` and `\/` are allowed |
+
+MBR's guide "Upgrading templates to Tera 2" lists the rest of what changed.
 
 ## When the base changes
 

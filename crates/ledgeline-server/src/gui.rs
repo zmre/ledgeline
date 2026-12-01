@@ -361,9 +361,9 @@ fn run_event_loop(
 ) -> Result<(), AppError> {
     // Route muda menu activations into the loop as user events.
     let menu_proxy = event_loop.create_proxy();
-    MenuEvent::set_event_handler(Some(move |event| {
+    MenuEvent::set_event_handler(Some(Arc::new(move |event| {
         let _ = menu_proxy.send_event(UserEvent::Menu(event));
-    }));
+    })));
 
     let menu = build_menu();
     let window = shell::build_window(&APP, &event_loop, &menu.menu_bar, &WINDOW_ICON)

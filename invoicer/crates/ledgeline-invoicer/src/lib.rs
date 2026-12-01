@@ -43,6 +43,7 @@ mod matching;
 pub mod mobile;
 mod pdf;
 pub mod sample;
+mod shipped_templates;
 mod starters;
 mod time_cli;
 
@@ -488,7 +489,12 @@ fn open(cli: &Cli) -> Result<Session, Failure> {
             journal.display()
         ),
     }
-    Ok(Session::open_local(&journal)?)
+    let mut session = Session::open_local(&journal)?;
+    // Unedited copies of older starters, which no longer load (MBR's Tera
+    // 2), are replaced when the app opens the books; the CLI does the same,
+    // silently, so `check` and `pdf` see what the app would.
+    starters::upgrade_in(&mut session);
+    Ok(session)
 }
 
 fn today(cli: &Cli) -> Result<String, Failure> {

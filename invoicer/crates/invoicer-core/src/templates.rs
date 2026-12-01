@@ -18,7 +18,7 @@ use ledgeline_core::vault::{Vault, VaultPath};
 use serde::Serialize;
 
 /// Templates larger than this aren't read.
-const MAX_TEMPLATE_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_TEMPLATE_BYTES: u64 = 1024 * 1024;
 
 /// What a template's `{# invoicer: … #}` line says.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -173,6 +173,46 @@ pub fn find<'a>(templates: &'a [Template], template: &str) -> Option<&'a Templat
     templates.iter().find(|t| t.path.as_str() == wanted)
 }
 
+/// The first Tera 1 construct in a template's tags that Tera 2 (MBR's) no
+/// longer has, with its 1-based line: `as_str` (now `str`), `linebreaksbr`
+/// (now `newlines_to_br`) and the `matching` test (gone; the invoice base
+/// has `paid_in_full`). A template holding one doesn't load at all. Only
+/// the tags are read (`{{ }}`, `{% %}`), so prose that mentions the words,
+/// or a comment explaining the rename, is not taken for one.
+#[must_use]
+pub fn tera1_syntax(source: &str) -> Option<(usize, &'static str)> {
+    const OLD: [(&str, &str); 3] = [
+        ("|as_str", "the `as_str` filter"),
+        ("|linebreaksbr", "the `linebreaksbr` filter"),
+        ("ismatching(", "the `matching` test"),
+    ];
+    let mut rest = source;
+    let mut offset = 0;
+    while let Some(open) = rest.find("{{").into_iter().chain(rest.find("{%")).min() {
+        let close = if rest[open..].starts_with("{{") {
+            "}}"
+        } else {
+            "%}"
+        };
+        let body_start = open + 2;
+        let end = rest[body_start..]
+            .find(close)
+            .map_or(rest.len(), |e| body_start + e);
+        let tag: String = rest[body_start..end]
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        if let Some((_, what)) = OLD.iter().find(|(needle, _)| tag.contains(needle)) {
+            let line = source[..offset + open].matches('\n').count() + 1;
+            return Some((line, what));
+        }
+        let next = (end + close.len()).min(rest.len());
+        offset += next;
+        rest = &rest[next..];
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,5 +295,33 @@ mod tests {
         assert!(Template::from_source(base, "{{ frontmatter.invoice_num }}").is_none());
         assert!(is_template("{% extends '_invoice_base.v2.html' %}"));
         assert!(!is_template("extends \"_invoice_base.v1.html\""));
+    }
+
+    #[test]
+    fn tera1_constructs_are_found_in_tags_only() {
+        assert_eq!(
+            tera1_syntax("a\n{%- set p = fm.paid | default(value=\"\") | as_str -%}"),
+            Some((2, "the `as_str` filter"))
+        );
+        assert_eq!(
+            tera1_syntax("x\ny\n{{ fm.addr\n | linebreaksbr | safe }}"),
+            Some((3, "the `linebreaksbr` filter"))
+        );
+        assert_eq!(
+            tera1_syntax("{% elif paid is matching(\"^x\") %}"),
+            Some((1, "the `matching` test"))
+        );
+        // Tera 2's spellings, and the words outside a tag, are fine.
+        assert_eq!(
+            tera1_syntax(
+                "{# was | as_str #}<p>is matching( | linebreaksbr</p>\n\
+                 {{ fm.paid | str }}{{ a | newlines_to_br }}{% if paid_in_full %}{% endif %}"
+            ),
+            None
+        );
+        assert_eq!(
+            tera1_syntax("{{ unclosed | as_str"),
+            Some((1, "the `as_str` filter"))
+        );
     }
 }

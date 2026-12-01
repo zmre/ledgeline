@@ -57,6 +57,9 @@ pub enum ProblemCode {
     UnknownCustomer,
     /// `template:` names no template.
     UnknownTemplate,
+    /// A template in the templates folder is written in Tera 1, which
+    /// MBR (Tera 2) can't read.
+    OldTemplateSyntax,
     /// The customer's portal needs a `reference` and there is none.
     ReferenceRequired,
     /// Two documents share a number.
