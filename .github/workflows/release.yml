@@ -10,11 +10,9 @@
 # that cannot be tested locally, and finding out it is misconfigured while cutting
 # a real release is the worst time to find out.
 #
-# THREE DMGs per tag: Ledgeline for arm64 and x86_64, both built on Apple
-# Silicon runners — the Intel one through Rosetta, because no Intel runner can
-# install Nix any more — and Ledgeline Invoicer for arm64 only (invoicer PLAN
-# I18). See the `package` job for why, and docs/development/releasing.md for
-# the dates that bound how long the Intel half is worth keeping.
+# TWO DMGs per tag, both Apple Silicon: Ledgeline and Ledgeline Invoicer.
+# Intel Macs were dropped in 0.4.0 (nixpkgs 26.11 no longer supports
+# x86_64-darwin). See the `package` job.
 name: Release
 
 on:
@@ -44,8 +42,8 @@ jobs:
   #
   # It gates PUBLISHING, not packaging: `release` (and so `publish`) needs it,
   # but `package` runs alongside it. Cachix drops paths within days, so this
-  # is usually the ~65-minute uncached build; serialised in front of the
-  # ~45-minute Rosetta leg it made every release about two hours long.
+  # is usually the ~65-minute uncached build, and serialised in front of the
+  # package legs it would make every release about two hours long.
   # Signing and notarizing a build that later fails here publishes nothing:
   # the DMGs stay workflow artifacts and no GitHub Release is created.
   #
@@ -61,12 +59,11 @@ jobs:
           persist-credentials: false
 
       - name: Install Nix
-        uses: DeterminateSystems/determinate-nix-action@16f94ba7aae399b9f9077c254b6719ec6de7e3e3 # v3.24.2
+        uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
 
-      # Pull-only, like every cachix-action block (ci.yml explains why). A
-      # release's x86_64-darwin closure alone is several GB that nothing else
-      # substitutes, and pushing it evicted main's deps layers from the 5 GB
-      # LRU cache.
+      # Pull-only, like every cachix-action block (ci.yml explains why): a
+      # release's closures are GBs that nothing else substitutes, and pushing
+      # them evicted main's deps layers from the 5 GB LRU cache.
       - name: Setup Cachix
         uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
@@ -80,44 +77,19 @@ jobs:
       - name: Clippy
         run: nix build -L .#clippy
 
-  # ONE DMG PER ARCHITECTURE, not a universal binary. `lipo -create` over the
-  # two `ledgelineWithSpa` binaries would give a single fatter download, but it
-  # needs both slices present on one runner — which means shipping an x86_64
-  # build across to the arm64 job, and the whole bundle (hledger included) is
-  # per-arch anyway. Two independent legs are simpler and each is exactly what
-  # its users need.
+  # Apple Silicon only. Intel Macs were dropped in 0.4.0: nixpkgs 26.11 does
+  # not evaluate on x86_64-darwin at all, and the 26.05 branch the Intel leg
+  # had been pinned to (built under Rosetta, since no Intel runner can install
+  # Nix) stops receiving fixes at the end of 2026. The matrix still names an
+  # arch and a nixSystem per leg, so an architecture is one entry.
   #
-  # Retiring Intel later is a one-line deletion from the matrix: nothing below
-  # hardcodes an architecture, it all reads `matrix.arch` / `matrix.nixSystem`.
-  #
-  # BOTH legs run on an Apple Silicon runner; the x86_64 one cross-builds
-  # through Rosetta. There is no Intel runner here on purpose:
-  #
-  #   Error: Determinate Nix Installer no longer supports macOS on Intel.
-  #   Please migrate to Apple Silicon, and use Nix's built-in Rosetta support
-  #   to build for Intel.
-  #
-  # `macos-15-intel` still exists as a runner, but nothing can install Nix on
-  # it, and this whole pipeline is `nix build`. Rosetta is the path the
-  # installer itself points at, and it is the one that OUTLIVES the runner:
-  # when GitHub retires x86_64 macOS hardware in Fall 2027, an arm64 runner can
-  # still emit an Intel DMG. Tying the Intel build to Intel hardware would mean
-  # losing it twice.
-  #
-  # The cost is real: the x86_64 leg runs an x86_64 rustc under emulation.
-  # Everything from nixpkgs substitutes as a prebuilt x86_64-darwin binary, so
-  # what is actually emulated is our own crates — bounded, and paid only on
-  # releases. Not pushed to Cachix afterwards (see "Setup Cachix" below).
-  #
-  # ONE LEG PER APP AND ARCHITECTURE. Ledgeline Invoicer is a third leg, arm64
-  # only (invoicer PLAN I18: no Intel build of the invoicer), packaged by the
+  # ONE LEG PER APP. Ledgeline Invoicer is the second leg, packaged by the
   # same steps: every name below comes from the matrix entry, so the two apps
   # cannot drift into two pipelines. Each leg is a whole app on its own runner
   # rather than a second bundle in the arm64 leg, so a broken invoicer build
   # shows up as its own red leg, and the arm64 Ledgeline leg's time is not the
   # sum of both. The invoicer leg needs its own release-profile layer
-  # (`cargoArtifactsInvoicer`, chained on Ledgeline's), which the x86_64 leg
-  # never builds.
+  # (`cargoArtifactsInvoicer`, chained on Ledgeline's).
   #
   # Per-entry keys:
   #   app        artifact-name prefix (`<app>-macos-<arch>`)
@@ -129,9 +101,8 @@ jobs:
     name: ${{ matrix.appName }} DMG (${{ matrix.arch }})
     runs-on: macos-15
     strategy:
-      # An Intel failure must NOT cancel a working Apple Silicon build: arm64 is
-      # the release the overwhelming majority of users download, and holding it
-      # hostage to the legacy leg is backwards. Likewise between the two apps.
+      # One app's failure must NOT cancel the other's working build: each leg
+      # shows up red or green on its own.
       fail-fast: false
       matrix:
         include:
@@ -142,13 +113,6 @@ jobs:
             dmgPrefix: Ledgeline
             arch: arm64
             nixSystem: aarch64-darwin
-          - app: ledgeline
-            appName: Ledgeline
-            exe: ledgeline
-            flakeAttr: macApp
-            dmgPrefix: Ledgeline
-            arch: x86_64
-            nixSystem: x86_64-darwin
           - app: invoicer
             appName: Ledgeline Invoicer
             exe: ledgeline-invoicer
@@ -176,33 +140,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # Rosetta 2 is what lets an arm64 runner execute the x86_64 compiler and
-      # build tools Nix is about to fetch. Idempotent and a no-op where it is
-      # already present, so it is cheap to run rather than to guess at the
-      # runner image's contents — GitHub does not promise Rosetta is
-      # preinstalled, and finding out it is not, mid-release, is not a
-      # discovery worth saving thirty seconds for.
-      - name: Install Rosetta 2
-        if: matrix.arch == 'x86_64'
-        run: softwareupdate --install-rosetta --agree-to-license
-
-      # `extra-platforms` is the switch that makes an aarch64-darwin machine
-      # willing to REALIZE x86_64-darwin derivations rather than refuse them as
-      # foreign. Without it the x86_64 leg fails with "a 'x86_64-darwin' with
-      # features {} is required to build ... but I am a 'aarch64-darwin'".
-      #
-      # Set on both legs: it is inert on the arm64 one, and a conditional here
-      # would be a second place for the two legs to drift apart.
       - name: Install Nix
-        uses: DeterminateSystems/determinate-nix-action@16f94ba7aae399b9f9077c254b6719ec6de7e3e3 # v3.24.2
-        with:
-          extra-conf: |
-            extra-platforms = x86_64-darwin
+        uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
 
-      # Pull-only, like every cachix-action block (ci.yml explains why). A
-      # release's x86_64-darwin closure alone is several GB that nothing else
-      # substitutes, and pushing it evicted main's deps layers from the 5 GB
-      # LRU cache.
+      # Pull-only, like every cachix-action block (ci.yml explains why): a
+      # release's closures are GBs that nothing else substitutes, and pushing
+      # them evicted main's deps layers from the 5 GB LRU cache.
       - name: Setup Cachix
         uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
@@ -244,10 +187,8 @@ jobs:
       # survives in either Mach-O, so this cannot silently produce a bundle that
       # only launches on the build machine.
       # `.#packages.<system>.<attr>`, not `.#<attr>`: the bare attribute
-      # resolves against the RUNNER's system, which is aarch64-darwin for every
-      # leg. Naming it is what makes the x86_64 leg produce an Intel bundle
-      # instead of a second identical arm64 one — a mistake that would sail
-      # through every check here and only surface as a DMG that will not launch.
+      # resolves against the RUNNER's system. Naming it keeps the bundle the
+      # matrix's arch whatever the runner is.
       - name: Build ${{ matrix.appName }}.app
         run: nix build -L '.#packages.${{ matrix.nixSystem }}.${{ matrix.flakeAttr }}' -o result-macapp
 
@@ -259,12 +200,9 @@ jobs:
           # The Nix store is read-only; codesign has to rewrite these files.
           chmod -R u+w "$APP_BUNDLE"
 
-      # THE check that makes the Rosetta build trustworthy. Both legs now run on
-      # the same arm64 hardware and differ only by the `nixSystem` they name, so
-      # the failure mode is no longer "the Intel build broke" — it is "the Intel
-      # build silently produced a second arm64 bundle". Nothing else here would
-      # notice: it would sign, notarize, staple and publish, and the first
-      # symptom would be an Intel user's "Ledgeline quit unexpectedly".
+      # The bundle is the arch its DMG name claims. Nothing else here would
+      # notice a mismatch: it would sign, notarize, staple and publish, and the
+      # first symptom would be a user's "Ledgeline quit unexpectedly".
       #
       # `lipo -archs` reports what is actually in the Mach-O, so this is the
       # artifact speaking for itself rather than an inference from the matrix.
@@ -521,7 +459,7 @@ jobs:
       # artifact, but the `release` job below downloads them into ONE directory
       # and concatenates — a shared `SHA256SUMS.txt` would have each leg
       # silently overwrite the last, leaving a release whose checksum file
-      # covers one of its three DMGs.
+      # covers one of its two DMGs.
       - name: Checksums
         env:
           DMG: ${{ steps.dmg.outputs.path }}
@@ -569,7 +507,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Nix
-        uses: DeterminateSystems/determinate-nix-action@16f94ba7aae399b9f9077c254b6719ec6de7e3e3 # v3.24.2
+        uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
 
       - name: Setup Cachix
         uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
@@ -581,7 +519,203 @@ jobs:
       - name: cargo publish --dry-run
         run: ./scripts/publish-crates.sh --dry-run
 
-  # ONE GitHub Release carrying ALL THREE DMGs. This is a separate job rather
+  # The two SPAs the Windows legs embed, built by Nix exactly as the DMGs'
+  # are (`.#spaBuild`, `.#invoicerSpaBuild`), so every platform ships the same
+  # bytes. Nix doesn't run on Windows; this Linux job hands them over.
+  spas:
+    name: SPAs (for Windows)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
+
+      # Pull-only, like every cachix-action block (ci.yml explains why).
+      - name: Setup Cachix
+        uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: zmre
+          extraPullNames: nix-community
+          skipPush: true
+
+      - name: Build both SPAs
+        run: |
+          set -euo pipefail
+          nix build -L .#spaBuild -o result-spa
+          nix build -L .#invoicerSpaBuild -o result-invoicer-spa
+          mkdir -p spas/web spas/invoicer
+          cp -RL result-spa/. spas/web/
+          cp -RL result-invoicer-spa/. spas/invoicer/
+          for index in spas/web/index.html spas/invoicer/index.html; do
+            [ -f "$index" ] || { echo "::error::missing $index"; exit 1; }
+            ! grep -q "SPA not built" "$index" || { echo "::error::$index is the placeholder"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spas
+          path: spas
+          if-no-files-found: error
+          retention-days: 1
+
+  # Windows MSIs: both apps for each architecture, one leg per architecture
+  # (the two apps share most of their dependency graph, so one `cargo build`
+  # serves both). Native on each runner: ring and aws-lc need a target C
+  # toolchain, which the arm64 runner has and a cross build would not.
+  #
+  # UNSIGNED for now: Windows SmartScreen warns ("Windows protected your PC",
+  # More info → Run anyway). Signing slots in after `wix build` when there is
+  # a certificate. Per-user installs (assets/windows/*.wxs), so no UAC prompt.
+  #
+  # No Nix on Windows: rustup (rust-toolchain.toml) and the pinned hledger
+  # release, which is the same version and asset the DMG bundles
+  # (`scripts/release.sh check` holds HLEDGER_VERSION to flake.nix).
+  windows:
+    name: Windows MSIs (${{ matrix.arch }})
+    needs: spas
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
+    env:
+      CARGO_TERM_COLOR: always
+      # hledger publishes Windows x64 only; Windows on Arm runs it emulated.
+      HLEDGER_VERSION: "1.52.4"
+      HLEDGER_WINDOWS_SHA256: "2921b1c61b4d8ff32622b5eff01de4d5e7e166cb456e89002d42640f474b6fde"
+      WIX_VERSION: "5.0.2"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Git Bash: the same script, and the same tag check, as the macOS legs.
+      - name: Verify the tag and every version reference
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(./scripts/release.sh current)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            ./scripts/release.sh check "$GITHUB_REF_NAME"
+          else
+            ./scripts/release.sh check
+          fi
+
+      - name: Install Rust
+        run: |
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            $arch = if ("${{ matrix.arch }}" -eq "arm64") { "aarch64" } else { "x86_64" }
+            Invoke-WebRequest "https://static.rust-lang.org/rustup/dist/$arch-pc-windows-msvc/rustup-init.exe" -OutFile rustup-init.exe
+            ./rustup-init.exe -y --default-toolchain none --profile minimal
+            "$env:USERPROFILE\.cargo\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+            $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+          }
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+
+      # Into web/build and invoicer/web/build, where each crate's build.rs
+      # mirrors them into the embedded `spa/`.
+      - name: Fetch the SPAs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spas
+          path: spas
+
+      - name: Stage the SPAs
+        run: |
+          New-Item -ItemType Directory -Force web/build, invoicer/web/build | Out-Null
+          Copy-Item -Recurse -Force spas/web/* web/build/
+          Copy-Item -Recurse -Force spas/invoicer/* invoicer/web/build/
+
+      - name: Build both apps
+        run: cargo build --release --locked -p ledgeline -p ledgeline-invoicer
+
+      # The embedded SPA is the real one. Checked in the `spa/` folders
+      # rust-embed compiled in (build.rs mirrored web/build there), not in the
+      # .exe: the shell's own fallback page carries the placeholder's words.
+      - name: Assert neither binary embeds the placeholder
+        run: |
+          foreach ($index in "crates/ledgeline-server/spa/index.html", "invoicer/crates/ledgeline-invoicer/spa/index.html") {
+            if (-not (Test-Path $index)) { throw "$index is missing" }
+            if (Select-String -Path $index -Pattern "SPA not built" -SimpleMatch -Quiet) { throw "$index is the placeholder SPA" }
+          }
+
+      # .cargo/config.toml links the C runtime statically. A fresh Windows has
+      # no VCRUNTIME140.dll, but every runner does, so nothing else here would
+      # notice an .exe that needs it (0.4.0's first dry-run MSIs did).
+      - name: Assert neither binary needs the Visual C++ runtime
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\**\dumpbin.exe" | Select-Object -First 1
+          if (-not $dumpbin) { throw "dumpbin.exe not found" }
+          foreach ($exe in "target\release\ledgeline.exe", "target\release\ledgeline-invoicer.exe") {
+            $deps = & $dumpbin /nologo /dependents $exe | Out-String
+            Write-Output "== $exe"; Write-Output $deps
+            if ($deps -match '(?im)^\s*(vcruntime|msvcp|api-ms-win-crt-)\S*\.dll') { throw "$exe imports the C runtime: $($Matches[0].Trim())" }
+          }
+
+      - name: Fetch hledger ${{ env.HLEDGER_VERSION }}
+        run: |
+          $zip = "$env:RUNNER_TEMP\hledger.zip"
+          Invoke-WebRequest "https://github.com/simonmichael/hledger/releases/download/$env:HLEDGER_VERSION/hledger-windows-x64.zip" -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:HLEDGER_WINDOWS_SHA256) { throw "hledger zip: expected $env:HLEDGER_WINDOWS_SHA256, got $hash" }
+          Expand-Archive $zip -DestinationPath hledger-dist
+
+      - name: Install WiX ${{ env.WIX_VERSION }}
+        run: |
+          dotnet tool install --global wix --version $env:WIX_VERSION
+          wix --version
+
+      - name: Build the MSIs
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $common = @("-arch", $env:ARCH, "-d", "Version=$env:VERSION", "-d", "BinDir=target\release", "-d", "IconDir=assets\windows")
+          wix build assets/windows/ledgeline.wxs @common -d "HledgerDir=hledger-dist" -o "dist/Ledgeline-$env:VERSION-windows-$env:ARCH.msi"
+          wix build assets/windows/ledgeline-invoicer.wxs @common -o "dist/LedgelineInvoicer-$env:VERSION-windows-$env:ARCH.msi"
+          Push-Location dist
+          foreach ($prefix in "Ledgeline", "LedgelineInvoicer") {
+            $msi = "$prefix-$env:VERSION-windows-$env:ARCH.msi"
+            $hash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
+            # shasum's format, so the release's SHA256SUMS.txt reads as one list.
+            "$hash  $msi" | Out-File -Encoding ascii -NoNewline "SHA256SUMS-$prefix-windows-$env:ARCH.txt"
+            Add-Content -Encoding ascii "SHA256SUMS-$prefix-windows-$env:ARCH.txt" ""
+          }
+          Get-ChildItem
+          Get-Content SHA256SUMS-*.txt
+          Pop-Location
+
+      # Always uploaded, as the DMGs are: a dry run's MSIs can be installed
+      # from the run's page. `-windows-<arch>` is what `release` downloads by.
+      - name: Upload the MSIs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ledgeline-windows-${{ matrix.arch }}
+          path: |
+            dist/*.msi
+            dist/SHA256SUMS-*.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  # ONE GitHub Release carrying every DMG and MSI. This is a separate job rather
   # than a step in `package` because `gh release create` is not idempotent: run
   # once per matrix leg, the first would create the release and the second would
   # fail with "already exists" — or, worse, win a race and publish a release
@@ -589,14 +723,14 @@ jobs:
   # finished, is the only shape that cannot half-publish.
   #
   # `needs: package` waits for EVERY leg. Combined with `fail-fast: false`, a
-  # broken Intel or invoicer build therefore blocks the release rather than
-  # shipping a partial one under a tag that claims all three — which is the
+  # broken Ledgeline or invoicer build, on either OS, therefore blocks the
+  # release rather than shipping a partial one under a tag that claims them all — which is the
   # right trade for a signed artifact, and is why the matrix does not set
   # `continue-on-error`. `verify` and `crates-dry-run` are listed too: they run
   # in parallel with `package`, and this is where they gate what ships.
   release:
     name: Publish the GitHub Release
-    needs: [verify, crates-dry-run, package]
+    needs: [verify, crates-dry-run, package, windows]
     if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     permissions:
@@ -620,41 +754,53 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Download every leg's MSIs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-windows-*"
+          path: dist
+          merge-multiple: true
+
       # Fails loudly on a partial release. `needs:` already guarantees every leg
       # succeeded, but an artifact that failed to upload, or a matrix entry added
       # without a corresponding upload step, would otherwise publish silently
       # short — and a GitHub Release, unlike a DMG, is what users actually see.
       #
-      # Exact names, so `Ledgeline-*` cannot be satisfied by an invoicer DMG
-      # (or the reverse), and nothing else may sneak into the release: the
-      # three DMGs, each with its checksum file, and nothing more.
-      - name: Assert all three DMGs are present
+      # Exact names, so `Ledgeline-*` cannot be satisfied by an invoicer file
+      # (or the reverse), and nothing else may sneak into the release: the two
+      # DMGs and four MSIs, each with its checksum file, and nothing more.
+      - name: Assert every installer is present
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           ls -la dist
-          # In the order users read them; `prefix-arch` pairs.
-          legs="Ledgeline-arm64 Ledgeline-x86_64 LedgelineInvoicer-arm64"
+          # In the order users read them: `file|checksum file` pairs.
+          files="
+            Ledgeline-$VERSION-arm64.dmg|SHA256SUMS-Ledgeline-arm64.txt
+            LedgelineInvoicer-$VERSION-arm64.dmg|SHA256SUMS-LedgelineInvoicer-arm64.txt
+            Ledgeline-$VERSION-windows-x64.msi|SHA256SUMS-Ledgeline-windows-x64.txt
+            Ledgeline-$VERSION-windows-arm64.msi|SHA256SUMS-Ledgeline-windows-arm64.txt
+            LedgelineInvoicer-$VERSION-windows-x64.msi|SHA256SUMS-LedgelineInvoicer-windows-x64.txt
+            LedgelineInvoicer-$VERSION-windows-arm64.msi|SHA256SUMS-LedgelineInvoicer-windows-arm64.txt
+          "
           sums=""
-          for leg in $legs; do
-            prefix=${leg%-*} arch=${leg##*-}
-            dmg="dist/$prefix-$VERSION-$arch.dmg"
-            sum="dist/SHA256SUMS-$prefix-$arch.txt"
-            [ -f "$dmg" ] || { echo "::error::missing $dmg"; exit 1; }
+          for pair in $files; do
+            file="dist/${pair%|*}" sum="dist/${pair#*|}"
+            [ -f "$file" ] || { echo "::error::missing $file"; exit 1; }
             [ -f "$sum" ] || { echo "::error::missing $sum"; exit 1; }
-            grep -q " $(basename "$dmg")\$" "$sum" \
-              || { echo "::error::$sum does not cover $(basename "$dmg")"; exit 1; }
+            grep -q " $(basename "$file")\$" "$sum" \
+              || { echo "::error::$sum does not cover $(basename "$file")"; exit 1; }
             sums="$sums $sum"
           done
-          n=$(find dist -name '*.dmg' | wc -l | tr -d ' ')
-          [ "$n" = "3" ] || { echo "::error::expected 3 DMGs, found $n"; exit 1; }
-          # One checksum file for the release, covering every DMG.
+          n=$(find dist \( -name '*.dmg' -o -name '*.msi' \) | wc -l | tr -d ' ')
+          [ "$n" = "6" ] || { echo "::error::expected 6 installers, found $n"; exit 1; }
+          # One checksum file for the release, covering every installer.
           # shellcheck disable=SC2086 # $sums is a list of space-free paths
-          cat $sums > dist/SHA256SUMS.txt
+          cat $sums | tr -d '\r' > dist/SHA256SUMS.txt
           cat dist/SHA256SUMS.txt
-          [ "$(wc -l < dist/SHA256SUMS.txt | tr -d ' ')" = "3" ] \
-            || { echo "::error::SHA256SUMS.txt should have 3 lines"; exit 1; }
+          [ "$(wc -l < dist/SHA256SUMS.txt | tr -d ' ')" = "6" ] \
+            || { echo "::error::SHA256SUMS.txt should have 6 lines"; exit 1; }
 
       - name: Publish
         env:
@@ -663,19 +809,12 @@ jobs:
         run: |
           set -euo pipefail
           notes=$(cat <<'EOF'
-          ### Install
+          ### Install on macOS
 
-          Download the DMG for your Mac, open it, and drag **Ledgeline** to
-          Applications.
-
-          | Your Mac | Download |
-          | --- | --- |
-          | Apple Silicon (M1 and later) | `Ledgeline-<version>-arm64.dmg` |
-          | Intel | `Ledgeline-<version>-x86_64.dmg` |
-
-          Not sure? Apple menu → About This Mac. "Apple M1" or later means
-          arm64; anything naming an Intel processor means x86_64. Picking the
-          wrong one does not damage anything — it simply will not launch.
+          Download the DMG, open it, and drag **Ledgeline** to Applications:
+          `Ledgeline-<version>-arm64.dmg`. Apple Silicon Macs (M1 and later)
+          only: Intel Macs are no longer supported as of 0.4.0. On an Intel
+          Mac, `cargo install` (below) still builds both apps from source.
 
           ### Ledgeline Invoicer
 
@@ -691,14 +830,40 @@ jobs:
           nothing else installed. If you prefer your own build, point at it in
           Settings.
 
+          ### Install on Windows
+
+          | Your PC | Ledgeline | Ledgeline Invoicer |
+          | --- | --- | --- |
+          | Intel or AMD (most PCs) | `Ledgeline-<version>-windows-x64.msi` | `LedgelineInvoicer-<version>-windows-x64.msi` |
+          | Arm (Snapdragon, Copilot+ PCs) | `Ledgeline-<version>-windows-arm64.msi` | `LedgelineInvoicer-<version>-windows-arm64.msi` |
+
+          Not sure? Settings → System → About → System type. Each installs for
+          your user only (no administrator prompt) and adds a Start menu entry.
+          The installers are **not signed yet**, so Windows SmartScreen says
+          "Windows protected your PC": choose **More info → Run anyway**.
+          `hledger` is bundled with Ledgeline, as on macOS. Both apps need the
+          Microsoft Edge WebView2 runtime, which Windows 11 includes; on
+          Windows 10, the app links to Microsoft's installer if it's missing.
+
           ### Linux and other platforms
 
+          Both apps install from crates.io:
+
           ```sh
-          # Headless: serves the UI over HTTP, open it in your own browser.
+          # Ledgeline, headless: serves the UI over HTTP, open it in your own browser.
           cargo install ledgeline --no-default-features --features watcher,external-tools
 
-          # With the desktop window (needs webkitgtk-4.1, gtk3, libsoup-3, libxdo).
+          # Ledgeline with the desktop window
+          # (Linux needs webkitgtk-4.1, gtk3, libsoup-3, libxdo; Windows needs
+          # Visual Studio Build Tools with the C++ workload).
           cargo install ledgeline
+
+          # Ledgeline Invoicer, headless (no PDF export): run it with --server
+          # and open the address it prints.
+          cargo install ledgeline-invoicer --no-default-features --features server
+
+          # Ledgeline Invoicer with the desktop window (the same Linux libraries).
+          cargo install ledgeline-invoicer
           ```
 
           Nix users can skip all of that:
@@ -707,18 +872,31 @@ jobs:
           nix profile install github:zmre/ledgeline
           ```
 
-          Install `hledger` yourself for imports; everything else works without it.
-          The Nix package installs Ledgeline Invoicer too
-          (`ledgeline-invoicer`).
+          Install `hledger` yourself for Ledgeline's imports; everything else
+          works without it, and the invoicer never needs it. The Nix package
+          installs Ledgeline Invoicer too (`ledgeline-invoicer`).
+
+          On Windows, the desktop builds (the MSIs, and `cargo install` with the
+          default features) are windowed apps: typed at a prompt they print
+          nothing. For the command line there, install the headless build.
+
+          ### Upgrading from 0.3: invoice templates
+
+          The invoicer now renders invoices with Tera 2 (via mbr 0.8). Starter
+          templates you haven't edited are upgraded for you. One you **have**
+          edited may no longer render: `ledgeline-invoicer check` flags it
+          (`old-template-syntax`), and the "Upgrading from 0.3 or earlier"
+          section of the invoicer's template docs lists the changes
+          (`as_str` → `str`, `linebreaksbr` → `newlines_to_br`, and a few more).
           EOF
           )
           # `*.dmg`, not `Ledgeline-*.dmg`: that glob misses
           # `LedgelineInvoicer-…`. The step above has asserted the directory
-          # holds exactly the three.
+          # holds exactly the six.
           gh release create "$GITHUB_REF_NAME" \
             --title "Ledgeline $VERSION" \
             --notes "$notes" \
-            dist/*.dmg dist/SHA256SUMS.txt
+            dist/*.dmg dist/*.msi dist/SHA256SUMS.txt
 
   # crates.io, which is how everyone who is not on a Mac installs
   # Ledgeline: `cargo install ledgeline`.
@@ -747,12 +925,11 @@ jobs:
           persist-credentials: false
 
       - name: Install Nix
-        uses: DeterminateSystems/determinate-nix-action@16f94ba7aae399b9f9077c254b6719ec6de7e3e3 # v3.24.2
+        uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
 
-      # Pull-only, like every cachix-action block (ci.yml explains why). A
-      # release's x86_64-darwin closure alone is several GB that nothing else
-      # substitutes, and pushing it evicted main's deps layers from the 5 GB
-      # LRU cache.
+      # Pull-only, like every cachix-action block (ci.yml explains why): a
+      # release's closures are GBs that nothing else substitutes, and pushing
+      # them evicted main's deps layers from the 5 GB LRU cache.
       - name: Setup Cachix
         uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
@@ -763,11 +940,12 @@ jobs:
       - name: Verify the tag and every version reference
         run: ./scripts/release.sh check "$GITHUB_REF_NAME"
 
-      # scripts/publish-crates.sh stages the real SPA into the crate, asserts it
-      # is not build.rs's placeholder, and publishes all three crates in ONE
-      # `cargo publish`, which verify-builds every one before uploading any.
-      # `crates-dry-run` already ran the same script with --dry-run on this
-      # commit. The invoicer's crates are `publish = false` (invoicer PLAN I19).
+      # scripts/publish-crates.sh stages both real SPAs into their crates,
+      # asserts neither is build.rs's placeholder, and publishes all five
+      # crates (Ledgeline's three, then ledgeline-invoicer-core and ledgeline-invoicer)
+      # in ONE `cargo publish`, which verify-builds every one before uploading
+      # any. `crates-dry-run` already ran the same script with --dry-run on
+      # this commit.
       - name: Publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

@@ -54,9 +54,9 @@
         <a class="link break-words" href={fileHref(attachment.found)} target="_blank" rel="noopener">{attachment.name}</a>
     {/if}
     {#if outside !== null}
-        <span class="badge badge-ghost badge-sm" title="This file is outside the books folder, so it doesn't move with the books." data-testid={outsideTestid}
-            >Outside the books</span
-        >
+        <span class="badge badge-ghost badge-sm" title="This file is outside the books folder, so it doesn't move with the books." data-testid={outsideTestid}>
+            Outside the books
+        </span>
         {#if onOpenFile === undefined || attachment.found === null}
             <span class="text-xs break-all text-muted">{outside.location}</span>
         {/if}

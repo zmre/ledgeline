@@ -205,9 +205,9 @@
                 spellcheck="false"
                 data-testid="ai-id"
             />
-            <span class="text-xs text-muted"
-                >{isNew ? "How ledgeline.toml names this profile. Can't be changed later." : "How ledgeline.toml names this profile."}</span
-            >
+            <span class="text-xs text-muted">
+                {isNew ? "How ledgeline.toml names this profile. Can't be changed later." : "How ledgeline.toml names this profile."}
+            </span>
         </label>
 
         <label class="flex flex-col gap-1">
@@ -345,9 +345,9 @@
                 applies.
             </p>
             <div class="flex gap-2">
-                <button type="button" class="btn btn-sm" onclick={acceptRead} data-testid="ai-accept-read"
-                    >{draft.access === "propose" ? "Continue" : "Allow read access"}</button
-                >
+                <button type="button" class="btn btn-sm" onclick={acceptRead} data-testid="ai-accept-read">
+                    {draft.access === "propose" ? "Continue" : "Allow read access"}
+                </button>
                 <button type="button" class="btn btn-ghost btn-sm" onclick={() => (warning = null)}>Cancel</button>
             </div>
         </div>
@@ -366,8 +366,10 @@
                     onclick={() => {
                         draft.access = "read";
                         void save(true);
-                    }}>Use Read instead</button
+                    }}
                 >
+                    Use Read instead
+                </button>
                 <button type="button" class="btn btn-ghost btn-sm" onclick={() => (warning = null)}>Cancel</button>
             </div>
         </div>
@@ -378,9 +380,9 @@
     {/if}
 
     <div class="flex gap-2">
-        <button type="submit" class="btn btn-primary btn-sm" disabled={saving || warning !== null} data-testid="ai-save"
-            >{isNew ? "Add profile" : "Save"}</button
-        >
+        <button type="submit" class="btn btn-primary btn-sm" disabled={saving || warning !== null} data-testid="ai-save">
+            {isNew ? "Add profile" : "Save"}
+        </button>
         <button type="button" class="btn btn-ghost btn-sm" onclick={onCancel}>Cancel</button>
     </div>
 </form>

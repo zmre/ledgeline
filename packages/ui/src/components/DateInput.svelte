@@ -51,7 +51,9 @@
         <span
             class={["pointer-events-none absolute inset-y-0 flex items-center text-xs text-base-content/30 peer-focus:hidden", SIZE[size].hint]}
             aria-hidden="true"
-            data-testid="date-unset">{HINT}</span
+            data-testid="date-unset"
         >
+            {HINT}
+        </span>
     {/if}
 </div>

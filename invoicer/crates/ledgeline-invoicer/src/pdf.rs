@@ -408,25 +408,27 @@ pub(crate) fn file_kept(
     let earlier = if path.exists() {
         let date = written_on(path).unwrap_or_else(|| today.to_string());
         let kept = kept_name(path, &date, Path::exists);
-        std::fs::rename(path, &kept).map_err(|e| {
+        rename_patiently(path, &kept).map_err(|e| {
             PdfError::Failed(format!(
-                "keeping {} as {}: {e}",
+                "keeping {} as {}: {}",
                 path.display(),
-                kept.display()
+                kept.display(),
+                rename_failure(&e)
             ))
         })?;
         Some(kept)
     } else {
         None
     };
-    if let Err(error) = std::fs::rename(staging, path) {
+    if let Err(error) = rename_patiently(staging, path) {
         if let Some(kept) = &earlier {
             let _ = std::fs::rename(kept, path);
         }
         let _ = std::fs::remove_file(staging);
         return Err(PdfError::Failed(format!(
-            "moving the PDF to {}: {error}",
-            path.display()
+            "moving the PDF to {}: {}",
+            path.display(),
+            rename_failure(&error)
         )));
     }
     Ok(earlier)
@@ -438,10 +440,62 @@ pub(crate) fn file_kept(
 /// # Errors
 /// The rename (the staging file is removed).
 fn file_temp(staging: &Path, path: &Path) -> Result<(), PdfError> {
-    std::fs::rename(staging, path).map_err(|error| {
+    rename_patiently(staging, path).map_err(|error| {
         let _ = std::fs::remove_file(staging);
-        PdfError::Failed(format!("moving the PDF to {}: {error}", path.display()))
+        PdfError::Failed(format!(
+            "moving the PDF to {}: {}",
+            path.display(),
+            rename_failure(&error)
+        ))
     })
+}
+
+/// How many more times a rename is tried while the file is held open, and
+/// the pause before each: a viewer, a virus scanner or the search indexer
+/// on Windows, where a file that is open can't be renamed or replaced.
+const RENAME_RETRIES: u32 = 4;
+const RENAME_PAUSE: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// `std::fs::rename`, tried again briefly while the file is held open
+/// ([`held_open`]); a scanner lets go within moments, a viewer doesn't.
+fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut retries = RENAME_RETRIES;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(error) if retries > 0 && held_open(&error) => {
+                retries -= 1;
+                std::thread::sleep(RENAME_PAUSE);
+            }
+            done => return done,
+        }
+    }
+}
+
+/// Whether `error` says another program has the file open: Windows'
+/// access denied, sharing or lock violation.
+fn held_open(error: &std::io::Error) -> bool {
+    held_open_code(error.raw_os_error(), cfg!(windows))
+}
+
+/// [`held_open`] by OS error code: `ERROR_ACCESS_DENIED` (5),
+/// `ERROR_SHARING_VIOLATION` (32), `ERROR_LOCK_VIOLATION` (33). Only on
+/// Windows: elsewhere those numbers mean something else (`EIO`, `EPIPE`).
+const fn held_open_code(code: Option<i32>, windows: bool) -> bool {
+    windows && matches!(code, Some(5 | 32 | 33))
+}
+
+/// A failed rename for people: the error, and what to do when a viewer
+/// holds the PDF open.
+fn rename_failure(error: &std::io::Error) -> String {
+    with_viewer_hint(error, held_open(error))
+}
+
+fn with_viewer_hint(error: &std::io::Error, held: bool) -> String {
+    if held {
+        format!("{error}. The PDF may be open in a viewer: close it there, then export again")
+    } else {
+        error.to_string()
+    }
 }
 
 /// A finished export, as the CLI's `--json` and the API answer it.
@@ -609,7 +663,10 @@ mod tests {
             page_url(&vp("invoices/2026-11-10 Customer X Invoice 105.md")),
             "/invoices/2026-11-10%20Customer%20X%20Invoice%20105/"
         );
+        // `?` is no part of a name on Windows, so no such note exists there.
+        #[cfg(not(windows))]
         assert_eq!(page_url(&vp("a/b#c?.markdown")), "/a/b%23c%3F/");
+        assert_eq!(page_url(&vp("a/b#c.markdown")), "/a/b%23c/");
         assert_eq!(page_url(&vp("x.MD")), "/x/");
         assert_eq!(page_url(&vp("Café (1).md")), "/Caf%C3%A9%20(1)/");
     }
@@ -721,5 +778,26 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"%PDF-old");
         let others: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
         assert_eq!(others.len(), 1, "only 105.pdf is left");
+    }
+
+    #[test]
+    fn a_pdf_held_open_says_to_close_it() {
+        // Access denied, sharing and lock violations, on Windows only.
+        for code in [5, 32, 33] {
+            assert!(held_open_code(Some(code), true), "{code}");
+            assert!(!held_open_code(Some(code), false), "{code}");
+        }
+        assert!(!held_open_code(Some(2), true));
+        assert!(!held_open_code(None, true));
+
+        let error = std::io::Error::other("in use");
+        let hint = with_viewer_hint(&error, true);
+        assert!(hint.starts_with("in use. "), "{hint}");
+        assert!(hint.contains("close it there"), "{hint}");
+        assert_eq!(with_viewer_hint(&error, false), "in use");
+        // Elsewhere a failed rename is just its error, at once.
+        let missing = std::path::Path::new("/nonexistent/ledgeline-invoicer/x.pdf");
+        let failed = rename_patiently(missing, missing).unwrap_err();
+        assert!(!rename_failure(&failed).contains("viewer") || cfg!(windows));
     }
 }

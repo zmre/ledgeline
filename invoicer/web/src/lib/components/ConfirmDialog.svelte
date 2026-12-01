@@ -62,7 +62,7 @@
     });
 </script>
 
-<div class="modal modal-open" role="presentation">
+<div class="modal-open modal" role="presentation">
     <div
         bind:this={box}
         class="modal-box"

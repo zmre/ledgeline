@@ -108,8 +108,8 @@ artifacts built with the same profile and the same resolved features:
 The invoicer's layer starts from Ledgeline's and adds only what `build -p
 ledgeline-invoicer` needs beyond it (MBR and its tree, ~130 crates, and shared
 crates whose features differ). It is a third layer rather than a second pass in
-`.#cargoArtifacts` so that nothing that builds only Ledgeline (the x86_64-darwin
-release leg above all, under Rosetta) compiles the invoicer's dependencies.
+`.#cargoArtifacts` so that nothing that builds only Ledgeline compiles the
+invoicer's dependencies.
 `buildDepsOnly` cannot start from another layer, so it is a `cargoBuild` over
 the same `mkDummySrc` source.
 
@@ -184,13 +184,6 @@ Nix prints.
 
 ```sh
 nix build .#spaNodeModules   # → error: ... specified: sha256-AAAA…  got: sha256-<real>
-```
-
-On an Apple Silicon machine with `extra-platforms = x86_64-darwin` in its Nix
-config, the Intel hash can be produced here too, under Rosetta:
-
-```sh
-nix build .#packages.x86_64-darwin.spaNodeModules
 ```
 
 #### A stale pin is invisible until the cache drops the path

@@ -126,14 +126,16 @@
                                     aria-expanded={!folded.has(row.account)}
                                     aria-label="{folded.has(row.account) ? 'Unfold' : 'Fold'} {row.account}"
                                     onclick={() => onFold(row.account)}
-                                    data-testid="account-fold">{folded.has(row.account) ? "▸" : "▾"}</button
+                                    data-testid="account-fold"
                                 >
+                                    {folded.has(row.account) ? "▸" : "▾"}
+                                </button>
                             {:else}
                                 <span class="inline-block w-6" aria-hidden="true"></span>
                             {/if}
                             <div class="flex min-w-0 flex-col">
-                                <span class="font-medium" title={row.account}
-                                    >{leaf(row.account)}
+                                <span class="font-medium" title={row.account}>
+                                    {leaf(row.account)}
                                     {#if !row.declared}<span class="badge badge-outline badge-xs badge-warning">undeclared</span>{/if}
                                     {#if archived}<span class="badge badge-ghost badge-xs">archived</span>{/if}
                                 </span>
@@ -152,8 +154,10 @@
                                     type="button"
                                     class="btn mt-1 block btn-outline btn-warning btn-xs"
                                     onclick={() => onCreateCustomer(row)}
-                                    data-testid="account-create-customer">Create customer</button
+                                    data-testid="account-create-customer"
                                 >
+                                    Create customer
+                                </button>
                             {/if}
                         {:else}
                             <span class="text-base-content/50">—</span>

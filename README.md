@@ -129,9 +129,11 @@ It is a local app, but it uses a web UI for cross-platform reasons that also let
 
 The [install section of the manual](https://zmre.github.io/ledgeline/) has detailed instructions.
 
-**macOS.** Download the `.dmg` for your Mac from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest): `arm64` for Apple silicon, `x86_64` for Intel. The app is signed and notarized and bundles its own `hledger`. Drag it to Applications.
+**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). The app is signed and notarized and bundles its own `hledger`. Drag it to Applications. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
 
 The invoicer has its own download on the same release page, `LedgelineInvoicer-<version>-arm64.dmg`. It runs on Apple silicon only, is signed and notarized too, and doesn't need hledger because it reads and writes the journal itself.
+
+**Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger`. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer has its own MSIs on the same page.
 
 **Nix (macOS and Linux).** Point at the flake (details below). The default package holds both apps, so this installs Ledgeline and the invoicer:
 
@@ -139,16 +141,16 @@ The invoicer has its own download on the same release page, `LedgelineInvoicer-<
 nix profile install --accept-flake-config github:zmre/ledgeline
 ```
 
-**Cargo (anywhere Rust builds).** Install from [crates.io](https://crates.io/crates/ledgeline):
+**Cargo (Linux, Intel Macs, anywhere Rust builds).** Both apps are on crates.io, [`ledgeline`](https://crates.io/crates/ledgeline) and [`ledgeline-invoicer`](https://crates.io/crates/ledgeline-invoicer):
 
 ```sh
-cargo install ledgeline                                                       # desktop window; on Linux needs webkitgtk-4.1, gtk3, libsoup-3 and libxdo
+cargo install ledgeline                                                          # desktop window; on Linux needs webkitgtk-4.1, gtk3, libsoup-3 and libxdo
 cargo install ledgeline --no-default-features --features watcher,external-tools  # no window; serves the UI to your browser
+cargo install ledgeline-invoicer                                                 # the invoicer's desktop window; same Linux libraries
+cargo install ledgeline-invoicer --no-default-features --features server         # the invoicer with no window (no PDF export); run it with --server
 ```
 
-The headless build prints a `http://127.0.0.1:PORT/#token=…` address to open in your browser. Imports need hledger 1.40 or newer on your `PATH` (or point Ledgeline at one in settings).
-
-The invoicer isn't on crates.io. To build it from source, see [Getting it](https://zmre.github.io/ledgeline/invoicer/#getting-it) in the manual.
+On Windows, `cargo install` needs [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the "Desktop development with C++" workload (it supplies `link.exe`); the MSIs above need nothing. The headless builds print an address to open in your browser. Imports need hledger 1.40 or newer on your `PATH` (or point Ledgeline at one in settings). The invoicer never needs hledger.
 
 If there's demand, I can add homebrew support and possibly support for other Linux repos (eg, AUR).
 

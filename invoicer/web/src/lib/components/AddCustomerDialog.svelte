@@ -69,13 +69,13 @@
     }
 </script>
 
-<div class="modal modal-open" role="presentation" onkeydown={onKeydown}>
+<div class="modal-open modal" role="presentation" onkeydown={onKeydown}>
     <div class="modal-box" role="dialog" aria-modal="true" aria-label="Add a customer">
         <form class="flex flex-col gap-3" onsubmit={submit} data-testid="add-customer">
             <h2 class="text-lg font-semibold">Add a customer</h2>
-            <label class="flex flex-col gap-1 text-sm"
-                >Name <input class="input input-sm" bind:value={name} required use:focus data-testid="add-customer-name" /></label
-            >
+            <label class="flex flex-col gap-1 text-sm">
+                Name <input class="input input-sm" bind:value={name} required use:focus data-testid="add-customer-name" />
+            </label>
             <fieldset class="flex min-w-0 flex-wrap gap-x-4 gap-y-2 text-sm">
                 <legend class="sr-only">Kind</legend>
                 <label class="flex items-center gap-2"><input type="radio" class="radio radio-sm" bind:group={kind} value="organization" /> Organization</label>
@@ -83,9 +83,9 @@
             </fieldset>
             <label class="flex flex-col gap-1 text-sm">Billing email <input class="input input-sm" type="email" bind:value={email} /></label>
             <label class="flex flex-col gap-1 text-sm">Billing address <textarea class="textarea textarea-sm" rows="3" bind:value={address}></textarea></label>
-            <label class="flex flex-col gap-1 text-sm"
-                >Terms (net days) <input class="input w-28 input-sm" type="number" min="0" step="1" bind:value={terms} /></label
-            >
+            <label class="flex flex-col gap-1 text-sm">
+                Terms (net days) <input class="input w-28 input-sm" type="number" min="0" step="1" bind:value={terms} />
+            </label>
             {#if error !== null}<div class="alert text-sm alert-error" role="alert">{error}</div>{/if}
             <div class="modal-action">
                 <button type="button" class="btn btn-ghost btn-sm" onclick={onCancel} disabled={busy}>Cancel</button>

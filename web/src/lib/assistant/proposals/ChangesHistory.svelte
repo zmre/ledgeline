@@ -51,8 +51,10 @@
                                     class="btn btn-xs"
                                     onclick={() => void proposals.undo(changeset.id)}
                                     disabled={proposals.undoing[changeset.id] === true}
-                                    data-testid="changeset-undo">Undo</button
+                                    data-testid="changeset-undo"
                                 >
+                                    Undo
+                                </button>
                             {/if}
                         </span>
                     </div>

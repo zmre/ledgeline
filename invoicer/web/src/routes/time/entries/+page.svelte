@@ -325,8 +325,10 @@
                             class={["btn join-item btn-sm", query.group === group ? "btn-active" : "btn-ghost"]}
                             aria-pressed={query.group === group}
                             onclick={() => setGroup(group)}
-                            data-testid="entries-group-{group}">{GROUP_LABELS[group]}</button
+                            data-testid="entries-group-{group}"
                         >
+                            {GROUP_LABELS[group]}
+                        </button>
                     {/each}
                 </div>
             {/snippet}

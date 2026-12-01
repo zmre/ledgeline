@@ -120,8 +120,10 @@
                         title="Previous period ([)"
                         disabled={onStep === null}
                         onclick={() => onStep?.(-1)}
-                        data-testid="time-filter-prev">‹</button
+                        data-testid="time-filter-prev"
                     >
+                        ‹
+                    </button>
                     <select
                         id="{id}-period"
                         class="select join-item w-40 select-sm"
@@ -141,13 +143,15 @@
                         title="Next period (])"
                         disabled={onStep === null}
                         onclick={() => onStep?.(1)}
-                        data-testid="time-filter-next">›</button
+                        data-testid="time-filter-next"
                     >
+                        ›
+                    </button>
                 </div>
             </div>
             {#if custom}
-                <label class="flex min-w-0 basis-36 flex-col gap-1 text-sm"
-                    >From
+                <label class="flex min-w-0 basis-36 flex-col gap-1 text-sm">
+                    From
                     <DateInput
                         value={query.from === "" ? range.from : query.from}
                         class="w-full"
@@ -157,8 +161,8 @@
                         data-testid="time-filter-from"
                     />
                 </label>
-                <label class="flex min-w-0 basis-36 flex-col gap-1 text-sm"
-                    >to
+                <label class="flex min-w-0 basis-36 flex-col gap-1 text-sm">
+                    to
                     <DateInput
                         value={query.to === "" ? range.to : query.to}
                         class="w-full"
@@ -176,8 +180,8 @@
     </div>
     {@render status?.()}
     <div class="flex flex-wrap items-end gap-x-3 gap-y-2">
-        <label class="flex min-w-0 grow basis-full flex-col gap-1 text-sm sm:basis-48"
-            >Search
+        <label class="flex min-w-0 grow basis-full flex-col gap-1 text-sm sm:basis-48">
+            Search
             <input
                 class="input w-full input-sm"
                 type="search"
@@ -193,8 +197,8 @@
             />
         </label>
         {#if showPeople}
-            <label class="flex min-w-0 grow basis-32 flex-col gap-1 text-sm sm:grow-0"
-                >Person
+            <label class="flex min-w-0 grow basis-32 flex-col gap-1 text-sm sm:grow-0">
+                Person
                 <select
                     class="select w-full select-sm"
                     value={query.person}
@@ -213,8 +217,8 @@
             </label>
         {/if}
         {#if customers.length > 0 || query.customer !== ""}
-            <label class="flex min-w-0 grow basis-40 flex-col gap-1 text-sm sm:grow-0"
-                >Customer
+            <label class="flex min-w-0 grow basis-40 flex-col gap-1 text-sm sm:grow-0">
+                Customer
                 <select
                     class="select w-full select-sm"
                     value={query.customer}
@@ -231,8 +235,8 @@
                 </select>
             </label>
         {/if}
-        <label class="flex min-w-0 grow basis-28 flex-col gap-1 text-sm sm:grow-0"
-            >Billable
+        <label class="flex min-w-0 grow basis-28 flex-col gap-1 text-sm sm:grow-0">
+            Billable
             <select
                 class="select w-full select-sm"
                 value={query.billable}
@@ -244,8 +248,8 @@
                 <option value="no">Not billable</option>
             </select>
         </label>
-        <label class="flex min-w-0 grow basis-40 flex-col gap-1 text-sm sm:grow-0"
-            >Billing
+        <label class="flex min-w-0 grow basis-40 flex-col gap-1 text-sm sm:grow-0">
+            Billing
             <select
                 class="select w-full select-sm"
                 value={query.billed}

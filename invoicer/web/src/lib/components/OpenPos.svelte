@@ -125,8 +125,8 @@
 {#snippet editRow()}
     {#if editing !== null}
         <div class="grid gap-2 rounded-box bg-base-200/60 p-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]" data-testid="po-edit">
-            <label class="flex min-w-0 flex-col gap-1 text-sm"
-                >Reference
+            <label class="flex min-w-0 flex-col gap-1 text-sm">
+                Reference
                 <input
                     class="input w-full input-sm"
                     bind:value={editing.reference}
@@ -136,20 +136,20 @@
                     data-testid="po-reference"
                 />
             </label>
-            <label class="flex min-w-0 flex-col gap-1 text-sm"
-                >Amount
+            <label class="flex min-w-0 flex-col gap-1 text-sm">
+                Amount
                 <input class="input w-full input-sm" bind:value={editing.amount} onkeydown={rowKey} placeholder="$40,000" data-testid="po-amount" />
             </label>
-            <label class="flex min-w-0 flex-col gap-1 text-sm"
-                >Expires
+            <label class="flex min-w-0 flex-col gap-1 text-sm">
+                Expires
                 <DateInput class="w-full" bind:value={editing.expires} onkeydown={rowKey} aria-label="Expires" data-testid="po-expires" />
             </label>
             {#if rowError !== null}<p role="alert" class="text-sm text-error-text sm:col-span-3" data-testid="po-error">{rowError}</p>{/if}
             <div class="flex flex-wrap justify-end gap-2 sm:col-span-3">
                 <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={() => (editing = null)} data-testid="po-cancel">Cancel</button>
-                <button type="button" class="btn btn-primary btn-sm" disabled={busy} onclick={() => void saveRow()} data-testid="po-save"
-                    >{busy ? "Saving…" : editing.at === null ? "Add PO" : "Save PO"}</button
-                >
+                <button type="button" class="btn btn-primary btn-sm" disabled={busy} onclick={() => void saveRow()} data-testid="po-save">
+                    {busy ? "Saving…" : editing.at === null ? "Add PO" : "Save PO"}
+                </button>
             </div>
         </div>
     {/if}
@@ -183,9 +183,10 @@
                     </div>
                     <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                         <div class="min-w-0 text-xs text-muted">
-                            {#if po.expires !== null}<span class="tabular-nums" title={po.expires}
-                                    >{po.expired ? "Expired" : "Expires"} {shortDate(po.expires)}</span
-                                >{/if}{#if po.expires !== null && po.invoices.length > 0}{SEP}{/if}{#if po.invoices.length > 0}Invoiced on
+                            {#if po.expires !== null}<span class="tabular-nums" title={po.expires}>
+                                    {po.expired ? "Expired" : "Expires"}
+                                    {shortDate(po.expires)}
+                                </span>{/if}{#if po.expires !== null && po.invoices.length > 0}{SEP}{/if}{#if po.invoices.length > 0}Invoiced on
                                 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page passes an href built with resolve() -->
                                 {#each po.invoices as number, i (number)}<a class="link" href={invoiceHref(number)}>{number}</a>{i < po.invoices.length - 1
                                         ? ", "
@@ -207,16 +208,20 @@
                                     disabled={busy}
                                     onclick={() => edit(at)}
                                     aria-label="Edit {po.reference}"
-                                    data-testid="po-edit-button">Edit</button
+                                    data-testid="po-edit-button"
                                 >
+                                    Edit
+                                </button>
                                 <button
                                     type="button"
                                     class="btn btn-ghost btn-xs"
                                     disabled={busy}
                                     onclick={() => (closing = po)}
                                     aria-label="Close {po.reference}"
-                                    data-testid="po-close-button">Close</button
+                                    data-testid="po-close-button"
                                 >
+                                    Close
+                                </button>
                             {/if}
                         </div>
                     </div>

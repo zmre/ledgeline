@@ -372,8 +372,9 @@
                 y={r.net >= 0 ? cy - 0.5625 * root : cy + root}
                 text-anchor={edge}
                 class="fill-base-content stroke-base-200 [stroke-width:3px] text-[0.6875rem] font-semibold tabular-nums [paint-order:stroke]"
-                >{netTexts[r.i]}</text
             >
+                {netTexts[r.i]}
+            </text>
         </g>
     {/each}
 {/snippet}

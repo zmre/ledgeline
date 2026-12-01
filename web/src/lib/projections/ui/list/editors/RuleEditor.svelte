@@ -228,9 +228,9 @@
                         {/each}
                     </select>
                 {:else}
-                    <span class="input flex items-center font-mono text-xs text-muted input-sm" title="Shown as written: not one of the intervals offered here"
-                        >{period.base}</span
-                    >
+                    <span class="input flex items-center font-mono text-xs text-muted input-sm" title="Shown as written: not one of the intervals offered here">
+                        {period.base}
+                    </span>
                 {/if}
             </label>
             <label class="flex flex-col gap-1">
@@ -289,9 +289,9 @@
     <div class="flex flex-col gap-1.5">
         <div class="flex flex-wrap items-baseline justify-between gap-x-3">
             <span class="text-xs font-medium text-muted">Postings</span>
-            <span class="text-xs text-muted" data-testid="amount-help"
-                >Amounts per period, as the journal writes them: a minus moves money out of an account.</span
-            >
+            <span class="text-xs text-muted" data-testid="amount-help">
+                Amounts per period, as the journal writes them: a minus moves money out of an account.
+            </span>
         </div>
         <ol class="flex flex-col gap-2">
             {#each lines as line, at (line.id)}
@@ -306,15 +306,19 @@
                                 class="btn join-item btn-ghost btn-xs"
                                 disabled={at === 0}
                                 aria-label="Move {name} up"
-                                onclick={() => move(at, -1)}>↑</button
+                                onclick={() => move(at, -1)}
                             >
+                                ↑
+                            </button>
                             <button
                                 type="button"
                                 class="btn join-item btn-ghost btn-xs"
                                 disabled={at === lines.length - 1}
                                 aria-label="Move {name} down"
-                                onclick={() => move(at, 1)}>↓</button
+                                onclick={() => move(at, 1)}
                             >
+                                ↓
+                            </button>
                         </div>
                         <div class="min-w-40 grow basis-48">
                             <AccountInput
@@ -374,8 +378,10 @@
                             class="btn btn-square btn-ghost text-error-text btn-xs"
                             disabled={lines.length <= 1}
                             aria-label="Remove {name}"
-                            onclick={() => dropPosting(at)}>✕</button
+                            onclick={() => dropPosting(at)}
                         >
+                            ✕
+                        </button>
                     </div>
                     {#if asset}
                         <div class="mt-2 flex flex-wrap items-center gap-2 pl-14 text-xs">
@@ -397,8 +403,9 @@
                                     class="btn btn-ghost btn-xs"
                                     aria-label="Use the journal's balance for {name}"
                                     onclick={() => clearOpening(line)}
-                                    >✕ use the journal's{journal === null ? "" : ` (${amountText(line.amount.commodity, journal, styles)})`}</button
                                 >
+                                    ✕ use the journal's{journal === null ? "" : ` (${amountText(line.amount.commodity, journal, styles)})`}
+                                </button>
                             {:else}
                                 <span class="text-muted" data-testid="ledger-balance">
                                     {journal === null

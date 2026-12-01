@@ -43,8 +43,10 @@
                 class="btn btn-circle btn-ghost btn-xs"
                 aria-label="Remove {word}"
                 {disabled}
-                onclick={() => onChange(value.filter((_, i) => i !== at))}>×</button
+                onclick={() => onChange(value.filter((_, i) => i !== at))}
             >
+                ×
+            </button>
         </span>
     {/each}
     <input

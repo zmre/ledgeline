@@ -74,8 +74,10 @@
                         negative(posting) && "text-error-text",
                         posting.elided && "text-muted",
                     ]}
-                    title={posting.elided ? "Not written in the file: the amount that balances the transaction" : undefined}>{amountText(posting)}</span
+                    title={posting.elided ? "Not written in the file: the amount that balances the transaction" : undefined}
                 >
+                    {amountText(posting)}
+                </span>
             </div>
             {#if postingComment !== ""}
                 <span class="text-xs [overflow-wrap:anywhere] whitespace-pre-wrap text-muted" data-testid="detail-posting-comment">{postingComment}</span>

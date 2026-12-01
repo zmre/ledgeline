@@ -52,14 +52,15 @@
                 <li class="flex min-w-0 flex-col gap-1" data-testid="{testid}-item" data-key={item.key}>
                     <div class="flex min-w-0 items-baseline gap-2 text-sm">
                         {#if item.drill !== null}
-                            <a class={["min-w-0 grow link truncate link-hover", item.italic && "italic"]} href={href(item.drill)} title={item.label}
-                                >{item.label}</a
-                            >
+                            <a class={["min-w-0 grow link truncate link-hover", item.italic && "italic"]} href={href(item.drill)} title={item.label}>
+                                {item.label}
+                            </a>
                         {:else}
                             <span class={["min-w-0 grow truncate", item.italic && "italic"]} title={item.label}>{item.label}</span>
                         {/if}
-                        {#if by === "entries"}<span class="shrink-0 text-xs text-base-content/60 tabular-nums">{count(item.entries, "time", "times")}</span
-                            >{/if}
+                        {#if by === "entries"}<span class="shrink-0 text-xs text-base-content/60 tabular-nums">
+                                {count(item.entries, "time", "times")}
+                            </span>{/if}
                         <span class="shrink-0 font-medium tabular-nums">{duration(item.seconds)}</span>
                         {#if by === "seconds"}<span class="w-9 shrink-0 text-right text-xs text-base-content/60 tabular-nums">{percent(item.share)}</span>{/if}
                     </div>

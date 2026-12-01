@@ -24,7 +24,9 @@
 
 mod common;
 
-use ledgeline_core::rules::{CreateRefusal, Discovery, discover};
+#[cfg(unix)]
+use ledgeline_core::rules::CreateRefusal;
+use ledgeline_core::rules::{Discovery, discover};
 use std::path::{Path, PathBuf};
 
 // ---------------------------------------------------------------------------

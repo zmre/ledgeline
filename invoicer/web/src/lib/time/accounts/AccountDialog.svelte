@@ -78,12 +78,12 @@
                 testid="account-dialog-customer"
                 id="account-dialog-customer"
             />
-            <span class="text-xs text-base-content/60"
-                >Empty: {row.customer !== null && row.customer.inherited ? `use ${row.customer.from}'s` : "no customer"}.</span
-            >
+            <span class="text-xs text-base-content/60">
+                Empty: {row.customer !== null && row.customer.inherited ? `use ${row.customer.from}'s` : "no customer"}.
+            </span>
         </div>
-        <label class="flex flex-col gap-1 text-sm"
-            >Billable
+        <label class="flex flex-col gap-1 text-sm">
+            Billable
             <select class="select w-full select-sm" bind:value={form.billable} data-testid="account-dialog-billable">
                 <option value="">{inheritedBillable === null ? "Not set (not billable)" : `As ${inheritedBillable.from} (${inheritedBillable.value})`}</option>
                 <option value="yes">Yes</option>

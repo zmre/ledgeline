@@ -62,8 +62,10 @@
                             <span
                                 class="ml-1 badge badge-ghost badge-sm"
                                 title="Shipped with the app; Customize copies it into your books"
-                                data-testid="template-starter">Starter</span
+                                data-testid="template-starter"
                             >
+                                Starter
+                            </span>
                         {/if}
                     </td>
                     <td class="whitespace-nowrap">{kindsText(entry.kinds)}</td>

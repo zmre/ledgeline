@@ -294,7 +294,7 @@
             in:barIn|global={{reduced}}
         >
             <h2 class="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-wide whitespace-nowrap"><ReviewIcon name="calendar" /> Recognition</h2>
-            <div role="tablist" class="tabs tabs-box tabs-sm" aria-label="Recognition">
+            <div role="tablist" class="tabs-box tabs tabs-sm" aria-label="Recognition">
                 {#each TABS as item, at (item.id)}
                     {@const count =
                         item.id === "due"
@@ -347,8 +347,10 @@
                             close();
                             if (month !== null) void openRecognitionMonth(month);
                         }}
-                        data-testid="recognition-notice-link">Show {monthShort(notice.month)}</button
+                        data-testid="recognition-notice-link"
                     >
+                        Show {monthShort(notice.month)}
+                    </button>
                 {/if}
                 <button type="button" class="btn btn-ghost btn-sm" onclick={() => accrual.clearNotice()}>Dismiss</button>
             </div>
@@ -432,8 +434,10 @@
                                         class="btn btn-ghost btn-sm"
                                         aria-expanded={needsIsOpen(detailKey)}
                                         onclick={() => (needsOpen = {...needsOpen, [detailKey]: !needsIsOpen(detailKey)})}
-                                        data-testid="details-toggle">Details {needsIsOpen(detailKey) ? "▾" : "▸"}</button
+                                        data-testid="details-toggle"
                                     >
+                                        Details {needsIsOpen(detailKey) ? "▾" : "▸"}
+                                    </button>
                                     <button type="button" class="btn btn-sm" onclick={() => edit(item.index)} data-testid="needs-edit">
                                         <ReviewIcon name="pencil" class="h-3.5 w-3.5" /> Open in editor
                                     </button>
@@ -451,9 +455,9 @@
                 <div class="min-h-0 overflow-y-auto overscroll-contain p-4">
                     <SettlementsPanel onEdit={edit} />
                     <p class="mt-4 text-right text-sm">
-                        <a class="link link-hover" href={resolve("/settlements")} onclick={close} data-testid="recognition-invoices-page"
-                            >Open the Invoices page</a
-                        >
+                        <a class="link link-hover" href={resolve("/settlements")} onclick={close} data-testid="recognition-invoices-page">
+                            Open the Invoices page
+                        </a>
                     </p>
                 </div>
             {/if}

@@ -69,8 +69,10 @@
                     class="cursor-pointer font-semibold text-error-text"
                     aria-label="Narrow to gap: {detail}"
                     data-testid="running-assertion-fail"
-                    onclick={() => narrow(assertion)}>{assertionLabel(assertion, pinned)}</button
+                    onclick={() => narrow(assertion)}
                 >
+                    {assertionLabel(assertion, pinned)}
+                </button>
             </span>
         {/if}
     {/each}
@@ -96,8 +98,10 @@
                 <span
                     class={carried ? "text-muted" : undefined}
                     data-carried={carried ? "" : undefined}
-                    title={carried ? `Carried: this row doesn't change ${pinned} in ${cell.balance.commodity}` : undefined}>{formatAmount(cell.balance)}</span
+                    title={carried ? `Carried: this row doesn't change ${pinned} in ${cell.balance.commodity}` : undefined}
                 >
+                    {formatAmount(cell.balance)}
+                </span>
                 {@render assertionMarks()}
             </div>
         {/if}

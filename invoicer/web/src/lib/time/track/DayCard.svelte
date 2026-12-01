@@ -34,9 +34,9 @@
         </h2>
         <span class="text-sm tabular-nums" data-testid="time-card-total">{durationText(total)}</span>
         <div class="ml-auto flex gap-2 print:hidden">
-            <button type="button" class="btn btn-ghost btn-sm" onclick={() => void copy()} data-testid="time-card-copy"
-                >{copied === "yes" ? "Copied" : "Copy"}</button
-            >
+            <button type="button" class="btn btn-ghost btn-sm" onclick={() => void copy()} data-testid="time-card-copy">
+                {copied === "yes" ? "Copied" : "Copy"}
+            </button>
             <button type="button" class="btn btn-ghost btn-sm" onclick={() => window.print()}>Print</button>
             <button type="button" class="btn btn-ghost btn-sm" onclick={onClose}>Close</button>
         </div>

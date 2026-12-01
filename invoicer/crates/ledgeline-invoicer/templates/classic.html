@@ -182,7 +182,7 @@
       {%- endif %}
       <p class="company-name">{{ fm.invoicer_name | default(value="") }}</p>
       <div class="company-contact">
-        {%- if fm.invoicer_address %}{{ fm.invoicer_address | trim | escape | linebreaksbr | safe }}{% endif %}
+        {%- if fm.invoicer_address %}{{ fm.invoicer_address | trim | escape | newlines_to_br | safe }}{% endif %}
         {%- if fm.invoicer_email %}<br>{{ fm.invoicer_email }}{% endif %}
         {%- if fm.invoicer_phone %}<br>{{ fm.invoicer_phone }}{% endif %}
       </div>
@@ -194,7 +194,7 @@
       <div class="stamp void">Void</div>
       {%- elif fm.status == "draft" %}
       <div class="stamp draft">Draft</div>
-      {%- elif paid is matching("^\d{4}-\d{2}-\d{2}") %}
+      {%- elif paid_in_full %}
       <div class="stamp paid">Paid</div>
       {%- endif %}
     </div>
@@ -207,7 +207,7 @@
       <span class="label">Bill to</span>
       <div class="name">{{ fm.invoicee_name | default(value="") }}</div>
       {%- if fm.invoicee_address %}
-      <div>{{ fm.invoicee_address | trim | escape | linebreaksbr | safe }}</div>
+      <div>{{ fm.invoicee_address | trim | escape | newlines_to_br | safe }}</div>
       {%- endif %}
       {%- if fm.invoicee_email %}
       <div class="email">{{ fm.invoicee_email }}</div>

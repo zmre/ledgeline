@@ -170,8 +170,10 @@
                             class="cursor-pointer opacity-60 hover:opacity-100"
                             title="Show the running balance of {name}"
                             aria-label="Show running balance of {name}"
-                            onclick={() => filters.pin(name)}>⚖</button
+                            onclick={() => filters.pin(name)}
                         >
+                            ⚖
+                        </button>
                     {/if}
                     <button type="button" class="cursor-pointer" aria-label="Remove account filter {name}" onclick={() => toggleAccount(name)}>✕</button>
                 </span>

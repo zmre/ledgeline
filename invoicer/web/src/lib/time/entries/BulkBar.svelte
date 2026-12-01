@@ -56,17 +56,18 @@
     <div class="flex flex-wrap items-center gap-2">
         <span class="text-sm font-medium" role="status" data-testid="bulk-count">{count} picked · {formatDuration(seconds)}</span>
         <div class="ml-auto flex flex-wrap gap-2">
-            <button type="button" class="btn btn-outline btn-xs" disabled={busy} onclick={() => onApply({op: "billable"})} data-testid="bulk-billable"
-                >Mark billable</button
-            >
-            <button type="button" class="btn btn-outline btn-xs" disabled={busy} onclick={() => (step = "nobill")} data-testid="bulk-nobill"
-                >Mark not billable…</button
-            >
-            <button type="button" class="btn btn-outline btn-xs" disabled={busy} onclick={() => (step = "move")} data-testid="bulk-move"
-                >Move to account…</button
-            >
-            <button type="button" class="btn btn-outline btn-xs" disabled={busy} onclick={() => (step = "person")} data-testid="bulk-person">Set person…</button
-            >
+            <button type="button" class="btn btn-outline btn-xs" disabled={busy} onclick={() => onApply({op: "billable"})} data-testid="bulk-billable">
+                Mark billable
+            </button>
+            <button type="button" class="btn btn-outline btn-xs" disabled={busy} onclick={() => (step = "nobill")} data-testid="bulk-nobill">
+                Mark not billable…
+            </button>
+            <button type="button" class="btn btn-outline btn-xs" disabled={busy} onclick={() => (step = "move")} data-testid="bulk-move">
+                Move to account…
+            </button>
+            <button type="button" class="btn btn-outline btn-xs" disabled={busy} onclick={() => (step = "person")} data-testid="bulk-person">
+                Set person…
+            </button>
             {#if onBill !== undefined}
                 <button type="button" class="btn btn-primary btn-xs" disabled={busy} onclick={onBill} data-testid="bulk-bill">Bill…</button>
             {/if}
@@ -78,8 +79,8 @@
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <form class="flex flex-wrap items-end gap-2" onsubmit={apply} onkeydown={back} aria-label={LABELS[step]} data-testid="bulk-form">
             {#if step === "nobill"}
-                <label class="flex min-w-0 grow basis-56 flex-col gap-1 text-sm"
-                    >Reason (optional)
+                <label class="flex min-w-0 grow basis-56 flex-col gap-1 text-sm">
+                    Reason (optional)
                     <!-- svelte-ignore a11y_autofocus -->
                     <input class="input w-full input-sm" bind:value={reason} autofocus autocomplete="off" data-testid="bulk-reason" />
                 </label>
@@ -89,8 +90,8 @@
                     <AccountInput bind:value={account} accountNames={accounts} label="To account" autofocus />
                 </div>
             {:else}
-                <label class="flex min-w-0 grow basis-40 flex-col gap-1 text-sm"
-                    >Person (empty: no one)
+                <label class="flex min-w-0 grow basis-40 flex-col gap-1 text-sm">
+                    Person (empty: no one)
                     <!-- svelte-ignore a11y_autofocus -->
                     <input class="input w-full input-sm" bind:value={person} autofocus autocomplete="off" data-testid="bulk-person-name" />
                 </label>

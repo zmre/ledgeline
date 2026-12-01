@@ -271,14 +271,17 @@ fn save_prefs(session: &Session, time: Value) {
     }
 }
 
-fn now_of(args: &TimeArgs) -> Result<Moment, Failure> {
+/// `--now`, else the local clock, dated `--today` when that is given: the
+/// global `--today` moves every command's date, the time commands' included
+/// (`time setup` names the month's file from it).
+fn now_of(cli: &Cli, args: &TimeArgs) -> Result<Moment, Failure> {
     match &args.now {
         Some(text) => parse_moment(text)
             .ok_or_else(|| Failure(format!("--now {text}: not YYYY-MM-DDTHH:MM:SS"), None)),
         None => {
             let local = chrono::Local::now();
             Ok(Moment::new(
-                local.format("%Y-%m-%d").to_string(),
+                today(cli)?,
                 invoicer_core::time::parse_time_of_day(&local.format("%H:%M:%S").to_string())
                     .unwrap_or(0),
             ))
@@ -407,7 +410,7 @@ pub(crate) fn run(cli: &Cli, args: &TimeArgs) -> Result<ExitCode, Failure> {
     let prefs = prefs_of(&session, args);
     let person = prefs.person.clone();
     let person = person.as_deref();
-    let now = now_of(args)?;
+    let now = now_of(cli, args)?;
     let after = |books: &TimeBooks,
                  prefs: &TimePrefs,
                  done: &track::TrackOutcome|

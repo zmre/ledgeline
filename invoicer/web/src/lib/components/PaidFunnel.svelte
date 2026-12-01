@@ -93,8 +93,10 @@
             stroke="currentColor"
             stroke-width="2"
             stroke-linecap="round"
-            stroke-linejoin="round"><path d="M7.5 4.5 13 10l-5.5 5.5" /></svg
+            stroke-linejoin="round"
         >
+            <path d="M7.5 4.5 13 10l-5.5 5.5" />
+        </svg>
     </li>
 {/snippet}
 
@@ -102,8 +104,8 @@
 <section class="@container flex flex-col gap-3" aria-labelledby="funnel-title" data-testid="funnel">
     <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 id="funnel-title" class="text-sm font-medium text-base-content/70">Getting paid</h2>
-        <label class="flex items-center gap-2 text-sm text-base-content/70" for={selectId}
-            >Paid in the
+        <label class="flex items-center gap-2 text-sm text-base-content/70" for={selectId}>
+            Paid in the
             <select
                 id={selectId}
                 class="select w-auto select-sm"

@@ -330,7 +330,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
                             </svg>
                         </div>
-                        <ul tabindex="-1" class="menu dropdown-content z-40 mt-2 w-max rounded-box bg-base-200 p-2 shadow-lg">
+                        <ul tabindex="-1" class="dropdown-content menu z-40 mt-2 w-max rounded-box bg-base-200 p-2 shadow-lg">
                             {@render sectionLinks(true)}
                         </ul>
                     </div>

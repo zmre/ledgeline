@@ -182,8 +182,8 @@
 
 <section class="@container rounded-box border border-base-300 p-3" aria-label="Invoice details" bind:this={sectionEl} data-testid="header-form">
     <div class="grid gap-3 @lg:grid-cols-2 @3xl:grid-cols-3">
-        <label class="flex min-w-0 flex-col gap-1 text-sm @lg:col-span-2"
-            >Customer
+        <label class="flex min-w-0 flex-col gap-1 text-sm @lg:col-span-2">
+            Customer
             <Combobox
                 bind:value={() => customerText, typeCustomer}
                 options={customerOptions}
@@ -196,8 +196,8 @@
                 testid="header-customer"
             />
         </label>
-        <label class="flex min-w-0 flex-col gap-1 text-sm"
-            >Template
+        <label class="flex min-w-0 flex-col gap-1 text-sm">
+            Template
             <select
                 class="select w-full select-sm"
                 value={form.template ?? ""}
@@ -212,8 +212,8 @@
                 {/each}
             </select>
         </label>
-        <label class="flex min-w-0 flex-col gap-1 text-sm"
-            >Number
+        <label class="flex min-w-0 flex-col gap-1 text-sm">
+            Number
             <input
                 class="input input-sm"
                 value={form.number}
@@ -223,12 +223,12 @@
                 data-testid="header-number"
             />
         </label>
-        <label class="flex min-w-0 flex-col gap-1 text-sm"
-            >Date
+        <label class="flex min-w-0 flex-col gap-1 text-sm">
+            Date
             <DateInput value={form.date} disabled={locked} aria-label="Date" oninput={(event) => patch({date: event.currentTarget.value})} />
         </label>
-        <label class="flex min-w-0 flex-col gap-1 text-sm"
-            >Terms (net days)
+        <label class="flex min-w-0 flex-col gap-1 text-sm">
+            Terms (net days)
             <input
                 class="input input-sm"
                 type="number"
@@ -243,12 +243,12 @@
                 data-testid="header-terms"
             />
         </label>
-        <label class="flex min-w-0 flex-col gap-1 text-sm"
-            >Due date
+        <label class="flex min-w-0 flex-col gap-1 text-sm">
+            Due date
             <DateInput value={form.due_date} disabled={locked} aria-label="Due date" oninput={(event) => patch({due_date: text(event.currentTarget.value)})} />
         </label>
-        <label class="flex min-w-0 flex-col gap-1 text-sm"
-            >Reference
+        <label class="flex min-w-0 flex-col gap-1 text-sm">
+            Reference
             <Combobox
                 bind:value={() => form.reference ?? "", (v) => patch({reference: text(v)})}
                 options={referenceOptions}
@@ -259,8 +259,8 @@
             />
         </label>
         {#if showDepositFor}
-            <label class="flex min-w-0 flex-col gap-1 text-sm"
-                >{fieldLabel("deposit_for")}
+            <label class="flex min-w-0 flex-col gap-1 text-sm">
+                {fieldLabel("deposit_for")}
                 <Combobox
                     bind:value={() => depositText, typeDepositFor}
                     options={depositOptions}
@@ -298,17 +298,19 @@
                             />
                         </div>
                     {:else}
-                        <code class="min-w-0 flex-1 truncate text-xs text-base-content/70" title="A list or map: edit it in the file"
-                            >{JSON.stringify(field.value)}</code
-                        >
+                        <code class="min-w-0 flex-1 truncate text-xs text-base-content/70" title="A list or map: edit it in the file">
+                            {JSON.stringify(field.value)}
+                        </code>
                     {/if}
                     {#if !locked}
                         <button
                             type="button"
                             class="btn btn-square btn-ghost btn-xs"
                             aria-label="Remove {field.key}"
-                            onclick={() => onChange({...form, fields: form.fields.filter((_, i) => i !== at)})}>✕</button
+                            onclick={() => onChange({...form, fields: form.fields.filter((_, i) => i !== at)})}
                         >
+                            ✕
+                        </button>
                     {/if}
                 </div>
             {/each}

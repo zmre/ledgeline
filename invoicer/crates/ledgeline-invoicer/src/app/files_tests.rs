@@ -197,9 +197,16 @@ async fn open_shows_an_outside_file_only_when_a_customer_names_it() {
     for name in ["MSA 2026.pdf", "Unnamed.pdf", "PO 9.pdf", "Tool.command"] {
         std::fs::write(dir.join(name), b"%PDF-1.7\n").expect("writes");
     }
+    // The link cases are Unix-only: making a symlink on Windows needs a
+    // privilege CI runners and most users lack.
     #[cfg(unix)]
     std::os::unix::fs::symlink(dir.join("Tool.command"), dir.join("Looks like.pdf"))
         .expect("links");
+    let contracts: Vec<String> = ["MSA 2026.pdf", "Looks like.pdf"]
+        .iter()
+        .take(if cfg!(unix) { 2 } else { 1 })
+        .map(|name| url_of(&dir.join(name)))
+        .collect();
     let (status, made) = json_of(
         &app,
         post_json(
@@ -207,7 +214,7 @@ async fn open_shows_an_outside_file_only_when_a_customer_names_it() {
             &json!({
                 "title": "Outside Co",
                 "kind": "organization",
-                "contracts": [url_of(&dir.join("MSA 2026.pdf")), url_of(&dir.join("Looks like.pdf"))],
+                "contracts": contracts,
                 "open_pos": [{"reference": "PO 9", "attachment": url_of(&dir.join("PO 9.pdf"))}],
             }),
         ),
@@ -229,20 +236,29 @@ async fn open_shows_an_outside_file_only_when_a_customer_names_it() {
     let (status, _) = open(url_of(&dir.join("PO 9.pdf"))).await;
     assert_eq!(status, StatusCode::OK);
     // A link whose target isn't a document: shown in Finder, never run.
-    let (status, body) = open(url_of(&dir.join("Looks like.pdf"))).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["revealed"], true, "{body}");
+    #[cfg(unix)]
+    {
+        let (status, body) = open(url_of(&dir.join("Looks like.pdf"))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["revealed"], true, "{body}");
+    }
     // Not named by any customer: refused, though it is there.
     let opened = native.opened_files.lock().unwrap().len();
     let (status, body) = open(url_of(&dir.join("Unnamed.pdf"))).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     // The file a named link leads to is the same file: named, so shown,
     // and still only in Finder.
-    let (status, body) = open(url_of(&dir.join("Tool.command"))).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["revealed"], true, "{body}");
-    // Not there at all.
-    let (status, _) = open("file:///nowhere/at/all.pdf".to_string()).await;
+    #[cfg(unix)]
+    {
+        let (status, body) = open(url_of(&dir.join("Tool.command"))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["revealed"], true, "{body}");
+    }
+    // Not there at all (a URL this host reads as a local file's: on Windows
+    // a drive-less `file:///nowhere/…` would be refused before it is looked
+    // for).
+    let gone = Attachment::outside(&dir.join("nowhere").join("all.pdf"), None).entry();
+    let (status, _) = open(gone).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(native.opened_files.lock().unwrap().len(), opened);
 
@@ -252,9 +268,12 @@ async fn open_shows_an_outside_file_only_when_a_customer_names_it() {
     let msa = &detail["contracts"][0];
     assert_eq!(msa["kind"], "outside", "{detail}");
     assert_eq!(msa["name"], "MSA 2026.pdf");
+    // The path its URL decodes to: on Windows the plain `C:\…` form of
+    // `dir`'s canonical `\\?\C:\…`.
+    let location = dir.join("MSA 2026.pdf").display().to_string();
     assert_eq!(
         msa["location"],
-        dir.join("MSA 2026.pdf").display().to_string()
+        location.strip_prefix(r"\\?\").unwrap_or(&location)
     );
     assert!(msa["found"].is_string(), "{detail}");
     assert_eq!(detail["po_usage"][0]["attachment"]["name"], "PO 9.pdf");

@@ -38,7 +38,7 @@
 </script>
 
 <div
-    class="modal modal-open"
+    class="modal-open modal"
     role="dialog"
     aria-modal="true"
     aria-labelledby={headingId}

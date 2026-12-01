@@ -1054,6 +1054,9 @@ fn error_text(error: &calamine::CellErrorType) -> String {
         Ref => "#REF!",
         Value => "#VALUE!",
         GettingData => "#GETTING_DATA",
+        // calamine 0.39 added `#SPILL!`, `#CALC!` and friends, and is
+        // `#[non_exhaustive]`; its own Display spells the newer ones.
+        other => return other.to_string(),
     }
     .to_string()
 }

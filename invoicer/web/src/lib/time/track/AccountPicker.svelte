@@ -70,7 +70,7 @@
     }
 </script>
 
-<div class="modal modal-open" role="presentation">
+<div class="modal-open modal" role="presentation">
     <div
         class="modal-box flex max-h-[80vh] flex-col"
         role="dialog"
@@ -116,8 +116,9 @@
                         {:else}
                             <span class="truncate">{accountLabel(option.account)}</span>
                             {#if option.account === current}<span class="ml-auto text-xs text-base-content/60">current</span>
-                            {:else if recents.includes(option.account) && query.trim() === ""}<span class="ml-auto text-xs text-base-content/60">recent</span
-                                >{/if}
+                            {:else if recents.includes(option.account) && query.trim() === ""}<span class="ml-auto text-xs text-base-content/60">
+                                    recent
+                                </span>{/if}
                         {/if}
                     </button>
                 </li>

@@ -17,7 +17,9 @@ Ledgeline reads the journal itself and reproduces hledger's numbers exactly, wit
 
 ## Install
 
-**macOS.** Download the `.dmg` for your Mac from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). Use `arm64` for Apple silicon and `x86_64` for Intel. The app is signed and notarized. Drag it to Applications. [Ledgeline Invoicer](invoicer/index.md), the optional invoicing app, is a separate download on the same page: `LedgelineInvoicer-<version>-arm64.dmg`, for Apple silicon only.
+**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). The app is signed and notarized. Drag it to Applications. [Ledgeline Invoicer](invoicer/index.md), the optional invoicing app, is a separate download on the same page: `LedgelineInvoicer-<version>-arm64.dmg`. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
+
+**Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger`. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer has its own MSIs on the same page.
 
 **Nix (macOS and Linux).** Run it straight from the flake:
 
@@ -27,7 +29,7 @@ nix run --accept-flake-config github:zmre/ledgeline -- ~/finance/2026.journal
 
 `--accept-flake-config` lets Nix download prebuilt binaries from the project's cache instead of compiling. On macOS, `nix build github:zmre/ledgeline` produces `result/Applications/Ledgeline.app`, which you can open or copy to Applications. The Nix package holds both apps, so `nix build` also gives you `Ledgeline Invoicer.app`, and `nix profile install` installs both. See [Getting it](invoicer/index.md#getting-it) for running the invoicer.
 
-**Cargo.** Without Nix, install from crates.io:
+**Cargo (Linux, Intel Macs).** Without Nix, install from crates.io (on Windows this needs [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the C++ workload):
 
 ```sh
 cargo install ledgeline                                                       # desktop window; on Linux needs webkitgtk-4.1, gtk3, libsoup-3 and libxdo

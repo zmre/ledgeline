@@ -882,6 +882,11 @@ fn new_rules_folder(
             "{id} already exists, isn't a .rules file, or isn't inside the journal's folder."
         ))
     };
+    // `resolve_new` refuses these too, as `Malformed`; this says which part and
+    // why, since the folder may be opened on Windows one day.
+    if let Some(error) = ledgeline_core::vault::portability_error(id) {
+        return Err(WireProblem::setup(format!("{error}. Choose another name.")));
+    }
     match discovery.resolve_new(id) {
         Ok(_) => Ok(None),
         Err(ledgeline_core::rules::CreateRefusal::DirectoryMissing) => {

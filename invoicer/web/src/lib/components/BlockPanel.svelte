@@ -61,8 +61,10 @@
                     class="badge cursor-pointer badge-outline badge-primary"
                     title="Go to the {name} block"
                     onclick={() => onShow(name)}
-                    data-testid="block-overridden">{name}</button
+                    data-testid="block-overridden"
                 >
+                    {name}
+                </button>
             {/each}
             {#each unknown as name (name)}
                 <button
@@ -70,8 +72,10 @@
                     class="badge cursor-pointer badge-outline badge-warning"
                     title="The base has no {name} block, so it changes nothing"
                     onclick={() => onShow(name)}
-                    data-testid="block-unknown">{name} (not in the base)</button
+                    data-testid="block-unknown"
                 >
+                    {name} (not in the base)
+                </button>
             {/each}
         </div>
         {#if !readonly && offered.length > 0}

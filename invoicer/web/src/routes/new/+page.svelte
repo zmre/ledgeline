@@ -97,8 +97,8 @@
 <div class="mx-auto flex max-w-xl flex-col gap-4">
     <h1 class="text-2xl font-semibold tracking-tight" data-testid="new-heading">{heading}</h1>
     <form class="flex flex-col gap-3 rounded-box border border-base-300 p-4" onsubmit={submit} bind:this={formEl} data-testid="new-invoice">
-        <label class="flex flex-col gap-1 text-sm"
-            >Customer
+        <label class="flex flex-col gap-1 text-sm">
+            Customer
             <Combobox
                 bind:value={customer}
                 options={customerOptions}
@@ -109,8 +109,8 @@
                 testid="new-customer"
             />
         </label>
-        <label class="flex flex-col gap-1 text-sm"
-            >Template
+        <label class="flex flex-col gap-1 text-sm">
+            Template
             <select class="select select-sm" bind:value={template} onchange={() => (templateTouched = true)} data-testid="new-template">
                 <option value="">The books' default</option>
                 {#each templates as entry (entry.path)}
@@ -124,16 +124,18 @@
             <!-- Where the number comes from (H19): one booked in the journal with no file is never reused. -->
             <p class="text-xs text-base-content/60" data-testid="new-number">
                 It will be number <span class="font-medium text-base-content">{options.next_number}</span>{#if reason !== null}<span
-                        data-testid="new-number-reason">{` (${reason})`}</span
-                    >{/if}, a draft: nothing is booked until it is sent.
+                        data-testid="new-number-reason"
+                    >
+                        {` (${reason})`}
+                    </span>{/if}, a draft: nothing is booked until it is sent.
             </p>
         {/if}
         {#if error !== null}<div class="alert text-sm alert-error" role="alert" data-testid="new-error">{error}</div>{/if}
         <div class="flex justify-end gap-2">
             <a class="btn btn-ghost btn-sm" href={resolve("/invoices")}>Cancel</a>
-            <button type="submit" class="btn btn-primary btn-sm" disabled={busy || customer.trim() === "" || date === ""} data-testid="new-create"
-                >Create draft</button
-            >
+            <button type="submit" class="btn btn-primary btn-sm" disabled={busy || customer.trim() === "" || date === ""} data-testid="new-create">
+                Create draft
+            </button>
         </div>
     </form>
 </div>

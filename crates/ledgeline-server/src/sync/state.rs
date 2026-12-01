@@ -260,7 +260,7 @@ pub(crate) fn save(path: Option<&Path>, state: &SyncState) {
         .map_err(std::io::Error::other)?;
         let temp = dir.join(format!(".{FILE_NAME}.{}.tmp", std::process::id()));
         std::fs::write(&temp, bytes)?;
-        std::fs::rename(&temp, path)
+        ledgeline_core::pinned::rename_replacing(&temp, path)
     })();
     if let Err(error) = written {
         eprintln!(

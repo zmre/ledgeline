@@ -102,9 +102,9 @@
                             <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page passes `invoiceHref` built with resolve() -->
                             <a class="link link-hover" href={invoiceHref(doc.number ?? doc.path)} data-row-link>{doc.number ?? doc.title}</a>
                         </td>
-                        <td class="hidden whitespace-nowrap tabular-nums sm:table-cell" title={doc.date ?? undefined}
-                            >{doc.date === null ? "—" : shortDate(doc.date)}</td
-                        >
+                        <td class="hidden whitespace-nowrap tabular-nums sm:table-cell" title={doc.date ?? undefined}>
+                            {doc.date === null ? "—" : shortDate(doc.date)}
+                        </td>
                         <td class="whitespace-nowrap tabular-nums" title={doc.due_date ?? undefined}>
                             {doc.due_date === null ? "—" : shortDate(doc.due_date)}
                             {#if doc.overdue}<span class="ml-1 badge badge-xs badge-error">Overdue</span>{/if}
@@ -141,8 +141,10 @@
                     class="btn self-start btn-link px-0 btn-sm"
                     aria-expanded={allOther}
                     onclick={() => (allOther = !allOther)}
-                    data-testid="other-show-all">{allOther ? "Show fewer" : `Show all ${other.length}`}</button
+                    data-testid="other-show-all"
                 >
+                    {allOther ? "Show fewer" : `Show all ${other.length}`}
+                </button>
             {/if}
         {/if}
     {/if}

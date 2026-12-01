@@ -90,9 +90,9 @@
             <span class="tabular-nums" data-testid="{testid}-count">{rows.length}</span>
         </button>
         {#if applying !== ""}
-            <span class="min-w-0 basis-full pl-5 text-xs [overflow-wrap:anywhere] text-muted sm:basis-auto sm:pl-0"
-                >apply: <span class="text-base-content/80">{applying}</span></span
-            >
+            <span class="min-w-0 basis-full pl-5 text-xs [overflow-wrap:anywhere] text-muted sm:basis-auto sm:pl-0">
+                apply: <span class="text-base-content/80">{applying}</span>
+            </span>
         {:else}
             <span class="min-w-0 basis-full pl-5 text-xs text-muted sm:basis-auto sm:pl-0">change the description or an account to apply it</span>
         {/if}
@@ -140,15 +140,17 @@
                                     {#if row.rename !== null || row.moves.length > 0 || row.inQueue}
                                         <span class="mt-0.5 flex flex-wrap gap-1">
                                             {#if row.rename !== null}
-                                                <span class="badge border-success/30 bg-success/10 badge-xs text-success" data-testid="review-similar-chip"
-                                                    >→ {row.rename}</span
-                                                >
+                                                <span class="badge border-success/30 bg-success/10 badge-xs text-success" data-testid="review-similar-chip">
+                                                    → {row.rename}
+                                                </span>
                                             {/if}
                                             {#each row.moves as [, to] (to)}
                                                 <span
                                                     class="badge border-success/30 bg-success/10 font-mono badge-xs text-success"
-                                                    data-testid="review-similar-chip">→ {shortAccount(to)}</span
+                                                    data-testid="review-similar-chip"
                                                 >
+                                                    → {shortAccount(to)}
+                                                </span>
                                             {/each}
                                             {#if row.inQueue}<span class="badge badge-ghost badge-xs">in this run</span>{/if}
                                         </span>

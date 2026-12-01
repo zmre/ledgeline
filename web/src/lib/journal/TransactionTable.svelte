@@ -881,8 +881,10 @@
                                 Review
                                 <span
                                     class={["badge badge-sm tabular-nums", unknownCount > 0 ? "badge-warning" : matchCount > 0 ? "badge-info" : "badge-ghost"]}
-                                    data-testid="review-menu-count">{reviewTotal}</span
+                                    data-testid="review-menu-count"
                                 >
+                                    {reviewTotal}
+                                </span>
                                 <ReviewIcon name="chevron-down" class="h-3.5 w-3.5" />
                             </summary>
                             <div
@@ -901,8 +903,10 @@
                                             Review unknowns
                                             <span
                                                 class={["badge badge-sm tabular-nums", unknownCount > 0 ? "badge-warning" : "badge-ghost"]}
-                                                data-testid="review-unknowns-count">{unknownCount}</span
+                                                data-testid="review-unknowns-count"
                                             >
+                                                {unknownCount}
+                                            </span>
                                         </button>
                                     </li>
                                     <li class={[recentCount === 0 && "menu-disabled"]}>
@@ -928,8 +932,10 @@
                                             Find matches
                                             <span
                                                 class={["badge badge-sm tabular-nums", matchCount > 0 ? "badge-info" : "badge-ghost"]}
-                                                data-testid="find-matches-count">{matchCount}</span
+                                                data-testid="find-matches-count"
                                             >
+                                                {matchCount}
+                                            </span>
                                         </button>
                                     </li>
                                     {#if accrual.enabled}
@@ -939,8 +945,10 @@
                                                 <span
                                                     class={["badge badge-sm tabular-nums", accrual.badgeCount > 0 ? "badge-info" : "badge-ghost"]}
                                                     title={accrual.badgeBreakdown}
-                                                    data-testid="recognition-menu-count">{accrual.badgeCount}</span
+                                                    data-testid="recognition-menu-count"
                                                 >
+                                                    {accrual.badgeCount}
+                                                </span>
                                             </button>
                                         </li>
                                     {/if}
@@ -953,9 +961,9 @@
                                     {#if noClearing}
                                         <p class="mt-2 text-xs text-muted">
                                             {matchTip}
-                                            <a class="link" href={MATCHING_DOCS} target="_blank" rel="noopener noreferrer" data-testid="find-matches-docs"
-                                                >How?</a
-                                            >
+                                            <a class="link" href={MATCHING_DOCS} target="_blank" rel="noopener noreferrer" data-testid="find-matches-docs">
+                                                How?
+                                            </a>
                                         </p>
                                     {/if}
                                 </div>
@@ -996,8 +1004,10 @@
                             Review Unknowns
                             <span
                                 class={["badge badge-sm tabular-nums", unknownCount > 0 ? "badge-warning" : "badge-ghost"]}
-                                data-testid="review-unknowns-count">{unknownCount}</span
+                                data-testid="review-unknowns-count"
                             >
+                                {unknownCount}
+                            </span>
                         </button>
                     </span>
                     <div class="flex">
@@ -1049,9 +1059,9 @@
                             >
                                 <ReviewIcon name="link" class="h-3.5 w-3.5" />
                                 Find Matches
-                                <span class={["badge badge-sm tabular-nums", matchCount > 0 ? "badge-info" : "badge-ghost"]} data-testid="find-matches-count"
-                                    >{matchCount}</span
-                                >
+                                <span class={["badge badge-sm tabular-nums", matchCount > 0 ? "badge-info" : "badge-ghost"]} data-testid="find-matches-count">
+                                    {matchCount}
+                                </span>
                             </button>
                         </span>
                         <!-- End-aligned: a left-aligned panel ran past the window whenever the toolbar wrapped (daisyUI's sm: is a media query, so it never tracked that). -->
@@ -1082,8 +1092,10 @@
                             href={MATCHING_DOCS}
                             target="_blank"
                             rel="noopener noreferrer"
-                            data-testid="find-matches-docs">How?</a
+                            data-testid="find-matches-docs"
                         >
+                            How?
+                        </a>
                     {/if}
                     <!-- Plan 45 D6: Recognition, beside Find Matches. Renders nothing with the helpers off. -->
                     <RecognitionButton onOpen={launchRecognition} />

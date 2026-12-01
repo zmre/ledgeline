@@ -110,9 +110,9 @@
                 {#if desktop}
                     <p class="text-sm">
                         Just looking?
-                        <button type="button" class="link link-primary" data-testid="new-ledger-sample" disabled={working} onclick={() => void trySample()}
-                            >Try with sample data</button
-                        >.
+                        <button type="button" class="link link-primary" data-testid="new-ledger-sample" disabled={working} onclick={() => void trySample()}>
+                            Try with sample data
+                        </button>.
                     </p>
                 {/if}
             {:else if wizard.step === "kind"}

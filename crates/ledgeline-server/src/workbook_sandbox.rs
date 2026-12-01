@@ -90,6 +90,7 @@ const WORKER_MEMORY_BYTES: usize = 2 * 1024 * 1024 * 1024;
 const WORKER_ADDRESS_SPACE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 /// `RLIMIT_CPU` for the worker. A 16 MiB workbook parses in a few seconds.
+#[cfg(unix)]
 const WORKER_CPU_SECONDS: u64 = 30;
 
 /// How long the parent waits for the worker before killing it.
@@ -305,15 +306,19 @@ fn run_worker(
     bytes: &[u8],
     leash: Leash,
 ) -> Result<Vec<u8>, WorkerFailure> {
-    let mut child = Command::new(executable)
+    let mut command = Command::new(executable);
+    command
         .arg(WORKER_ARG)
         .arg(job.arg())
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| WorkerFailure::Spawn)?;
+        .stderr(Stdio::null());
+    // Windows: no console window of its own for the worker, which a console
+    // program started by a windowed app otherwise gets. `CREATE_NO_WINDOW`.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let mut child = command.spawn().map_err(|_| WorkerFailure::Spawn)?;
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         reap(&mut child);
         return Err(WorkerFailure::Spawn);

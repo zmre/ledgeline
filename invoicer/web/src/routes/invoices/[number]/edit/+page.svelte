@@ -301,9 +301,9 @@
             <h1 class="text-2xl font-semibold tracking-tight" data-testid="editor-heading">Invoice {editor.number}</h1>
             <span class="badge badge-sm" data-testid="editor-status">{statusLabel(editor.status)}</span>
             {#if editor.computed?.total}
-                <span class="text-lg font-semibold tabular-nums {editor.pending ? 'text-base-content/60 italic' : ''}" data-testid="editor-total"
-                    >{editor.computed.total}</span
-                >
+                <span class="text-lg font-semibold tabular-nums {editor.pending ? 'text-base-content/60 italic' : ''}" data-testid="editor-total">
+                    {editor.computed.total}
+                </span>
             {/if}
             <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
                 <span class="text-sm text-base-content/70" aria-live="polite" data-testid="editor-saved">
@@ -315,16 +315,20 @@
                         class="btn btn-ghost btn-sm"
                         disabled={!editor.dirty || editor.saving}
                         onclick={() => editor.discard()}
-                        data-testid="editor-discard">Discard changes</button
+                        data-testid="editor-discard"
                     >
+                        Discard changes
+                    </button>
                     <button
                         type="button"
                         class="btn btn-primary btn-sm"
                         disabled={!editor.dirty || editor.saving}
                         onclick={() => void save()}
                         title={hint("Save", "⌘/Ctrl+S")}
-                        data-testid="editor-save">Save</button
+                        data-testid="editor-save"
                     >
+                        Save
+                    </button>
                 {/if}
             </div>
         </header>
@@ -358,9 +362,9 @@
                     {/if}
                     <button type="button" class="btn btn-outline btn-error btn-sm" onclick={() => void ask("void")} data-testid="editor-void">Void…</button>
                     {#if editor.status === "draft"}
-                        <button type="button" class="btn btn-ghost btn-error btn-sm" onclick={() => (deleting = true)} data-testid="editor-delete-draft"
-                            >Delete draft…</button
-                        >
+                        <button type="button" class="btn btn-ghost btn-error btn-sm" onclick={() => (deleting = true)} data-testid="editor-delete-draft">
+                            Delete draft…
+                        </button>
                     {/if}
                 </div>
             {/if}
@@ -524,8 +528,8 @@
         {:else}
             <p>It marks the invoice sent. Cash books take it when its payment is applied.</p>
         {/if}
-        <label class="flex items-center gap-2"
-            >Sent by
+        <label class="flex items-center gap-2">
+            Sent by
             <select class="select w-40 select-sm" bind:value={via} aria-label="Sent by">
                 {#each VIA_CHOICES as choice (choice)}<option value={choice}>{choice}</option>{/each}
             </select>

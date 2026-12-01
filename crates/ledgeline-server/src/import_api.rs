@@ -1349,9 +1349,11 @@ fn resolve_journal(
 fn resolve_destination(location: &JournalLocation, csv_path: &str) -> Result<VaultPath, AppError> {
     validate_relative_id(csv_path, "CSV destination", Some(".csv"))?;
     let root = location.root_dir();
-    let candidate = root
-        .join(csv_path)
-        .map_err(|_| unresolved("CSV destination", csv_path))?;
+    let candidate = root.join(csv_path).map_err(|error| match error {
+        // Windows refuses such a name while parsing; say why, as a create would.
+        ledgeline_core::vault::VaultPathError::NotPortable { .. } => not_portable_csv(&error),
+        _ => unresolved("CSV destination", csv_path),
+    })?;
     let (dir, name) = candidate
         .parent()
         .zip(candidate.file_name().map(str::to_string))
@@ -1368,8 +1370,13 @@ fn resolve_destination(location: &JournalLocation, csv_path: &str) -> Result<Vau
         .child(&name)
         .map_err(|_| unresolved("CSV destination", csv_path))?;
     match location.vault().stat(&destination) {
-        // Nothing there yet: exactly the common case for a fresh statement.
-        Err(_) | Ok(None) => Ok(destination),
+        // Nothing there yet: exactly the common case for a fresh statement —
+        // and a CREATE, so the name must be one Windows can hold too (an
+        // existing file keeps whatever name it already has).
+        Err(_) | Ok(None) => destination
+            .check_portable_name()
+            .map(|()| destination)
+            .map_err(|error| not_portable_csv(&error)),
         Ok(Some(entry)) if entry.is_file() => Ok(destination),
         Ok(Some(_)) => Err(AppError::BadRequest(format!(
             "{} cannot be written: a CSV destination must be a regular file, not a symlink, a \
@@ -1377,6 +1384,11 @@ fn resolve_destination(location: &JournalLocation, csv_path: &str) -> Result<Vau
             quoted(csv_path)
         ))),
     }
+}
+
+/// The refusal of a new CSV name Windows could not hold.
+fn not_portable_csv(error: &ledgeline_core::vault::VaultPathError) -> AppError {
+    AppError::BadRequest(format!("{error}. Choose another name for the CSV."))
 }
 
 /// Resolve a `rulesId` through the discovery scan — the only id → rules-file
@@ -1822,6 +1834,11 @@ fn import_invocation(
 ///
 /// An empty proposal appends **nothing at all**, which is also what hledger does
 /// with a statement holding no new rows.
+///
+/// Always `\n`-terminated: `entries` is hledger's stdout, already normalised to
+/// `\n` by [`crate::hledger::Output::stdout_lossy`] (hledger.exe writes
+/// `\r\n`). The commit converts the result to the journal's own terminator
+/// ([`in_journal_terminator`]) as it appends.
 fn appended_text(entries: &str) -> String {
     let body = entries.trim_end_matches('\n');
     if body.trim().is_empty() {
@@ -1829,6 +1846,17 @@ fn appended_text(entries: &str) -> String {
     } else {
         format!("\n{body}\n")
     }
+}
+
+/// `text` (LF-terminated) as bytes to append to the journal `before`: in
+/// `before`'s dominant line terminator, so a CRLF journal — the norm for one
+/// written by Windows tools — gains CRLF lines rather than a mixed-ending
+/// block the next editor that normalises whitespace rewrites wholesale.
+fn in_journal_terminator(before: &[u8], text: &str) -> String {
+    ledgeline_core::edit::with_line_terminator(
+        text,
+        ledgeline_core::edit::dominant_line_terminator(before),
+    )
 }
 
 /// The journal's aliases as hledger options, one `OsString` each.
@@ -1971,8 +1999,15 @@ fn verify_balance(
 
 /// The single journal handed to hledger on stdin: the **root** journal by
 /// absolute `include`, then the proposed entries. See [`verify_balance`].
+///
+/// The root is written as `dunce::simplified` spells it: on Windows the
+/// canonical root is a `\\?\C:\…` verbatim path, which hledger would echo into
+/// every diagnostic it prints about the tree.
 fn concatenated(root: &Path, proposed: &str) -> String {
-    format!("include {}\n\n{proposed}\n", root.display())
+    format!(
+        "include {}\n\n{proposed}\n",
+        dunce::simplified(root).display()
+    )
 }
 
 /// The balance out of `hledger balance -O csv` output.
@@ -4268,6 +4303,7 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
     let pin = if appended.is_empty() {
         pin
     } else {
+        let appended = in_journal_terminator(&before, &appended);
         let combined = [before.as_slice(), appended.as_bytes()].concat();
         let appended =
             vault
@@ -4934,10 +4970,11 @@ fn write_assertion(
     let vault = plan.location.vault();
     let text = read_text(&**vault, &plan.target_path).map_err(journal_unreadable)?;
     let separator = if text.ends_with('\n') { "\n" } else { "\n\n" };
+    let added = in_journal_terminator(text.as_bytes(), &format!("{separator}{assertion}"));
     vault
         .replace(
             &plan.target_path,
-            format!("{text}{separator}{assertion}").as_bytes(),
+            format!("{text}{added}").as_bytes(),
             current,
         )
         .map(|_| ())
@@ -6662,6 +6699,41 @@ mod tests {
         }
     }
 
+    /// A NEW CSV must have a name Windows can hold; an existing one keeps the
+    /// name it has, so a Mac folder already holding `bank?.csv` still imports.
+    #[test]
+    fn a_new_csv_destination_must_be_portable() {
+        let vault = ledgeline_core::vault::MemVault::new()
+            .with_file("main.journal", "")
+            .with_dir("import");
+        let vault = if cfg!(windows) {
+            vault
+        } else {
+            vault.with_file("import/bank?.csv", "")
+        };
+        let location = JournalLocation::new(
+            std::sync::Arc::new(vault),
+            VaultPath::new("main.journal").unwrap(),
+        );
+        assert!(resolve_destination(&location, "import/bank.csv").is_ok());
+        for refused in ["import/bank?.csv", "import/CON.csv", "import/a|b.csv"] {
+            if !cfg!(windows) && refused == "import/bank?.csv" {
+                assert!(
+                    resolve_destination(&location, refused).is_ok(),
+                    "exists already"
+                );
+                continue;
+            }
+            let Err(AppError::BadRequest(message)) = resolve_destination(&location, refused) else {
+                panic!("{refused:?} should be refused");
+            };
+            assert!(
+                message.contains("cannot be used as a file or folder name"),
+                "{message}"
+            );
+        }
+    }
+
     /// The concatenation is ONE journal with ONE `-f`, and the journal is
     /// reached by an absolute `include` so its own relative includes still
     /// resolve. See [`verify_balance`] for why.
@@ -6701,6 +6773,35 @@ mod tests {
         // statement holding no new rows.
         assert_eq!(appended_text(""), "");
         assert_eq!(appended_text("\n\n  \n"), "");
+    }
+
+    /// A CRLF journal gains CRLF lines and an LF journal LF lines, whatever
+    /// hledger's own line endings were (hledger.exe writes CRLF; `Output`
+    /// normalises it to LF before any of this sees it).
+    #[test]
+    fn the_append_takes_the_journals_own_line_endings() {
+        let hledger_stdout = "2026-02-01 A\r\n    assets:bank  $-5\r\n    expenses\r\n\r\n";
+        let normalised = hledger_stdout.replace("\r\n", "\n");
+        let appended = appended_text(&normalised);
+
+        let crlf_journal = b"2026-01-01 Opening\r\n    assets:bank  $10\r\n    equity\r\n";
+        let landed = in_journal_terminator(crlf_journal, &appended);
+        assert_eq!(
+            landed,
+            "\r\n2026-02-01 A\r\n    assets:bank  $-5\r\n    expenses\r\n"
+        );
+        let whole = [crlf_journal.as_slice(), landed.as_bytes()].concat();
+        let whole = String::from_utf8(whole).unwrap();
+        assert_eq!(
+            whole.matches('\n').count(),
+            whole.matches("\r\n").count(),
+            "no bare LF in a CRLF journal: {whole:?}"
+        );
+
+        let lf_journal = b"2026-01-01 Opening\n    assets:bank  $10\n    equity\n";
+        assert_eq!(in_journal_terminator(lf_journal, &appended), appended);
+        // An empty journal has no terminator of its own: LF.
+        assert_eq!(in_journal_terminator(b"", &appended), appended);
     }
 
     /// The count comes from the text that is actually appended, so it can never

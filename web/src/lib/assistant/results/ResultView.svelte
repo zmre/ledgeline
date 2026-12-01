@@ -151,15 +151,19 @@
                         class="btn join-item btn-sm {charting ? '' : 'btn-active'}"
                         aria-pressed={!charting}
                         onclick={() => (charting = false)}
-                        data-testid="result-show-table">Table</button
+                        data-testid="result-show-table"
                     >
+                        Table
+                    </button>
                     <button
                         type="button"
                         class="btn join-item btn-sm {charting ? 'btn-active' : ''}"
                         aria-pressed={charting}
                         onclick={() => void showChart()}
-                        data-testid="result-show-chart">Chart</button
+                        data-testid="result-show-chart"
                     >
+                        Chart
+                    </button>
                 </span>
             {/if}
             {#if data !== null && onSave !== undefined}

@@ -21,21 +21,6 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    # Intel Macs ONLY. Nixpkgs 26.11 (what nixos-unstable now is) DROPPED
-    # x86_64-darwin outright: it does not merely fail to build, it refuses to
-    # evaluate, with "Nixpkgs 26.11 has dropped support for x86_64-darwin".
-    # 26.05 is the last release that supports it and is stated to receive
-    # security fixes until the end of 2026.
-    #
-    # Nothing else uses this input — see `hostNixpkgs` below. Every other system
-    # stays on unstable, so this is not a second toolchain for the project, only
-    # for the one architecture that has no other option.
-    #
-    # THIS IS A DEAD END WITH A DATE ON IT, and that is an accepted trade: Apple
-    # stopped selling Intel Macs in 2023 and GitHub retires its last x86_64
-    # macOS runner in Fall 2027. When the Intel leg of the release matrix goes,
-    # delete this input and `hostNixpkgs` with it.
-    nixpkgs-x86-darwin.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
     flake-utils.url = "github:numtide/flake-utils";
     # `follows` only to drop the unused third nixpkgs from flake.lock: the
     # overlay is applied with `import rust-overlay` onto our own pkgs and never
@@ -56,24 +41,17 @@
   outputs = {
     self,
     nixpkgs,
-    nixpkgs-x86-darwin,
     flake-utils,
     rust-overlay,
     crane,
     git-hooks,
     ...
   }:
+  # aarch64-darwin, aarch64-linux, x86_64-linux. No Intel Macs since 0.4.0:
+  # nixpkgs 26.11 dropped x86_64-darwin.
     flake-utils.lib.eachDefaultSystem (system: let
       overlays = [(import rust-overlay)];
-      # Per-system nixpkgs, for the one system unstable no longer evaluates on.
-      # Chosen by `system` rather than by `stdenv.hostPlatform`, because working
-      # that out would require importing nixpkgs first — which is the very thing
-      # that throws on x86_64-darwin.
-      hostNixpkgs =
-        if system == "x86_64-darwin"
-        then nixpkgs-x86-darwin
-        else nixpkgs;
-      pkgs = import hostNixpkgs {inherit system overlays;};
+      pkgs = import nixpkgs {inherit system overlays;};
       inherit (pkgs) lib;
 
       # Rust toolchain for the journal engine (crates/); pinned in rust-toolchain.toml.
@@ -103,9 +81,10 @@
       # `CARGO_MANIFEST_DIR/../../fixtures` + `canonicalize()`), so `fixtures/`
       # must survive the source filter or `cargoTest` fails to find them.
       # `web/build` is deliberately excluded — see `spaPlaceholder` below.
-      # `crates/ledgeline-server/src/sample.journal` is `include_str!`ed by the
-      # File → New wizard (a copy of the fixture, so the published crate holds
-      # it); it is not a Cargo source, so it needs its own clause.
+      # `crates/ledgeline-core/src/sample.journal` is `include_str!`ed for the
+      # File → New wizard and the invoicer's sample books (a copy of the
+      # fixture, so the published crates hold it); it is not a Cargo source,
+      # so it needs its own clause.
       # `assets/Info.plist.in` is READ by a macOS unit test (the server's gui.rs)
       # that keeps the file types the app claims in step with the ones its
       # "Make Default" menu command sets; `assets/` itself stays out.
@@ -119,17 +98,23 @@
       # `invoicer/crates/ledgeline-invoicer/templates/` holds the starter
       # invoice templates: `include_str!`ed into the binary, and read at
       # runtime by the CLI tests that check a copy is byte for byte.
+      # `invoicer/crates/ledgeline-invoicer/tests/data/` holds the Tera 1
+      # copies of the starters that the upgrade tests `include_str!`.
+      # `window-icon{,-small}.png` beside each app's gui.rs are the Windows
+      # and Linux window icons, `include_bytes!`ed (scripts/gen-icons.sh).
       src = lib.cleanSourceWith {
         src = ./.;
         name = "ledgeline-source";
         filter = path: type:
           (craneLib.filterCargoSources path type)
           || (builtins.match ".*/fixtures(/.*)?" path != null)
-          || (lib.hasSuffix "/crates/ledgeline-server/src/sample.journal" path)
+          || (lib.hasSuffix "/crates/ledgeline-core/src/sample.journal" path)
           || (lib.hasSuffix "/crates/ledgeline-core/src/feeds/mcc.tsv" path)
           || (builtins.match ".*/crates/ledgeline-shell/testdata(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/snapshots(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/templates(/.*)?" path != null)
+          || (builtins.match ".*/crates/ledgeline-invoicer/tests/data(/.*)?" path != null)
+          || (builtins.match ".*/src/(app/)?window-icon(-small)?\\.png" path != null)
           || (lib.hasSuffix "/assets" path && type == "directory")
           || (lib.hasSuffix "/assets/Info.plist.in" path)
           # The user docs' Markdown: `crates/ledgeline-server/build.rs` mirrors
@@ -422,21 +407,15 @@
       # build fails with a mismatch naming the correct value, and that value
       # gets pasted in. That is a red CI job rather than a broken
       # `nix profile install` only because the `build` job builds `linuxDist`
-      # and the release matrix builds both Macs — every system that has an entry
+      # and the release matrix builds the Mac — every system that has an entry
       # below is built by something.
       #
       # This is not a corner: `spaNodeModules` is reached from `packages.default`
       # on EVERY system (macDist on darwin, linuxDist on Linux), so a stale hash
       # here breaks `nix build github:zmre/ledgeline` with no attribute at all.
       spaNodeModulesHashes = {
-        aarch64-darwin = "sha256-czIjvHDQC7wUcDT8XhNh0u377rCeiV0o8Pz8Xcqc8vs=";
-        x86_64-linux = "sha256-zu7aNoGw5b8qxuqMpkC6kVuvHF0rOVrcbNYPxAg8A+Y=";
-        # Intel Macs, for the x86_64 half of the release matrix. Produced under
-        # Rosetta: `just repin-spa-hashes` on an Apple Silicon Mac (a trusted Nix
-        # user), or a release dry run — see docs/development/releasing.md.
-        # `scripts/release.sh check` fails a tag whose bun.lock moved since
-        # this line last did.
-        x86_64-darwin = "sha256-9mysF9acNfbdTANAERZ5Z+R2PGL4vK8k3ZzISQnY8Ec=";
+        aarch64-darwin = "sha256-MBe8AsTFdpjBRs50TcDLF/AiYnnoobsFhmiWfwSUPyY=";
+        x86_64-linux = "sha256-0pB41xrZs/g46kY3fpPvExBpowbyMUro0tN2uBByAcI=";
       };
 
       # Whether this system can build anything with a real SPA in it. Every
@@ -617,9 +596,9 @@
       # `cargoArtifacts` rather than folded into it: `cargo build -p
       # ledgeline-invoicer` resolves ~130 crates `-p ledgeline` does not (MBR
       # and its tree) and different features for some shared ones, and only
-      # aarch64-darwin and Linux ship the invoicer (I18). Folding it in would
-      # make the x86_64-darwin release leg, which builds Ledgeline alone under
-      # Rosetta, compile all of that for nothing. Chained, this layer starts
+      # some builds want only Ledgeline (`.#ledgeline`, the Ledgeline-only CI
+      # and release steps). Folding it in would make those compile all of that
+      # for nothing. Chained, this layer starts
       # from Ledgeline's and adds only the difference, and Ledgeline's own
       # builds never see it.
       #
@@ -724,21 +703,16 @@
       #    the assertion below rather than assumed. It is also 83 MiB against
       #    the Nix build's 158 MiB closure.
       #
-      #    The asset is per-system so a local `nix build .#macApp` still works
-      #    on an Intel Mac; the RELEASE workflow only ever builds aarch64.
+      #    Apple Silicon only: there has been no Intel Mac build since 0.4.0.
       #    Pinned by version + hash, so this is reproducible and offline after
       #    the first fetch — a `fetchurl` is a fixed-output derivation, and the
       #    hash is over the tarball, not over a moving "latest".
-      bundledHledgerVersion = "1.52.1";
+      bundledHledgerVersion = "1.52.4";
       hledgerAsset =
         {
           aarch64-darwin = {
             file = "hledger-mac-arm64.tar.gz";
-            hash = "sha256-zS/aAeiz5f3TEsTKyi5VxT8+lmdHtcokWDiTH5xKRQ8=";
-          };
-          x86_64-darwin = {
-            file = "hledger-mac-x64.tar.gz";
-            hash = "sha256-FulUy7eS/CS0JxRt9jvthNnUSQ97titR2CRyAxfdMDc=";
+            hash = "sha256-yQoP5FN0OelYzlMPcXXZN3SfXxJnWclMEhJ3Sr6euXE=";
           };
         }.${
           system

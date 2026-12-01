@@ -97,11 +97,11 @@
                         {/each}
                     </ul>
                     {#if card.sample.length > 0}
-                        <span class="rounded bg-base-200 p-2 font-mono text-xs whitespace-pre-wrap"
-                            >{card.sample
+                        <span class="rounded bg-base-200 p-2 font-mono text-xs whitespace-pre-wrap">
+                            {card.sample
                                 .map((txn) => [`${txn.date} ${txn.description}`, ...txn.postings.map((posting) => `    ${posting}`)].join("\n"))
-                                .join("\n\n")}</span
-                        >
+                                .join("\n\n")}
+                        </span>
                     {/if}
                 </span>
             </label>

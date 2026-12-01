@@ -144,8 +144,8 @@
             />
         </h2>
         <div class="flex max-w-full min-w-0 flex-wrap items-center gap-2">
-            <label class="flex max-w-full min-w-0 items-center gap-1.5 text-xs whitespace-nowrap text-base-content/70"
-                >Split by
+            <label class="flex max-w-full min-w-0 items-center gap-1.5 text-xs whitespace-nowrap text-base-content/70">
+                Split by
                 <select
                     class="select min-w-0 select-xs"
                     value={split}
@@ -166,8 +166,10 @@
                         class={["btn join-item btn-xs", g === grain && "btn-active"]}
                         aria-pressed={g === grain}
                         onclick={() => onGrain(g)}
-                        data-testid="time-dash-grain-{g}">{GRAIN_LABELS[g]}</button
+                        data-testid="time-dash-grain-{g}"
                     >
+                        {GRAIN_LABELS[g]}
+                    </button>
                 {/each}
             </div>
             {#if weeklyTarget > 0 && grain !== "month"}
@@ -300,8 +302,10 @@
                             {#each chart.series as s (s.key)}
                                 <th scope="col" class="text-right">
                                     {#if s.drill !== null}<a class="link link-hover" href={seriesHref(s.drill)}>{s.label}</a>{:else}<span
-                                            class={[s.italic && "italic"]}>{s.label}</span
-                                        >{/if}
+                                            class={[s.italic && "italic"]}
+                                        >
+                                            {s.label}
+                                        </span>{/if}
                                 </th>
                             {/each}
                             <th scope="col" class="text-right">Total</th>

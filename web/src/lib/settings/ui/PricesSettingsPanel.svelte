@@ -188,9 +188,9 @@
                     {#each split.asNewMoney as account (account)}
                         <li class="flex items-center gap-2">
                             {account}
-                            <button type="button" class="btn btn-ghost btn-xs" onclick={() => addFilter(account)} aria-label="Count {account} as return"
-                                >Add</button
-                            >
+                            <button type="button" class="btn btn-ghost btn-xs" onclick={() => addFilter(account)} aria-label="Count {account} as return">
+                                Add
+                            </button>
                         </li>
                     {:else}
                         <li class="font-sans text-muted">None.</li>

@@ -128,7 +128,7 @@ spa-hash-check:
     ./scripts/check-spa-hash.sh
 
 # aarch64-darwin locally; x86_64-linux on $LEDGELINE_LINUX_STORE (default
-# ssh-ng://avalon); x86_64-darwin under Rosetta on an Apple Silicon Mac.
+# ssh-ng://avalon).
 # Re-pin spaNodeModulesHashes in flake.nix after a bun.lock change
 repin-spa-hashes:
     ./scripts/repin-spa-hashes.sh
@@ -335,24 +335,22 @@ version-check:
 version-set version:
     ./scripts/release.sh set {{version}}
 
-# Builds the SPA, packages both crates, and proves the real UI — not build.rs's
-# placeholder — is inside the .crate. Publishes NOTHING.
+# Builds both SPAs, packages the five published crates, and proves the real
+# UIs — not build.rs's placeholders — are inside the .crates. Publishes NOTHING.
 #
-# `--exclude ledgeline-ffi`: that crate is `publish = false` (an iOS staticlib),
-# but `cargo package --workspace` packages unpublished members anyway and then
-# rejects its version-less path dependency on the server. Excluding it beats
-# adding a third version literal for scripts/release.sh to keep in step.
-# `--exclude ledgeline-invoicer --exclude invoicer-core` likewise: both are
-# `publish = false` until Patrick decides to share them (invoicer PLAN I19),
-# and nothing about the invoicer goes to crates.io before then.
-# `--exclude invoicer-ffi`: the invoicer's iOS staticlib, `publish = false`
-# for good, with version-less path dependencies (plan 51). This rehearses
-# exactly what release.yml publishes: ledgeline-core, ledgeline-shell, ledgeline.
+# `--exclude ledgeline-ffi` / `--exclude invoicer-ffi`: the iOS staticlibs are
+# `publish = false`, but `cargo package --workspace` packages unpublished
+# members anyway and then rejects their version-less path dependencies.
+# Excluding them beats adding version literals for scripts/release.sh to keep
+# in step. This rehearses exactly what release.yml publishes: ledgeline-core,
+# ledgeline-shell, ledgeline, ledgeline-invoicer-core, ledgeline-invoicer.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build
-    cargo package --workspace --exclude ledgeline-ffi --exclude ledgeline-invoicer --exclude invoicer-core --exclude invoicer-ffi --allow-dirty
-    @echo "spa files in the packaged crate: $(tar tzf target/package/ledgeline-[0-9]*.crate | grep -c '/spa/')"
+    cd invoicer/web && bun run build
+    cargo package --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --allow-dirty
+    @echo "spa files in the packaged ledgeline crate: $(tar tzf target/package/ledgeline-[0-9]*.crate | grep -c '/spa/')"
+    @echo "spa files in the packaged invoicer crate: $(tar tzf target/package/ledgeline-invoicer-[0-9]*.crate | grep -c '/spa/')"
 
 # --- Rust engine (crates/) ---
 
@@ -452,14 +450,14 @@ bench-compare name="baseline":
 # than invoicer/crates/invoicer-core/benches/baseline.json fails. Timings are
 # per machine; see that file's `machine`.
 invoicer-bench-gate:
-    cargo bench -p invoicer-core
-    cargo run -q -p invoicer-core --example bench_gate
+    cargo bench -p ledgeline-invoicer-core
+    cargo run -q -p ledgeline-invoicer-core --example bench_gate
 
 # Re-record the invoicer bench baseline from a fresh run (a deliberate act:
 # commit the new baseline.json with the change that moved it).
 invoicer-bench-baseline:
-    cargo bench -p invoicer-core
-    cargo run -q -p invoicer-core --example bench_gate -- --write
+    cargo bench -p ledgeline-invoicer-core
+    cargo run -q -p ledgeline-invoicer-core --example bench_gate -- --write
 
 # Peak RSS of holding one journal's Snapshot, stage by stage. macOS only
 # (`/usr/bin/time -l`); on Linux swap in `/usr/bin/time -v`. `size` is a v1

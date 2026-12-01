@@ -56,9 +56,9 @@
     <!-- The axis: tick labels over the bar, a short tick under each. For the eye: the legend and the aging list print every figure. -->
     <div class="relative h-4 text-xs text-base-content/60 tabular-nums" aria-hidden="true" data-testid="bar-axis">
         {#each ticks as tick, at (tick)}
-            <span class="absolute top-0 whitespace-nowrap" style="left: {top > 0 ? (tick / top) * 100 : 0}%; transform: {tickShift(at)}" data-testid="bar-tick"
-                >{compactNumber(tick)}</span
-            >
+            <span class="absolute top-0 whitespace-nowrap" style="left: {top > 0 ? (tick / top) * 100 : 0}%; transform: {tickShift(at)}" data-testid="bar-tick">
+                {compactNumber(tick)}
+            </span>
         {/each}
     </div>
     <div class="relative h-1" aria-hidden="true">

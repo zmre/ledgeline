@@ -99,8 +99,8 @@
 </script>
 
 <div role="search" aria-label="Filter invoices" class="flex flex-wrap items-end gap-x-3 gap-y-2" data-testid="invoice-filters">
-    <label class="flex min-w-0 grow basis-full flex-col gap-1 text-sm sm:basis-56"
-        >Search
+    <label class="flex min-w-0 grow basis-full flex-col gap-1 text-sm sm:basis-56">
+        Search
         <input
             class="input w-full input-sm"
             type="search"
@@ -115,8 +115,8 @@
         />
         <span id="invoice-search-hint" class="sr-only">Enter opens the invoice with that number, or the only one found.</span>
     </label>
-    <label class="flex min-w-0 grow basis-36 flex-col gap-1 text-sm sm:grow-0"
-        >Status
+    <label class="flex min-w-0 grow basis-36 flex-col gap-1 text-sm sm:grow-0">
+        Status
         <select
             class="select w-full select-sm"
             value={query.status}
@@ -141,8 +141,8 @@
             testid="invoice-filter-customer"
         />
     </div>
-    <label class="flex min-w-0 grow basis-36 flex-col gap-1 text-sm sm:grow-0"
-        >Dated from
+    <label class="flex min-w-0 grow basis-36 flex-col gap-1 text-sm sm:grow-0">
+        Dated from
         <DateInput
             value={query.from}
             class="w-full"
@@ -152,8 +152,8 @@
             data-testid="invoice-filter-from"
         />
     </label>
-    <label class="flex min-w-0 grow basis-36 flex-col gap-1 text-sm sm:grow-0"
-        >to
+    <label class="flex min-w-0 grow basis-36 flex-col gap-1 text-sm sm:grow-0">
+        to
         <DateInput
             value={query.to}
             class="w-full"
@@ -163,8 +163,8 @@
             data-testid="invoice-filter-to"
         />
     </label>
-    <label class="flex min-w-0 grow basis-40 flex-col gap-1 text-sm sm:grow-0"
-        >Late by
+    <label class="flex min-w-0 grow basis-40 flex-col gap-1 text-sm sm:grow-0">
+        Late by
         <select
             class="select w-full select-sm"
             value={query.aged}
@@ -189,8 +189,10 @@
                 class="btn btn-square btn-ghost btn-xs"
                 aria-label="Remove the filter: {paidRangeText}"
                 onclick={() => set({paidFrom: "", paidTo: ""})}
-                data-testid="invoice-filter-paid-remove">✕</button
+                data-testid="invoice-filter-paid-remove"
             >
+                ✕
+            </button>
         </span>
     {/if}
     {#if filtered}

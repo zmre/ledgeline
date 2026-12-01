@@ -1593,7 +1593,9 @@ fn include_outside(text: &str) -> Option<&str> {
             .split_once(':')
             .filter(|(reader, _)| READERS.contains(reader))
             .map_or(target, |(_, path)| path);
-        (path.starts_with('~') || Path::new(path).is_absolute()).then_some(target)
+        // A leading separator escapes the scratch copy even where it isn't
+        // "absolute": `/books/x.journal` on Windows is the current drive's root.
+        (path.starts_with(['~', '/', '\\']) || Path::new(path).is_absolute()).then_some(target)
     })
 }
 

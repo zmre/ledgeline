@@ -9,6 +9,8 @@
 //! reads or writes the developer's real config directory. Every journal is a
 //! scratch copy, so no test writes beside a committed fixture.
 
+mod common;
+
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
@@ -1085,7 +1087,7 @@ async fn every_ui_prefs_route_requires_the_token() {
     assert!(tree.read(LEDGER).is_some(), "the authorised pin wrote");
 }
 
-/// Every regular file under `root`, relative, sorted.
+/// Every regular file under `root`, relative and `/`-separated, sorted.
 fn files_under(root: &Path) -> Vec<String> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -1093,12 +1095,7 @@ fn files_under(root: &Path) -> Vec<String> {
             if path.is_dir() {
                 walk(root, &path, out);
             } else {
-                out.push(
-                    path.strip_prefix(root)
-                        .unwrap()
-                        .to_string_lossy()
-                        .into_owned(),
-                );
+                out.push(common::relative_slash(root, &path));
             }
         }
     }

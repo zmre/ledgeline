@@ -180,7 +180,7 @@
             {/if}
 
             {#if loaded.files.length > 1}
-                <div role="tablist" class="tabs tabs-box w-fit tabs-sm">
+                <div role="tablist" class="tabs-box tabs w-fit tabs-sm">
                     {#each loaded.files as file (file.journalId)}
                         <button type="button" role="tab" class="tab {file.journalId === selectedId ? 'tab-active' : ''}" onclick={() => select(file.journalId)}>
                             {file.label}

@@ -1,0 +1,10 @@
+# Windows: link the C runtime statically. Without this, MSVC builds import
+# VCRUNTIME140.dll, which a fresh Windows install doesn't have (CI runners and
+# any machine with Visual Studio do, so only a real user sees "VCRUNTIME140.dll
+# was not found"). The Universal CRT is linked in too; nothing to redistribute.
+# release.yml checks the shipped .exe files for these imports.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -144,7 +144,7 @@
         class="sticky -top-3 z-10 -mx-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-base-300 bg-base-100 px-3 py-2 sm:-top-4 sm:-mx-4 sm:px-4 md:-top-6 md:-mx-6 md:px-6"
     >
         <h1 class="text-2xl font-semibold tracking-tight">Settings</h1>
-        <div role="tablist" class="tabs tabs-border" aria-label="Settings" tabindex="-1" onkeydown={onTabKey}>
+        <div role="tablist" class="tabs-border tabs" aria-label="Settings" tabindex="-1" onkeydown={onTabKey}>
             {#each TABS as t (t.id)}
                 <button
                     type="button"
@@ -155,24 +155,28 @@
                     aria-controls="settings-panel-{t.id}"
                     tabindex={t.id === tab ? 0 : -1}
                     onclick={() => void choose(t.id)}
-                    data-testid="settings-tab-{t.id}">{t.label}</button
+                    data-testid="settings-tab-{t.id}"
                 >
+                    {t.label}
+                </button>
             {/each}
         </div>
         {#if showSave}
             <div class="ml-auto flex flex-wrap items-center gap-2" data-testid="settings-actions">
                 <span class="text-sm text-base-content/70">Unsaved changes</span>
-                <button type="button" class="btn btn-ghost btn-sm" disabled={editor.saving} onclick={() => editor.discard()} data-testid="settings-discard"
-                    >Discard changes</button
-                >
+                <button type="button" class="btn btn-ghost btn-sm" disabled={editor.saving} onclick={() => editor.discard()} data-testid="settings-discard">
+                    Discard changes
+                </button>
                 <button
                     type="button"
                     class="btn btn-primary btn-sm"
                     disabled={!editor.canSave}
                     title={editor.canSave ? undefined : "Fix the marked settings first"}
                     onclick={() => void save()}
-                    data-testid="settings-save">{editor.saving ? "Saving…" : "Save"}</button
+                    data-testid="settings-save"
                 >
+                    {editor.saving ? "Saving…" : "Save"}
+                </button>
             </div>
         {/if}
     </header>

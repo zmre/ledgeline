@@ -224,11 +224,13 @@
                 aria-pressed={showChanges}
                 title="Changes the assistant made to these books, with Undo"
                 onclick={() => (showChanges = !showChanges)}
-                data-testid="chat-changes-toggle">Changes</button
+                data-testid="chat-changes-toggle"
             >
-            <button type="button" class="btn btn-primary btn-xs" onclick={() => chat.newChat()} disabled={chat.items.length === 0 && chat.session === null}
-                >New chat</button
-            >
+                Changes
+            </button>
+            <button type="button" class="btn btn-primary btn-xs" onclick={() => chat.newChat()} disabled={chat.items.length === 0 && chat.session === null}>
+                New chat
+            </button>
             {#if onClose !== undefined}
                 <button type="button" class="btn btn-circle btn-ghost btn-xs" aria-label="Close the assistant" title="Close" onclick={onClose}>✕</button>
             {/if}
@@ -291,16 +293,19 @@
                                     <span class="badge badge-ghost badge-xs">{KIND_LABELS[attachment.wire.kind]}</span>
                                 {/if}
                                 <span class="max-w-48 truncate">{attachment.name}</span>
-                                {#if provider !== null && attachment.wire !== null && !attachment.seen}<span class="text-warning-content">not yet seen</span
-                                    >{/if}
+                                {#if provider !== null && attachment.wire !== null && !attachment.seen}<span class="text-warning-content">
+                                        not yet seen
+                                    </span>{/if}
                             </button>
                             <button
                                 type="button"
                                 class="btn btn-circle btn-ghost btn-xs"
                                 aria-label="Remove {attachment.name}"
                                 onclick={() => chat.removeAttachment(attachment.key)}
-                                data-testid="attachment-remove">✕</button
+                                data-testid="attachment-remove"
                             >
+                                ✕
+                            </button>
                         </li>
                     {/each}
                 </ul>
@@ -308,9 +313,9 @@
             {#if chat.unseen.length > 0 && provider !== null}
                 <p class="flex flex-wrap items-center gap-2 text-xs" data-testid="attachment-gate">
                     Open each attachment to see what will be sent to {provider}, or confirm it.
-                    <button type="button" class="btn btn-outline btn-xs" onclick={() => chat.confirmAll()} data-testid="attachment-confirm"
-                        >Send to {provider}</button
-                    >
+                    <button type="button" class="btn btn-outline btn-xs" onclick={() => chat.confirmAll()} data-testid="attachment-confirm">
+                        Send to {provider}
+                    </button>
                 </p>
             {/if}
             {#if chat.attachError !== null}
@@ -362,8 +367,10 @@
                 class="btn btn-ghost btn-sm"
                 onclick={() => picker?.click()}
                 title="Attach a PDF, email, image or text file"
-                data-testid="chat-attach">Attach</button
+                data-testid="chat-attach"
             >
+                Attach
+            </button>
             <button type="submit" class="btn btn-primary btn-sm" disabled={!canSend} data-testid="chat-send">Send</button>
         </span>
     </form>

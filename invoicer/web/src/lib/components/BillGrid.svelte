@@ -329,8 +329,10 @@
                 ondragend={() => {
                     dragFrom = null;
                     dropBefore = null;
-                }}>⠿</span
+                }}
             >
+                ⠿
+            </span>
         {/if}
     </td>
 {/snippet}
@@ -344,19 +346,23 @@
                 aria-label="Move row {r + 1} up"
                 data-move="up"
                 disabled={r === visible[0]}
-                onclick={() => move(r, r - 1)}>↑</button
+                onclick={() => move(r, r - 1)}
             >
+                ↑
+            </button>
             <button
                 type="button"
                 class="btn btn-square btn-ghost btn-xs"
                 aria-label="Move row {r + 1} down"
                 data-move="down"
                 disabled={r === visible.at(-1) || (totalRow >= 0 && r + 1 >= totalRow)}
-                onclick={() => move(r, r + 1)}>↓</button
+                onclick={() => move(r, r + 1)}
             >
-            <button type="button" class="btn btn-square btn-ghost btn-xs" aria-label="Delete row {r + 1}" onclick={() => onChange(removeRow(table, r))}
-                >✕</button
-            >
+                ↓
+            </button>
+            <button type="button" class="btn btn-square btn-ghost btn-xs" aria-label="Delete row {r + 1}" onclick={() => onChange(removeRow(table, r))}>
+                ✕
+            </button>
         {/if}
     </td>
 {/snippet}
@@ -367,8 +373,10 @@
         aria-label={label}
         class="block text-right {amount.optimistic ? 'text-base-content/60 italic' : ''}"
         data-testid="grid-amount"
-        data-optimistic={amount.optimistic}>{amount.text}</output
+        data-optimistic={amount.optimistic}
     >
+        {amount.text}
+    </output>
     {#if amount.optimistic}<span class="sr-only">(updating)</span>{/if}
 {/snippet}
 
@@ -427,9 +435,9 @@
                                 {/if}
                             </td>
                             {#if amountColumn >= 0}
-                                <td class="text-right align-top whitespace-nowrap tabular-nums" data-col={amountColumn}
-                                    >{@render amountCell(r, `Row ${r + 1} amount`)}</td
-                                >
+                                <td class="text-right align-top whitespace-nowrap tabular-nums" data-col={amountColumn}>
+                                    {@render amountCell(r, `Row ${r + 1} amount`)}
+                                </td>
                                 {#if table.columns.length > amountColumn + 1}<td colspan={table.columns.length - amountColumn - 1}></td>{/if}
                             {/if}
                         {:else}
@@ -549,8 +557,10 @@
                             aria-label="Total"
                             class={total.optimistic ? "text-base-content/60 italic" : ""}
                             data-testid="grid-total"
-                            data-optimistic={total.optimistic}>{total.text}</output
+                            data-optimistic={total.optimistic}
                         >
+                            {total.text}
+                        </output>
                     </td>
                     {#if table.columns.length > leading + 1}<td colspan={table.columns.length - leading - 1}></td>{/if}
                     <td></td>
@@ -569,8 +579,10 @@
                     class="btn btn-outline btn-xs"
                     title={hint(button.help, formatKeys(button.keys)[0].text)}
                     onclick={() => add(button.kind)}
-                    data-testid="add-{button.kind}">{button.label}</button
+                    data-testid="add-{button.kind}"
                 >
+                    {button.label}
+                </button>
             {/each}
             {#if loadDeposits !== undefined}
                 <button type="button" class="btn btn-outline btn-xs" onclick={openDeposits} data-testid="add-deposit">Apply deposit</button>

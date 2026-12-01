@@ -133,25 +133,25 @@
     <div class="flex flex-wrap items-end gap-x-3 gap-y-2">
         {#if timeclock}
             <p class="basis-full text-xs text-base-content/70">A clocked session changes by its start and end. Leave one empty to keep it.</p>
-            <label class="flex grow basis-48 flex-col gap-1 text-sm sm:grow-0"
-                >Start
+            <label class="flex grow basis-48 flex-col gap-1 text-sm sm:grow-0">
+                Start
                 <input class="input w-full input-sm" type="datetime-local" step="1" bind:value={start} data-testid="{testid}-start" />
             </label>
-            <label class="flex grow basis-48 flex-col gap-1 text-sm sm:grow-0"
-                >End
+            <label class="flex grow basis-48 flex-col gap-1 text-sm sm:grow-0">
+                End
                 <input class="input w-full input-sm" type="datetime-local" step="1" bind:value={end} data-testid="{testid}-end" />
             </label>
         {:else}
-            <label class="flex grow basis-36 flex-col gap-1 text-sm sm:grow-0"
-                >Date
+            <label class="flex grow basis-36 flex-col gap-1 text-sm sm:grow-0">
+                Date
                 <DateInput bind:value={date} class="w-full" required data-testid="{testid}-date" />
             </label>
             <div class="flex min-w-0 grow basis-56 flex-col gap-1 text-sm" data-testid="{testid}-account">
                 <span aria-hidden="true">Account</span>
                 <AccountInput bind:value={account} accountNames={accounts} placeholder="clients:acme" autofocus={original === null} />
             </div>
-            <label class="flex grow basis-24 flex-col gap-1 text-sm sm:grow-0"
-                >Duration
+            <label class="flex grow basis-24 flex-col gap-1 text-sm sm:grow-0">
+                Duration
                 <input
                     class={["input w-full input-sm sm:w-24", durationBad && "input-warning"]}
                     bind:value={duration}
@@ -161,8 +161,8 @@
                     data-testid="{testid}-duration"
                 />
             </label>
-            <label class="flex min-w-0 grow basis-full flex-col gap-1 text-sm md:basis-64"
-                >Note
+            <label class="flex min-w-0 grow basis-full flex-col gap-1 text-sm md:basis-64">
+                Note
                 <input
                     class={["input w-full input-sm", warning !== null && "input-warning"]}
                     bind:value={note}

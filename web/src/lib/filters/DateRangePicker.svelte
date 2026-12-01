@@ -113,7 +113,7 @@
                 <path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
         </summary>
-        <ul class="menu dropdown-content z-20 mt-1 w-44 rounded-box bg-base-200 p-2 shadow-lg">
+        <ul class="dropdown-content menu z-20 mt-1 w-44 rounded-box bg-base-200 p-2 shadow-lg">
             {#each presets as preset (preset.id)}
                 <li>
                     <button type="button" class={activePreset?.id === preset.id ? "menu-active" : ""} onclick={() => applyPreset(preset.id)}>

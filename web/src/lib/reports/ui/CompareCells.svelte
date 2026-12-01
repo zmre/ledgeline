@@ -62,7 +62,7 @@
             {/each}
         {/if}
     </td>
-    <td class="{cellClass} text-right align-top font-mono whitespace-nowrap text-muted tabular-nums" data-column="delta-pct" title={comparePctTitle(cells.pct)}
-        >{fmtComparePct(cells.pct)}</td
-    >
+    <td class="{cellClass} text-right align-top font-mono whitespace-nowrap text-muted tabular-nums" data-column="delta-pct" title={comparePctTitle(cells.pct)}>
+        {fmtComparePct(cells.pct)}
+    </td>
 {/if}

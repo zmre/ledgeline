@@ -27,9 +27,9 @@
     </div>
     <div class="flex flex-wrap gap-2">
         <button type="button" class="btn btn-sm" disabled={busy} onclick={onReload} data-testid="conflict-reload">Reload theirs (discard mine)</button>
-        <button type="button" class="btn btn-outline btn-sm" disabled={busy} onclick={onKeepMine} data-testid="conflict-keep"
-            >Keep mine (save over theirs)</button
-        >
+        <button type="button" class="btn btn-outline btn-sm" disabled={busy} onclick={onKeepMine} data-testid="conflict-keep">
+            Keep mine (save over theirs)
+        </button>
     </div>
     {#if theirs !== null}
         <details class="w-full text-sm">

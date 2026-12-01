@@ -209,9 +209,9 @@
                         {:else}
                             {format(h.price.qty)}
                             {#if h.price.source === "cost"}
-                                <span class="badge badge-ghost align-middle badge-xs" title="No P price directive — inferred from the latest cost annotation"
-                                    >inferred</span
-                                >
+                                <span class="badge badge-ghost align-middle badge-xs" title="No P price directive — inferred from the latest cost annotation">
+                                    inferred
+                                </span>
                             {/if}
                         {/if}
                     </td>

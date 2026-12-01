@@ -108,8 +108,10 @@
                         settings.matchLookback = preset.days;
                         onChange?.();
                     }}
-                    data-testid="lookback-preset-{preset.days}">{preset.label}</button
+                    data-testid="lookback-preset-{preset.days}"
                 >
+                    {preset.label}
+                </button>
             {/each}
         </div>
         <p class="-mt-2 text-xs text-muted">0 days means no limit.</p>

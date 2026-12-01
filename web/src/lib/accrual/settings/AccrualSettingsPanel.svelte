@@ -110,16 +110,20 @@
                         class="btn btn-sm"
                         disabled={!closeDateOk || accrual.busy}
                         onclick={() => (confirming = {date: closeDate})}
-                        data-testid="books-close">Close books…</button
+                        data-testid="books-close"
                     >
+                        Close books…
+                    </button>
                     {#if closedThrough !== null}
                         <button
                             type="button"
                             class="btn btn-ghost btn-sm"
                             disabled={accrual.busy}
                             onclick={() => (confirming = {date: null})}
-                            data-testid="books-reopen">Reopen…</button
+                            data-testid="books-reopen"
                         >
+                            Reopen…
+                        </button>
                     {/if}
                 </div>
                 {#if closeDate !== "" && !closeDateOk}
@@ -136,9 +140,9 @@
                             <code>ledgeline.toml</code>, creating it if needed.
                         {/if}
                     </span>
-                    <button type="button" class="btn btn-warning btn-xs" disabled={accrual.busy} onclick={() => void confirm()} data-testid="books-confirm-go"
-                        >{confirming.date === null ? "Reopen" : "Close books"}</button
-                    >
+                    <button type="button" class="btn btn-warning btn-xs" disabled={accrual.busy} onclick={() => void confirm()} data-testid="books-confirm-go">
+                        {confirming.date === null ? "Reopen" : "Close books"}
+                    </button>
                     <button type="button" class="btn btn-ghost btn-xs" onclick={() => (confirming = null)}>Cancel</button>
                 </div>
             {/if}

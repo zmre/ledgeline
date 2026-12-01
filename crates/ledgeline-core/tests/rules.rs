@@ -51,11 +51,14 @@ fn fixtures() -> Vec<(String, String)> {
     paths
         .into_iter()
         .map(|path| {
+            // `/`-separated on every platform, as the tests name them.
             let name = path
                 .strip_prefix(&root)
                 .unwrap_or(&path)
-                .to_string_lossy()
-                .to_string();
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
             let text = std::fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("{} readable: {e}", path.display()));
             (name, text)

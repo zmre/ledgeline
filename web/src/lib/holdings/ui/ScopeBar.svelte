@@ -114,9 +114,14 @@
             {#each selectedAccounts as name (name)}
                 <span class="badge max-w-full gap-1 badge-outline">
                     <span class="truncate">{name}</span>
-                    <button type="button" class="cursor-pointer" aria-label="Remove account {name} from scope" onclick={() => holdingsScope.toggleAccount(name)}
-                        >✕</button
+                    <button
+                        type="button"
+                        class="cursor-pointer"
+                        aria-label="Remove account {name} from scope"
+                        onclick={() => holdingsScope.toggleAccount(name)}
                     >
+                        ✕
+                    </button>
                 </span>
             {/each}
         </div>
@@ -127,9 +132,14 @@
             {#each selectedHoldings as key (key)}
                 <span class="badge max-w-full gap-1 badge-outline badge-primary">
                     <span class="truncate" title={key}>{holdingLabel(key)}</span>
-                    <button type="button" class="cursor-pointer" aria-label="Stop charting {holdingLabel(key)}" onclick={() => holdingsScope.toggleHolding(key)}
-                        >✕</button
+                    <button
+                        type="button"
+                        class="cursor-pointer"
+                        aria-label="Stop charting {holdingLabel(key)}"
+                        onclick={() => holdingsScope.toggleHolding(key)}
                     >
+                        ✕
+                    </button>
                 </span>
             {/each}
         </div>

@@ -34,9 +34,9 @@
         <span class="whitespace-nowrap"><span class="font-medium text-base-content">{count}</span> {count === 1 ? noun : `${noun}s`}</span>
         <span class="whitespace-nowrap">{period}</span>
         {#if hiddenRecognition > 0}
-            <span class="whitespace-nowrap" data-testid="footer-recognition-hidden"
-                >incl. {hiddenRecognition} hidden recognition {hiddenRecognition === 1 ? "entry" : "entries"}</span
-            >
+            <span class="whitespace-nowrap" data-testid="footer-recognition-hidden">
+                incl. {hiddenRecognition} hidden recognition {hiddenRecognition === 1 ? "entry" : "entries"}
+            </span>
         {/if}
         {@render actions?.()}
     </div>

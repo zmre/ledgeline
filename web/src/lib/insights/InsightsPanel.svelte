@@ -149,7 +149,7 @@
          panel instead of switching views. -->
     <div class="collapse-content flex flex-col gap-4">
         {#if settings.insightsOpen}
-            <div role="tablist" class="tabs tabs-box w-fit tabs-xs">
+            <div role="tablist" class="tabs-box tabs w-fit tabs-xs">
                 {#each TABS as tab (tab.id)}
                     <button
                         type="button"

@@ -285,9 +285,9 @@
     <tr class="text-[0.65rem] text-muted">
         <th class="{label} font-normal"><span class="sr-only">{name}</span></th>
         {#each sheet.columns as column, at (column.key)}
-            <th class="{figureWidth} {projectedEdge(at, edgeAt)} text-right font-normal" title={multi ? `as of ${column.to}` : undefined}
-                >{column.label}{#if comparing && at >= split}<span class="sr-only">{AS_PROJECTED_SR}</span>{/if}</th
-            >
+            <th class="{figureWidth} {projectedEdge(at, edgeAt)} text-right font-normal" title={multi ? `as of ${column.to}` : undefined}>
+                {column.label}{#if comparing && at >= split}<span class="sr-only">{AS_PROJECTED_SR}</span>{/if}
+            </th>
         {/each}
         {#if comparing}
             <CompareHeadCells />
@@ -415,8 +415,10 @@
                                                             class="inline-block w-3 shrink-0 text-[0.65rem] text-muted transition-transform {row.expanded
                                                                 ? 'rotate-90'
                                                                 : ''}"
-                                                            aria-hidden="true">▶</span
+                                                            aria-hidden="true"
                                                         >
+                                                            ▶
+                                                        </span>
                                                         {row.label}
                                                     </button>
                                                 {:else}
@@ -431,9 +433,9 @@
                                                 <!-- Inline padding, not a class: the level is data, and `ReportTable`
                                              indents its own rows the same way (1rem per level). The
                                              full account path is the hover text (plan 50 D6). -->
-                                                <span class="whitespace-nowrap text-muted" style="padding-left: {row.indent}rem" title={row.account}
-                                                    >{row.label}</span
-                                                >
+                                                <span class="whitespace-nowrap text-muted" style="padding-left: {row.indent}rem" title={row.account}>
+                                                    {row.label}
+                                                </span>
                                             {/if}
                                         </th>
                                         {@render figures(row.amount, row.kind === "group" ? "font-medium" : "text-muted")}

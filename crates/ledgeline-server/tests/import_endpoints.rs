@@ -54,7 +54,7 @@ mod hledger;
 
 use axum::body::Body;
 use axum::http::{HeaderName, HeaderValue, Request, StatusCode, header};
-use common::fixtures_dir;
+use common::{fixtures_dir, relative_slash, write_stub};
 use hledger::Hledger;
 use http_body_util::BodyExt;
 use ledgeline::{AccessToken, AppState, Security, router_with_security, router_with_state};
@@ -218,10 +218,8 @@ fn walk(root: &Path, dir: &Path, into: &mut BTreeMap<String, Vec<u8>>) {
         let path = entry.path();
         if path.is_dir() {
             walk(root, &path, into);
-        } else if let Ok(bytes) = std::fs::read(&path)
-            && let Ok(relative) = path.strip_prefix(root)
-        {
-            into.insert(relative.to_string_lossy().into_owned(), bytes);
+        } else if let Ok(bytes) = std::fs::read(&path) {
+            into.insert(relative_slash(root, &path), bytes);
         }
     }
 }
@@ -2782,7 +2780,8 @@ async fn the_appended_bytes_are_hledgers_own_append() {
 /// A real hledger cannot be made to fail there on demand, so the binary is a
 /// four-line shell script that proposes happily and refuses to catch up. What is
 /// under test is entirely ours: the roll-back, and the error that names what
-/// happened.
+/// happened. Unix-only for the same reason: Windows runs no shell script.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_failed_catch_up_rolls_the_import_back() {
     let dir = TempDir::new().expect("temp dir");
@@ -2814,6 +2813,7 @@ async fn a_failed_catch_up_rolls_the_import_back() {
 }
 
 /// See [`a_failed_catch_up_rolls_the_import_back`].
+#[cfg(unix)]
 #[tokio::test]
 #[ignore = "driven by a_failed_catch_up_rolls_the_import_back"]
 async fn catch_up_rollback_child() {
@@ -2855,7 +2855,9 @@ async fn catch_up_rollback_child() {
 /// time it is asked to preview an import into `main.journal`, runs `action`
 /// against that journal (`$journal`) first. That is the window the commit used
 /// to leave open: after it read `before`, during the hledger runs, before it
-/// wrote `before + appended`.
+/// wrote `before + appended`. A shell script, so it and its tests are
+/// Unix-only.
+#[cfg(unix)]
 fn meddling_stub(dir: &Path, action: &str) -> PathBuf {
     let stub = dir.join("hledger");
     std::fs::write(
@@ -2890,6 +2892,7 @@ fn meddling_stub(dir: &Path, action: &str) -> PathBuf {
 /// hledger runs are in flight. The commit used to write `before + appended`
 /// over it; now the journal write is pinned to the bytes `before` was, so it is
 /// a `409` and the user's edit survives.
+#[cfg(unix)]
 #[tokio::test]
 async fn an_edit_saved_during_the_import_is_not_overwritten() {
     let dir = TempDir::new().expect("temp dir");
@@ -2908,6 +2911,7 @@ async fn an_edit_saved_during_the_import_is_not_overwritten() {
 }
 
 /// See [`an_edit_saved_during_the_import_is_not_overwritten`].
+#[cfg(unix)]
 #[tokio::test]
 #[ignore = "driven by an_edit_saved_during_the_import_is_not_overwritten"]
 async fn edit_during_import_child() {
@@ -3228,18 +3232,6 @@ fn resolve_hledger() -> Hledger {
     Hledger::resolve(&Prefs::default(), &app_dirs::AppDirs::from_env()).unwrap_or_else(|error| {
         panic!("{IMPORT_CHECK} is set but no usable hledger was found: {error}")
     })
-}
-
-/// Write an executable `hledger` stub that prints `banner` on stdout.
-fn write_stub(dir: &Path, name: &str, banner: &str) -> PathBuf {
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\nprintf '%s\\n' '{banner}'\n")).expect("write stub");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    }
-    path
 }
 
 /// The scratch directory a parent handed this child.

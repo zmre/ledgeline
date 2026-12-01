@@ -39,6 +39,74 @@ fileprivate extension ForeignBytes {
     init(bufferPointer: UnsafeBufferPointer<UInt8>) {
         self.init(len: Int32(bufferPointer.count), data: bufferPointer.baseAddress)
     }
+
+    init(rawBufferPointer: UnsafeRawBufferPointer) {
+        self.init(
+            len: Int32(rawBufferPointer.count),
+            data: rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
+        )
+    }
+
+    init(mutableRawBufferPointer: UnsafeMutableRawBufferPointer) {
+        self.init(
+            len: Int32(mutableRawBufferPointer.count),
+            data: mutableRawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
+        )
+    }
+}
+
+// Converter for `&[u8]` / `[ByRef] bytes` arguments.
+//
+// Conforms to `FfiConverter` so the compiler enforces the full converter
+// method set. Only the scope-bound `lower(_:_body:)` overload is sound —
+// zero-copy byte buffers only flow foreign -> Rust, and only in argument
+// position. The four protocol-witness methods (`lift`, `lower`, `read`,
+// `write`) `fatalError` at runtime if anyone reaches them.
+//
+// The scope-bound `lower` takes a closure because the `ForeignBytes`
+// pointer is only guaranteed valid for the duration of
+// `Data.withUnsafeBytes`. Callers must run the full FFI call inside
+// the closure body.
+fileprivate enum FfiConverterByRefBytes: FfiConverter {
+    typealias SwiftType = Data
+    typealias FfiType = ForeignBytes
+
+    static func lower<R>(_ value: Data, _ body: (ForeignBytes) throws -> R) rethrows -> R {
+        return try value.withUnsafeBytes { rawBuf in
+            try body(ForeignBytes(rawBufferPointer: rawBuf))
+        }
+    }
+
+    static func lower(_ value: Data) -> ForeignBytes {
+        fatalError("ByRef bytes cannot use the plain lower: returning ForeignBytes escapes the Data.withUnsafeBytes scope. Use the scope-bound lower(_:_body:) overload instead.")
+    }
+
+    static func lift(_ value: ForeignBytes) throws -> Data {
+        fatalError("ByRef bytes cannot be lifted: zero-copy &[u8] only flows foreign->Rust")
+    }
+
+    static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        fatalError("ByRef bytes cannot be read from a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
+
+    static func write(_ value: Data, into buf: inout [UInt8]) {
+        fatalError("ByRef bytes cannot be written to a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
+}
+
+// Converter for `&mut [u8]` / `[ByMutRef] bytes` arguments.
+//
+// Zero-copy and foreign -> Rust only, like `FfiConverterByRefBytes`, but the
+// buffer is writable: Rust's writes through the pointer land directly in the
+// caller's `Data`. The scope-bound `lower(_:_body:)` takes the `Data` `inout`
+// and runs the full FFI call inside `withUnsafeMutableBytes`, whose pointer is
+// only valid for the closure's duration.
+fileprivate enum FfiConverterByMutRefBytes {
+    static func lower<R>(_ value: inout Data, _ body: (ForeignBytes) throws -> R) rethrows -> R {
+        return try value.withUnsafeMutableBytes { rawBuf in
+            try body(ForeignBytes(mutableRawBufferPointer: rawBuf))
+        }
+    }
 }
 
 // For every type used in the interface, we provide helper methods for conveniently
@@ -693,13 +761,14 @@ open class InvoicerApp: InvoicerAppProtocol, @unchecked Sendable {
      */
 public static func `open`(rootPath: String, mainFile: String, cacheDir: String?, configDir: String?, coordinator: FileCoordinator?, host: InvoicerHost?)throws  -> InvoicerApp  {
     return try  FfiConverterTypeInvoicerApp_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
     uniffi_invoicer_ffi_fn_constructor_invoicerapp_open(
         FfiConverterString.lower(rootPath),
         FfiConverterString.lower(mainFile),
         FfiConverterOptionString.lower(cacheDir),
         FfiConverterOptionString.lower(configDir),
         FfiConverterOptionTypeFileCoordinator.lower(coordinator),
-        FfiConverterOptionTypeInvoicerHost.lower(host),$0
+        FfiConverterOptionTypeInvoicerHost.lower(host),uniffiCallStatus
     )
 })
 }
@@ -712,8 +781,9 @@ public static func `open`(rootPath: String, mainFile: String, cacheDir: String?,
      */
 open func accessToken() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_invoicer_ffi_fn_method_invoicerapp_access_token(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -724,8 +794,9 @@ open func accessToken() -> String  {
      */
 open func booksName() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_invoicer_ffi_fn_method_invoicerapp_books_name(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -748,8 +819,7 @@ open func handle(method: String, url: String, headers: [Header], body: Data)asyn
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_invoicer_ffi_fn_method_invoicerapp_handle(
-                    self.uniffiCloneHandle(),
-                    FfiConverterString.lower(method),FfiConverterString.lower(url),FfiConverterSequenceTypeHeader.lower(headers),FfiConverterData.lower(body)
+                        self.uniffiCloneHandle(),FfiConverterString.lower(method),FfiConverterString.lower(url),FfiConverterSequenceTypeHeader.lower(headers),FfiConverterData.lower(body)
                 )
             },
             pollFunc: ffi_invoicer_ffi_rust_future_poll_u64,
@@ -765,8 +835,9 @@ open func handle(method: String, url: String, headers: [Header], body: Data)asyn
      */
 open func mainFile() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_invoicer_ffi_fn_method_invoicerapp_main_file(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -780,8 +851,9 @@ open func mainFile() -> String  {
      */
 open func notDownloaded() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_invoicer_ffi_fn_method_invoicerapp_not_downloaded(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -800,8 +872,7 @@ open func refresh()async throws  -> InvoicerRefreshSummary  {
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_invoicer_ffi_fn_method_invoicerapp_refresh(
-                    self.uniffiCloneHandle()
-                    
+                        self.uniffiCloneHandle()
                 )
             },
             pollFunc: ffi_invoicer_ffi_rust_future_poll_rust_buffer,
@@ -817,8 +888,9 @@ open func refresh()async throws  -> InvoicerRefreshSummary  {
      */
 open func rootPath() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_invoicer_ffi_fn_method_invoicerapp_root_path(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -830,9 +902,10 @@ open func rootPath() -> String  {
      */
 open func tokenInitScript(origin: String?) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_invoicer_ffi_fn_method_invoicerapp_token_init_script(
             self.uniffiCloneHandle(),
-        FfiConverterOptionString.lower(origin),$0
+        FfiConverterOptionString.lower(origin),uniffiCallStatus
     )
 })
 }
@@ -878,7 +951,7 @@ public func FfiConverterTypeInvoicerApp_lift(_ handle: UInt64) throws -> Invoice
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeInvoicerApp_lower(_ value: InvoicerApp) -> UInt64 {
+@Sendable public func FfiConverterTypeInvoicerApp_lower(_ value: InvoicerApp) -> UInt64 {
     return FfiConverterTypeInvoicerApp.lower(value)
 }
 
@@ -1000,8 +1073,9 @@ open class InvoicerHostImpl: InvoicerHost, @unchecked Sendable {
      */
 open func capabilities() -> HostCapabilities  {
     return try!  FfiConverterTypeHostCapabilities_lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_invoicer_ffi_fn_method_invoicerhost_capabilities(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1014,8 +1088,7 @@ open func printPdf(request: PrintRequest)async throws  -> PrintResult  {
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_invoicer_ffi_fn_method_invoicerhost_print_pdf(
-                    self.uniffiCloneHandle(),
-                    FfiConverterTypePrintRequest_lower(request)
+                        self.uniffiCloneHandle(),FfiConverterTypePrintRequest_lower(request)
                 )
             },
             pollFunc: ffi_invoicer_ffi_rust_future_poll_rust_buffer,
@@ -1035,8 +1108,7 @@ open func share(path: String, anchor: ShareAnchor?)async throws   {
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_invoicer_ffi_fn_method_invoicerhost_share(
-                    self.uniffiCloneHandle(),
-                    FfiConverterString.lower(path),FfiConverterOptionTypeShareAnchor.lower(anchor)
+                        self.uniffiCloneHandle(),FfiConverterString.lower(path),FfiConverterOptionTypeShareAnchor.lower(anchor)
                 )
             },
             pollFunc: ffi_invoicer_ffi_rust_future_poll_void,
@@ -1055,8 +1127,7 @@ open func copyFile(path: String)async throws   {
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_invoicer_ffi_fn_method_invoicerhost_copy_file(
-                    self.uniffiCloneHandle(),
-                    FfiConverterString.lower(path)
+                        self.uniffiCloneHandle(),FfiConverterString.lower(path)
                 )
             },
             pollFunc: ffi_invoicer_ffi_rust_future_poll_void,
@@ -1071,9 +1142,10 @@ open func copyFile(path: String)async throws   {
      * Open `url` (vetted: plain `https`) in Safari. Must return at once.
      */
 open func openUrl(url: String)throws   {try rustCallWithError(FfiConverterTypeHostError_lift) {
+        uniffiCallStatus in
     uniffi_invoicer_ffi_fn_method_invoicerhost_open_url(
             self.uniffiCloneHandle(),
-        FfiConverterString.lower(url),$0
+        FfiConverterString.lower(url),uniffiCallStatus
     )
 }
 }
@@ -1082,9 +1154,10 @@ open func openUrl(url: String)throws   {try rustCallWithError(FfiConverterTypeHo
      * Show the file at `path` in Quick Look. Must return at once.
      */
 open func openFile(path: String)throws   {try rustCallWithError(FfiConverterTypeHostError_lift) {
+        uniffiCallStatus in
     uniffi_invoicer_ffi_fn_method_invoicerhost_open_file(
             self.uniffiCloneHandle(),
-        FfiConverterString.lower(path),$0
+        FfiConverterString.lower(path),uniffiCallStatus
     )
 }
 }
@@ -1100,8 +1173,7 @@ open func pickFile(start: String, title: String)async throws  -> String?  {
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_invoicer_ffi_fn_method_invoicerhost_pick_file(
-                    self.uniffiCloneHandle(),
-                    FfiConverterString.lower(start),FfiConverterString.lower(title)
+                        self.uniffiCloneHandle(),FfiConverterString.lower(start),FfiConverterString.lower(title)
                 )
             },
             pollFunc: ffi_invoicer_ffi_rust_future_poll_rust_buffer,
@@ -1120,8 +1192,7 @@ open func openInLedgeline(journal: String)async throws   {
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_invoicer_ffi_fn_method_invoicerhost_open_in_ledgeline(
-                    self.uniffiCloneHandle(),
-                    FfiConverterString.lower(journal)
+                        self.uniffiCloneHandle(),FfiConverterString.lower(journal)
                 )
             },
             pollFunc: ffi_invoicer_ffi_rust_future_poll_void,
@@ -1165,7 +1236,8 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
             uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
             uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
         ) in
-            let makeCall = {
+
+            let makeCall: @Sendable () throws -> HostCapabilities = {
                 () throws -> HostCapabilities in
                 guard let uniffiObj = try? FfiConverterTypeInvoicerHost.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -1189,7 +1261,9 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
             uniffiCallbackData: UInt64,
             uniffiOutDroppedCallback: UnsafeMutablePointer<UniffiForeignFutureDroppedCallbackStruct>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let request = request
+
+            let makeCall: @Sendable () async throws -> PrintResult = {
                 () async throws -> PrintResult in
                 guard let uniffiObj = try? FfiConverterTypeInvoicerHost.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -1199,7 +1273,7 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
                 )
             }
 
-            let uniffiHandleSuccess = { (returnValue: PrintResult) in
+            let uniffiHandleSuccess: @Sendable (PrintResult) -> () = { (returnValue) in
                 uniffiFutureCallback(
                     uniffiCallbackData,
                     UniffiForeignFutureResultRustBuffer(
@@ -1208,7 +1282,7 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
                     )
                 )
             }
-            let uniffiHandleError = { (statusCode, errorBuf) in
+            let uniffiHandleError: @Sendable (Int8, RustBuffer) -> () = { (statusCode, errorBuf) in
                 uniffiFutureCallback(
                     uniffiCallbackData,
                     UniffiForeignFutureResultRustBuffer(
@@ -1233,7 +1307,10 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
             uniffiCallbackData: UInt64,
             uniffiOutDroppedCallback: UnsafeMutablePointer<UniffiForeignFutureDroppedCallbackStruct>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let path = path
+            nonisolated(unsafe) let anchor = anchor
+
+            let makeCall: @Sendable () async throws -> () = {
                 () async throws -> () in
                 guard let uniffiObj = try? FfiConverterTypeInvoicerHost.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -1244,7 +1321,7 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
                 )
             }
 
-            let uniffiHandleSuccess = { (returnValue: ()) in
+            let uniffiHandleSuccess: @Sendable (()) -> () = { (returnValue) in
                 uniffiFutureCallback(
                     uniffiCallbackData,
                     UniffiForeignFutureResultVoid(
@@ -1252,7 +1329,7 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
                     )
                 )
             }
-            let uniffiHandleError = { (statusCode, errorBuf) in
+            let uniffiHandleError: @Sendable (Int8, RustBuffer) -> () = { (statusCode, errorBuf) in
                 uniffiFutureCallback(
                     uniffiCallbackData,
                     UniffiForeignFutureResultVoid(
@@ -1275,7 +1352,9 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
             uniffiCallbackData: UInt64,
             uniffiOutDroppedCallback: UnsafeMutablePointer<UniffiForeignFutureDroppedCallbackStruct>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let path = path
+
+            let makeCall: @Sendable () async throws -> () = {
                 () async throws -> () in
                 guard let uniffiObj = try? FfiConverterTypeInvoicerHost.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -1285,7 +1364,7 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
                 )
             }
 
-            let uniffiHandleSuccess = { (returnValue: ()) in
+            let uniffiHandleSuccess: @Sendable (()) -> () = { (returnValue) in
                 uniffiFutureCallback(
                     uniffiCallbackData,
                     UniffiForeignFutureResultVoid(
@@ -1293,7 +1372,7 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
                     )
                 )
             }
-            let uniffiHandleError = { (statusCode, errorBuf) in
+            let uniffiHandleError: @Sendable (Int8, RustBuffer) -> () = { (statusCode, errorBuf) in
                 uniffiFutureCallback(
                     uniffiCallbackData,
                     UniffiForeignFutureResultVoid(
@@ -1315,7 +1394,9 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
             uniffiOutReturn: UnsafeMutableRawPointer,
             uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let url = url
+
+            let makeCall: @Sendable () throws -> () = {
                 () throws -> () in
                 guard let uniffiObj = try? FfiConverterTypeInvoicerHost.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -1340,7 +1421,9 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
             uniffiOutReturn: UnsafeMutableRawPointer,
             uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let path = path
+
+            let makeCall: @Sendable () throws -> () = {
                 () throws -> () in
                 guard let uniffiObj = try? FfiConverterTypeInvoicerHost.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -1367,7 +1450,10 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
             uniffiCallbackData: UInt64,
             uniffiOutDroppedCallback: UnsafeMutablePointer<UniffiForeignFutureDroppedCallbackStruct>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let start = start
+            nonisolated(unsafe) let title = title
+
+            let makeCall: @Sendable () async throws -> String? = {
                 () async throws -> String? in
                 guard let uniffiObj = try? FfiConverterTypeInvoicerHost.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -1378,7 +1464,7 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
                 )
             }
 
-            let uniffiHandleSuccess = { (returnValue: String?) in
+            let uniffiHandleSuccess: @Sendable (String?) -> () = { (returnValue) in
                 uniffiFutureCallback(
                     uniffiCallbackData,
                     UniffiForeignFutureResultRustBuffer(
@@ -1387,7 +1473,7 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
                     )
                 )
             }
-            let uniffiHandleError = { (statusCode, errorBuf) in
+            let uniffiHandleError: @Sendable (Int8, RustBuffer) -> () = { (statusCode, errorBuf) in
                 uniffiFutureCallback(
                     uniffiCallbackData,
                     UniffiForeignFutureResultRustBuffer(
@@ -1411,7 +1497,9 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
             uniffiCallbackData: UInt64,
             uniffiOutDroppedCallback: UnsafeMutablePointer<UniffiForeignFutureDroppedCallbackStruct>
         ) in
-            let makeCall = {
+            nonisolated(unsafe) let journal = journal
+
+            let makeCall: @Sendable () async throws -> () = {
                 () async throws -> () in
                 guard let uniffiObj = try? FfiConverterTypeInvoicerHost.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
@@ -1421,7 +1509,7 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
                 )
             }
 
-            let uniffiHandleSuccess = { (returnValue: ()) in
+            let uniffiHandleSuccess: @Sendable (()) -> () = { (returnValue) in
                 uniffiFutureCallback(
                     uniffiCallbackData,
                     UniffiForeignFutureResultVoid(
@@ -1429,7 +1517,7 @@ fileprivate struct UniffiCallbackInterfaceInvoicerHost {
                     )
                 )
             }
-            let uniffiHandleError = { (statusCode, errorBuf) in
+            let uniffiHandleError: @Sendable (Int8, RustBuffer) -> () = { (statusCode, errorBuf) in
                 uniffiFutureCallback(
                     uniffiCallbackData,
                     UniffiForeignFutureResultVoid(
@@ -1515,7 +1603,7 @@ public func FfiConverterTypeInvoicerHost_lift(_ handle: UInt64) throws -> Invoic
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeInvoicerHost_lower(_ value: InvoicerHost) -> UInt64 {
+@Sendable public func FfiConverterTypeInvoicerHost_lower(_ value: InvoicerHost) -> UInt64 {
     return FfiConverterTypeInvoicerHost.lower(value)
 }
 
@@ -1639,7 +1727,7 @@ public func FfiConverterTypeHostCapabilities_lift(_ buf: RustBuffer) throws -> H
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeHostCapabilities_lower(_ value: HostCapabilities) -> RustBuffer {
+@Sendable public func FfiConverterTypeHostCapabilities_lower(_ value: HostCapabilities) -> RustBuffer {
     return FfiConverterTypeHostCapabilities.lower(value)
 }
 
@@ -1738,7 +1826,7 @@ public func FfiConverterTypeInvoicerRefreshSummary_lift(_ buf: RustBuffer) throw
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeInvoicerRefreshSummary_lower(_ value: InvoicerRefreshSummary) -> RustBuffer {
+@Sendable public func FfiConverterTypeInvoicerRefreshSummary_lower(_ value: InvoicerRefreshSummary) -> RustBuffer {
     return FfiConverterTypeInvoicerRefreshSummary.lower(value)
 }
 
@@ -1807,7 +1895,7 @@ public func FfiConverterTypePaperSize_lift(_ buf: RustBuffer) throws -> PaperSiz
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypePaperSize_lower(_ value: PaperSize) -> RustBuffer {
+@Sendable public func FfiConverterTypePaperSize_lower(_ value: PaperSize) -> RustBuffer {
     return FfiConverterTypePaperSize.lower(value)
 }
 
@@ -1946,7 +2034,7 @@ public func FfiConverterTypePrintRequest_lift(_ buf: RustBuffer) throws -> Print
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypePrintRequest_lower(_ value: PrintRequest) -> RustBuffer {
+@Sendable public func FfiConverterTypePrintRequest_lower(_ value: PrintRequest) -> RustBuffer {
     return FfiConverterTypePrintRequest.lower(value)
 }
 
@@ -2015,7 +2103,7 @@ public func FfiConverterTypePrintResult_lift(_ buf: RustBuffer) throws -> PrintR
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypePrintResult_lower(_ value: PrintResult) -> RustBuffer {
+@Sendable public func FfiConverterTypePrintResult_lower(_ value: PrintResult) -> RustBuffer {
     return FfiConverterTypePrintResult.lower(value)
 }
 
@@ -2081,7 +2169,7 @@ public func FfiConverterTypeShareAnchor_lift(_ buf: RustBuffer) throws -> ShareA
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeShareAnchor_lower(_ value: ShareAnchor) -> RustBuffer {
+@Sendable public func FfiConverterTypeShareAnchor_lower(_ value: ShareAnchor) -> RustBuffer {
     return FfiConverterTypeShareAnchor.lower(value)
 }
 
@@ -2090,7 +2178,8 @@ public func FfiConverterTypeShareAnchor_lower(_ value: ShareAnchor) -> RustBuffe
  * Why the host couldn't do it. The message reaches the user (the API's
  * error envelope).
  */
-public enum HostError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+public 
+enum HostError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
     
     
@@ -2159,7 +2248,7 @@ public func FfiConverterTypeHostError_lift(_ buf: RustBuffer) throws -> HostErro
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeHostError_lower(_ value: HostError) -> RustBuffer {
+@Sendable public func FfiConverterTypeHostError_lower(_ value: HostError) -> RustBuffer {
     return FfiConverterTypeHostError.lower(value)
 }
 
@@ -2381,9 +2470,9 @@ fileprivate func uniffiFutureContinuationCallback(handle: UInt64, pollResult: In
     }
 }
 private func uniffiTraitInterfaceCallAsync<T>(
-    makeCall: @escaping () async throws -> T,
-    handleSuccess: @escaping (T) -> (),
-    handleError: @escaping (Int8, RustBuffer) -> (),
+    makeCall: @escaping @Sendable () async throws -> T,
+    handleSuccess: @escaping @Sendable (T) -> (),
+    handleError: @escaping @Sendable (Int8, RustBuffer) -> (),
     droppedCallback: UnsafeMutablePointer<UniffiForeignFutureDroppedCallbackStruct>
 ) {
     let task = Task {
@@ -2412,10 +2501,10 @@ private func uniffiTraitInterfaceCallAsync<T>(
 }
 
 private func uniffiTraitInterfaceCallAsyncWithError<T, E>(
-    makeCall: @escaping () async throws -> T,
-    handleSuccess: @escaping (T) -> (),
-    handleError: @escaping (Int8, RustBuffer) -> (),
-    lowerError: @escaping (E) -> RustBuffer,
+    makeCall: @escaping @Sendable () async throws -> T,
+    handleSuccess: @escaping @Sendable (T) -> (),
+    handleError: @escaping @Sendable (Int8, RustBuffer) -> (),
+    lowerError: @escaping @Sendable (E) -> RustBuffer,
     droppedCallback: UnsafeMutablePointer<UniffiForeignFutureDroppedCallbackStruct>
 ) {
     let task = Task {
@@ -2490,9 +2579,10 @@ public func uniffiForeignFutureHandleCountInvoicerFfi() -> Int {
  */
 public func writeSampleBooks(folder: String, todayIso: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
     uniffi_invoicer_ffi_fn_func_write_sample_books(
         FfiConverterString.lower(folder),
-        FfiConverterString.lower(todayIso),$0
+        FfiConverterString.lower(todayIso),uniffiCallStatus
     )
 })
 }
@@ -2506,64 +2596,64 @@ private enum InitializationResult {
 // the code inside is only computed once.
 private let initializationResult: InitializationResult = {
     // Get the bindings contract version from our ComponentInterface
-    let bindings_contract_version = 30
+    let bindings_contract_version = 33
     // Get the scaffolding contract version by calling the into the dylib
     let scaffolding_contract_version = ffi_invoicer_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_func_write_sample_books() != 28646) {
+    if (uniffi_invoicer_ffi_checksum_func_write_sample_books() != 23320) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_access_token() != 16109) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_access_token() != 48308) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_books_name() != 26427) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_books_name() != 60721) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_handle() != 36399) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_handle() != 56159) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_main_file() != 40117) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_main_file() != 222) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_not_downloaded() != 6868) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_not_downloaded() != 28362) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_refresh() != 50119) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_refresh() != 50842) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_root_path() != 32790) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_root_path() != 35617) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_token_init_script() != 17778) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerapp_token_init_script() != 57798) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_capabilities() != 17090) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_capabilities() != 48197) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_print_pdf() != 31338) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_print_pdf() != 9911) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_share() != 27311) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_share() != 64198) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_copy_file() != 31853) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_copy_file() != 42102) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_url() != 20312) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_url() != 18726) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_file() != 41414) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_file() != 4842) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_pick_file() != 55140) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_pick_file() != 5416) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_in_ledgeline() != 42733) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_in_ledgeline() != 44809) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_constructor_invoicerapp_open() != 22070) {
+    if (uniffi_invoicer_ffi_checksum_constructor_invoicerapp_open() != 11119) {
         return InitializationResult.apiChecksumMismatch
     }
 

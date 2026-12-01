@@ -104,8 +104,10 @@
             title={canDrag ? "Drag to move" : undefined}
             data-testid="drag-handle"
             ondragstart={onDragStart}
-            ondragend={onDragEnd}>⠿</span
+            ondragend={onDragEnd}
         >
+            ⠿
+        </span>
         <div class={["col-start-2 row-start-1 flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1", entry.disabled && "opacity-55"]}>
             {#if entry.disabled}
                 <KindBadge kind="off" />
@@ -134,8 +136,10 @@
                     class="btn h-6 min-h-6 btn-ghost px-2 font-normal btn-xs"
                     aria-label="Edit {entry.name}"
                     data-testid="entry-edit"
-                    onclick={() => onEdit?.()}>Edit</button
+                    onclick={() => onEdit?.()}
                 >
+                    Edit
+                </button>
             {/if}
             <RowMenu label="Actions for {entry.name}" items={menu} />
         </div>

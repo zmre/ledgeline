@@ -429,6 +429,11 @@ fn resolve_new_refuses_a_traversal_a_hidden_component_and_a_missing_directory() 
         ("p.rules", CreateRefusal::Malformed),
         ("a\\b.journal", CreateRefusal::Malformed),
         ("", CreateRefusal::Malformed),
+        // Names Windows cannot hold, refused on every platform.
+        ("plans/what?.journal", CreateRefusal::Malformed),
+        ("plans/a|b.journal", CreateRefusal::Malformed),
+        ("plans/CON.journal", CreateRefusal::Malformed),
+        ("plans./p.journal", CreateRefusal::Malformed),
         // A real, non-hidden name below a directory that is not there. No
         // directory is ever created.
         ("nope/p.journal", CreateRefusal::DirectoryMissing),

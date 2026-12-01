@@ -23,7 +23,7 @@
 
 {#if keymap.helpOpen}
     <div
-        class="modal modal-open"
+        class="modal-open modal"
         role="dialog"
         aria-modal="true"
         aria-label="Keyboard shortcuts"

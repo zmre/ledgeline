@@ -258,9 +258,9 @@
 {#snippet figures(amounts: Amounts, pct: number | null, emphasis: string, budget: MixedAmount | null = null)}
     {#if buckets !== null}
         {#each amounts.values ?? [] as value, i (i)}
-            <td class="w-28 min-w-28 {projectedEdge(i, edgeAt)} text-right align-top font-mono whitespace-nowrap tabular-nums"
-                >{@render amount(cell(value), "")}</td
-            >
+            <td class="w-28 min-w-28 {projectedEdge(i, edgeAt)} text-right align-top font-mono whitespace-nowrap tabular-nums">
+                {@render amount(cell(value), "")}
+            </td>
         {/each}
         {#if versus}
             <CompareCells values={amounts.values ?? []} {split} reading="flow" base={report.base ?? compareBase} {styles} cellClass={emphasis} />
@@ -302,9 +302,9 @@
 {#snippet figureHeads()}
     {#if buckets !== null}
         {#each buckets as bucket, i (bucket.key)}
-            <th class="w-28 min-w-28 {projectedEdge(i, edgeAt)} text-right font-normal" title="{bucket.from} to {bucket.to}"
-                >{bucket.label}{#if versus && i >= split}<span class="sr-only">{AS_PROJECTED_SR}</span>{/if}</th
-            >
+            <th class="w-28 min-w-28 {projectedEdge(i, edgeAt)} text-right font-normal" title="{bucket.from} to {bucket.to}">
+                {bucket.label}{#if versus && i >= split}<span class="sr-only">{AS_PROJECTED_SR}</span>{/if}
+            </th>
         {/each}
         {#if versus}
             <CompareHeadCells />
@@ -420,8 +420,10 @@
                                                             class="inline-block w-3 shrink-0 text-[0.65rem] text-muted transition-transform {row.expanded
                                                                 ? 'rotate-90'
                                                                 : ''}"
-                                                            aria-hidden="true">▶</span
+                                                            aria-hidden="true"
                                                         >
+                                                            ▶
+                                                        </span>
                                                         {row.label}
                                                     </button>
                                                 {:else}
@@ -442,8 +444,10 @@
                                                           ? 'font-medium'
                                                           : 'text-muted'}"
                                                     style="padding-left: {row.indent}rem"
-                                                    title={row.account}>{row.label}</span
+                                                    title={row.account}
                                                 >
+                                                    {row.label}
+                                                </span>
                                             {/if}
                                         </th>
                                         {#if row.amounts === null}

@@ -141,9 +141,10 @@
                             <span class="ml-auto flex items-center gap-1">
                                 <StatusBadge {doc} />
                                 {#if doc.problems.errors > 0}
-                                    <span class="badge badge-outline badge-xs badge-error"
-                                        >{doc.problems.errors} {doc.problems.errors === 1 ? "error" : "errors"}</span
-                                    >
+                                    <span class="badge badge-outline badge-xs badge-error">
+                                        {doc.problems.errors}
+                                        {doc.problems.errors === 1 ? "error" : "errors"}
+                                    </span>
                                 {/if}
                             </span>
                         </div>
@@ -190,9 +191,10 @@
                         <td>
                             <StatusBadge {doc} />
                             {#if doc.problems.errors > 0}
-                                <span class="ml-1 badge badge-outline badge-xs badge-error" title="ledgeline-invoicer check lists them"
-                                    >{doc.problems.errors} {doc.problems.errors === 1 ? "error" : "errors"}</span
-                                >
+                                <span class="ml-1 badge badge-outline badge-xs badge-error" title="ledgeline-invoicer check lists them">
+                                    {doc.problems.errors}
+                                    {doc.problems.errors === 1 ? "error" : "errors"}
+                                </span>
                             {/if}
                         </td>
                     </tr>

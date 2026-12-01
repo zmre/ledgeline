@@ -254,8 +254,10 @@
                             asking = null;
                             onSendAndExport(viaChoice);
                         }}
-                        data-testid="send-mark-and-export">Mark as sent and export</button
+                        data-testid="send-mark-and-export"
                     >
+                        Mark as sent and export
+                    </button>
                     <button
                         type="button"
                         class="btn btn-sm"
@@ -263,8 +265,10 @@
                             asking = null;
                             onExport({temp: true});
                         }}
-                        data-testid="send-draft-only">Export a draft PDF</button
+                        data-testid="send-draft-only"
                     >
+                        Export a draft PDF
+                    </button>
                     <button type="button" class="btn btn-ghost btn-sm" onclick={() => (asking = null)}>Cancel</button>
                 </div>
             </div>
@@ -280,8 +284,10 @@
                             asking = null;
                             onExport({temp: false});
                         }}
-                        data-testid="send-export-anyway">Export anyway</button
+                        data-testid="send-export-anyway"
                     >
+                        Export anyway
+                    </button>
                     <button type="button" class="btn btn-ghost btn-sm" onclick={() => (asking = null)}>Cancel</button>
                 </div>
             </div>
@@ -295,8 +301,10 @@
                         class="link text-left break-all link-hover"
                         title="Open in the default PDF viewer"
                         onclick={() => current && onOpenFile(current.handle.destination, current.handle.file)}
-                        data-testid="send-open-pdf">{current.text}</button
+                        data-testid="send-open-pdf"
                     >
+                        {current.text}
+                    </button>
                 {:else}
                     <span class="break-all">{current.text}</span>
                 {/if}
@@ -332,8 +340,10 @@
                                     class="btn btn-ghost btn-xs"
                                     aria-label="Copy {field.label.toLowerCase()}"
                                     onclick={() => onCopyText(field.label, field.value)}
-                                    data-testid="send-copy-{field.label.toLowerCase().replace(' ', '-')}">Copy</button
+                                    data-testid="send-copy-{field.label.toLowerCase().replace(' ', '-')}"
                                 >
+                                    Copy
+                                </button>
                             </dd>
                         {/each}
                     </dl>
@@ -352,8 +362,10 @@
                                     type="button"
                                     class="link truncate text-left link-hover {pdf.latest ? 'font-medium' : 'text-base-content/70'}"
                                     title="Open in the default PDF viewer"
-                                    onclick={() => onOpenFile("kept", pdf.file)}>{pdf.file}</button
+                                    onclick={() => onOpenFile("kept", pdf.file)}
                                 >
+                                    {pdf.file}
+                                </button>
                             {:else}
                                 <span class="truncate {pdf.latest ? 'font-medium' : 'text-base-content/70'}">{pdf.file}</span>
                             {/if}

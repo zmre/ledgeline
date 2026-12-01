@@ -48,7 +48,7 @@ use crate::security::no_store_json;
 /// The sample journal "Try with sample data" opens: `fixtures/sample.journal`,
 /// carried in the binary because a packaged app has no `fixtures/`. A test
 /// pins it to the fixture byte for byte.
-pub const SAMPLE_JOURNAL: &str = include_str!("sample.journal");
+pub use ledgeline_core::SAMPLE_JOURNAL;
 
 /// [`SAMPLE_JOURNAL`] with every date moved by whole months so its newest
 /// transaction falls in the month of `today` (`YYYY-MM-DD`): the default "last

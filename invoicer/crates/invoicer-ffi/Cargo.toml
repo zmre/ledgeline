@@ -55,7 +55,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"
 # As ledgeline-ffi: UniFFI only on Apple targets (macOS included, where the
 # tests exercise the exported surface), so Linux builds never compile it.
 [target.'cfg(target_vendor = "apple")'.dependencies]
-uniffi = "0.31"
+uniffi = "0.33"
 
 [dev-dependencies]
 tempfile = "3"

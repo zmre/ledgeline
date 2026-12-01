@@ -104,8 +104,10 @@
                     class="btn self-end btn-primary btn-xs"
                     disabled={disabled || busy || proposal.fit.kind === "over" || (proposal.fit.kind === "short" && feeOf(proposal, at).trim() === "")}
                     onclick={() => void link(proposal, at)}
-                    data-testid="accrual-settle-link">Link</button
+                    data-testid="accrual-settle-link"
                 >
+                    Link
+                </button>
             </div>
         {/each}
     {/if}

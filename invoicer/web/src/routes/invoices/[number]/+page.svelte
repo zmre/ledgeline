@@ -331,9 +331,9 @@
                     {#if applied !== null}
                         <div class="alert flex-col items-start gap-1 text-sm alert-success" role="status" data-testid="books-payment-applied">
                             <span>{applied.date} {applied.description}: {paymentOutcome(applied)}</span>
-                            {#each applied.warnings as warning, i (i)}<span class="text-warning-content" data-testid="books-payment-warning"
-                                    >{errorText(warning)}</span
-                                >{/each}
+                            {#each applied.warnings as warning, i (i)}<span class="text-warning-content" data-testid="books-payment-warning">
+                                    {errorText(warning)}
+                                </span>{/each}
                         </div>
                     {/if}
                     <BooksPanel books={panel} onApplyPayment={openApplyPayment} />

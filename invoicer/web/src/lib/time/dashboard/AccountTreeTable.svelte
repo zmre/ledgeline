@@ -67,8 +67,9 @@
             />
         </h2>
         {#if toggled.size > 0}
-            <button type="button" class="btn btn-ghost btn-xs" onclick={() => toggled.clear()} data-testid="time-dash-tree-reset">Reset to depth {depth}</button
-            >
+            <button type="button" class="btn btn-ghost btn-xs" onclick={() => toggled.clear()} data-testid="time-dash-tree-reset">
+                Reset to depth {depth}
+            </button>
         {/if}
     </div>
     {#if roots.length === 0}
@@ -105,18 +106,18 @@
                                     {:else}
                                         <span class="inline-block w-6 shrink-0" aria-hidden="true"></span>
                                     {/if}
-                                    <a class={["link truncate link-hover", n.depth === 0 && "font-medium"]} href={accountHref(n.account)} title={n.account}
-                                        >{n.name}</a
-                                    >
+                                    <a class={["link truncate link-hover", n.depth === 0 && "font-medium"]} href={accountHref(n.account)} title={n.account}>
+                                        {n.name}
+                                    </a>
                                 </span>
                             </th>
                             <td class={["text-right whitespace-nowrap tabular-nums", n.seconds === 0 && "text-base-content/50"]}>{duration(n.seconds)}</td>
-                            <td class="hidden text-right whitespace-nowrap text-base-content/70 tabular-nums @sm:table-cell"
-                                >{total > 0 ? percent(n.seconds / total) : "—"}</td
-                            >
-                            <td class="hidden text-right whitespace-nowrap text-base-content/70 tabular-nums @md:table-cell"
-                                >{n.billable === 0 ? "—" : duration(n.billable)}</td
-                            >
+                            <td class="hidden text-right whitespace-nowrap text-base-content/70 tabular-nums @sm:table-cell">
+                                {total > 0 ? percent(n.seconds / total) : "—"}
+                            </td>
+                            <td class="hidden text-right whitespace-nowrap text-base-content/70 tabular-nums @md:table-cell">
+                                {n.billable === 0 ? "—" : duration(n.billable)}
+                            </td>
                             {#if compare}<td class="text-right whitespace-nowrap"><Delta delta={deltaOf(n.seconds, n.previous, "duration")} /></td>{/if}
                         </tr>
                     {/each}

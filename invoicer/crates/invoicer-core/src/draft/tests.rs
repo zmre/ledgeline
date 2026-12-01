@@ -439,3 +439,15 @@ fn a_missing_default_template_falls_back_and_says_so() {
         assert!(draft.warnings[0].contains(says), "{}", draft.warnings[0]);
     }
 }
+
+#[test]
+fn filenames_avoid_windows_device_names() {
+    assert_eq!(with_md("CON"), "CON-.md");
+    assert_eq!(with_md("nul.MD"), "nul-.MD");
+    assert_eq!(with_md("Aux.2026"), "Aux-.2026.md");
+    assert_eq!(with_md("105 Acme"), "105 Acme.md");
+    assert_eq!(with_md("105 Acme.md"), "105 Acme.md");
+    assert_eq!(with_md("CON Edison"), "CON Edison.md");
+    // A `|` in the customer's name never reaches the file name.
+    assert_eq!(fill_pattern("{customer}", "", "A|B", ""), "A-B");
+}

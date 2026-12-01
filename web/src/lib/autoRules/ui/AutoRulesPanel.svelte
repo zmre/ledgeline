@@ -268,9 +268,9 @@
                 <div class="alert py-1.5 text-xs alert-error" role="alert" data-testid="settings-auto-save-error"><span>{editing.error}</span></div>
             {/if}
             <div class="flex flex-wrap items-center gap-2">
-                <button type="button" class="btn btn-primary btn-xs" disabled={saving} onclick={() => void save(listing)} data-testid="settings-auto-save"
-                    >{saving ? "Saving…" : rule === null ? "Add rule" : "Save"}</button
-                >
+                <button type="button" class="btn btn-primary btn-xs" disabled={saving} onclick={() => void save(listing)} data-testid="settings-auto-save">
+                    {saving ? "Saving…" : rule === null ? "Add rule" : "Save"}
+                </button>
                 <button type="button" class="btn btn-ghost btn-xs" disabled={saving} onclick={() => (editing = null)}>Cancel</button>
                 {#if editing.draft.mode === "form"}
                     <span class="grow"></span>
@@ -278,8 +278,10 @@
                         type="button"
                         class="btn btn-ghost btn-xs"
                         title="Edit the rule's text instead. Changes made in the form are dropped."
-                        onclick={asText}>Edit as text</button
+                        onclick={asText}
                     >
+                        Edit as text
+                    </button>
                 {/if}
             </div>
         </div>
@@ -334,9 +336,9 @@
                     {@render ruleEditor(loaded, null)}
                 {:else}
                     <div>
-                        <button type="button" class="btn btn-ghost btn-sm" onclick={startAdd} data-testid="settings-auto-add"
-                            >+ Add a rule to <code>{loaded.newRule.journalId}</code></button
-                        >
+                        <button type="button" class="btn btn-ghost btn-sm" onclick={startAdd} data-testid="settings-auto-add">
+                            + Add a rule to <code>{loaded.newRule.journalId}</code>
+                        </button>
                     </div>
                 {/if}
             {/if}
@@ -359,13 +361,13 @@
                                     <code class="font-semibold">= {rule.query}</code>
                                     <span class="font-mono text-xs text-muted">{location(rule)}</span>
                                     {#if rule.unsupported !== null}
-                                        <span class="badge badge-sm badge-warning" title={rule.unsupported} data-testid="settings-auto-locked"
-                                            >🔒 not applied</span
-                                        >
+                                        <span class="badge badge-sm badge-warning" title={rule.unsupported} data-testid="settings-auto-locked">
+                                            🔒 not applied
+                                        </span>
                                     {:else if loaded.inForce}
-                                        <span class="badge badge-ghost badge-sm"
-                                            >{rule.generated} generated {rule.generated === 1 ? "posting" : "postings"}</span
-                                        >
+                                        <span class="badge badge-ghost badge-sm">
+                                            {rule.generated} generated {rule.generated === 1 ? "posting" : "postings"}
+                                        </span>
                                     {/if}
                                     {#if canEdit(loaded, rule) && editingRule?.index !== rule.index}
                                         <span class="grow"></span>
@@ -376,19 +378,23 @@
                                                 class="btn btn-error btn-xs"
                                                 disabled={saving}
                                                 onclick={confirmDelete}
-                                                data-testid="settings-auto-confirm-delete">Delete</button
+                                                data-testid="settings-auto-confirm-delete"
                                             >
+                                                Delete
+                                            </button>
                                             <button type="button" class="btn btn-ghost btn-xs" onclick={() => (confirmingDelete = null)}>Keep</button>
                                         {:else}
-                                            <button type="button" class="btn btn-ghost btn-xs" onclick={() => startEdit(rule)} data-testid="settings-auto-edit"
-                                                >Edit</button
-                                            >
+                                            <button type="button" class="btn btn-ghost btn-xs" onclick={() => startEdit(rule)} data-testid="settings-auto-edit">
+                                                Edit
+                                            </button>
                                             <button
                                                 type="button"
                                                 class="btn btn-ghost text-error-text btn-xs"
                                                 onclick={() => askDelete(rule)}
-                                                data-testid="settings-auto-delete">Delete</button
+                                                data-testid="settings-auto-delete"
                                             >
+                                                Delete
+                                            </button>
                                         {/if}
                                     {/if}
                                 </div>
@@ -413,9 +419,9 @@
                                         role="alert"
                                         data-testid="settings-auto-problem"
                                     >
-                                        <span
-                                            >{problem.message}{#if problem.times > 1}&nbsp;(in {problem.times} transactions){/if}</span
-                                        >
+                                        <span>
+                                            {problem.message}{#if problem.times > 1}&nbsp;(in {problem.times} transactions){/if}
+                                        </span>
                                     </div>
                                 {/each}
                             </div>

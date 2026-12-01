@@ -203,15 +203,19 @@
                     class="btn btn-sm"
                     onclick={() => (sendingBack = !sendingBack)}
                     disabled={busy !== null || chat.busy}
-                    data-testid="proposal-send-back-open">Send back…</button
+                    data-testid="proposal-send-back-open"
                 >
+                    Send back…
+                </button>
                 <button
                     type="button"
                     class="btn btn-ghost btn-sm"
                     onclick={() => void proposals.discard(item.sessionId, item.proposalId)}
                     disabled={busy !== null}
-                    data-testid="proposal-discard">Discard</button
+                    data-testid="proposal-discard"
                 >
+                    Discard
+                </button>
                 {#if chat.busy}<span class="text-xs text-muted">Wait for the assistant to finish answering.</span>{/if}
             </div>
         {:else if blocked}
@@ -222,15 +226,19 @@
                     class="btn btn-sm"
                     onclick={() => (sendingBack = !sendingBack)}
                     disabled={busy !== null || chat.busy}
-                    data-testid="proposal-send-back-open">Send back…</button
+                    data-testid="proposal-send-back-open"
                 >
+                    Send back…
+                </button>
                 <button
                     type="button"
                     class="btn btn-ghost btn-sm"
                     onclick={() => void proposals.discard(item.sessionId, item.proposalId)}
                     disabled={busy !== null}
-                    data-testid="proposal-discard">Discard</button
+                    data-testid="proposal-discard"
                 >
+                    Discard
+                </button>
             </div>
         {:else if status.state === "applied"}
             <div class="flex flex-wrap items-center gap-2">
@@ -243,8 +251,10 @@
                         class="btn btn-sm"
                         onclick={() => changeset !== null && void proposals.undo(changeset)}
                         disabled={changeset === null || proposals.undoing[changeset] === true}
-                        data-testid="proposal-undo">Undo</button
+                        data-testid="proposal-undo"
                     >
+                        Undo
+                    </button>
                 {/if}
             </div>
             {#if undoError !== null}

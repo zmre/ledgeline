@@ -399,9 +399,9 @@
                                     text="Transfers between your own accounts pass through it, one import on each side. Find Matches pairs the two halves on it. Its subaccounts are clearing accounts too."
                                 />
                                 {#if clearingFrom !== null}
-                                    <span class="text-xs text-muted" data-testid="settings-account-clearing-inherited"
-                                        >inherited from <code>{clearingFrom}</code></span
-                                    >
+                                    <span class="text-xs text-muted" data-testid="settings-account-clearing-inherited">
+                                        inherited from <code>{clearingFrom}</code>
+                                    </span>
                                 {/if}
                             </div>
 

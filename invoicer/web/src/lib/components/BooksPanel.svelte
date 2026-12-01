@@ -80,8 +80,10 @@
                 class="btn ml-auto btn-outline btn-xs"
                 onclick={onApplyPayment}
                 title={hint("Apply payment…", "a")}
-                data-testid="books-apply-payment">Apply payment…</button
+                data-testid="books-apply-payment"
             >
+                Apply payment…
+            </button>
         {/if}
     </div>
 

@@ -385,14 +385,14 @@
                         <span class="flex gap-1">
                             {#each entries as entry, at (entry.draft.id)}
                                 {#if entry.mode === "new"}
-                                    <button type="button" class="btn btn-ghost btn-xs" {disabled} onclick={() => joinSchedule(line, at)}
-                                        >Same terms as {scheduleLetter(at)}</button
-                                    >
+                                    <button type="button" class="btn btn-ghost btn-xs" {disabled} onclick={() => joinSchedule(line, at)}>
+                                        Same terms as {scheduleLetter(at)}
+                                    </button>
                                 {/if}
                             {/each}
-                            <button type="button" class="btn btn-primary btn-xs" {disabled} onclick={() => startSchedule(line)} data-testid="accrual-recognize"
-                                >Recognize over time</button
-                            >
+                            <button type="button" class="btn btn-primary btn-xs" {disabled} onclick={() => startSchedule(line)} data-testid="accrual-recognize">
+                                Recognize over time
+                            </button>
                         </span>
                     </div>
                 {/each}
@@ -402,9 +402,9 @@
                     <div class="flex flex-col gap-1 text-sm" data-testid="accrual-scheduled">
                         <span><span class="font-mono text-xs">{line.account}</span> · {line.id}</span>
                         {#if schedule === null}
-                            <span class="text-xs text-muted"
-                                >{forData === null ? "Loading its schedule…" : "No rule for this schedule in the recognition file."}</span
-                            >
+                            <span class="text-xs text-muted">
+                                {forData === null ? "Loading its schedule…" : "No rule for this schedule in the recognition file."}
+                            </span>
                         {:else}
                             <span class="text-xs" data-testid="accrual-summary">{summaryText(schedule)}</span>
                             <span class="flex gap-1">
@@ -413,15 +413,19 @@
                                     class="btn btn-ghost btn-xs"
                                     {disabled}
                                     onclick={() => editSchedule(schedule, line, "edit")}
-                                    data-testid="accrual-edit-schedule">Edit schedule</button
+                                    data-testid="accrual-edit-schedule"
                                 >
+                                    Edit schedule
+                                </button>
                                 <button
                                     type="button"
                                     class="btn btn-ghost btn-xs"
                                     {disabled}
                                     onclick={() => editSchedule(schedule, line, "end")}
-                                    data-testid="accrual-end-contract">End contract</button
+                                    data-testid="accrual-end-contract"
                                 >
+                                    End contract
+                                </button>
                             </span>
                         {/if}
                     </div>
@@ -432,8 +436,9 @@
                     {@const choices = accrual.status === null ? [] : accountsWithRole(accrual.status.roles, role)}
                     <div class="flex flex-col gap-1 text-sm" data-testid="accrual-earned">
                         <span><span class="font-mono text-xs">{line.account}</span> {money(line)} is earned</span>
-                        <label class="flex items-center gap-2"><input type="radio" class="radio radio-xs" checked name="earned-{line.posting}" /> at once</label
-                        >
+                        <label class="flex items-center gap-2">
+                            <input type="radio" class="radio radio-xs" checked name="earned-{line.posting}" /> at once
+                        </label>
                         <label class="flex items-center gap-2">
                             <input
                                 type="radio"
@@ -466,8 +471,10 @@
                                     type="button"
                                     class="btn btn-ghost btn-xs"
                                     {disabled}
-                                    onclick={() => overATerm(line, earnedPick[line.posting] ?? choices[0] ?? "")}>Defer</button
+                                    onclick={() => overATerm(line, earnedPick[line.posting] ?? choices[0] ?? "")}
                                 >
+                                    Defer
+                                </button>
                             </span>
                         {/if}
                     </div>
@@ -506,8 +513,10 @@
                                     const draft = specToDraft(creditContract, txn.date, null);
                                     entries = [...entries, {draft: {...draft, term: {through: form.date}}, postings: [], mode: "end", banner: null}];
                                 }}
-                                data-testid="accrual-credit-end">End contract</button
+                                data-testid="accrual-credit-end"
                             >
+                                End contract
+                            </button>
                         {:else}
                             <span class="text-xs text-muted">A credit to {line.account} with no contract found for {line.party?.name ?? "its customer"}.</span>
                         {/if}
@@ -549,9 +558,9 @@
                         {:else if preview.schedule !== null}
                             <SchedulePreview schedule={preview.schedule} />
                         {/if}
-                        <button type="button" class="btn self-end btn-ghost btn-xs" {disabled} onclick={() => removeEntry(at)} data-testid="accrual-remove"
-                            >Remove</button
-                        >
+                        <button type="button" class="btn self-end btn-ghost btn-xs" {disabled} onclick={() => removeEntry(at)} data-testid="accrual-remove">
+                            Remove
+                        </button>
                     </div>
                 {/each}
             </div>
