@@ -1094,6 +1094,18 @@ public protocol LedgelineAppProtocol: AnyObject, Sendable {
     func rootPath()  -> String
     
     /**
+     * Offer Ledgeline Invoicer on the Invoices page: `link` is its
+     * `ledgeline-invoicer-app://open?books=<id>` for these books (the id in
+     * the apps' shared list), handed over once the shell knows the Invoicer
+     * is installed; `None` takes the offer back. The page follows the link,
+     * and the web view opens it outside the app.
+     *
+     * # Errors
+     * [`MobileError::InvalidRequest`] for anything but such a link.
+     */
+    func setInvoicerLink(link: String?) throws 
+    
+    /**
      * The document-start script that hands the token to pages on `origin`
      * (default [`MOBILE_ORIGIN`]) and to no other — install it as a
      * `WKUserScript` (`.atDocumentStart`, main frame only).
@@ -1335,6 +1347,25 @@ open func rootPath() -> String  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Offer Ledgeline Invoicer on the Invoices page: `link` is its
+     * `ledgeline-invoicer-app://open?books=<id>` for these books (the id in
+     * the apps' shared list), handed over once the shell knows the Invoicer
+     * is installed; `None` takes the offer back. The page follows the link,
+     * and the web view opens it outside the app.
+     *
+     * # Errors
+     * [`MobileError::InvalidRequest`] for anything but such a link.
+     */
+open func setInvoicerLink(link: String?)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_ledgeline_ffi_fn_method_ledgelineapp_set_invoicer_link(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(link),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -2460,6 +2491,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_root_path() != 12956) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_set_invoicer_link() != 13920) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_token_init_script() != 29895) {

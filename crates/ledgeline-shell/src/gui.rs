@@ -62,6 +62,7 @@ use wry::{NewWindowResponse, PageLoadEvent, WebViewBuilder};
 use crate::security::in_spa;
 use crate::{AppDirs, AppIdentity, recents};
 
+pub mod companion;
 #[cfg(target_os = "macos")]
 pub mod file_assoc;
 #[cfg(any(target_os = "windows", test))]

@@ -154,6 +154,29 @@ fn every_route_requires_the_token_in_process_too() {
 }
 
 #[test]
+fn the_invoicer_is_offered_only_once_its_link_is_handed_over() {
+    let f = fixture();
+    // No desktop host on the phone: nothing offered until the shell says
+    // the Invoicer is installed.
+    assert_eq!(
+        get(&f.app, "/api/invoicer").json(),
+        json!({"canOpen": false, "link": null})
+    );
+    let link = "ledgeline-invoicer-app://open?books=0F8B6C1E-7A2D-4C55-9E1B-3D2A1C0B9E8F";
+    f.app.set_invoicer_link(Some(link.to_string())).unwrap();
+    assert_eq!(
+        get(&f.app, "/api/invoicer").json(),
+        json!({"canOpen": true, "link": link})
+    );
+    let refused = f
+        .app
+        .set_invoicer_link(Some("https://example.com/".to_string()));
+    assert!(matches!(refused, Err(MobileError::InvalidRequest { .. })));
+    f.app.set_invoicer_link(None).unwrap();
+    assert_eq!(get(&f.app, "/api/invoicer").json()["canOpen"], false);
+}
+
+#[test]
 fn the_wire_routes_answer_from_the_parsed_journal() {
     let f = fixture();
     let reply = get(&f.app, "/transactions");

@@ -61,6 +61,8 @@ Give the app your books' main journal, the same file you open in Ledgeline. The 
 
 With no journal named, the app reopens the books you used last in either app. **File → Open…** picks another journal and **File → Open Recent** lists the ones you've had open. The list is shared with Ledgeline.
 
+From Ledgeline, **Open Ledgeline Invoicer** on its [Invoices page](../journal/invoice-matching.md#invoice-matching-and-ledgeline-invoicer) opens the books Ledgeline has open here.
+
 The invoicer shares its theme and text size with Ledgeline. Change them in either app's **Settings → Appearance**. A books folder pinned to a theme opens in that theme in both apps.
 
 ## Getting around

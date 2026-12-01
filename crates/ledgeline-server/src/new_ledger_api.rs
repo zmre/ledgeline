@@ -83,8 +83,10 @@ pub fn current_sample_files(today: &str) -> Vec<(&'static str, String)> {
 const SAMPLE_DIR: &str = "sample";
 const SAMPLE_FILE: &str = "sample.journal";
 
-/// What the native shell does for the wizard. Implemented by the desktop GUI;
-/// a fake in the tests.
+/// What the native shell does for the server: the wizard's folder picker and
+/// journal hand-off, and opening Ledgeline Invoicer on the open books (the
+/// Invoices page, [`crate::invoicer_api`]). Implemented by the desktop GUI; a
+/// fake in the tests.
 pub trait DesktopHost: Send + Sync {
     /// Show the system folder picker and block until the user picks a folder
     /// (`Some`) or cancels (`None`). Called on a blocking thread.
@@ -95,6 +97,19 @@ pub trait DesktopHost: Send + Sync {
     /// update any menu that lists journals. Must not reload the page — the SPA
     /// navigates itself once the request that caused this returns.
     fn journal_opened(&self, main: &Path);
+
+    /// Whether [`Self::open_invoicer`] can work here: a desktop the shell
+    /// knows how to start Ledgeline Invoicer on. Says nothing about whether
+    /// it is installed; opening it finds that out.
+    fn can_open_invoicer(&self) -> bool;
+
+    /// Open Ledgeline Invoicer on the books whose main journal is `journal`
+    /// (an absolute path, the open books', never a request's). Called on a
+    /// blocking thread.
+    ///
+    /// # Errors
+    /// A sentence for the user: it isn't installed, or couldn't be started.
+    fn open_invoicer(&self, journal: &Path) -> Result<(), String>;
 }
 
 /// The host plus the folder it last picked.
@@ -111,6 +126,11 @@ impl Desktop {
             host,
             picked: Mutex::new(None),
         }
+    }
+
+    /// The native shell itself.
+    pub(crate) fn host(&self) -> &Arc<dyn DesktopHost> {
+        &self.host
     }
 
     fn picked(&self) -> std::sync::MutexGuard<'_, Option<PickedFolder>> {

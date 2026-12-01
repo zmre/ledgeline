@@ -345,6 +345,20 @@ impl LedgelineApp {
         ledgeline::token_init_script(origin.as_deref().unwrap_or(MOBILE_ORIGIN), &self.token)
     }
 
+    /// Offer Ledgeline Invoicer on the Invoices page: `link` is its
+    /// `ledgeline-invoicer-app://open?books=<id>` for these books (the id in
+    /// the apps' shared list), handed over once the shell knows the Invoicer
+    /// is installed; `None` takes the offer back. The page follows the link,
+    /// and the web view opens it outside the app.
+    ///
+    /// # Errors
+    /// [`MobileError::InvalidRequest`] for anything but such a link.
+    pub fn set_invoicer_link(&self, link: Option<String>) -> Result<(), MobileError> {
+        self.state
+            .set_invoicer_link(link.as_deref())
+            .map_err(|message| MobileError::InvalidRequest { message })
+    }
+
     /// Handle one request from the web view.
     ///
     /// `url` is the full `ledgeline://localhost/path?query` URL; `body` is

@@ -2,12 +2,14 @@
     // The Invoices page (plan 45 Q9): invoice ↔ payment matching on a page of
     // its own, the same panel the Recognition overlay's Invoices tab shows.
     // Shown in the nav only when the ledger has accrual accounts (D-gate);
-    // reached directly without them, it says when it would appear.
+    // reached directly without them, it says when it would appear. Both say
+    // what the page does next to Ledgeline Invoicer, and offer to open it.
     import {onMount} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {txnModal} from "#lib/journal/edit/modalState.svelte.js";
     import {accrual} from "#lib/accrual/store.svelte.js";
+    import InvoicerNote from "#lib/accrual/ui/InvoicerNote.svelte";
     import SettlementsPanel from "#lib/accrual/ui/SettlementsPanel.svelte";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {loadJournalWhenReady} from "#lib/stores/serverWatch.svelte.js";
@@ -45,6 +47,7 @@
 
 <div class="mx-auto flex w-full max-w-5xl flex-col gap-4" data-testid="settlements-page">
     <h1 class="text-lg font-semibold">Invoices</h1>
+    <InvoicerNote />
     {#if accrual.enabled}
         <SettlementsPanel onEdit={openInEditor} />
     {:else}

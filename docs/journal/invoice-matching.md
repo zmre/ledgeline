@@ -20,6 +20,12 @@ Invoice matching appears when the [recognition helpers](accrual-recognition.md#w
 
 Both show the same list.
 
+## Invoice matching and Ledgeline Invoicer
+
+This page doesn't write invoices. It works with the invoices and bills already in your journal. [Ledgeline Invoicer](../invoicer/index.md) is the separate app that writes them: customers, drafts, PDFs from your templates, and billing tracked time. On accrual books, each invoice you send from the Invoicer is booked into the journal, and then it shows up here to match.
+
+**Open Ledgeline Invoicer** at the top of the Invoices page opens the books you have open in the Invoicer. It needs the Invoicer installed. On a Mac, Windows or Linux it needs the desktop app; on iPhone and iPad it needs the Invoicer app, and the books added as a folder. In a browser (`--server`) the button isn't shown, and the page links to the Invoicer's documentation instead.
+
 ![The Invoices page: Tailspin Invoice 2001 paired with a payment $30 short, with the fee account; Wingtip Invoice 2002 paired with its payment, exact and clear; the Gusto payroll bill, paid 3 days before it; the open invoices and payments below](images/invoice-matching.png)
 
 ## How pairs are proposed

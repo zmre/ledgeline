@@ -91,6 +91,12 @@ enum InvoicerShell {
     /// types and listed in ours as `LSApplicationQueriesSchemes`.
     static let ledgelineLinkScheme = "ledgeline-app"
 
+    /// The scheme Ledgeline's Invoices page opens us with:
+    /// `ledgeline-invoicer-app://open?books=<id>`. Declared as a URL type in
+    /// project.yml. Not `ledgeline-invoicer`: that is our web view's own
+    /// scheme.
+    static let appLinkScheme = "ledgeline-invoicer-app"
+
     @MainActor
     static let config = ShellConfig(
         displayName: "Invoicer",
@@ -121,7 +127,7 @@ enum InvoicerShell {
             mainFile: sampleFile,
             install: installSample(in:)
         ),
-        appLinkScheme: nil,
+        appLinkScheme: appLinkScheme,
         legacyListKey: nil,
         legacyConfigFolder: nil,
         menuItems: { _ in [] },

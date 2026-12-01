@@ -90,6 +90,10 @@ targets:
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes:
               - ledgeline-app
+        # The Invoices page's Open Ledgeline Invoicer: asks whether the
+        # Invoicer's app is installed before offering it.
+        LSApplicationQueriesSchemes:
+          - ledgeline-invoicer-app
         # The same claims as the Mac app (assets/Info.plist.in; plan 26
         # "Opening journals from the Files app"): hledger's extensions at
         # Owner, shared Ledger ones at Alternate, and the
@@ -190,6 +194,13 @@ targets:
         # Open in Ledgeline (V10): asks whether Ledgeline's app is installed.
         LSApplicationQueriesSchemes:
           - ledgeline-app
+        # `ledgeline-invoicer-app://open?books=<id>`: Ledgeline's Open
+        # Ledgeline Invoicer (its Invoices page). The id is the shared list's.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.zmre.ledgeline.invoicer.ios.open
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes:
+              - ledgeline-invoicer-app
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zmre.ledgeline.invoicer.ios

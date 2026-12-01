@@ -125,6 +125,13 @@ aren't committed.
   Ledgeline?" prompt. Without a tap, in Debug builds:
   `SIMCTL_CHILD_LEDGELINE_OPEN_URL="ledgeline-app://open?books=<id>"`. The id
   is the saved entry's, from the group's defaults.
+- The other way, Ledgeline's Invoices page links to
+  `ledgeline-invoicer-app://open?books=<id>` (the Invoicer's URL type).
+  Ledgeline hands the link to Rust (`LedgelineApp.setInvoicerLink`) only for
+  a folder entry, and only once `canOpenURL` says the Invoicer is installed;
+  the page follows it and the web view opens it outside the app. Test it
+  the same way, with the Invoicer installed:
+  `xcrun simctl openurl booted "ledgeline-invoicer-app://open?books=<id>"`.
 - Opening a ledger asks for Face ID or the passcode (per-ledger, on by
   default). A simulator with a passcode shows the passcode sheet. To use
   Face ID instead, enroll it with `xcrun simctl spawn booted notifyutil -s

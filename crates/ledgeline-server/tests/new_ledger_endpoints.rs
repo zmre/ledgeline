@@ -50,6 +50,15 @@ impl DesktopHost for FakeHost {
     fn journal_opened(&self, main: &Path) {
         self.opened.lock().unwrap().push(main.to_path_buf());
     }
+
+    // tests/invoicer_endpoints.rs covers the Invoicer.
+    fn can_open_invoicer(&self) -> bool {
+        false
+    }
+
+    fn open_invoicer(&self, _journal: &Path) -> Result<(), String> {
+        Err("not in these tests".to_string())
+    }
 }
 
 /// A desktop session: an open journal, a fake host, and a scratch area that

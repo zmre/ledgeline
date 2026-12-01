@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 // Ledgeline's half of the shared shell (plans/51-invoicer-ios.md, V4): its
 // engine (the UniFFI `LedgelineApp`, crates/ledgeline-ffi), its sample, and
@@ -28,7 +29,14 @@ final class LedgelineEngine: Engine {
                     configDir: request.configDir, coordinator: request.coordinator
                 )
             }
-            return LedgelineEngine(app: app)
+            let engine = LedgelineEngine(app: app)
+            // The Invoicer opens whole folders only (its books sit beside
+            // the journal), so a single file or Ledgeline's own sample gets
+            // no offer.
+            if request.scope == .folder {
+                engine.offerInvoicer(booksID: request.booksID)
+            }
+            return engine
         } catch let error as MobileError {
             throw Self.openError(error)
         }
@@ -64,6 +72,23 @@ final class LedgelineEngine: Engine {
         self.app.tokenInitScript(origin: origin)
     }
 
+    /// The Invoices page's "Open Ledgeline Invoicer": once iOS says the
+    /// Invoicer is installed, hand Rust the link that opens these books in
+    /// it (the mirror of the Invoicer's Open in Ledgeline, V10). The page
+    /// follows the link; the web view opens it outside the app.
+    private func offerInvoicer(booksID: UUID) {
+        let link = AppLink.url(scheme: LedgelineShell.invoicerLinkScheme, booksID: booksID)
+        let app = self.app
+        Task { @MainActor in
+            guard UIApplication.shared.canOpenURL(link) else { return }
+            do {
+                try app.setInvoicerLink(link: link.absoluteString)
+            } catch {
+                Log.info("invoicer link refused: \(error)")
+            }
+        }
+    }
+
     var openLogDetail: String {
         "(editable=\(self.app.isEditable()))"
     }
@@ -73,6 +98,10 @@ enum LedgelineShell {
     /// The scheme other apps open Ledgeline with (V10):
     /// `ledgeline-app://open?books=<id>`. Declared as a URL type in project.yml.
     static let appLinkScheme = "ledgeline-app"
+
+    /// The Invoicer's (its project.yml URL type, our
+    /// `LSApplicationQueriesSchemes`): `ledgeline-invoicer-app://open?books=<id>`.
+    static let invoicerLinkScheme = "ledgeline-invoicer-app"
 
     @MainActor
     static let config = ShellConfig(
