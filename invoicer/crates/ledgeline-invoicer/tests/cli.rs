@@ -2077,7 +2077,7 @@ fn old_starter_copies_are_upgraded_and_edited_ones_flagged() {
     );
     assert_eq!(books.read("invoices/tpl/classic.html"), edited);
     assert!(
-        report.to_string().contains("Upgrading from 0.4 or earlier"),
+        report.to_string().contains("Upgrading from 0.3 or earlier"),
         "the fix points at the docs: {report}"
     );
 }

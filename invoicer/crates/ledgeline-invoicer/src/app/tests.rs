@@ -2772,7 +2772,7 @@ async fn the_invoice_list_filters_and_sorts_by_its_url() {
 #[path = "templates_tests.rs"]
 mod templates_tests;
 
-/// Books from 0.4 hold Tera 1 copies of the starters, which MBR's Tera 2
+/// Books from 0.3 hold Tera 1 copies of the starters, which MBR's Tera 2
 /// can't load. Opening them upgrades the untouched copies, so the invoice
 /// renders; an edited copy is left as the user wrote it, and `check` says
 /// why its invoices fail.
