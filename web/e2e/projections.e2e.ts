@@ -179,6 +179,9 @@ test("projections: the runway and statements render, the runway in words and the
     await expect(divider).toHaveCount(1);
     // One point per period (the chart draws them up to 31 periods): their
     // centres, left to right, are where each period's closing balance sits.
+    // Waited for: the divider can be up before the points are (under a loaded
+    // full run this read 0 circles).
+    await expect.poll(() => chart.locator("svg circle").count()).toBeGreaterThan(3);
     const points = await chart
         .locator("svg circle")
         .evaluateAll((circles) =>
