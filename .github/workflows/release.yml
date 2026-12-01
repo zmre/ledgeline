@@ -875,6 +875,19 @@ jobs:
           Install `hledger` yourself for Ledgeline's imports; everything else
           works without it, and the invoicer never needs it. The Nix package
           installs Ledgeline Invoicer too (`ledgeline-invoicer`).
+
+          On Windows, the desktop builds (the MSIs, and `cargo install` with the
+          default features) are windowed apps: typed at a prompt they print
+          nothing. For the command line there, install the headless build.
+
+          ### Upgrading from 0.3: invoice templates
+
+          The invoicer now renders invoices with Tera 2 (via mbr 0.8). Starter
+          templates you haven't edited are upgraded for you. One you **have**
+          edited may no longer render: `ledgeline-invoicer check` flags it
+          (`old-template-syntax`), and the "Upgrading from 0.3 or earlier"
+          section of the invoicer's template docs lists the changes
+          (`as_str` → `str`, `linebreaksbr` → `newlines_to_br`, and a few more).
           EOF
           )
           # `*.dmg`, not `Ledgeline-*.dmg`: that glob misses
