@@ -140,21 +140,3 @@ strip = "debuginfo"
 inherits = "release"
 lto = false
 codegen-units = 16
-
-# TEMPORARY (2026-11-30): the invoicer builds against mbr's unreleased main
-# (local checkout; verified at 25c70dc: wry 0.58 / tao 0.38 / tera 2 / jiff),
-# because its GUI stack has to move with ours (one tao event loop is shared,
-# and webkit2gtk-sys's `links` forbids two webkit2gtk versions in one build).
-# A patch applies only when the version matches: the `=0.7.5` pins in
-# invoicer/crates/ledgeline-invoicer/Cargo.toml matched the checkout at
-# 25c70dc; its release prep has since moved it to 0.8.0, and then those pins
-# must say `=0.8.0` too, or cargo ignores this patch and fails on crates.io's
-# mbr 0.7.5 (webkit2gtk 2 beside our webkit2gtk 3).
-# Absolute paths to one machine: this does NOT work in the nix builds (crane
-# vendors from crates.io via Cargo.lock) or CI, nor for `cargo publish`.
-# TODO: delete this whole section once mbr publishes the release (expected
-# 0.8.0), with the pins at that exact version.
-[patch.crates-io]
-mbr-markdown-browser = { path = "/Users/pwalsh/src/sideprojects/mbr-markdown-browser/main" }
-mbr-core = { path = "/Users/pwalsh/src/sideprojects/mbr-markdown-browser/main/crates/mbr-core" }
-mbr-server = { path = "/Users/pwalsh/src/sideprojects/mbr-markdown-browser/main/crates/mbr-server" }

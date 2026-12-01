@@ -127,9 +127,8 @@ rust-embed = { version = "8", features = ["interpolate-folder-path"], optional =
 # pins: MBR's crates make no API stability promise. Its `watcher` feature
 # (with ours, `server`) keeps MBR's index and live reload current as files
 # change; `mobile` goes without and refreshes MBR's index itself.
-# TODO(mbr release): until mbr 0.8.0 is on crates.io these pins (and
-# mbr-markdown-browser's below) resolve to the workspace's temporary
-# `[patch.crates-io]`, mbr's main; remove the patch once it's published.
+# 0.8.0 moved mbr to tera 2 and the wry 0.58 / tao 0.38 stack ours shares;
+# bump these, mbr-markdown-browser's below and the GUI crates together.
 mbr-core ={ version = "=0.8.0", optional = true }
 mbr-server = { version = "=0.8.0", optional = true }
 

@@ -3517,6 +3517,8 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 [[package]]
 name = "mbr-core"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "70d1336e9247eea805dcc14ec2f35a124e64b7d2993169562077463a7f4d04b9"
 dependencies = [
  "aho-corasick",
  "ammonia",
@@ -3562,6 +3564,8 @@ dependencies = [
 [[package]]
 name = "mbr-markdown-browser"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1069848d7303d5436bb3a0187c18a4571e7f75d6ec0fcfcedd39b4735d4f9261"
 dependencies = [
  "embed-resource",
  "gio",
@@ -3594,6 +3598,8 @@ dependencies = [
 [[package]]
 name = "mbr-server"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85a7f8cd67a681d5aaa64ac49359e06c5e04e9d4824e904fc5928742f3062197"
 dependencies = [
  "aho-corasick",
  "arc-swap",
