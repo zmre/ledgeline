@@ -120,6 +120,32 @@ pub fn internal(message: impl std::fmt::Display) -> MobileError {
     }
 }
 
+/// Write the sample books (`ledgeline_core::sample_books`, the folder both
+/// apps open) into `folder` as of `today_iso` (`YYYY-MM-DD`, the device's
+/// local date), every file moved by whole months into that month. Each app
+/// calls this every time its sample is opened, so the sample is always
+/// pristine and always current. Returns the main journal, relative to
+/// `folder` (`books.journal`).
+///
+/// An earlier sample in `folder` is replaced (only the entries the sample
+/// writes are removed); a folder holding other books is refused untouched.
+///
+/// # Errors
+/// [`MobileError::InvalidRequest`] for a `today_iso` that isn't a date or a
+/// folder that holds other books; [`MobileError::Internal`] when a write
+/// fails.
+pub fn write_sample_books_into(folder: &str, today_iso: &str) -> Result<String, MobileError> {
+    use ledgeline_core::sample_books::{self, SampleError};
+    sample_books::write(std::path::Path::new(folder), today_iso)
+        .map(str::to_string)
+        .map_err(|error| match error {
+            SampleError::BadDate(_) | SampleError::NotASample => MobileError::InvalidRequest {
+                message: error.to_string(),
+            },
+            SampleError::Failed(_) => internal(error),
+        })
+}
+
 /// What a [`LedgelineApp::refresh`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(target_vendor = "apple", derive(uniffi::Enum))]
@@ -179,33 +205,15 @@ pub fn canonical_dir(path: &Path) -> Result<std::path::PathBuf, MobileError> {
 #[cfg(feature = "mobile")]
 pub const MOBILE_ORIGIN: &str = "ledgeline://localhost";
 
-/// One file of the sample ledger: its name in the sample folder and its text.
-#[cfg(feature = "mobile")]
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(target_vendor = "apple", derive(uniffi::Record))]
-pub struct SampleFile {
-    pub name: String,
-    pub text: String,
-}
-
-/// The sample ledger's files, the journal first (the file to open) and then
-/// its saved projection scenario, with their dates moved by whole months so
-/// the journal's newest transaction falls in the month of `today_iso`
-/// (`YYYY-MM-DD`, the device's local date). The app writes these over its
-/// sample copy every time the sample ledger is opened, so the sample is
-/// always pristine and always current. An unreadable `today_iso` returns the
-/// files as authored.
+/// Ledgeline's sample ledger: [`write_sample_books_into`], which see. The
+/// app opens the folder at the journal it returns.
+///
+/// # Errors
+/// As [`write_sample_books_into`].
 #[cfg(feature = "mobile")]
 #[cfg_attr(target_vendor = "apple", uniffi::export)]
-#[must_use]
-pub fn sample_files(today_iso: String) -> Vec<SampleFile> {
-    ledgeline::current_sample_files(&today_iso)
-        .into_iter()
-        .map(|(name, text)| SampleFile {
-            name: name.to_string(),
-            text,
-        })
-        .collect()
+pub fn write_sample_books(folder: String, today_iso: String) -> Result<String, MobileError> {
+    write_sample_books_into(&folder, &today_iso)
 }
 
 /// The result of a [`LedgelineApp::refresh`].

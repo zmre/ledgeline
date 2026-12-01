@@ -15,8 +15,7 @@ use axum::http::{HeaderName, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use ledgeline::{
     AccessToken, AppDirs, AppState, DesktopHost, SAMPLE_JOURNAL, SAMPLE_PROJECTION,
-    SAMPLE_PROJECTION_FILE, Security, current_sample_journal, current_sample_projection,
-    router_with_security, router_with_state,
+    SAMPLE_PROJECTION_FILE, Security, router_with_security, router_with_state,
 };
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -510,32 +509,45 @@ async fn only_the_picked_folder_can_be_named() {
 
 #[tokio::test]
 async fn the_sample_opens_from_the_app_cache() {
+    use ledgeline_core::sample_books;
     let desktop = Desktop::new();
+    // An earlier version's sample in the cache: a journal and its scenario,
+    // with no marker. It is replaced.
+    let folder = desktop.scratch.path().join("app/cache/sample");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("sample.journal"), SAMPLE_JOURNAL).unwrap();
+    std::fs::write(folder.join(SAMPLE_PROJECTION_FILE), SAMPLE_PROJECTION).unwrap();
     let (status, body) = desktop.call("POST", "/api/new-ledger/sample", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_no_path(&body, desktop.scratch.path());
-    let copy = desktop
-        .scratch
-        .path()
-        .join("app/cache/sample/sample.journal");
-    // Moved up to this month (UTC, as the server reads the clock).
+    assert!(
+        !folder.join("sample.journal").exists(),
+        "the old copy is gone"
+    );
+    let copy = folder.join(sample_books::MAIN_FILE);
+    // The sample books, moved up to this month (UTC, as the server reads the
+    // clock): the household and the side business the Invoicer bills.
     let days = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs()
         / 86_400;
     let today = ledgeline_core::reports::periods::iso_from_days(i64::try_from(days).unwrap());
+    let files = sample_books::files_for(&today).unwrap();
+    for (path, text) in &files {
+        assert_eq!(
+            &std::fs::read_to_string(folder.join(path)).unwrap(),
+            text,
+            "{path}"
+        );
+    }
     let written = std::fs::read_to_string(&copy).unwrap();
-    assert_eq!(written, current_sample_journal(&today));
-    // Its saved projection scenario is written beside it, moved as far.
-    let scenario = copy.with_file_name(SAMPLE_PROJECTION_FILE);
-    assert_eq!(
-        std::fs::read_to_string(&scenario).unwrap(),
-        current_sample_projection(&today)
-    );
+    assert!(written.contains("kpi: receivable"), "the business's books");
+    assert!(folder.join(SAMPLE_PROJECTION_FILE).is_file());
+    let names: Vec<&str> = files.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"folder": "sample", "files": ["sample.journal", SAMPLE_PROJECTION_FILE]})
+        json!({"folder": "sample", "files": names})
     );
     assert!(
         written.contains(&format!("\n{}-", &today[..7])),
@@ -545,6 +557,13 @@ async fn the_sample_opens_from_the_app_cache() {
     assert_eq!(desktop.host.opened(), vec![copy.canonicalize().unwrap()]);
     let (_, rows) = desktop.call("GET", "/api/journal/summary", None).await;
     assert!(!rows.contains("\"count\":0"), "{rows}");
+    // Opened again, it is rewritten; books of the user's own there are not.
+    let (status, _) = desktop.call("POST", "/api/new-ledger/sample", None).await;
+    assert_eq!(status, StatusCode::OK);
+    std::fs::remove_file(folder.join(sample_books::MARKER)).unwrap();
+    let (status, body) = desktop.call("POST", "/api/new-ledger/sample", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_no_path(&body, desktop.scratch.path());
 }
 
 #[test]

@@ -1,46 +1,54 @@
-//! The Invoicer's **sample books** (plan 51, "Sample books"): Ledgeline's
-//! sample household, the same journal its "Try with sample data" and iOS
-//! sample open, with a small side business beside it that bills through the
-//! invoicer. Written fresh on every open, so the sample is always pristine
-//! and always current, as Ledgeline's is.
+//! The generator of the **sample books** (plan 51, "Sample books"):
+//! Ledgeline's sample household, the journal its "Try with sample data" and
+//! iOS sample have always opened, with a small side business beside it that
+//! bills through the invoicer. Both apps open what this writes: its output
+//! as of [`REFERENCE_DATE`] is checked in as `ledgeline_core::sample_books`,
+//! which each app writes, moved to the current month, whenever its sample
+//! is opened. `just sample-books` rewrites the checked-in copy
+//! ([`embeddable`], [`manifest`]); a test fails when the two differ.
 //!
 //! **How it is made.** Nothing here is a checked-in copy. The journal is
-//! Ledgeline's sample ([`SAMPLE_JOURNAL`], the file ledgeline-server embeds)
-//! moved by whole months into the month of `today`
-//! ([`date_shift::shift_into_month_of`]), plus the business's account
-//! declarations. Everything after that goes through the code paths the app
-//! and the CLI use: customers through `customer_edit`, the snippet through
-//! `snippet_edit`, the starter template through [`starters`], each invoice
-//! as a draft (`edit::create`), sent through `InvoiceBooks::send` (accrual
-//! books: the receivable is booked), the deposit applied with
-//! `apply_deposit`, the void through the CLI's own [`flows::void`], and the
-//! `paid:` mirror by the reconciler. The customers' payments are what a
-//! bank import plus Ledgeline's Match would leave: a deposit to checking out
-//! of the receivable, `match:`-linked to the invoice (written with
-//! Ledgeline's journal editor).
+//! Ledgeline's sample ([`SAMPLE_JOURNAL`]) moved by whole months into the
+//! month of `today` ([`date_shift::shift_into_month_of`]), plus the
+//! business's account declarations, and its saved projection scenario
+//! beside it. Everything after that goes through the code paths the app and
+//! the CLI use: customers through `customer_edit` (a purchase order and a
+//! template of its own on two of them), the snippet through `snippet_edit`,
+//! the starter templates through [`starters`], each invoice as a draft
+//! (`edit::create`), sent through `InvoiceBooks::send` (accrual books: the
+//! receivable is booked, and a deferral row's recognition schedule
+//! written), the deposit applied with `apply_deposit`, the void through the
+//! CLI's own [`flows::void`], the `paid:` mirror by the reconciler, time
+//! through the Time pages' setup and entries, and a contractor's bill
+//! through To pay's `time::pay`. The customers' payments are what a bank
+//! import plus Ledgeline's Match would leave: a deposit to checking out of
+//! the receivable, `match:`-linked to the invoice (written with Ledgeline's
+//! journal editor).
 //!
 //! **Determinism** (plan 26): `today` is a parameter and nothing reads the
 //! clock, so one `today` always writes the same bytes. The only randomness
-//! in those code paths is a fresh `match:` id (the void's link); it is
-//! renamed to a fixed one, as the payments' are fixed.
+//! in those code paths is a fresh id: the void's `match:` link and the
+//! recognition schedule's id. Each is renamed to a fixed one, as the
+//! payments' links are fixed.
 //!
-//! **What it holds**, with `T` = today (see [`INVOICES`]): one invoice paid
-//! in full, a deposit invoice paid and then applied by its final invoice,
-//! which is partly paid; one voided and reissued (the reissue paid); one
-//! overdue; one sent and not yet due; one draft. Every date is on or before
-//! `T`, every due date within `T` + 30.
-//!
-//! **Rewriting** a previous sample: only the entries the sample writes
-//! ([`OWNED`]) are removed, and only in a folder that carries the sample's
-//! [`MARKER`]: a folder holding any of them without it is refused, so a
-//! real books folder is never wiped. Anything else in the folder is left.
+//! **What it holds**, with `T` = today (see [`INVOICES`] and [`TIME`]): one
+//! invoice paid in full, a deposit invoice paid and then applied by its
+//! final invoice, which is partly paid; one voided and reissued (the
+//! reissue paid, on the Modern template its customer uses); one overdue,
+//! whose care plan is deferred revenue with recognition entries due; one
+//! sent and not yet due; one draft. A purchase order on Northwind's note,
+//! with its attachment. Unbilled time for three customers, and a
+//! contractor's time: some on a bill (an open payable), some waiting on To
+//! pay. Every date is on or before `T`, every due date and the purchase
+//! order's expiry within `T` + 30; the one later date is the recognition
+//! schedule's `renewal-date:`, `T` + 37.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use chrono::{Days, NaiveDate};
 use invoicer_core::books::{ApplyDeposit, BooksError, Send, Void};
-use invoicer_core::customer_edit::{self, CustomerFields};
+use invoicer_core::customer_edit::{self, CustomerFields, PoFields};
 use invoicer_core::customers::{ContactKind, Labelled};
 use invoicer_core::draft::{DraftRow, NewInvoice};
 use invoicer_core::edit;
@@ -48,7 +56,7 @@ use invoicer_core::frontmatter;
 use invoicer_core::reconcile::{self, ReconcileOptions};
 use invoicer_core::session::Session;
 use invoicer_core::snippet_edit::{self, SnippetFields};
-use ledgeline_core::accrual::{INVOICE_TAG, VOID_TAG};
+use ledgeline_core::accrual::{INVOICE_TAG, RECOGNITION_TAG, VOID_TAG};
 use ledgeline_core::date_shift;
 use ledgeline_core::edit::{InsertPosition, JournalEditor};
 use ledgeline_core::matching::MATCH_TAG;
@@ -58,33 +66,16 @@ use serde_json::{Value, json};
 
 use crate::{flows, starters};
 
-/// Ledgeline's sample journal: the very file `ledgeline-server` embeds for
-/// "Try with sample data" and the iOS sample, so the two samples can't drift.
+/// Ledgeline's sample household journal, the base the sample books are
+/// built on (`fixtures/sample.journal`).
 pub use ledgeline_core::SAMPLE_JOURNAL;
+use ledgeline_core::sample_books;
+pub use ledgeline_core::sample_books::{MAIN_FILE, MARKER, REFERENCE_DATE, SampleError};
+use ledgeline_core::{SAMPLE_PROJECTION, SAMPLE_PROJECTION_FILE};
 
-/// The sample's main journal, relative to its folder.
-pub const MAIN_FILE: &str = "books.journal";
-
-/// The file that says a folder is the sample's: its presence is what allows
-/// a rewrite to remove the [`OWNED`] entries.
-pub const MARKER: &str = ".invoicer-sample";
-
-/// Every top-level entry the sample writes, or the app may write inside it
-/// while it is open (the undo records, a recognition file, the time book):
-/// what a rewrite removes first. Nothing else is ever deleted.
-pub const OWNED: [&str; 11] = [
-    MARKER,
-    MAIN_FILE,
-    "ledgeline.toml",
-    "company",
-    "customers",
-    "invoices",
-    "time",
-    "time.journal",
-    "time-accounts.journal",
-    "recognition.journal",
-    ".ledgeline-invoicer",
-];
+/// Where sending a deferral writes its recognition schedule (Ledgeline's
+/// default `recognition-file`), beside the journal and never included by it.
+const RECOGNITION_FILE: &str = "recognition.journal";
 
 /// The business's books, after Ledgeline's sample: the accounts the
 /// invoicer books to. `kpi: receivable` is what turns the accrual gate on.
@@ -95,8 +86,11 @@ const BUSINESS_ACCOUNTS: &str = "
 ; books it here, and each payment is matched to its invoice.
 
 account assets:accounts receivable      ; type: A, kpi: receivable
+account liabilities:accounts payable    ; type: L, kpi: payable
 account liabilities:customer-deposits   ; type: L
+account liabilities:deferred-revenue    ; type: L
 account income:consulting               ; type: R
+account expenses:contractors            ; type: X
 ";
 
 const SETTINGS: &str = "\
@@ -151,6 +145,22 @@ type: catalog
 /// The snippet the customers' invoices end with.
 const PAYMENT_SNIPPET: &str = "Bank transfer";
 
+/// Northwind's purchase order, quoted on its invoices.
+const PO_REFERENCE: &str = "PO 4471";
+
+/// The purchase order's attachment: a note with its details, as a scanned
+/// PDF would be in real books.
+const PO_FILE: &str = "customers/pos/Northwind PO 4471.md";
+const PO_NOTE: &str = "\
+---
+title: Northwind PO 4471
+---
+
+Purchase order 4471 from Northwind Traders, for the online shop: design,
+build and launch, not to exceed $12,000. Quote the PO number on every
+invoice.
+";
+
 /// One customer of the sample.
 struct SampleCustomer {
     title: &'static str,
@@ -160,6 +170,10 @@ struct SampleCustomer {
     terms: u32,
     /// Its invoices end with the payment snippet.
     snippet: bool,
+    /// Its own template (`invoice_template`), a starter's file name.
+    template: Option<&'static str>,
+    /// An open purchase order: reference, amount, and expiry (`T + days`).
+    po: Option<(&'static str, &'static str, i64)>,
     body: &'static str,
 }
 
@@ -171,6 +185,8 @@ const CUSTOMERS: [SampleCustomer; 4] = [
         address: "14 Mill Street\nEugene, OR 97402",
         terms: 15,
         snippet: true,
+        template: None,
+        po: None,
         body: "The bakery on Mill Street: the website, its photos, and the care plan since.",
     },
     SampleCustomer {
@@ -180,6 +196,8 @@ const CUSTOMERS: [SampleCustomer; 4] = [
         address: "2200 Harbor Way, Suite 300\nPortland, OR 97209",
         terms: 30,
         snippet: true,
+        template: None,
+        po: Some((PO_REFERENCE, "$12,000", 30)),
         body: "The online shop project: a deposit up front, the rest on delivery. Quote the PO.",
     },
     SampleCustomer {
@@ -189,6 +207,8 @@ const CUSTOMERS: [SampleCustomer; 4] = [
         address: "510 Coast Highway\nFlorence, OR 97439",
         terms: 30,
         snippet: true,
+        template: None,
+        po: None,
         body: "On the monthly care plan. Slow to pay: a friendly reminder usually does it.",
     },
     SampleCustomer {
@@ -198,7 +218,10 @@ const CUSTOMERS: [SampleCustomer; 4] = [
         address: "77 Willow Lane\nSpringfield, OR 97477",
         terms: 14,
         snippet: false,
-        body: "A photographer's portfolio site. Pays by bank transfer within the week.",
+        template: Some("modern.html"),
+        po: None,
+        body: "A photographer's portfolio site, so her invoices use the Modern template. Pays by \
+               bank transfer within the week.",
     },
 ];
 
@@ -263,7 +286,7 @@ const INVOICES: [SampleInvoice; 8] = [
         number: "1002",
         customer: "Northwind Traders",
         day: -80,
-        reference: Some("PO 4471"),
+        reference: Some(PO_REFERENCE),
         prose: Some("Half of the online shop proposal, before the work starts."),
         rows: &[Row::Typed(
             "Deposit: 50% of the online shop proposal ($6,000)||$3,000.00|liabilities:customer-deposits",
@@ -309,7 +332,14 @@ const INVOICES: [SampleInvoice; 8] = [
         day: -55,
         reference: None,
         prose: Some("Three months of the care plan, and the new booking page."),
-        rows: &[Row::Item("CARE:3"), Row::Item("DEV:4")],
+        // The care plan is earned a month at a time: a deferral, so the
+        // books carry a recognition schedule (Home's Recognition due).
+        rows: &[
+            Row::Typed(
+                "Website care plan (3 months)|3|$150|liabilities:deferred-revenue \u{2192} income:consulting, 3 months",
+            ),
+            Row::Item("DEV:4"),
+        ],
         applies_deposit: None,
         deposit_for: None,
         via: "email",
@@ -319,7 +349,7 @@ const INVOICES: [SampleInvoice; 8] = [
         number: "1006",
         customer: "Northwind Traders",
         day: -21,
-        reference: Some("PO 4471"),
+        reference: Some(PO_REFERENCE),
         prose: Some("The online shop is delivered. This is the balance, less your deposit."),
         rows: &[
             Row::Typed("Online shop: design and build||$6,000.00|income:consulting"),
@@ -359,32 +389,6 @@ const INVOICES: [SampleInvoice; 8] = [
     },
 ];
 
-/// Why the sample wasn't written. The messages never carry a path.
-#[derive(Debug)]
-pub enum SampleError {
-    /// `today` isn't a `YYYY-MM-DD` date.
-    BadDate(String),
-    /// The folder holds books that aren't the sample's (no [`MARKER`]).
-    NotASample,
-    /// A step failed: what, and why.
-    Failed(String),
-}
-
-impl std::fmt::Display for SampleError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::BadDate(text) => write!(f, "{text:?} is not a date (YYYY-MM-DD)"),
-            Self::NotASample => f.write_str(
-                "the folder holds books that are not the sample's; the sample is written \
-                 only into an empty folder or over an earlier sample",
-            ),
-            Self::Failed(message) => write!(f, "the sample books could not be written: {message}"),
-        }
-    }
-}
-
-impl std::error::Error for SampleError {}
-
 /// A failed step, named: `step` says what was being done.
 fn failed(step: &str) -> impl Fn(&dyn std::fmt::Display) -> SampleError + '_ {
     move |error| SampleError::Failed(format!("{step}: {error}"))
@@ -420,18 +424,20 @@ impl Clock {
     }
 }
 
-/// Write the sample books into `folder` (created when missing) as of
+/// Generate the sample books into `folder` (created when missing) as of
 /// `today` (`YYYY-MM-DD`), replacing an earlier sample there. Returns the
-/// main journal, relative to `folder` ([`MAIN_FILE`]).
+/// main journal, relative to `folder` ([`MAIN_FILE`]). The apps write the
+/// checked-in copy instead (`ledgeline_core::sample_books::write`); this is
+/// what `just sample-books` and its drift test run.
 ///
 /// # Errors
 /// [`SampleError::BadDate`]; [`SampleError::NotASample`] for a folder with
 /// books in it that aren't the sample's (nothing is touched);
 /// [`SampleError::Failed`] when a step fails (the folder may then hold a
 /// partial sample, which the next call replaces).
-pub fn write_sample_books(folder: &Path, today: &str) -> Result<&'static str, SampleError> {
+pub fn generate_sample_books(folder: &Path, today: &str) -> Result<&'static str, SampleError> {
     let clock = Clock::parse(today)?;
-    clear(folder)?;
+    sample_books::prepare(folder)?;
     let vault: Arc<dyn Vault> = Arc::new(LocalVault::new(folder));
     let write = |path: &str, text: &str| {
         let path = VaultPath::new(path).map_err(|e| failed(path)(&e))?;
@@ -445,17 +451,19 @@ pub fn write_sample_books(folder: &Path, today: &str) -> Result<&'static str, Sa
             .map(drop)
             .map_err(|e| failed(path.as_str())(&e))
     };
-    write(
-        MARKER,
-        "Ledgeline Invoicer's sample books: rewritten on every open.\n",
-    )?;
+    write(MARKER, sample_books::MARKER_TEXT)?;
     let journal = format!(
         "{}{BUSINESS_ACCOUNTS}",
         date_shift::shift_into_month_of(SAMPLE_JOURNAL, &clock.today())
     );
     write(MAIN_FILE, &journal)?;
+    write(
+        SAMPLE_PROJECTION_FILE,
+        &date_shift::shift_alongside(SAMPLE_JOURNAL, SAMPLE_PROJECTION, &clock.today()),
+    )?;
     write("ledgeline.toml", SETTINGS)?;
     write(COMPANY_FILE, COMPANY)?;
+    write(PO_FILE, PO_NOTE)?;
 
     let main = VaultPath::new(MAIN_FILE).map_err(|e| failed("the journal")(&e))?;
     let mut session =
@@ -488,52 +496,24 @@ pub fn write_sample_books(folder: &Path, today: &str) -> Result<&'static str, Sa
         .map_err(|e| failed("the payment snippet")(&e))?;
     }
     for customer in &CUSTOMERS {
-        add_customer(&mut session, customer)?;
+        add_customer(&mut session, clock, customer)?;
     }
     for invoice in &INVOICES {
         tell(&mut session, clock, invoice)?;
     }
     mirror(&mut session)?;
-    track_time(&session, clock)?;
+    track_time(&mut session, clock)?;
     Ok(MAIN_FILE)
-}
-
-/// Make `folder` ready: created when missing, and an earlier sample's
-/// [`OWNED`] entries removed. A folder that holds any of them without the
-/// [`MARKER`] is refused before anything is touched.
-fn clear(folder: &Path) -> Result<(), SampleError> {
-    std::fs::create_dir_all(folder).map_err(|e| failed("the folder")(&e))?;
-    let present: Vec<_> = OWNED
-        .iter()
-        .map(|name| folder.join(name))
-        .filter(|path| path.symlink_metadata().is_ok())
-        .collect();
-    if present.is_empty() {
-        return Ok(());
-    }
-    if !folder.join(MARKER).is_file() {
-        return Err(SampleError::NotASample);
-    }
-    // The marker last, so an interrupted clear is still a sample's folder.
-    for path in present.iter().rev() {
-        let meta = path
-            .symlink_metadata()
-            .map_err(|e| failed("clearing the old sample")(&e))?;
-        // A symlink is removed as a link, never followed.
-        let removed = if meta.is_dir() {
-            std::fs::remove_dir_all(path)
-        } else {
-            std::fs::remove_file(path)
-        };
-        removed.map_err(|e| failed("clearing the old sample")(&e))?;
-    }
-    Ok(())
 }
 
 /// Create a customer as the app's Add customer does, then give it the
 /// payment snippet as its default (`snippets:`, which the form doesn't
 /// edit).
-fn add_customer(session: &mut Session, customer: &SampleCustomer) -> Result<(), SampleError> {
+fn add_customer(
+    session: &mut Session,
+    clock: Clock,
+    customer: &SampleCustomer,
+) -> Result<(), SampleError> {
     let step = failed(customer.title);
     let labelled = |value: &str| {
         Some(vec![Labelled {
@@ -541,6 +521,27 @@ fn add_customer(session: &mut Session, customer: &SampleCustomer) -> Result<(), 
             value: value.to_string(),
         }])
     };
+    // Its own template is copied in as the editor's template picker does.
+    let invoice_template = match customer.template {
+        Some(file) => {
+            let starter = starters::STARTERS
+                .iter()
+                .find(|s| s.file == file)
+                .ok_or_else(|| SampleError::Failed(format!("no starter {file}")))?;
+            starters::copy_in(session, starter).map_err(|e| step(&e))?;
+            starters::template_value(&session.settings().templates_dir, starter)
+        }
+        None => None,
+    };
+    let open_pos = customer.po.map(|(reference, amount, expires)| {
+        vec![PoFields {
+            reference: reference.to_string(),
+            amount: Some(amount.to_string()),
+            expires: Some(clock.day(expires)),
+            attachment: Some(Some(format!("/{PO_FILE}"))),
+            was: None,
+        }]
+    });
     let (index, vault) = session.parts_mut();
     let saved = customer_edit::create(
         index,
@@ -551,6 +552,8 @@ fn add_customer(session: &mut Session, customer: &SampleCustomer) -> Result<(), 
             emails: labelled(customer.email),
             addresses: labelled(customer.address),
             terms: Some(Some(customer.terms)),
+            invoice_template,
+            open_pos,
             body: Some(customer.body.to_string()),
             ..CustomerFields::default()
         },
@@ -635,6 +638,7 @@ fn tell(session: &mut Session, clock: Clock, invoice: &SampleInvoice) -> Result<
             .map_err(|e| step(&e))?;
     }
     flows::reload(session).map_err(|e| step(&e))?;
+    fix_recognition_id(session, invoice.number)?;
     match invoice.fate {
         Fate::Draft | Fate::Sent => Ok(()),
         Fate::Paid { at, cents } => pay(session, invoice, &clock.day(at), cents),
@@ -642,23 +646,75 @@ fn tell(session: &mut Session, clock: Clock, invoice: &SampleInvoice) -> Result<
     }
 }
 
-/// Time not billed yet (plan 46), for To bill and the Time pages: who, on
-/// which day (`T + day`, every one this month or last), on what, how long.
-const TIME: [(i64, &str, &str, &str); 6] = [
-    (-9, "clients:bluebird-bakery", "1h30m", "holiday menu page"),
-    (-8, "internal:admin", "30m", "invoices and receipts"),
-    (-5, "clients:maya-patel", "2h", "gallery for the new series"),
-    (-3, "clients:bluebird-bakery", "45m", "photo uploads"),
-    (-2, "clients:harbor-dental", "1h", "booking page fixes"),
-    (-1, "clients:maya-patel", "1h15m", "contact form"),
+/// Time not billed yet (plan 46), for To bill and the Time pages: whose
+/// (`None`: the owner's), on which day (`T + day`, every one this month or
+/// last), on what, how long. Riley's is a contractor's: the earlier two are
+/// on a bill already ([`CONTRACTOR_BILL`]), the last waits on To pay.
+const TIME: [(i64, Option<&str>, &str, &str, &str); 9] = [
+    (
+        -10,
+        Some(CONTRACTOR),
+        "clients:bluebird-bakery",
+        "3h",
+        "holiday menu photo shoot",
+    ),
+    (
+        -9,
+        None,
+        "clients:bluebird-bakery",
+        "1h30m",
+        "holiday menu page",
+    ),
+    (
+        -9,
+        Some(CONTRACTOR),
+        "clients:bluebird-bakery",
+        "2h",
+        "photo retouching",
+    ),
+    (-8, None, "internal:admin", "30m", "invoices and receipts"),
+    (
+        -5,
+        None,
+        "clients:maya-patel",
+        "2h",
+        "gallery for the new series",
+    ),
+    (-3, None, "clients:bluebird-bakery", "45m", "photo uploads"),
+    (
+        -2,
+        None,
+        "clients:harbor-dental",
+        "1h",
+        "booking page fixes",
+    ),
+    (-1, None, "clients:maya-patel", "1h15m", "contact form"),
+    (
+        -1,
+        Some(CONTRACTOR),
+        "clients:bluebird-bakery",
+        "1h30m",
+        "menu photo reshoot",
+    ),
 ];
 
+/// The contractor's `person:` name on the time, and the timekeeper note
+/// paying them (made by the Pay dialog's Create note).
+const CONTRACTOR: &str = "riley";
+const CONTRACTOR_NOTE: &str = "Riley Chen";
+
+/// The contractor's bill: the reference (their own invoice number), its
+/// date (`T + day`), and the time it pays (`T + from` through `T + to`).
+const CONTRACTOR_BILL: (&str, i64, i64, i64) = ("RC-0142", -4, -30, -5);
+
 /// Set time tracking up as the Time page's Set up does (a time account per
-/// customer, billed as the catalog's `DEV`), then add [`TIME`]'s entries as
-/// its Entries page does.
-fn track_time(session: &Session, clock: Clock) -> Result<(), SampleError> {
+/// customer, billed as the catalog's `DEV`), add [`TIME`]'s entries as its
+/// Entries page does, then pay the contractor's earlier time as To pay's
+/// Create bill does.
+fn track_time(session: &mut Session, clock: Clock) -> Result<(), SampleError> {
     use invoicer_core::time::TimeBooks;
     use invoicer_core::time::entries::{self, NewEntry};
+    use invoicer_core::time::pay::{self, NewTimekeeper, PayLines, PayRequest};
     use ledgeline_core::time::TagRole;
     use ledgeline_core::time::book;
 
@@ -693,7 +749,7 @@ fn track_time(session: &Session, clock: Clock) -> Result<(), SampleError> {
     )
     .map_err(|e| step(&e))?;
     book::create(session.vault(), &plan).map_err(|e| step(&e))?;
-    for (day, account, duration, note) in TIME {
+    for (day, person, account, duration, note) in TIME {
         let book = books.load().map_err(|e| step(&e))?;
         entries::add(
             &books,
@@ -704,12 +760,48 @@ fn track_time(session: &Session, clock: Clock) -> Result<(), SampleError> {
                 account: account.to_string(),
                 duration: duration.to_string(),
                 note: note.to_string(),
-                person: None,
+                person: person.map(str::to_string),
             },
         )
         .map_err(|e| step(&e))?;
     }
-    Ok(())
+    let (reference, day, from, to) = CONTRACTOR_BILL;
+    let book = books
+        .load()
+        .map_err(|e| step(&e))?
+        .ok_or_else(|| SampleError::Failed("time tracking: no time book".to_string()))?;
+    let invoice_books = session.invoice_books();
+    let (index, vault) = session.parts_mut();
+    pay::create(
+        &books,
+        &book,
+        index,
+        vault,
+        &invoice_books,
+        &PayRequest {
+            person: CONTRACTOR.to_string(),
+            from: Some(clock.day(from)),
+            to: Some(clock.day(to)),
+            entries: None,
+            lines: PayLines::Account,
+            note: None,
+            create_note: Some(NewTimekeeper {
+                title: CONTRACTOR_NOTE.to_string(),
+                kind: ContactKind::Person,
+            }),
+            rate: Some("$60".to_string()),
+            expense_account: Some("expenses:contractors".to_string()),
+            payable_account: None,
+            terms: Some(15),
+            save_to_note: true,
+            date: Some(clock.day(day)),
+            reference: Some(reference.to_string()),
+            preview: false,
+        },
+        &clock.day(day),
+    )
+    .map_err(|e| failed("the contractor's bill")(&e))?;
+    flows::reload(session).map_err(|e| step(&e))
 }
 
 /// The customer's payment, as a bank import and Ledgeline's Match leave it:
@@ -786,6 +878,50 @@ fn void(session: &mut Session, number: &str, date: &str) -> Result<(), SampleErr
     flows::reload(session).map_err(|e| step(&e))
 }
 
+/// Give the recognition schedule `number`'s booking started the fixed id
+/// `rc<number>` (sending draws a fresh one), in the books and in the
+/// recognition file, which name it as `recognition: <id>` and in the
+/// schedule's heading (`· <id> ·`).
+fn fix_recognition_id(session: &mut Session, number: &str) -> Result<(), SampleError> {
+    let step = failed(number);
+    let drawn: Vec<String> = session
+        .journal()
+        .transactions
+        .iter()
+        .filter(|txn| {
+            txn.tags
+                .iter()
+                .any(|(n, v)| n == INVOICE_TAG && v.trim() == number)
+        })
+        .flat_map(|txn| &txn.postings)
+        .flat_map(|p| &p.tags)
+        .filter(|(n, _)| n == RECOGNITION_TAG)
+        .map(|(_, v)| v.trim().to_string())
+        .collect();
+    let Some(drawn) = drawn.first() else {
+        return Ok(());
+    };
+    let fixed = format!("rc{number}");
+    let vault = session.shared_vault();
+    for file in [MAIN_FILE, RECOGNITION_FILE] {
+        let path = VaultPath::new(file).map_err(|e| step(&e))?;
+        let text = vault.read_to_string(&path).map_err(|e| step(&e))?;
+        let renamed = text
+            .replace(
+                &format!("{RECOGNITION_TAG}: {drawn}"),
+                &format!("{RECOGNITION_TAG}: {fixed}"),
+            )
+            .replace(
+                &format!("\u{b7} {drawn} \u{b7}"),
+                &format!("\u{b7} {fixed} \u{b7}"),
+            );
+        vault
+            .write_atomic(&path, renamed.as_bytes())
+            .map_err(|e| step(&e))?;
+    }
+    flows::reload(session).map_err(|e| step(&e))
+}
+
 /// Mirror every sent invoice's payments into its `paid:`, as the app does
 /// on open and after every write.
 fn mirror(session: &mut Session) -> Result<(), SampleError> {
@@ -852,6 +988,64 @@ fn money(cents: i64) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!("${grouped}.{:02}", cents % 100)
+}
+
+/// What `just sample-books` checks in from a generated `folder`: every file
+/// but the [`MARKER`] (each app writes its own) and the invoicer's undo
+/// records, as `(path, text)` with `/` separators, sorted by path.
+///
+/// # Errors
+/// When the folder can't be read, or a file isn't UTF-8 text (the apps
+/// embed text only).
+pub fn embeddable(folder: &Path) -> Result<Vec<(String, String)>, SampleError> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) -> Result<(), String> {
+        let mut entries = std::fs::read_dir(dir)
+            .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+            .map_err(|e| e.to_string())?;
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for entry in entries {
+            let path = entry.path();
+            let relative = path
+                .strip_prefix(root)
+                .map_err(|e| e.to_string())?
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            if relative == MARKER || relative.starts_with(".ledgeline-invoicer") {
+                continue;
+            }
+            if path.is_dir() {
+                walk(root, &path, out)?;
+            } else {
+                let text =
+                    std::fs::read_to_string(&path).map_err(|e| format!("{relative}: {e}"))?;
+                out.push((relative, text));
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(folder, folder, &mut out).map_err(SampleError::Failed)?;
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+/// The Rust that lists the checked-in files for `ledgeline_core`
+/// (`src/sample_books_manifest.rs`): one `include_str!` per path, under
+/// `sample_books/`.
+#[must_use]
+pub fn manifest(paths: &[&str]) -> String {
+    let rows: String = paths
+        .iter()
+        .map(|path| format!("    ({path:?}, include_str!(\"sample_books/{path}\")),\n"))
+        .collect();
+    format!(
+        "// @generated by `just sample-books` (ledgeline_invoicer::sample): the files\n\
+         // under sample_books/, as of `REFERENCE_DATE`. Do not edit.\n\n\
+         #[rustfmt::skip]\n\
+         pub(super) const FILES: &[(&str, &str)] = &[\n{rows}];\n"
+    )
 }
 
 #[cfg(test)]

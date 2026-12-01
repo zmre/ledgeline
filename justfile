@@ -167,6 +167,15 @@ repin-spa-hashes:
 # Everything a PR is gated on that a laptop can run
 pre-push: version-check spa-hash-check audit engine-check lint check test test-integration engine-test e2e
 
+# Regenerate the sample books both apps open ("Try with sample data", the
+# Invoicer's sample): runs the invoicer's generator as of its reference date
+# (ledgeline_core::sample_books::REFERENCE_DATE) and checks its output in as
+# crates/ledgeline-core/src/sample_books/. Run it after changing
+# fixtures/sample.journal or invoicer/crates/ledgeline-invoicer/src/sample.rs;
+# a test fails until you do.
+sample-books:
+    cargo run -q -p ledgeline-invoicer --example sample_books -- crates/ledgeline-core/src
+
 # Regenerate golden report fixtures from fixtures/sample.journal via hledger CLI
 golden:
     ./scripts/gen-golden.sh

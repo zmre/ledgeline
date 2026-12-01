@@ -19,9 +19,9 @@
 //!    the host, which re-points its file watcher, records the journal in Open
 //!    Recent and refreshes that menu. The SPA then navigates itself: to the
 //!    journal, or into the import flow with a file it is still holding.
-//! 3. `POST /api/new-ledger/sample` does the same with a copy of the sample
-//!    journal and its saved projection scenario, written into the app's cache
-//!    folder.
+//! 3. `POST /api/new-ledger/sample` does the same with a fresh copy of the
+//!    sample books (`ledgeline_core::sample_books`, the folder Ledgeline
+//!    Invoicer's sample opens too), written into the app's cache folder.
 //!
 //! Without a host — the headless `--server`, a browser — every route that
 //! writes or picks answers `501`, and the wizard says the desktop app is
@@ -46,42 +46,13 @@ use crate::edit_api::json_body;
 use crate::error::AppError;
 use crate::security::no_store_json;
 
-/// The sample journal "Try with sample data" opens: `fixtures/sample.journal`,
-/// carried in the binary because a packaged app has no `fixtures/`. A test
-/// pins it to the fixture byte for byte.
+/// The household journal the sample books are built on
+/// (`fixtures/sample.journal`, which a test pins), and the saved projection
+/// scenario written beside it.
 pub use ledgeline_core::{SAMPLE_JOURNAL, SAMPLE_PROJECTION, SAMPLE_PROJECTION_FILE};
 
-/// [`SAMPLE_JOURNAL`] with every date moved by whole months so its newest
-/// transaction falls in the month of `today` (`YYYY-MM-DD`): the default "last
-/// 90 days" view opens on data, whenever the sample is opened.
-#[must_use]
-pub fn current_sample_journal(today: &str) -> String {
-    ledgeline_core::date_shift::shift_into_month_of(SAMPLE_JOURNAL, today)
-}
-
-/// [`SAMPLE_PROJECTION`], the scenario written beside the sample, moved by
-/// the same whole months as [`current_sample_journal`] so its dates stay
-/// ahead of the sample's newest transaction.
-#[must_use]
-pub fn current_sample_projection(today: &str) -> String {
-    ledgeline_core::date_shift::shift_alongside(SAMPLE_JOURNAL, SAMPLE_PROJECTION, today)
-}
-
-/// Every file the sample is, by name, as of `today`: the journal first (the
-/// file to open), then the projection scenario beside it. The desktop's "Try
-/// with sample data" and the iOS app's sample ledger both write exactly these.
-#[must_use]
-pub fn current_sample_files(today: &str) -> Vec<(&'static str, String)> {
-    vec![
-        (SAMPLE_FILE, current_sample_journal(today)),
-        (SAMPLE_PROJECTION_FILE, current_sample_projection(today)),
-    ]
-}
-
-/// The folder under the cache directory the sample is written into, and the
-/// file name it gets there.
+/// The folder under the cache directory the sample books are written into.
 const SAMPLE_DIR: &str = "sample";
-const SAMPLE_FILE: &str = "sample.journal";
 
 /// What the native shell does for the server: the wizard's folder picker and
 /// journal hand-off, and opening Ledgeline Invoicer on the open books (the
@@ -305,7 +276,7 @@ pub(crate) struct WireCreate {
 #[serde(rename_all = "camelCase")]
 struct WireCreated {
     folder: String,
-    files: Vec<&'static str>,
+    files: Vec<String>,
 }
 
 // ===========================================================================
@@ -427,11 +398,12 @@ fn create_ledger(state: &AppState, request: WireCreate) -> Result<WireCreated, A
     open(state, desktop, &vault.native(&vault_main()?))?;
     Ok(WireCreated {
         folder: folder_name(&folder),
-        files: vec![MAIN_FILE, ACCOUNTS_FILE],
+        files: vec![MAIN_FILE.to_string(), ACCOUNTS_FILE.to_string()],
     })
 }
 
 fn open_sample(state: &AppState) -> Result<WireCreated, AppError> {
+    use ledgeline_core::sample_books::{self, SampleError};
     let desktop = state.desktop().ok_or_else(needs_desktop)?;
     let base = state
         .app_dirs()
@@ -439,24 +411,23 @@ fn open_sample(state: &AppState) -> Result<WireCreated, AppError> {
         .clone()
         .unwrap_or_else(|| state.app_dirs().temp_dir.clone());
     let dir = base.join(SAMPLE_DIR);
-    let path = dir.join(SAMPLE_FILE);
     // The app's own copy, so it is simply rewritten: "Try with sample data"
-    // always starts from the pristine sample and its projection scenario,
-    // moved up to this month.
-    let files = current_sample_files(&crate::reports_api::today_utc());
-    std::fs::create_dir_all(&dir)
-        .and_then(|()| {
-            files
-                .iter()
-                .try_for_each(|(name, text)| std::fs::write(dir.join(name), text))
-        })
-        .map_err(|error| {
-            AppError::Internal(format!("the sample could not be written: {}", error.kind()))
-        })?;
-    open(state, desktop, &path)?;
+    // always starts from the pristine sample books, moved up to this month.
+    // The messages carry no path.
+    let today = crate::reports_api::today_utc();
+    let main = sample_books::write(&dir, &today).map_err(|error| match error {
+        SampleError::NotASample => AppError::Conflict(error.to_string()),
+        SampleError::BadDate(_) | SampleError::Failed(_) => AppError::Internal(error.to_string()),
+    })?;
+    open(state, desktop, &dir.join(main))?;
+    let files = sample_books::files_for(&today)
+        .map_err(|error| AppError::Internal(error.to_string()))?
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
     Ok(WireCreated {
         folder: SAMPLE_DIR.to_string(),
-        files: files.iter().map(|(name, _)| *name).collect(),
+        files,
     })
 }
 

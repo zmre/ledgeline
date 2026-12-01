@@ -31,7 +31,7 @@ The app also keeps a folder of its own, `.ledgeline-invoicer/undo/`, in the book
 
 ## An invoice
 
-This is invoice 105 from the project's sample books:
+This is invoice 105 from the project's example books:
 
 ```markdown
 ---

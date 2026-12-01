@@ -35,9 +35,16 @@ A bank statement (OFX, QFX or CSV) goes through the ordinary statement import in
 
 ## Try with sample data
 
-The first step has a **Try with sample data** link. It opens a copy of the sample journal used throughout this manual: a household with bank accounts, a brokerage account, a mortgage, and a few years of transactions. The copy lives in Ledgeline's cache folder, and each click starts from a fresh copy, so feel free to change it. Its dates are moved forward by whole months so that its newest transactions fall in the current month, and the journal's default view (the last 90 days) opens on data.
+The first step has a **Try with sample data** link. It opens a copy of the sample books: a household with bank accounts, a brokerage account, a mortgage and a few years of transactions, the journal used throughout this manual, plus Juniper Studio, the household's small side business. The copy lives in Ledgeline's cache folder, and each click starts from a fresh copy, so feel free to change it. Every date in it is moved forward by the same whole number of months, so that its newest transactions fall in the current month and the journal's default view (the last 90 days) opens on data.
 
-The sample also has a budget, a monthly household budget and a yearly travel goal, so the Budget tab has bars to show. Beside the journal is a saved projection scenario, `projection-household-plan.journal`, which the Projections tab lists as **Household plan**. Its dates move forward with the journal's.
+What the sample gives each part of Ledgeline:
+
+- **Budget**: a monthly household budget and a yearly travel goal, with bars under, near and over.
+- **Projections**: a saved scenario beside the journal, `projection-household-plan.journal`, listed as **Household plan**.
+- **Invoices**: the side business's invoices, booked to accounts receivable, with their payments matched; one invoice part paid and one overdue; a contractor's bill owed through accounts payable.
+- **Journal → Recognition**: a care plan billed for three months and earned one month at a time, with entries due.
+
+The same folder is [Ledgeline Invoicer](invoicer/index.md)'s sample. Its invoices, customers and tracked time are files beside the journal, and **Open Ledgeline Invoicer** on the Invoices page opens them in the Invoicer.
 
 ## The files the wizard writes
 

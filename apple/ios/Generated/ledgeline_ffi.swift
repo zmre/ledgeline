@@ -1772,63 +1772,6 @@ public func FfiConverterTypeRefreshSummary_lift(_ buf: RustBuffer) throws -> Ref
 
 
 /**
- * One file of the sample ledger: its name in the sample folder and its text.
- */
-public struct SampleFile: Equatable, Hashable {
-    public var name: String
-    public var text: String
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(name: String, text: String) {
-        self.name = name
-        self.text = text
-    }
-
-    
-
-    
-}
-
-#if compiler(>=6)
-extension SampleFile: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeSampleFile: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SampleFile {
-        return
-            try SampleFile(
-                name: FfiConverterString.read(from: &buf), 
-                text: FfiConverterString.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: SampleFile, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.name, into: &buf)
-        FfiConverterString.write(value.text, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeSampleFile_lift(_ buf: RustBuffer) throws -> SampleFile {
-    return try FfiConverterTypeSampleFile.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypeSampleFile_lower(_ value: SampleFile) -> RustBuffer {
-    return FfiConverterTypeSampleFile.lower(value)
-}
-
-
-/**
  * Why a coordinated operation failed.
  */
 public 
@@ -2321,31 +2264,6 @@ fileprivate struct FfiConverterSequenceTypeHeader: FfiConverterRustBuffer {
         return seq
     }
 }
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterSequenceTypeSampleFile: FfiConverterRustBuffer {
-    typealias SwiftType = [SampleFile]
-
-    public static func write(_ value: [SampleFile], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeSampleFile.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SampleFile] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [SampleFile]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeSampleFile.read(from: &buf))
-        }
-        return seq
-    }
-}
 private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
 private let UNIFFI_RUST_FUTURE_POLL_WAKE: Int8 = 1
 
@@ -2416,18 +2334,17 @@ public func setMaterializeDatalessFiles(materialize: Bool)  {try! rustCall() {
 }
 }
 /**
- * The sample ledger's files, the journal first (the file to open) and then
- * its saved projection scenario, with their dates moved by whole months so
- * the journal's newest transaction falls in the month of `today_iso`
- * (`YYYY-MM-DD`, the device's local date). The app writes these over its
- * sample copy every time the sample ledger is opened, so the sample is
- * always pristine and always current. An unreadable `today_iso` returns the
- * files as authored.
+ * Ledgeline's sample ledger: [`write_sample_books_into`], which see. The
+ * app opens the folder at the journal it returns.
+ *
+ * # Errors
+ * As [`write_sample_books_into`].
  */
-public func sampleFiles(todayIso: String) -> [SampleFile]  {
-    return try!  FfiConverterSequenceTypeSampleFile.lift(try! rustCall() {
+public func writeSampleBooks(folder: String, todayIso: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
         uniffiCallStatus in
-    uniffi_ledgeline_ffi_fn_func_sample_files(
+    uniffi_ledgeline_ffi_fn_func_write_sample_books(
+        FfiConverterString.lower(folder),
         FfiConverterString.lower(todayIso),uniffiCallStatus
     )
 })
@@ -2454,7 +2371,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_ledgeline_ffi_checksum_func_set_materialize_dataless_files() != 14453) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_func_sample_files() != 56218) {
+    if (uniffi_ledgeline_ffi_checksum_func_write_sample_books() != 27590) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_coordinated_replace() != 10997) {

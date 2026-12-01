@@ -1,0 +1,9 @@
+# The Invoicer's sample books: Ledgeline's sample household, plus Juniper
+# Studio, its side business. Rewritten every time the sample is opened.
+
+[invoicer]
+company = "[[Juniper Studio]]"
+receivable-account = "assets:accounts receivable"
+revenue-account = "income:consulting"
+deposit-account = "liabilities:customer-deposits"
+number-start = 1001

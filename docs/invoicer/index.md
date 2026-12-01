@@ -63,6 +63,18 @@ With no journal named, the app reopens the books you used last in either app. **
 
 From Ledgeline, **Open Ledgeline Invoicer** on its [Invoices page](../journal/invoice-matching.md#invoice-matching-and-ledgeline-invoicer) opens the books Ledgeline has open here.
 
+### The sample books
+
+To try the app before using your own books, open Ledgeline's sample: **File → New**, then [Try with sample data](../new-ledger.md#try-with-sample-data). Ledgeline's sample and the Invoicer's are the same books, so its Invoices page then opens them here. On iPhone and iPad, **Sample books** is in the Invoicer's own list. Each open writes a fresh copy, with every date moved into the current month.
+
+The sample is Juniper Studio, a household's side business that builds websites for small businesses:
+
+- **Home**: drafts, overdue and not-yet-due invoices, recent payments, and recognition entries due.
+- **Invoices**: eight invoices, one in each state: paid, a deposit and the final invoice it was applied to (part paid), voided and reissued, overdue, sent and not yet due, and a draft.
+- **Customers**: four, with notes; Northwind Traders has an open purchase order with its attachment, and Maya Patel's invoices use the Modern template.
+- **Library**: a catalog, a payment snippet, and the Classic and Modern templates.
+- **To bill** and **Time**: unbilled hours for three customers, and a contractor's time, partly on a bill already and partly waiting on **To pay**.
+
 The invoicer shares its theme and text size with Ledgeline. Change them in either app's **Settings → Appearance**. A books folder pinned to a theme opens in that theme in both apps.
 
 ## Getting around

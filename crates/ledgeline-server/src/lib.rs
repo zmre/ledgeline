@@ -120,10 +120,7 @@ use ledgeline_shell::{app_dirs, security, spa};
 
 pub use app_dirs::{AppDirs, CONFIG_DIR_ENV, HLEDGER_ENV, IGNORE_USER_CONF_ENV};
 pub use location::JournalLocation;
-pub use new_ledger_api::{
-    DesktopHost, SAMPLE_JOURNAL, SAMPLE_PROJECTION, SAMPLE_PROJECTION_FILE, current_sample_files,
-    current_sample_journal, current_sample_projection,
-};
+pub use new_ledger_api::{DesktopHost, SAMPLE_JOURNAL, SAMPLE_PROJECTION, SAMPLE_PROJECTION_FILE};
 // The switch the e2e and live-contract harnesses set so a headless server
 // leaves UI preferences to the browser (see `ui_prefs`).
 pub use security::{AccessToken, ProcessToken, Security, SecurityError};

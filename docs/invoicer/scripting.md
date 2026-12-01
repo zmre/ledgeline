@@ -7,7 +7,7 @@ tags: [invoicer]
 
 # Scripting recipes
 
-Your invoices are text files and their money is in an hledger journal, so the usual tools work on them. These recipes were run on the sample books in the repository, [`invoicer/fixtures/`](https://github.com/zmre/ledgeline/tree/main/invoicer/fixtures), and the output shown is what they print there.
+Your invoices are text files and their money is in an hledger journal, so the usual tools work on them. These recipes were run on the example books in the repository, [`invoicer/fixtures/`](https://github.com/zmre/ledgeline/tree/main/invoicer/fixtures), and the output shown is what they print there.
 
 Run them from your books folder. They assume the default folders and file names; see [Settings](settings.md) if you changed them. The [file format](files.md) is the reference for every field.
 
@@ -142,7 +142,7 @@ ledgeline-invoicer receivables --json | jq -r '.open[] | "\(.number // "-")\t\(.
 105	Customer X	8350.00	Current
 ```
 
-Both outputs above were made with `--today 2026-11-17`, the sample books' date.
+Both outputs above were made with `--today 2026-11-17`, the example books' date.
 
 ## Writing invoices from a script
 

@@ -513,12 +513,14 @@ fn view_settings_persist_in_the_config_dir() {
 }
 
 #[test]
-fn the_sample_journal_ends_in_the_given_month() {
-    let files = sample_files("2027-03-09".to_string());
-    let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
-    assert_eq!(names, ["sample.journal", ledgeline::SAMPLE_PROJECTION_FILE]);
-    let journal =
-        ledgeline_core::parse::parse_journal(&files[0].text, "sample.journal").expect("parses");
+fn the_sample_books_end_in_the_given_month() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let folder = dir.path().join("Sample");
+    let folder_text = folder.to_string_lossy().into_owned();
+    let main = write_sample_books(folder_text.clone(), "2027-03-09".to_string()).expect("writes");
+    assert_eq!(main, "books.journal");
+    let text = std::fs::read_to_string(folder.join(&main)).expect("the journal");
+    let journal = ledgeline_core::parse::parse_journal(&text, &main).expect("parses");
     let newest = journal
         .transactions
         .iter()
@@ -528,13 +530,27 @@ fn the_sample_journal_ends_in_the_given_month() {
         newest.is_some_and(|date| date.starts_with("2027-03")),
         "{newest:?}"
     );
-    assert_eq!(
-        files[1].text,
-        ledgeline::current_sample_projection("2027-03-09")
-    );
-    let authored = sample_files("not a date".to_string());
-    assert_eq!(authored[0].text, ledgeline::SAMPLE_JOURNAL);
-    assert_eq!(authored[1].text, ledgeline::SAMPLE_PROJECTION);
+    // Every file the sample holds, moved into the same month.
+    for (path, text) in ledgeline_core::sample_books::files_for("2027-03-09").expect("a date") {
+        let written = std::fs::read_to_string(folder.join(&path)).expect("written");
+        assert_eq!(written, text, "{path}");
+    }
+    assert!(folder.join(ledgeline::SAMPLE_PROJECTION_FILE).is_file());
+    // Opened again, it is rewritten; a bad date or other books are refused.
+    write_sample_books(folder_text.clone(), "2027-04-01".to_string()).expect("rewrites");
+    assert!(matches!(
+        write_sample_books(folder_text, "not a date".to_string()),
+        Err(MobileError::InvalidRequest { .. })
+    ));
+    let other = tempfile::tempdir().expect("temp dir");
+    std::fs::write(other.path().join("books.journal"), "; mine\n").expect("w");
+    assert!(matches!(
+        write_sample_books(
+            other.path().to_string_lossy().into_owned(),
+            "2027-03-09".to_string()
+        ),
+        Err(MobileError::InvalidRequest { .. })
+    ));
 }
 
 /// The phone runs no model server of its own (plan 49 on iOS): a profile on

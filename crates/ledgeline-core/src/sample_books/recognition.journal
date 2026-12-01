@@ -1,0 +1,11 @@
+; Revenue and expense recognition schedules for books.journal, written by Ledgeline.
+; Read it beside your books, never instead of them:
+;   hledger -f books.journal -f recognition.journal --forecast=tomorrow.. reg tag:recognition
+; Do not `include` this file: hledger and the Budget tab would read every
+; schedule as a budget goal. Posted entries live in books.journal itself.
+
+commodity $1,000.00
+; ── Harbor Dental · rc1005 · 2026-05-09 Harbor Dental | Invoice 1005
+~ monthly from 2026-05-09 to 2026-07-10  Harbor Dental Recognized  ; recognition: rc1005, renewal-date: 2026-08-09
+    liabilities:deferred-revenue   $150.00  ; customer: Harbor Dental
+    income:consulting             $-150.00  ; customer: Harbor Dental

@@ -126,7 +126,7 @@ enum LedgelineShell {
         sample: SampleBooks(
             name: "Sample ledger",
             rowDescription: "Example data, fresh and dated to this month each time it opens",
-            location: "Ledgeline › Sample › sample.journal",
+            location: "Ledgeline › Sample › \(sampleFile)",
             mainFile: sampleFile,
             install: installSample(in:)
         ),
@@ -137,22 +137,25 @@ enum LedgelineShell {
         open: { try LedgelineEngine.open($0) }
     )
 
-    static let sampleFile = "sample.journal"
+    /// The sample's main journal, relative to its folder (what
+    /// `writeSampleBooks` returns).
+    static let sampleFile = "books.journal"
 
-    /// Writes the sample journal and its saved projection scenario into
-    /// `folder`, every time the sample is opened: always the pristine sample,
-    /// its dates moved (by the Rust core, in whole months) so the newest
+    /// Writes the sample books into `folder`, every time the sample is
+    /// opened: the same books the Invoicer's sample opens
+    /// (`ledgeline_core::sample_books`), the household and its side business,
+    /// every date moved (by the Rust core, in whole months) so the newest
     /// transaction is in this month and the default "last 90 days" view opens
-    /// on data. Edits to the sample do not survive a reopen.
+    /// on data. Edits to the sample do not survive a reopen. Rust removes
+    /// only what an earlier sample wrote, the previous version's
+    /// `sample.journal` included.
     @Sendable
     static func installSample(in folder: URL) async throws {
         try await Task.detached(priority: .userInitiated) {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            for file in sampleFiles(todayIso: SampleBooks.localToday()) {
-                let target = folder.appending(path: file.name)
-                try Data(file.text.utf8).write(to: target, options: .atomic)
-                Log.info("sample file written at \(target.path(percentEncoded: false))")
-            }
+            let main = try writeSampleBooks(
+                folder: folder.path(percentEncoded: false), todayIso: SampleBooks.localToday()
+            )
+            Log.info("sample books written at \(folder.path(percentEncoded: false)) (\(main))")
         }.value
     }
 }

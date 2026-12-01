@@ -2560,14 +2560,13 @@ public func uniffiForeignFutureHandleCountInvoicerFfi() -> Int {
     UNIFFI_FOREIGN_FUTURE_HANDLE_MAP.count
 }
 /**
- * Write the Invoicer's sample books into `folder` as of `today_iso`
- * (`YYYY-MM-DD`, the device's local date): Ledgeline's sample journal moved
- * into this month, with a side business's customers, catalog and invoices
- * beside it, sent, paid and voided through the invoicer's own code
- * (`ledgeline_invoicer::sample`). The app calls this every time the sample
- * is opened, so it is always pristine and always current, as Ledgeline's
- * sample is. Returns the main journal, relative to `folder`
- * (`books.journal`), for [`InvoicerApp::open`].
+ * Write the sample books into `folder` as of `today_iso` (`YYYY-MM-DD`,
+ * the device's local date): the folder Ledgeline's sample ledger opens too
+ * (`ledgeline_core::sample_books`), Ledgeline's sample household with a
+ * side business's customers, invoices and time beside it, moved into this
+ * month. The app calls this every time the sample is opened, so it is
+ * always pristine and always current. Returns the main journal, relative
+ * to `folder` (`books.journal`), for [`InvoicerApp::open`].
  *
  * An earlier sample in `folder` is replaced (only the entries the sample
  * writes are removed); a folder holding other books is refused untouched.
@@ -2602,7 +2601,7 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_func_write_sample_books() != 23320) {
+    if (uniffi_invoicer_ffi_checksum_func_write_sample_books() != 59552) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_invoicer_ffi_checksum_method_invoicerapp_access_token() != 48308) {

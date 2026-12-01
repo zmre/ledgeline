@@ -29,14 +29,20 @@ The Swift is split so the invoicer's app (plan 51) can share it:
   (the `InvoicerApp` adapter, its sample and its `ShellConfig`) and the native
   host.
 
-Each app has its own sample, listed on its first launch and rewritten on every
-open, so it is always fresh and dated to this month. Ledgeline's is the sample
-journal (`sample_journal()`). The invoicer's **Sample books** are that same
-journal plus a small side business: a company note, four customers, a
-catalog, a payment snippet, eight invoices (paid, part paid against a deposit,
-voided and reissued, overdue, not yet due, a draft) and a week of unbilled
-time. Rust generates them with the invoicer's own code, with every date relative
-to the device's current date (`write_sample_books()`, `ledgeline_invoicer::sample`).
+Each app lists a sample on its first launch and rewrites it on every open, so
+it is always fresh and dated to this month. Both write the same sample books
+(`write_sample_books()`, `ledgeline_core::sample_books`), each into its own
+`Documents/Sample` folder: Ledgeline's sample journal plus a small side
+business, with a company note, four customers (one with a purchase order, one
+on the Modern template), a catalog, a payment snippet, eight invoices (paid,
+part paid against a deposit, voided and reissued, overdue with deferred
+revenue, not yet due, a draft), unbilled time and a contractor's bill. The
+files are checked in under `crates/ledgeline-core/src/sample_books/`, generated
+by the invoicer's own code (`just sample-books`, `ledgeline_invoicer::sample`);
+Rust moves every date by whole months into the device's current month. The
+apps don't share one folder (each sample is in its app's own container), so
+Ledgeline's Invoices page still offers no **Open Ledgeline Invoicer** on its
+sample.
 
 Both apps are in the App Group `group.com.zmre.ledgeline`
 (`Ledgeline/Ledgeline.entitlements`). The saved list is stored in the group's

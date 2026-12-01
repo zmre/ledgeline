@@ -256,6 +256,14 @@ final class BooksStore {
             guard let sample = config.sample else { throw BooksAccessError.needsAccess(entry.name) }
             let folder = AppPaths.sampleFolder
             try await sample.install(folder)
+            // An entry saved by an earlier version names that version's
+            // journal (Ledgeline's was sample.journal): keep it current.
+            if entry.mainFile != sample.mainFile || entry.location != sample.location {
+                self.update(entry.id) {
+                    $0.mainFile = sample.mainFile
+                    $0.location = sample.location
+                }
+            }
             return ScopedAccess(url: folder, scoped: false)
         }
         var ownFailure: Error?

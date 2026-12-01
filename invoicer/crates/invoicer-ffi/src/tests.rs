@@ -630,12 +630,14 @@ fn opening_what_is_not_there_is_an_open_error() {
 /// The sample books (plan 51) as the Swift shell opens them: written into
 /// the app's own folder by `write_sample_books`, opened with no coordinator
 /// (the app's container), and served: the dashboard tells the story, and an
-/// invoice's MBR page renders with the bearer token.
+/// invoice's MBR page renders with the bearer token. The books move by
+/// whole months, so on the 3rd, their reference day of the month, they read
+/// exactly as written.
 #[test]
 fn the_sample_books_open_and_serve_the_dashboard() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("Sample");
-    let today = "2026-11-29";
+    let today = "2026-11-03";
     let main = write_sample_books(folder.to_string_lossy().into_owned(), today.to_string())
         .expect("writes");
     assert_eq!(main, "books.journal");
@@ -665,7 +667,7 @@ fn the_sample_books_open_and_serve_the_dashboard() {
     // 1006, dated T-21: MBR's page through the gate.
     let invoice = page(
         &app,
-        "/invoices/2026-11-08%20Northwind%20Traders%20Invoice%201006/",
+        "/invoices/2026-10-12%20Northwind%20Traders%20Invoice%201006/",
         true,
     );
     assert_eq!(invoice.status, 200, "{}", invoice.text());
@@ -675,11 +677,11 @@ fn the_sample_books_open_and_serve_the_dashboard() {
     // Opened again later: rewritten over itself, and still opens.
     write_sample_books(
         folder.to_string_lossy().into_owned(),
-        "2025-01-04".to_string(),
+        "2025-01-03".to_string(),
     )
     .expect("rewrites");
     let app = open();
-    let again = api(&app, "/api/dashboard?today=2025-01-04").json();
+    let again = api(&app, "/api/dashboard?today=2025-01-03").json();
     assert_eq!(again["commodities"][0]["outstanding"]["text"], "$2,740.00");
 }
 
