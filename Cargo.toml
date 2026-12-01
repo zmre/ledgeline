@@ -45,6 +45,13 @@ ledgeline-shell = { path = "crates/ledgeline-shell", version = "0.3.0" }
 # PLAN I19, lifted).
 ledgeline-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.3.0" }
 
+# Windows display/hand-off paths: `fs::canonicalize` answers `\\?\C:\…`
+# verbatim paths there, which hledger, menus and the SPA should see as `C:\…`.
+# `dunce::simplified` strips the prefix only when the plain form names the same
+# file, and is the identity on every other platform. Already in Cargo.lock
+# (through wry and aws-lc-sys), no dependencies of its own.
+dunce = "1.0.5"
+
 # Plan 30: hledger queries (`= QUERY` auto-posting rules) are case-insensitive
 # infix regular expressions. `regex` is BurntSushi's, pure Rust (so it builds
 # for the FFI/iOS target), linear-time by construction — no catastrophic

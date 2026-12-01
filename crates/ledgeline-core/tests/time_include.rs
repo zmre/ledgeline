@@ -210,3 +210,24 @@ fn glob_classes_and_question_marks() {
     let journal = parse(&vault, "main.journal").expect("parses");
     assert_eq!(time_accounts(&journal), vec!["a", "b"]);
 }
+
+/// `\` in a glob is a separator exactly where hledger's Glob library says it
+/// is — Windows — and an ordinary name character (never an escape) elsewhere.
+#[test]
+fn a_backslash_glob_follows_the_host_separator() {
+    let vault = vault(&[
+        ("main.journal", "include sub\\*.journal\n"),
+        ("sub/a.journal", "account from-sub\n"),
+    ]);
+    let parsed = parse(&vault, "main.journal");
+    if cfg!(windows) {
+        let journal = parsed.expect("`sub\\*.journal` is `sub/*.journal` on Windows");
+        assert!(journal.accounts.iter().any(|a| a.name.0 == "from-sub"));
+    } else {
+        let error = parsed.expect_err("no file is called `sub\\a.journal`");
+        assert!(
+            error.to_string().contains("No files were matched by"),
+            "{error}"
+        );
+    }
+}

@@ -207,12 +207,16 @@ impl Vault for LocalVault {
     }
 
     fn create_new(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        // Whatever route named it: nothing Ledgeline creates may break the
+        // folder on Windows. See `VaultPath::check_portable_name`.
+        path.check_portable_name()?;
         let created = pinned::create_new_pinned(&self.native(path), bytes)
             .map_err(|e| VaultError::from_io(path, e))?;
         Ok(Self::revision(&created, bytes))
     }
 
     fn create_new_shared(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        path.check_portable_name()?;
         let created = pinned::create_new_shared_pinned(&self.native(path), bytes)
             .map_err(|e| VaultError::from_io(path, e))?;
         Ok(Self::revision(&created, bytes))
@@ -242,7 +246,9 @@ impl Vault for LocalVault {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vault::{Availability, canonicalize_existing_prefix, place_native};
+    #[cfg(unix)]
+    use crate::vault::canonicalize_existing_prefix;
+    use crate::vault::{Availability, place_native};
 
     fn vp(s: &str) -> VaultPath {
         VaultPath::new(s).unwrap()
@@ -344,7 +350,8 @@ mod tests {
         assert!(a.is_file());
         assert_eq!(a.size, 4);
         assert_eq!(a.availability, Availability::Local);
-        assert!(a.identity.is_some());
+        // `FileIdentity::of` is `(dev, ino)`, which only Unix has.
+        assert_eq!(a.identity.is_some(), cfg!(unix));
         assert!(vault.stat(&vp("sub")).unwrap().unwrap().is_dir());
         assert!(vault.is_dir(&VaultPath::root()));
         assert_eq!(vault.stat(&vp("missing")).unwrap(), None);
@@ -388,7 +395,7 @@ mod tests {
         let (bytes, revision) = vault.read_pinned(&vp("sub/a.journal"), None).unwrap();
         assert_eq!(bytes, b"; a\n");
         assert!(Revision::of_bytes(b"; a\n").matches(&revision));
-        assert!(revision.identity.is_some());
+        assert_eq!(revision.identity.is_some(), cfg!(unix));
         let too_big = vault
             .read_pinned(&vp("sub/a.journal"), Some(3))
             .unwrap_err();
@@ -426,10 +433,35 @@ mod tests {
     }
 
     #[test]
+    fn a_name_windows_cannot_hold_is_never_created() {
+        let (dir, vault) = fixture("portable");
+        for name in ["Chase: checking.csv.rules", "CON.journal", "notes."] {
+            // On Windows no such `VaultPath` can even be built.
+            let path = match vp("sub").child(name) {
+                Ok(path) => path,
+                Err(_) if cfg!(windows) => continue,
+                Err(error) => panic!("{name:?} parses everywhere else: {error}"),
+            };
+            for created in [
+                vault.create_new(&path, b"x"),
+                vault.create_new_shared(&path, b"x"),
+            ] {
+                let error = created.unwrap_err();
+                assert_eq!(
+                    error.kind(),
+                    io::ErrorKind::InvalidInput,
+                    "{name:?}: {error}"
+                );
+            }
+            assert!(!dir.path().join("sub").join(name).exists(), "{name:?}");
+        }
+    }
+
+    #[test]
     fn create_new_is_exclusive_and_write_atomic_is_not() {
         let (dir, vault) = fixture("create");
         let created = vault.create_new(&vp("sub/new.journal"), b"x").unwrap();
-        assert!(created.identity.is_some());
+        assert_eq!(created.identity.is_some(), cfg!(unix));
         let again = vault.create_new(&vp("sub/new.journal"), b"y").unwrap_err();
         assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
         vault.write_atomic(&vp("sub/new.journal"), b"z").unwrap();

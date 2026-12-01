@@ -7,23 +7,31 @@ tags: [development]
 
 # Releasing Ledgeline
 
-Tagging `vX.Y.Z` builds, signs, notarizes and publishes the macOS DMGs.
+Tagging `vX.Y.Z` builds, signs, notarizes and publishes the macOS DMGs, and
+builds the Windows MSIs.
 `.github/workflows/release.yml` is the whole pipeline; this document is the part
 that cannot live in a comment — the one-time Apple setup, and what to do when
 notarization says no.
 
 ## What ships
 
-Two DMGs, built by a two-leg matrix and attached to one GitHub Release with
-one `SHA256SUMS.txt` covering both, plus five crates on crates.io (see
+Two DMGs and four MSIs, attached to one GitHub Release with one
+`SHA256SUMS.txt` covering all six, plus five crates on crates.io (see
 [Publishing to crates.io](#publishing-to-cratesio)):
 
-| DMG                                   | App                       | Built from (`flake.nix`) |
-|---------------------------------------|---------------------------|--------------------------|
-| `Ledgeline-X.Y.Z-arm64.dmg`           | `Ledgeline.app`           | `macApp`                 |
-| `LedgelineInvoicer-X.Y.Z-arm64.dmg`   | `Ledgeline Invoicer.app`  | `invoicerMacApp`         |
+| Installer                                   | App                      | Built by                                                     |
+|---------------------------------------------|--------------------------|--------------------------------------------------------------|
+| `Ledgeline-X.Y.Z-arm64.dmg`                 | `Ledgeline.app`          | `package` leg, `flake.nix` `macApp`                          |
+| `LedgelineInvoicer-X.Y.Z-arm64.dmg`         | `Ledgeline Invoicer.app` | `package` leg, `flake.nix` `invoicerMacApp`                  |
+| `Ledgeline-X.Y.Z-windows-x64.msi`           | `ledgeline.exe`          | `windows` leg (x64), `assets/windows/ledgeline.wxs`          |
+| `Ledgeline-X.Y.Z-windows-arm64.msi`         | `ledgeline.exe`          | `windows` leg (arm64), the same                              |
+| `LedgelineInvoicer-X.Y.Z-windows-x64.msi`   | `ledgeline-invoicer.exe` | `windows` leg (x64), `assets/windows/ledgeline-invoicer.wxs` |
+| `LedgelineInvoicer-X.Y.Z-windows-arm64.msi` | `ledgeline-invoicer.exe` | `windows` leg (arm64), the same                              |
 
-Both are Apple Silicon only. Intel Macs were dropped in 0.4.0 (see
+The release job fails unless all six, and their checksums, are there. See
+[Windows](#windows) for the MSIs.
+
+The DMGs are Apple Silicon only. Intel Macs were dropped in 0.4.0 (see
 [No Intel build](#no-intel-build)). Both apps are assembled by the same
 `mkMacApp` and signed with the same Developer ID certificate and notary key;
 nothing about signing is per-app. The release job fails unless both DMGs, and
@@ -67,6 +75,43 @@ to 26.05, because nixpkgs 26.11 refuses to evaluate on `x86_64-darwin`. 26.05
 stops receiving fixes at the end of 2026, so 0.4.0 dropped the leg, the
 `nixpkgs-x86-darwin` input and every `x86_64-darwin` pin. An Intel Mac can
 still `cargo install` either app.
+
+### Windows
+
+The `windows` job builds both apps per architecture on a native runner
+(`windows-2025` for x64, `windows-11-arm` for arm64), then packages each into
+an MSI with WiX. No Nix there, so it differs from the Mac legs in three ways:
+
+- **The SPAs come from Linux.** The `spas` job builds `.#spaBuild` and
+  `.#invoicerSpaBuild` with Nix and hands them over as an artifact, so the
+  MSIs embed the same bytes as the DMGs. The leg checks neither binary embeds
+  build.rs's placeholder.
+- **rustup, not the flake's toolchain.** `rust-toolchain.toml` says `stable`,
+  so a Windows build can be a newer stable than the flake's pinned one.
+- **hledger by version.** The leg downloads `hledger-windows-x64.zip` for
+  `HLEDGER_VERSION` and checks it against `HLEDGER_WINDOWS_SHA256` (both in
+  `release.yml` and `ci.yml`). `scripts/release.sh check` fails when
+  `HLEDGER_VERSION` differs from `flake.nix`'s `bundledHledgerVersion`.
+  hledger publishes x64 only; the arm64 MSI carries the x64 hledger, which
+  Windows on Arm runs emulated.
+
+The installers (`assets/windows/*.wxs`) are per-user, into
+`%LOCALAPPDATA%\Programs\<App>`, so they need no administrator prompt. They
+add a Start menu shortcut, and Ledgeline adds "Open with" entries for
+`.journal`, `.hledger`, `.ledger` and `.j`. The `UpgradeCode` GUIDs in them
+must never change: they are what makes a new MSI replace the old install.
+
+**WiX 5.0.2, pinned.** WiX 6 and later ship their binaries under the Open
+Source Maintenance Fee EULA; 5 is plain MS-RL. Moving up is a licensing
+decision, not a version bump.
+
+**Unsigned.** SmartScreen warns on first run ("Windows protected your PC",
+More info → Run anyway) until the MSIs are signed. Signing would go between
+`wix build` and the checksums: Azure Trusted Signing or an OV/EV certificate,
+with `signtool` on both the exes and the MSIs.
+
+A dry run builds the MSIs too, and they can be downloaded from the run's
+page and installed to test.
 
 ### Re-pinning `spaNodeModulesHashes` after a JS dependency bump
 
@@ -338,11 +383,13 @@ just package-crates   # builds both SPAs, packages the five crates, counts each 
 ```sh
 nix store prefetch-file --hash-type sha256 \
   https://github.com/simonmichael/hledger/releases/download/1.53/hledger-mac-arm64.tar.gz
-nix store prefetch-file --hash-type sha256 \
-  https://github.com/simonmichael/hledger/releases/download/1.53/hledger-mac-x64.tar.gz
 ```
 
-Update `bundledHledgerVersion` and both hashes, then `nix build .#macApp`. The
+Update `bundledHledgerVersion` and the hash, then `nix build .#macApp`.
+Then the Windows pin: set `HLEDGER_VERSION` in `.github/workflows/release.yml`
+and `ci.yml`, and `HLEDGER_WINDOWS_SHA256` to the sha256 of that release's
+`hledger-windows-x64.zip` (`shasum -a 256`). `scripts/release.sh check` fails
+until the versions agree. The
 derivation asserts the new binary links only system libraries, so a change in how
 hledger builds its releases fails there rather than on a user's Mac.
 
@@ -358,8 +405,8 @@ downloaded release only one step matters, and it is worth understanding why:
 2. `$LEDGELINE_HLEDGER`.
 3. The baked `LEDGELINE_HLEDGER_PATH` — a `/nix/store/…` path. Correct on the
    build machine, **absent** on a user's Mac, where the stat check drops it.
-4. **A sibling `hledger` next to our own executable.** This is the one the DMG
-   relies on.
+4. **A sibling `hledger` (`hledger.exe` on Windows) next to our own
+   executable.** This is the one the DMG and the MSI rely on.
 5. `hledger` on `$PATH`.
 
 Step 5 is not the safety net it looks like. A process launched from Finder or the

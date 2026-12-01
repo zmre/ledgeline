@@ -1464,9 +1464,13 @@ pub struct ConfigView<'a> {
 #[must_use]
 pub fn config(session: &Session) -> ConfigView<'_> {
     let books = session.books_config();
+    // The vault root is canonical, which on Windows is a `\\?\C:\…`
+    // verbatim path; people (and Explorer) know it as `C:\…`. The identity
+    // elsewhere.
+    let shown = |path: &std::path::Path| dunce::simplified(path).display().to_string();
     ConfigView {
-        journal: session.local_path(session.main()).display().to_string(),
-        books_folder: session.vault().root().display().to_string(),
+        journal: shown(&session.local_path(session.main())),
+        books_folder: shown(session.vault().root()),
         books: BooksView {
             basis: books.basis.map(|b| b.code()),
             closed_through: books.closed_through.clone(),

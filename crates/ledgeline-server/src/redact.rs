@@ -82,6 +82,13 @@ impl Redactor {
     pub(crate) fn hide_prefix(mut self, dir: &Path) -> Self {
         for prefix in spellings(dir) {
             self.swaps.push((format!("{prefix}/"), String::new()));
+            // Windows: hledger and the parser join with `\`.
+            if std::path::MAIN_SEPARATOR != '/' {
+                self.swaps.push((
+                    format!("{prefix}{}", std::path::MAIN_SEPARATOR),
+                    String::new(),
+                ));
+            }
             self.swaps.push((prefix, ".".to_string()));
         }
         self
@@ -117,15 +124,24 @@ impl Redactor {
 
 /// A path as written and, when it differs, as canonicalized. Never empty
 /// strings: an empty `from` would match everywhere.
+///
+/// On Windows each also in its `dunce::simplified` form: a canonical path is
+/// `\\?\C:\…` there, but hledger is handed (and so prints) `C:\…`
+/// ([`crate::hledger::Invocation::argv`]). Elsewhere that adds nothing.
 fn spellings(path: &Path) -> impl Iterator<Item = String> {
-    let written = path.to_string_lossy().into_owned();
-    let canonical = std::fs::canonicalize(path)
-        .map(|resolved| resolved.to_string_lossy().into_owned())
-        .ok()
-        .filter(|resolved| *resolved != written);
-    std::iter::once(written)
-        .chain(canonical)
-        .filter(|spelling| !spelling.is_empty())
+    let canonical = std::fs::canonicalize(path).ok();
+    let forms = [Some(path.to_path_buf()), canonical]
+        .into_iter()
+        .flatten()
+        .flat_map(|form| [dunce::simplified(&form).to_path_buf(), form.clone()]);
+    let mut seen: Vec<String> = Vec::new();
+    for form in forms {
+        let spelling = form.to_string_lossy().into_owned();
+        if !spelling.is_empty() && !seen.contains(&spelling) {
+            seen.push(spelling);
+        }
+    }
+    seen.into_iter()
 }
 
 /// `text` with each occurrence of `from` that ends on a path-component boundary
@@ -158,7 +174,7 @@ fn replace_components(text: &str, from: &str, to: &str) -> String {
 /// sentence-ending `.` does not.
 fn ends_component(from: &str, rest: &str) -> bool {
     let continues = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
-    if from.ends_with('/') {
+    if from.ends_with(['/', std::path::MAIN_SEPARATOR]) {
         return true;
     }
     let mut chars = rest.chars();
@@ -262,6 +278,7 @@ mod tests {
 
     /// Both spellings of a symlinked path are hidden, and an empty path never
     /// becomes a match-everything swap.
+    #[cfg(unix)] // a symlink: Windows needs Developer Mode or admin to make one
     #[test]
     fn both_spellings_are_hidden_and_empty_is_ignored() -> std::io::Result<()> {
         let dir = tempfile::tempdir()?;
@@ -298,10 +315,20 @@ mod tests {
             .filter_map(|path| path.parent())
             .flat_map(|dir| {
                 spellings(dir).flat_map(|spelling| {
+                    // `hide_prefix` also hides the native separator's form
+                    // (`books\` on Windows), which the old redaction missed.
+                    let native = (std::path::MAIN_SEPARATOR != '/').then(|| {
+                        (
+                            format!("{spelling}{}", std::path::MAIN_SEPARATOR),
+                            String::new(),
+                        )
+                    });
                     [
                         (format!("{spelling}/"), String::new()),
                         (spelling, ".".to_string()),
                     ]
+                    .into_iter()
+                    .chain(native)
                 })
             });
         files
@@ -369,6 +396,7 @@ mod tests {
     /// with, which `source_files` (all resolved) never contains. The old
     /// redaction leaked that directory; `for_journal` keeps every old swap and
     /// adds the opened spelling.
+    #[cfg(unix)] // a symlink, as above
     #[test]
     fn for_journal_hides_the_spelling_the_journal_was_opened_with()
     -> Result<(), Box<dyn std::error::Error>> {

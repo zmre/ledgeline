@@ -3174,6 +3174,7 @@ dependencies = [
  "chrono",
  "clap",
  "dirs 7.0.0",
+ "dunce",
  "futures",
  "genai",
  "getrandom 0.4.3",
@@ -3221,6 +3222,7 @@ dependencies = [
  "chardetng",
  "criterion",
  "csv",
+ "dunce",
  "encoding_rs",
  "encoding_rs_io",
  "itertools 0.15.0",
@@ -3263,6 +3265,7 @@ dependencies = [
  "axum",
  "chrono",
  "clap",
+ "dunce",
  "futures-util",
  "http-body-util",
  "ledgeline-core",
@@ -3288,6 +3291,7 @@ dependencies = [
  "tower",
  "tower-http 0.7.1",
  "unicode-width",
+ "windows-sys 0.61.2",
  "wry",
 ]
 
@@ -3297,6 +3301,7 @@ version = "0.3.0"
 dependencies = [
  "criterion",
  "csv",
+ "dunce",
  "ledgeline-core",
  "proptest",
  "serde",
@@ -3317,6 +3322,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "dirs 7.0.0",
+ "dunce",
  "getrandom 0.4.3",
  "gtk",
  "ledgeline-core",
@@ -3324,6 +3330,7 @@ dependencies = [
  "muda",
  "objc2-core-foundation",
  "objc2-core-services",
+ "png",
  "rfd",
  "rust-embed",
  "serde",
@@ -3336,6 +3343,9 @@ dependencies = [
  "tower-http 0.7.1",
  "url",
  "webkit2gtk",
+ "webview2-com",
+ "windows-core",
+ "windows-sys 0.61.2",
  "wry",
 ]
 

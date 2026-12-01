@@ -63,7 +63,7 @@ pub use crate::edit::Fingerprint;
 pub use crate::pinned::FileIdentity;
 pub use local::{AvailabilityProbe, LocalVault};
 pub use mem::MemVault;
-pub use path::{VaultPath, VaultPathError};
+pub use path::{VaultPath, VaultPathError, portability_error, portability_problem};
 
 /// What an [`Entry`] is. Never the kind of a symlink's target: a link is a
 /// [`EntryKind::Symlink`], which every scan in this crate refuses.
@@ -637,7 +637,14 @@ mod tests {
 
     #[test]
     fn place_native_is_lexical_for_a_vault_without_a_local_path() {
-        let vault = MemVault::new().with_file("a/b.journal", "");
+        // `place_native` takes absolute paths only, and Windows calls nothing
+        // absolute without a drive — `MemVault::DEFAULT_ROOT` included.
+        let root = if cfg!(windows) {
+            r"C:\ledgeline-mem-vault"
+        } else {
+            MemVault::DEFAULT_ROOT
+        };
+        let vault = MemVault::with_root(root).with_file("a/b.journal", "");
         let key = vault.key(&VaultPath::new("a/b.journal").unwrap());
         assert_eq!(
             place_native(&vault, &key),

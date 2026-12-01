@@ -100,6 +100,8 @@
       # runtime by the CLI tests that check a copy is byte for byte.
       # `invoicer/crates/ledgeline-invoicer/tests/data/` holds the Tera 1
       # copies of the starters that the upgrade tests `include_str!`.
+      # `window-icon{,-small}.png` beside each app's gui.rs are the Windows
+      # and Linux window icons, `include_bytes!`ed (scripts/gen-icons.sh).
       src = lib.cleanSourceWith {
         src = ./.;
         name = "ledgeline-source";
@@ -112,6 +114,7 @@
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/snapshots(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/templates(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/data(/.*)?" path != null)
+          || (builtins.match ".*/src/(app/)?window-icon(-small)?\\.png" path != null)
           || (lib.hasSuffix "/assets" path && type == "directory")
           || (lib.hasSuffix "/assets/Info.plist.in" path)
           # The user docs' Markdown: `crates/ledgeline-server/build.rs` mirrors

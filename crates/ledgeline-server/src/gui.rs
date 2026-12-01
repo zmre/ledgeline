@@ -45,7 +45,7 @@ use tao::{
 };
 use tao::{
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    event_loop::{ControlFlow, EventLoopProxy},
 };
 
 use crate::{AppError, Cli};
@@ -53,6 +53,14 @@ use crate::{AppError, Cli};
 // plan 39 export: File → Export → QIF… / CSV (posting rows)….
 #[path = "gui_export.rs"]
 mod export;
+
+/// Ledgeline's window icon (Windows and Linux), cut from `assets/ledgeline.png`
+/// and `assets/ledgeline-small.png` by `scripts/gen-icons.sh`. Beside the
+/// source because only `src/` is published with the crate.
+const WINDOW_ICON: shell::WindowIcon = shell::WindowIcon {
+    large: include_bytes!("window-icon.png"),
+    small: include_bytes!("window-icon-small.png"),
+};
 
 /// How many recent journals the File → "Open Recent" submenu shows (the on-disk
 /// store keeps more; this is just the visible slice).
@@ -122,7 +130,7 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
     let (process_token, security_plan) = crate::plan_security(cli)?;
     // Built before the server so the server's File → New routes can reach the
     // loop through a proxy (plan 39 wizard). Still on the main thread.
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let event_loop = shell::build_event_loop::<UserEvent>();
     let host = Arc::new(GuiHost {
         proxy: Mutex::new(event_loop.create_proxy()),
     });
@@ -358,7 +366,7 @@ fn run_event_loop(
     })));
 
     let menu = build_menu();
-    let window = shell::build_window(&APP, &event_loop, &menu.menu_bar)
+    let window = shell::build_window(&APP, &event_loop, &menu.menu_bar, &WINDOW_ICON)
         .map_err(|error| AppError::Gui(error.to_string()))?;
 
     perf::stamp("window_built");
@@ -368,6 +376,7 @@ fn run_event_loop(
     let navigating = ctx.state.clone();
     let webview = shell::build_webview(
         &APP,
+        ctx.state.app_dirs(),
         &window,
         &ctx.url,
         &ctx.start,
@@ -653,7 +662,17 @@ fn run_event_loop(
 
 #[cfg(test)]
 mod tests {
-    use super::external_url;
+    use super::{WINDOW_ICON, external_url};
+
+    #[test]
+    fn the_window_icons_decode_at_their_sizes() {
+        for (png, side) in [(WINDOW_ICON.large, 256), (WINDOW_ICON.small, 32)] {
+            let (pixels, width, height) =
+                ledgeline_shell::gui::decode_rgba(png).expect("an RGBA PNG");
+            assert_eq!((width, height), (side, side));
+            assert_eq!(pixels.len(), side as usize * side as usize * 4);
+        }
+    }
 
     #[test]
     fn only_docs_and_simplefin_pages_go_to_the_system_browser() {

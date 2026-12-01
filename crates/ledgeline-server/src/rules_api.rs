@@ -1595,7 +1595,12 @@ fn draft_document(
 /// precisely the set `GET /api/rules` already publishes.
 fn create_refused(id: &str, refusal: CreateRefusal) -> AppError {
     match refusal {
-        CreateRefusal::Malformed => malformed_id(id),
+        // Of everything `Malformed` covers, a name Windows cannot hold is the
+        // one a person types without knowing it is wrong, so it gets a reason.
+        CreateRefusal::Malformed => ledgeline_core::vault::portability_error(id).map_or_else(
+            || malformed_id(id),
+            |error| AppError::BadRequest(format!("{error}. Choose another name.")),
+        ),
         CreateRefusal::OutsideRoot | CreateRefusal::DirectoryMissing => unresolved(id),
         CreateRefusal::Exists => AppError::Conflict(format!(
             "{} already exists. Creating a rules file and editing one are separate actions — open \

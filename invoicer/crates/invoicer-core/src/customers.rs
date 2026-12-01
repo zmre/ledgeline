@@ -618,6 +618,7 @@ impl Customer {
 mod tests {
     use super::*;
     use crate::attachment::AttachmentTarget;
+    use crate::attachment::tests::{abs, file_url};
     use crate::notes::SiteConfig;
     use ledgeline_core::vault::MemVault;
 
@@ -810,7 +811,10 @@ Fred Smith is the champion.
         let vault = MemVault::new()
             .with_file(
                 "c.md",
-                "---\ntype: organization\ntags: [customer]\ncontracts:\n  - ~/MSA.pdf\n  - \"file:///nowhere/at%20all/SOW.pdf\"\nopen_pos:\n  - reference: PO 1\n    attachment: ~/PO 1.pdf\n  - reference: PO 2\n    attachment: /pos/PO 2.pdf\n  - reference: PO 3\n---\n",
+                format!(
+                    "---\ntype: organization\ntags: [customer]\ncontracts:\n  - ~/MSA.pdf\n  - \"{}\"\nopen_pos:\n  - reference: PO 1\n    attachment: ~/PO 1.pdf\n  - reference: PO 2\n    attachment: /pos/PO 2.pdf\n  - reference: PO 3\n---\n",
+                    file_url("/nowhere/at%20all/SOW.pdf")
+                ),
             )
             .with_file("pos/PO 2.pdf", "%PDF-");
         let site = site(&vault);
@@ -828,8 +832,11 @@ Fred Smith is the champion.
         assert_eq!(
             messages,
             [
-                "the contract ~/MSA.pdf (outside the books) doesn't exist",
-                "the contract /nowhere/at all/SOW.pdf (outside the books) doesn't exist",
+                "the contract ~/MSA.pdf (outside the books) doesn't exist".to_string(),
+                format!(
+                    "the contract {} (outside the books) doesn't exist",
+                    abs("/nowhere/at all/SOW.pdf").display()
+                ),
             ],
             "{found:?}"
         );

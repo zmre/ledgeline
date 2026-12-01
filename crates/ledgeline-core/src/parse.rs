@@ -1391,7 +1391,7 @@ fn expand_glob(
             "'{pattern}': a glob include must be relative to the including file"
         )));
     }
-    let segments: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
+    let segments = glob_segments_of(pattern, cfg!(windows));
     let literal = segments
         .iter()
         .position(|segment| is_glob(segment))
@@ -1504,9 +1504,26 @@ fn matching(
 /// included): what [`expand_glob`] would match if the file existed. Used to
 /// tell whether a roll-up's `include` covers a file not yet written.
 pub(crate) fn glob_path_match(pattern: &str, path: &str) -> bool {
-    let pattern: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
+    let pattern = glob_segments_of(pattern, cfg!(windows));
     let path: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     glob_segments(&pattern, &path)
+}
+
+/// A glob `include` pattern's segments, split where hledger splits it.
+///
+/// hledger compiles the pattern with the Glob library, whose tokenizer treats
+/// a character as a separator exactly when `System.FilePath.isPathSeparator`
+/// does: `/` everywhere, and `\` as well on Windows only. It has no escape
+/// character at all, so `\` is never "escape the next `*`". On Unix, then, `\`
+/// is an ordinary file-name character (no vault file can hold one, so such a
+/// pattern matches nothing, as hledger finds nothing for a name nobody has);
+/// on Windows `include sub\*.journal` is `sub` / `*.journal`. `windows` is a
+/// parameter so both readings are tested on every host.
+fn glob_segments_of(pattern: &str, windows: bool) -> Vec<&str> {
+    pattern
+        .split(|c| c == '/' || (windows && c == '\\'))
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 fn glob_segments(pattern: &[&str], path: &[&str]) -> bool {
@@ -1706,6 +1723,9 @@ pub fn resolve_new_in(
                 && !part.contains('\\')
                 && !part.contains(':')
                 && !crate::text::has_ascii_control(part)
+                // A name Windows cannot hold, refused on every platform: the
+                // books folder may be opened on one later.
+                && crate::vault::portability_problem(part).is_none()
         })
         // Every directory component must be one the scan would descend into,
         // and the file name one it would list. See guard 2.
@@ -4506,6 +4526,20 @@ fn analyze_number(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// hledger's separators for an `include` glob: `/` always, `\` only on
+    /// Windows, and never an escape.
+    #[test]
+    fn glob_segments_split_where_hledger_does() {
+        assert_eq!(glob_segments_of("a/b/*.j", false), ["a", "b", "*.j"]);
+        assert_eq!(glob_segments_of("a\\*.j", false), ["a\\*.j"]);
+        assert_eq!(glob_segments_of("a\\*.j", true), ["a", "*.j"]);
+        assert_eq!(
+            glob_segments_of("time\\**/x\\*.timedot", true),
+            ["time", "**", "x", "*.timedot"]
+        );
+        assert_eq!(glob_segments_of("//a//", true), ["a"]);
+    }
 
     /// The `account` directive's name/comment boundary, pinned against the
     /// hledger 1.52 binary rather than the manual. Every expectation below was

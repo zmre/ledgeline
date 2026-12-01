@@ -80,7 +80,7 @@ export function fetchDashboard(today: string = localToday(), paidDays: number | 
     return json<Dashboard>("GET", `/api/dashboard?today=${today}${paid}`, isDashboard);
 }
 
-/** `POST /api/ledgeline/open`: these books in Ledgeline (the window, macOS). */
+/** `POST /api/ledgeline/open`: these books in Ledgeline (the window). */
 export async function openInLedgeline(): Promise<void> {
     await call("POST", "/api/ledgeline/open");
 }
@@ -164,12 +164,12 @@ export async function sharePdf(destination: Destination, file: string, anchor?: 
     await call("POST", "/api/pdf/share", {destination, file, anchor});
 }
 
-/** `POST /api/pdf/open`: open an exported PDF in the default viewer (the window, macOS). */
+/** `POST /api/pdf/open`: open an exported PDF in the default viewer (the window). */
 export async function openPdf(destination: Destination, file: string): Promise<void> {
     await call("POST", "/api/pdf/open", {destination, file});
 }
 
-/** `POST /api/pdf/copy`: Copy file, to paste into Mail, Finder or a chat. */
+/** `POST /api/pdf/copy`: Copy file, to paste into Mail, Finder, Explorer or a chat (macOS, Windows). */
 export async function copyPdf(destination: Destination, file: string): Promise<void> {
     await call("POST", "/api/pdf/copy", {destination, file});
 }

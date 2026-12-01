@@ -377,7 +377,7 @@ fn set_corrupt_aside(file: &Path) {
 /// Rename `file` to the same name with `extension`, logging either way.
 fn set_aside(file: &Path, extension: &str, what: &str) {
     let aside = file.with_extension(extension);
-    match std::fs::rename(file, &aside) {
+    match ledgeline_core::pinned::rename_replacing(file, &aside) {
         Ok(()) => eprintln!(
             "ledgeline: {what} {} kept as {}",
             file.display(),

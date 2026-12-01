@@ -1,4 +1,5 @@
 use super::*;
+use crate::attachment::tests::{NOT_A_LOCAL_FILE_URL, file_url};
 use crate::customers::find_customer;
 use crate::doc::Money;
 use crate::settings::Settings;
@@ -984,7 +985,7 @@ fn po_attachments_are_set_kept_and_removed_by_key() {
     // What doesn't read is refused, naming the PO.
     for (bad, says) in [
         (
-            json!([{"reference": "PO #105", "attachment": "file://server/x.pdf", "was": "PO #105"}]),
+            json!([{"reference": "PO #105", "attachment": NOT_A_LOCAL_FILE_URL, "was": "PO #105"}]),
             "PO #105's attachment",
         ),
         (
@@ -1046,7 +1047,7 @@ fn contracts_take_outside_files_and_refuse_what_doesnt_read() {
         &p,
         &hash_of(&vault, &p),
         &fields(
-            json!({"contracts": ["~/Documents/MSA.pdf", "file:///Volumes/Share/SOW%201.pdf", " "]}),
+            json!({"contracts": ["~/Documents/MSA.pdf", file_url("/Volumes/Share/SOW%201.pdf"), " "]}),
         ),
     )
     .expect("saves");
@@ -1060,7 +1061,7 @@ fn contracts_take_outside_files_and_refuse_what_doesnt_read() {
         &vault,
         &p,
         &done.hash,
-        &fields(json!({"contracts": ["file://server/MSA.pdf"]})),
+        &fields(json!({"contracts": [NOT_A_LOCAL_FILE_URL]})),
     );
     assert!(
         matches!(&refused, Err(CustomerError::Invalid(m)) if m.starts_with("a contract:")),
@@ -1079,4 +1080,27 @@ fn a_new_customer_can_start_with_notes() {
     let made = create(&mut index, &vault, &new).expect("creates");
     let text = vault.read_to_string(&made.path).expect("reads");
     assert!(text.ends_with("\n---\n\nMet at the expo.\n"), "{text}");
+}
+
+#[test]
+fn file_stems_are_valid_on_windows() {
+    // Characters Windows refuses become `-`, `|` among them.
+    assert_eq!(file_stem("A|B: C*D?\"E<F>"), "A-B- C-D--E-F-");
+    // Dots and spaces at either end go: Windows drops trailing ones.
+    assert_eq!(file_stem("  Acme Inc. "), "Acme Inc");
+    assert_eq!(file_stem("Acme..."), "Acme");
+    // Device names, any case, with or without a dotted tail, get a `-`.
+    for device in [
+        "CON", "con", "Prn", "AUX", "nul", "COM1", "com9", "LPT1", "lpt9",
+    ] {
+        assert_eq!(file_stem(device), format!("{device}-"), "{device}");
+    }
+    assert_eq!(file_stem("Aux.Notes"), "Aux-.Notes");
+    assert_eq!(file_stem("CON .x"), "CON- .x");
+    // Only the whole first part counts.
+    assert_eq!(file_stem("Console"), "Console");
+    assert_eq!(file_stem("COM10"), "COM10");
+    assert_eq!(file_stem("LPT"), "LPT");
+    assert_eq!(file_stem("Con Edison"), "Con Edison");
+    assert_eq!(file_stem("Acme.con"), "Acme.con");
 }

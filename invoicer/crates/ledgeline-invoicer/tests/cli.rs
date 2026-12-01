@@ -127,10 +127,39 @@ impl Books {
     /// serde_json may keep insertion order (`preserve_order`, which MBR's
     /// Tera turns on in the app build) or sort, and a JSON object's key
     /// order is no part of the output's meaning.
+    ///
+    /// Replaced in each string rather than in the JSON text, where a Windows
+    /// path's `\` is escaped. There the CLI shows the plain `C:\…` form of
+    /// the canonical `\\?\C:\…` root, and a path under it is written with
+    /// `/`, as the snapshots are recorded.
     fn normalized(&self, value: &Value) -> String {
-        let root = fs::canonicalize(self.root()).expect("canonical");
-        let text = serde_json::to_string_pretty(&sorted(value)).expect("json");
-        format!("{}\n", text.replace(&root.display().to_string(), "<BOOKS>"))
+        let canonical = fs::canonicalize(self.root()).expect("canonical");
+        let canonical = canonical.display().to_string();
+        let plain = canonical.strip_prefix(r"\\?\").unwrap_or(&canonical);
+        let text = serde_json::to_string_pretty(&sorted(&map_strings(value, &|s| {
+            let books = s.replace(plain, "<BOOKS>");
+            if cfg!(windows) && books != s {
+                books.replace('\\', "/")
+            } else {
+                books
+            }
+        })))
+        .expect("json");
+        format!("{text}\n")
+    }
+}
+
+/// `value` with `f` applied to every string in it.
+fn map_strings(value: &Value, f: &dyn Fn(&str) -> String) -> Value {
+    match value {
+        Value::String(s) => Value::String(f(s)),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, v)| (k.clone(), map_strings(v, f)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(|v| map_strings(v, f)).collect()),
+        other => other.clone(),
     }
 }
 

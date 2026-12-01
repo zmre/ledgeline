@@ -13,7 +13,7 @@ use ledgeline_core::{Journal, parse_journal};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 
 pub const DEFAULT_IGNORED_KEYS: [&str; 2] = ["floatingPoint", "sourceName"];
@@ -278,4 +278,69 @@ pub fn shared_strings_bomb_xlsx() -> Vec<u8> {
 /// worker. Idempotent, so every `Tree` constructor can call it.
 pub fn use_built_workbook_worker() {
     ledgeline::set_worker_executable(env!("CARGO_BIN_EXE_ledgeline"));
+}
+
+/// What [`stub_path`] appends to a stub's name: `.cmd` on Windows, nothing
+/// elsewhere.
+///
+/// Windows runs no `#!` script, so there the stub is a batch file. Windows
+/// picks a program's interpreter by its extension, and `std::process::Command`
+/// runs a `.cmd` (through `cmd.exe`) only when it is named in full — which a
+/// stub always is, since every candidate `Hledger::resolve` tries before `PATH`
+/// is a full path.
+const STUB_SUFFIX: &str = if cfg!(windows) { ".cmd" } else { "" };
+
+/// Where [`write_stub`] puts the stub called `name` in `dir`.
+#[must_use]
+pub fn stub_path(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{name}{STUB_SUFFIX}"))
+}
+
+/// Write an executable fake `hledger` that prints `banner` on stdout whatever
+/// it is asked, and return its absolute path ([`stub_path`]).
+///
+/// A stub rather than the real binary so the suites are hermetic: `cargo test`
+/// must pass on a machine with no hledger installed. This one runs on every
+/// platform; a test whose stub must do more than print a banner (echo its
+/// arguments, read stdin, fail) is a shell script and Unix-only.
+///
+/// # Panics
+/// If `banner` holds a character `cmd.exe` would read as syntax rather than
+/// print, or the stub cannot be written.
+pub fn write_stub(dir: &Path, name: &str, banner: &str) -> PathBuf {
+    assert!(
+        !banner.contains(['&', '|', '<', '>', '^', '%', '\'', '"']),
+        "{banner:?} must print verbatim from sh and cmd alike"
+    );
+    let path = stub_path(dir, name);
+    // `@` stops cmd echoing the line itself; CRLF is a batch file's native
+    // line ending (cmd misreads some LF-only files).
+    let script = if cfg!(windows) {
+        format!("@echo {banner}\r\n")
+    } else {
+        format!("#!/bin/sh\nprintf '%s\\n' '{banner}'\n")
+    };
+    std::fs::write(&path, script).expect("write hledger stub");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod the stub executable");
+    }
+    path
+}
+
+/// `path` relative to `root`, `/`-separated on every platform — the spelling
+/// the API and the tests' expectations use for a file in the books.
+///
+/// # Panics
+/// If `path` is not under `root`.
+#[must_use]
+pub fn relative_slash(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .expect("a path under the root")
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }

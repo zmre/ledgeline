@@ -47,6 +47,10 @@ yaml-rust2 = { version = "0.13", default-features = false }
 # Cargo.lock): RFC 4180 quoting, so a quoted field may hold commas, quotes
 # and line breaks.
 csv = { workspace = true }
+# `config` shows the books folder as `C:\…`, not the `\\?\C:\…` its
+# canonical root is on Windows. Ledgeline's own display boundaries use it, so
+# this adds no crate.
+dunce = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
