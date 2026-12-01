@@ -125,9 +125,9 @@
                 {#if loaded.handle !== null}
                     <code class="min-w-0 [overflow-wrap:anywhere]" data-testid="settings-hledger-conf-handle">{loaded.handle}</code>
                 {:else if loaded.createHandle !== null}
-                    <span data-testid="settings-hledger-conf-handle"
-                        >none — saving will create <code class="[overflow-wrap:anywhere]">{loaded.createHandle}</code> beside your main journal</span
-                    >
+                    <span data-testid="settings-hledger-conf-handle">
+                        none — saving will create <code class="[overflow-wrap:anywhere]">{loaded.createHandle}</code> beside your main journal
+                    </span>
                 {:else}
                     <span data-testid="settings-hledger-conf-handle">none</span>
                 {/if}

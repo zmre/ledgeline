@@ -65,9 +65,9 @@
                 data-testid="imports-review-unknowns"
             >
                 Review Unknowns
-                <span class={["badge badge-sm tabular-nums", unknowns > 0 ? "badge-warning" : "badge-ghost"]} data-testid="imports-review-unknowns-count"
-                    >{unknowns}</span
-                >
+                <span class={["badge badge-sm tabular-nums", unknowns > 0 ? "badge-warning" : "badge-ghost"]} data-testid="imports-review-unknowns-count">
+                    {unknowns}
+                </span>
             </button>
         </span>
         <span class="tooltip tooltip-bottom" data-tip={all === 0 ? "There is nothing to import" : hint("Review All", "r")}>
@@ -79,7 +79,9 @@
     </div>
     <p class="min-w-0 grow text-xs leading-relaxed text-muted">
         Optional. Categorise, rename and mark transactions reviewed before they're written — nothing is saved until you press <strong
-            class="font-medium text-base-content/80">{writeLabel}</strong
-        >.
+            class="font-medium text-base-content/80"
+        >
+            {writeLabel}
+        </strong>.
     </p>
 </div>

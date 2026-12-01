@@ -99,8 +99,10 @@
                         <span
                             class={count.tone === "error" ? "badge badge-sm tabular-nums badge-error" : "text-xs tabular-nums opacity-60"}
                             title="{count.value} {count.label}"
-                            data-testid="sidebar-{link.id}-{count.id}">{count.value}<span class="sr-only">{` ${count.label}`}</span></span
+                            data-testid="sidebar-{link.id}-{count.id}"
                         >
+                            {count.value}<span class="sr-only">{` ${count.label}`}</span>
+                        </span>
                     {/each}
                 </span>
             {/if}
@@ -148,8 +150,10 @@
                                 aria-hidden="true"
                                 fill="none"
                                 stroke="currentColor"
-                                stroke-width="2"><path d="M6 4l4 4-4 4" stroke-linecap="round" stroke-linejoin="round" /></svg
+                                stroke-width="2"
                             >
+                                <path d="M6 4l4 4-4 4" stroke-linecap="round" stroke-linejoin="round" />
+                            </svg>
                         </button>
                     </li>
                     {#each group.links as link (link.id)}
@@ -164,8 +168,10 @@
                         href={settings.href}
                         class={settings.active ? "menu-active" : ""}
                         aria-current={settings.active ? "page" : undefined}
-                        data-testid="sidebar-{settings.id}">{settings.label}</a
+                        data-testid="sidebar-{settings.id}"
                     >
+                        {settings.label}
+                    </a>
                     <!-- eslint-enable svelte/no-navigation-without-resolve -->
                 </li>
             {/if}

@@ -50,8 +50,8 @@
 </script>
 
 <div role="search" aria-label="Filter customers" class="flex flex-wrap items-end gap-x-3 gap-y-2" data-testid="customer-filters">
-    <label class="flex min-w-0 grow basis-full flex-col gap-1 text-sm sm:basis-56"
-        >Search
+    <label class="flex min-w-0 grow basis-full flex-col gap-1 text-sm sm:basis-56">
+        Search
         <input
             class="input w-full input-sm"
             type="search"
@@ -64,8 +64,8 @@
             data-testid="customer-search"
         />
     </label>
-    <label class="flex min-w-0 grow basis-40 flex-col gap-1 text-sm sm:grow-0"
-        >Kind
+    <label class="flex min-w-0 grow basis-40 flex-col gap-1 text-sm sm:grow-0">
+        Kind
         <select
             class="select w-full select-sm"
             value={query.kind}
@@ -83,15 +83,19 @@
             class="btn btn-sm {query.owes ? 'btn-primary' : 'btn-outline'}"
             aria-pressed={query.owes}
             onclick={() => set({owes: !query.owes})}
-            data-testid="customer-filter-owes">Owes money</button
+            data-testid="customer-filter-owes"
         >
+            Owes money
+        </button>
         <button
             type="button"
             class="btn btn-sm {query.overdue ? 'btn-error' : 'btn-outline'}"
             aria-pressed={query.overdue}
             onclick={() => set({overdue: !query.overdue})}
-            data-testid="customer-filter-overdue">Overdue</button
+            data-testid="customer-filter-overdue"
         >
+            Overdue
+        </button>
     </div>
     {#if filtered}
         <button type="button" class="btn btn-ghost btn-sm" onclick={onClear} data-testid="customer-filters-clear">Clear filters</button>

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ledgeline's Windows installer (WiX 5; built by release.yml's `windows` job:
+  `wix build -arch x64|arm64 -d Version=… -d BinDir=… -d HledgerDir=… -d IconDir=…`).
+
+  PER-USER, into %LOCALAPPDATA%\Programs\Ledgeline: no UAC prompt, which for
+  an unsigned installer would also say "Unknown publisher". Per-user files
+  need HKCU key paths and RemoveFolder entries (ICE38/ICE64/ICE91), hence the
+  registry values below that exist only to be key paths.
+
+  What it installs: ledgeline.exe, the pinned hledger.exe beside it (imports
+  work with nothing else installed, as on macOS), the icon, a Start menu
+  shortcut, and "Open with" entries for the extensions the macOS app claims
+  (.journal, .hledger, .ledger, .j). OpenWithProgids, not the default handler:
+  Ledgeline is offered for those files, never imposed on them.
+
+  WiX 5.0.2, not 6+: WiX 6 binaries come under the Open Source Maintenance
+  Fee EULA; 5 is plain MS-RL.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Ledgeline"
+           Manufacturer="Ledgeline"
+           Version="$(var.Version)"
+           UpgradeCode="5fb15c18-2798-4d7e-8617-b6dbc7e29ed9"
+           Scope="perUser"
+           Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Ledgeline is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="LedgelineIcon" SourceFile="$(var.IconDir)\ledgeline.ico" />
+    <Property Id="ARPPRODUCTICON" Value="LedgelineIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://zmre.github.io/ledgeline/" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/zmre/ledgeline/issues" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Ledgeline" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="Ledgeline">
+      <ComponentGroupRef Id="Files" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="OpenWith" />
+    </Feature>
+
+    <!-- Fixed GUIDs on the components holding files: a per-user file with a
+         registry key path can't have WiX generate one (WIX0230). Never change
+         them; a new GUID for the same files breaks upgrades and repair. -->
+    <ComponentGroup Id="Files" Directory="INSTALLFOLDER">
+      <Component Id="App" Guid="71754eb1-a406-449a-bf72-73ab649dcb0d">
+        <File Id="LedgelineExe" Source="$(var.BinDir)\ledgeline.exe" />
+        <File Id="LedgelineIco" Source="$(var.IconDir)\ledgeline.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Ledgeline\Installer" Name="App" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <!-- Only removed when empty: other per-user apps live in Programs. -->
+        <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+      </Component>
+      <Component Id="Hledger" Guid="9ac74297-9314-4aaf-8535-64a82d212426">
+        <File Id="HledgerExe" Source="$(var.HledgerDir)\hledger.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Ledgeline\Installer" Name="Hledger" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+      <Shortcut Id="LedgelineShortcut"
+                Name="Ledgeline"
+                Description="Plain-text accounting for hledger journals"
+                Target="[INSTALLFOLDER]ledgeline.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="LedgelineIcon" />
+      <RegistryValue Root="HKCU" Key="Software\Ledgeline\Installer" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Component Id="OpenWith" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKCU" Key="Software\Classes\Ledgeline.Journal" Type="string" Value="hledger journal" KeyPath="yes" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\Ledgeline.Journal\DefaultIcon" Type="string" Value="[INSTALLFOLDER]ledgeline.ico" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\Ledgeline.Journal\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]ledgeline.exe&quot; &quot;%1&quot;" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\.journal\OpenWithProgids" Name="Ledgeline.Journal" Type="string" Value="" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\.hledger\OpenWithProgids" Name="Ledgeline.Journal" Type="string" Value="" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\.ledger\OpenWithProgids" Name="Ledgeline.Journal" Type="string" Value="" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\.j\OpenWithProgids" Name="Ledgeline.Journal" Type="string" Value="" />
+    </Component>
+  </Package>
+</Wix>

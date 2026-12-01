@@ -13,13 +13,17 @@
 //!     `http://127.0.0.1:<port>/`, with the token and the boot appearance
 //!     handed over by initialization script ([`token_init_script`],
 //!     [`appearance_init_script`]).
-//!  4. The app runs the (diverging) tao event loop, routing menu ids through
-//!     [`AppMenu::shortcut_for`] and the Linux keyboard through
-//!     [`linux_shortcut_for`] to one implementation per [`Shortcut`]. The Tokio
-//!     runtime keeps serving on its worker threads meanwhile.
+//!  4. The app runs the (diverging) tao event loop ([`build_event_loop`]),
+//!     routing menu ids through [`AppMenu::shortcut_for`] and the Linux
+//!     keyboard through [`linux_shortcut_for`] to one implementation per
+//!     [`Shortcut`]. (On Windows the keyboard reaches the menu itself; see
+//!     `gui/win32.rs`.) The Tokio runtime keeps serving on its worker
+//!     threads meanwhile.
 //!
 //! The webview's navigation policy has two layers, because wry's navigation
-//! handler sees every frame's navigations and cannot tell them apart:
+//! handler sees every frame's navigations and cannot tell them apart (on
+//! Windows wry's handler sees only the main frame's, and the shell adds the
+//! same check for the other frames):
 //!  - every frame stays on our origin ([`navigation_allowed`]), so an app's
 //!    sandboxed same-origin frames (the invoicer's MBR pages) still load;
 //!  - the MAIN frame shows only the app's own SPA, under
@@ -49,7 +53,7 @@ use muda::{
 use tao::keyboard::{Key, ModifiersState};
 use tao::{
     dpi::LogicalSize,
-    event_loop::EventLoop,
+    event_loop::{EventLoop, EventLoopBuilder},
     window::{Window, WindowBuilder},
 };
 use url::Url;
@@ -60,6 +64,8 @@ use crate::{AppDirs, AppIdentity, recents};
 
 #[cfg(target_os = "macos")]
 pub mod file_assoc;
+#[cfg(any(target_os = "windows", test))]
+mod win32;
 
 /// A window, menu or webview that could not be built. The message is the
 /// whole story ("creating webview: …"), for the app to show or log.
@@ -204,11 +210,13 @@ pub enum Zoom {
 /// - **Linux**: with the menu bar shown its `GtkAccelGroup` consumes the key
 ///   before the web view gets it; with the bar hidden (the default) the
 ///   accelerator is dead and only the page sees the key.
-/// - **Windows**: WebView2 handles keys in its own browser process and wry does
-///   not forward them to the host's accelerator table, so the menu is not
-///   expected to see a key the page has focus for. (wry's default
-///   `with_hotkeys_zoom(false)` also turns WebView2's own Ctrl +/- page zoom off,
-///   which would otherwise stack a page zoom on top of the interface scale.)
+/// - **Windows**: the MENU sees the key first. WebView2 offers the host every
+///   Ctrl/Alt chord before the page gets it, and the shell hands it to the
+///   menu's accelerator table, which takes the ones it binds (`gui/win32.rs`)
+///   so the page never sees them. Ctrl+Shift+= (`+`) is not bound, so the
+///   page takes that one. (wry's default `with_hotkeys_zoom(false)` turns
+///   WebView2's own Ctrl +/- page zoom off, which would otherwise stack a page
+///   zoom on top of the interface scale.)
 ///
 /// None of that is testable from here, so the SPA also drops the same action
 /// arriving from the other route within a few hundred milliseconds.
@@ -717,7 +725,9 @@ impl RecentMenu {
 /// from passing as a prefix match.
 ///
 /// This is the rule for EVERY frame, because wry asks the same handler about
-/// subframes and does not say which frame is navigating: an app's sandboxed
+/// subframes and does not say which frame is navigating (on Windows, where
+/// wry asks about the main frame only, [`build_webview`] puts the same check
+/// on the other frames itself): an app's sandboxed
 /// frames (the invoicer's MBR notes and invoice pages) are same-origin pages
 /// outside its SPA, and must load. The main frame is held to the narrower
 /// [`in_spa`] separately ([`MainFrame`]).
@@ -748,6 +758,43 @@ pub fn handoff_target(base: &str, candidate: &str) -> Option<String> {
         .filter(|target| !target.is_empty())
 }
 
+/// Windows' "open" verb on `target` (a URL or a file path), which hands it
+/// to the default app for it. `ShellExecuteW` rather than `cmd /C start`: no
+/// shell parses it, so an `&` in a query string is just a character.
+///
+/// # Errors
+/// When Windows can't start an app for it.
+#[cfg(target_os = "windows")]
+pub fn shell_open(target: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let wide = |text: &std::ffi::OsStr| -> Vec<u16> {
+        text.encode_wide().chain(std::iter::once(0)).collect()
+    };
+    let (verb, target) = (wide("open".as_ref()), wide(target.as_ref()));
+    // SAFETY: `verb` and `target` are NUL-terminated UTF-16 buffers that
+    // outlive the call; the null window, parameters and directory are the
+    // documented "none" values.
+    let instance = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Documented: a value above 32 is success, anything else an error code.
+    if instance as isize > 32 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
 /// Open a URL (already vetted by the app's allowlist) in the user's default
 /// app for it: an https page in the browser, a `mailto:` in the mail app.
 /// The URL is one argument to a fixed program — no shell.
@@ -756,7 +803,7 @@ pub fn open_in_browser(app: &AppIdentity, url: &str) {
     let program = "/usr/bin/open";
     #[cfg(target_os = "linux")]
     let program = "xdg-open";
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         eprintln!(
             "{}: opening {url} is not supported on this platform",
@@ -766,6 +813,10 @@ pub fn open_in_browser(app: &AppIdentity, url: &str) {
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if let Err(error) = spawn_reaped(std::process::Command::new(program).arg(url)) {
+        eprintln!("{}: could not open {url}: {error}", app.log_prefix);
+    }
+    #[cfg(target_os = "windows")]
+    if let Err(error) = shell_open(url) {
         eprintln!("{}: could not open {url}: {error}", app.log_prefix);
     }
 }
@@ -906,11 +957,19 @@ pub fn webview_origin(url: &str) -> Result<String, GuiError> {
 /// Answered in an [`Rc`] because the main-frame rule needs the webview back
 /// to load that page; every `&wry::WebView` use derefs through it.
 ///
+/// Windows only, beyond that: WebView2 keeps the app's profile under
+/// `app_dirs`' cache folder rather than beside the executable; the browser's
+/// own shortcuts (Ctrl+F find, Ctrl+P print, F5 reload, …) are off, so a key
+/// means only what the app or its menu says; the menu's shortcuts work while
+/// the page has focus; and a creation failure is explained in a dialog,
+/// since there is no console left to print it to (`gui/win32.rs`).
+///
 /// # Errors
 /// A [`GuiError`] when `url` does not parse, when `start` is not under the
 /// app's SPA base, or when the webview cannot be created.
 pub fn build_webview<F>(
     app: &'static AppIdentity,
+    app_dirs: &AppDirs,
     window: &Window,
     url: &str,
     start: &str,
@@ -927,29 +986,44 @@ where
     let handle: Rc<OnceCell<Weak<wry::WebView>>> = Rc::default();
     let loader = Rc::clone(&handle);
     let (navigating, new_window) = (open_external.clone(), open_external);
-    let mut builder = WebViewBuilder::new();
+    // Whether a frame may navigate to `candidate`: the rule for every frame.
+    // Shared because Windows asks it from a second place (`win32::police_frames`).
+    let frame_may_go: Rc<dyn Fn(&str) -> bool> = Rc::new(move |candidate: &str| {
+        // A link a sandboxed frame could not follow, handed off through
+        // our own origin: the app's allowlist decides, the frame stays.
+        if let Some(target) = handoff_target(&base, candidate) {
+            if !navigating(&target) {
+                eprintln!("{}: blocked hand-off of {target}", app.log_prefix);
+            }
+            return false;
+        }
+        let allowed = navigation_allowed(&base, candidate);
+        // An allowlisted external link leaves the webview where it is and
+        // opens in the user's browser instead.
+        if !allowed && !navigating(candidate) {
+            eprintln!("{}: blocked navigation to {candidate}", app.log_prefix);
+        }
+        allowed
+    });
+    #[cfg(target_os = "windows")]
+    let mut builder = match win32::web_context(app, app_dirs) {
+        Some(context) => WebViewBuilder::new_with_web_context(context),
+        None => WebViewBuilder::new(),
+    };
+    #[cfg(not(target_os = "windows"))]
+    let mut builder = {
+        let _ = app_dirs;
+        WebViewBuilder::new()
+    };
     for script in init_scripts {
         builder = builder.with_initialization_script(script);
     }
+    let main_frame_may_go = Rc::clone(&frame_may_go);
     let builder = builder
         .with_url(start)
-        .with_navigation_handler(move |candidate| {
-            // A link a sandboxed frame could not follow, handed off through
-            // our own origin: the app's allowlist decides, the frame stays.
-            if let Some(target) = handoff_target(&base, &candidate) {
-                if !navigating(&target) {
-                    eprintln!("{}: blocked hand-off of {target}", app.log_prefix);
-                }
-                return false;
-            }
-            let allowed = navigation_allowed(&base, &candidate);
-            // An allowlisted external link leaves the webview where it is and
-            // opens in the user's browser instead.
-            if !allowed && !navigating(&candidate) {
-                eprintln!("{}: blocked navigation to {candidate}", app.log_prefix);
-            }
-            allowed
-        })
+        // On macOS and Linux wry asks this about every frame; on Windows
+        // about the main frame only (WebView2's `NavigationStarting`).
+        .with_navigation_handler(move |candidate| main_frame_may_go(&candidate))
         // The main frame's rule. wry fires this for the main frame only (on
         // commit: `didCommitNavigation`, webkitgtk's `Committed`), with the
         // main frame's URL, so a subframe's page never reaches it.
@@ -1003,11 +1077,41 @@ where
             .with_ipc_handler(|request| perf::on_message(request.body())),
         None => builder,
     };
+    // WebView2's browser shortcuts: find, print, reload, caret browsing,
+    // DevTools, Back/Forward and the rest. Off, so the keyboard-first SPA
+    // and the menu own every chord; the editing keys (cut, copy, paste,
+    // select all, undo, redo) and caret movement are not browser shortcuts
+    // and keep working (Microsoft's `AreBrowserAcceleratorKeysEnabled`
+    // reference). A chord turned off here still reaches the page.
+    #[cfg(target_os = "windows")]
+    let builder = {
+        use wry::WebViewBuilderExtWindows as _;
+        builder.with_browser_accelerator_keys(false)
+    };
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let webview = builder
         .build(window)
         .map_err(|error| GuiError(format!("creating webview: {error}")))?;
+    #[cfg(target_os = "windows")]
+    let webview = {
+        let webview = builder.build(window).map_err(|error| {
+            win32::report_webview_failure(app, &error);
+            GuiError(format!("creating webview: {error}"))
+        })?;
+        // Fails closed: a webview whose frames could go anywhere is not
+        // shown at all.
+        win32::police_frames(&webview, frame_may_go)
+            .map_err(|error| GuiError(format!("guarding the webview's frames: {error}")))?;
+        // Cosmetic by comparison: without it the menu still works by mouse.
+        if let Err(error) = win32::route_menu_keys(&webview) {
+            eprintln!(
+                "{}: menu shortcuts will not work while the page has focus: {error}",
+                app.log_prefix
+            );
+        }
+        webview
+    };
     #[cfg(target_os = "linux")]
     let webview = {
         use tao::platform::unix::WindowExtUnix;
@@ -1040,7 +1144,83 @@ where
     Ok(webview)
 }
 
-/// Install `menu` and build the app's main window on `event_loop`.
+/// The app's event loop, carrying `T` as its user events.
+///
+/// On Windows it also runs every key-down sent to the window through the
+/// menu's accelerator table first (tao's message hook), which is what makes
+/// muda's accelerators work at all there: a Win32 accelerator table does
+/// nothing until the message loop calls `TranslateAcceleratorW`. The keys the
+/// page has focus for take another route ([`build_webview`]); see
+/// `gui/win32.rs`. Elsewhere this is tao's plain builder.
+#[must_use]
+pub fn build_event_loop<T: 'static>() -> EventLoop<T> {
+    let mut builder = EventLoopBuilder::<T>::with_user_event();
+    #[cfg(target_os = "windows")]
+    {
+        use tao::platform::windows::EventLoopBuilderExtWindows as _;
+        builder.with_msg_hook(win32::msg_hook);
+    }
+    builder.build()
+}
+
+/// An app's window icon, as PNG files the app embeds (`include_bytes!`), RGBA
+/// with 8 bits a channel. Shown on Windows (title bar, taskbar, Alt+Tab) and
+/// Linux (the window list, where the desktop asks the window rather than a
+/// `.desktop` file); macOS takes the icon from the bundle instead and ignores
+/// this.
+pub struct WindowIcon {
+    /// 256×256: the Windows taskbar and Alt+Tab, and Linux.
+    pub large: &'static [u8],
+    /// 32×32, from the small variant of the artwork: the Windows title bar,
+    /// where Windows would otherwise shrink `large` to 16 pixels itself, and
+    /// badly.
+    pub small: &'static [u8],
+}
+
+/// Decode a PNG into RGBA pixels, `(pixels, width, height)`. Anything that
+/// does not come out as 8-bit RGBA is refused rather than guessed at.
+///
+/// # Errors
+/// A message naming what is wrong with the file.
+pub fn decode_rgba(png_bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    // Palette and low-bit-depth files come out as 8-bit, and an opaque
+    // file gains an alpha channel, so only an odd colour type is refused.
+    decoder.set_transformations(
+        png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA,
+    );
+    let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
+    if reader.output_color_type() != (png::ColorType::Rgba, png::BitDepth::Eight) {
+        return Err(format!(
+            "not RGBA at 8 bits a channel: {:?}",
+            reader.output_color_type()
+        ));
+    }
+    let size = reader
+        .output_buffer_size()
+        .ok_or("the image is too large")?;
+    let mut pixels = vec![0; size];
+    let frame = reader
+        .next_frame(&mut pixels)
+        .map_err(|error| error.to_string())?;
+    pixels.truncate(frame.buffer_size());
+    Ok((pixels, frame.width, frame.height))
+}
+
+/// One of `icon`'s images as a tao icon. A bad image is logged and the
+/// window keeps the platform's default icon: cosmetic, so never fatal.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn tao_icon(app: &AppIdentity, png_bytes: &[u8]) -> Option<tao::window::Icon> {
+    decode_rgba(png_bytes)
+        .and_then(|(pixels, width, height)| {
+            tao::window::Icon::from_rgba(pixels, width, height).map_err(|error| error.to_string())
+        })
+        .inspect_err(|error| eprintln!("{}: bad window icon: {error}", app.log_prefix))
+        .ok()
+}
+
+/// Install `menu` and build the app's main window on `event_loop`, with
+/// `icon` as its icon (Windows and Linux; see [`WindowIcon`]).
 ///
 /// Opens at a comfortable desktop size (mbr leaves this to the platform
 /// default, which is too small for a data-dense GUI) with a floor so the
@@ -1053,6 +1233,7 @@ pub fn build_window<T>(
     app: &AppIdentity,
     event_loop: &EventLoop<T>,
     menu: &Menu,
+    icon: &WindowIcon,
 ) -> Result<Window, GuiError> {
     #[cfg(target_os = "macos")]
     menu.init_for_nsapp();
@@ -1061,6 +1242,20 @@ pub fn build_window<T>(
         .with_title(app.name)
         .with_inner_size(LogicalSize::new(1280.0, 832.0))
         .with_min_inner_size(LogicalSize::new(800.0, 600.0));
+    // tao puts the window icon in the Windows title bar (`ICON_SMALL`) and
+    // the taskbar icon in the taskbar and Alt+Tab (`ICON_BIG`); GTK has the
+    // one.
+    #[cfg(target_os = "windows")]
+    let window_builder = {
+        use tao::platform::windows::WindowBuilderExtWindows as _;
+        window_builder
+            .with_window_icon(tao_icon(app, icon.small))
+            .with_taskbar_icon(tao_icon(app, icon.large))
+    };
+    #[cfg(target_os = "linux")]
+    let window_builder = window_builder.with_window_icon(tao_icon(app, icon.large));
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    let _ = icon;
     // Linux opens with no title bar — the SPA draws its own header with the app
     // name, so the decorations are duplicate furniture under a tiling
     // compositor. Asked for HERE rather than switched off after creation so
@@ -1078,8 +1273,9 @@ pub fn build_window<T>(
         use tao::platform::windows::WindowExtWindows;
         // SAFETY: called once, on the main thread, with this window's live HWND.
         unsafe {
-            let _ = menu.init_for_hwnd(window.hwnd() as isize);
+            let _ = menu.init_for_hwnd(window.hwnd());
         }
+        win32::set_menu_target(&window, menu);
     }
     #[cfg(target_os = "linux")]
     {
@@ -1579,17 +1775,31 @@ mod tests {
 
     #[test]
     fn document_launch_resolves_the_first_usable_file_url() {
+        // A Windows file URL carries its drive (`file:///C:/…`) and decodes to
+        // `C:\…`; one without a drive is no local file there.
+        let url = |unix: &str| {
+            let drive = if cfg!(windows) { "/C:" } else { "" };
+            format!("file://{drive}{unix}")
+        };
+        let path = |unix: &str| {
+            if cfg!(windows) {
+                PathBuf::from(format!("C:{}", unix.replace('/', "\\")))
+            } else {
+                PathBuf::from(unix)
+            }
+        };
+
         // The ordinary Finder double-click.
         assert_eq!(
-            first_file_path(&urls(&["file:///tmp/main.journal"])),
-            Some(PathBuf::from("/tmp/main.journal"))
+            first_file_path(&urls(&[&url("/tmp/main.journal")])),
+            Some(path("/tmp/main.journal"))
         );
 
         // Finder percent-encodes spaces; `to_file_path` is what decodes them back
         // into the path that actually exists on disk.
         assert_eq!(
-            first_file_path(&urls(&["file:///Users/me/My%20Books/main.journal"])),
-            Some(PathBuf::from("/Users/me/My Books/main.journal"))
+            first_file_path(&urls(&[&url("/Users/me/My%20Books/main.journal")])),
+            Some(path("/Users/me/My Books/main.journal"))
         );
 
         // A deeplink we do not implement is skipped rather than opened.
@@ -1605,10 +1815,10 @@ mod tests {
         assert_eq!(
             first_file_path(&urls(&[
                 "ledgeline://open",
-                "file:///tmp/second.journal",
-                "file:///tmp/third.journal",
+                &url("/tmp/second.journal"),
+                &url("/tmp/third.journal"),
             ])),
-            Some(PathBuf::from("/tmp/second.journal"))
+            Some(path("/tmp/second.journal"))
         );
     }
 }

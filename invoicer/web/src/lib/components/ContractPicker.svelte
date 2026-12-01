@@ -92,7 +92,7 @@
     }
 </script>
 
-<div class="modal modal-open" role="presentation" onkeydown={onKeydown}>
+<div class="modal-open modal" role="presentation" onkeydown={onKeydown}>
     <div class="modal-box flex max-h-[85vh] flex-col gap-3" role="dialog" aria-modal="true" aria-labelledby="{uid}-title" data-testid="contract-picker">
         <h2 id="{uid}-title" class="text-lg font-semibold">{title}</h2>
         <p class="text-sm text-base-content/70">

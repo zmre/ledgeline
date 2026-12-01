@@ -30,14 +30,21 @@ fn layout(name: &str) -> std::io::Result<PathBuf> {
     )
 }
 
-/// Parse `dir/main.journal` under its absolute path.
+/// How the wire spells `path` as a source name: as given, except that on
+/// Windows a `\\?\C:\…` verbatim path (what [`layout`]'s canonicalize
+/// returns there) goes out in its plain `C:\…` form.
+fn source_name(path: &std::path::Path) -> String {
+    dunce::simplified(path).to_string_lossy().into_owned()
+}
+
+/// Parse `dir/main.journal` under its absolute path, returning the source
+/// name its own positions carry.
 fn open(
     dir: &std::path::Path,
 ) -> Result<(String, ledgeline_core::model::Journal), Box<dyn std::error::Error>> {
     let main = dir.join("main.journal");
-    let name = main.to_string_lossy().into_owned();
-    let journal = parse_journal(&std::fs::read_to_string(&main)?, &name)?;
-    Ok((name, journal))
+    let journal = parse_journal(&std::fs::read_to_string(&main)?, &main.to_string_lossy())?;
+    Ok((source_name(&main), journal))
 }
 
 /// One wire position as a [`Pos`].
@@ -70,7 +77,7 @@ fn declarations(accounts: &Value) -> Vec<(String, Pos)> {
 fn an_included_account_declaration_names_its_own_file() -> TestResult {
     let dir = layout("split-year")?;
     let (_, journal) = open(&dir)?;
-    let accounts_file = dir.join("accounts.journal").to_string_lossy().into_owned();
+    let accounts_file = source_name(&dir.join("accounts.journal"));
 
     let actual = declarations(&journal_to_accounts_value(&journal)?);
     let expected: Vec<(String, Pos)> = [
@@ -93,8 +100,8 @@ fn an_included_account_declaration_names_its_own_file() -> TestResult {
 fn included_transactions_and_assertions_name_their_own_file() -> TestResult {
     let dir = layout("split-year-assert")?;
     let (main_name, journal) = open(&dir)?;
-    let y2025 = dir.join("2025/2025.journal").to_string_lossy().into_owned();
-    let y2026 = dir.join("2026/2026.journal").to_string_lossy().into_owned();
+    let y2025 = source_name(&dir.join("2025").join("2025.journal"));
+    let y2026 = source_name(&dir.join("2026").join("2026.journal"));
 
     let declared = declarations(&journal_to_accounts_value(&journal)?);
     assert!(!declared.is_empty());

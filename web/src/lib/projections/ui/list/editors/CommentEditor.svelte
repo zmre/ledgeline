@@ -25,8 +25,10 @@
                     role="radio"
                     aria-checked={comment.style === style}
                     class={["btn join-item btn-sm", comment.style === style ? "btn-active btn-primary" : "btn-ghost"]}
-                    onclick={() => setStyle(style)}>{label}</button
+                    onclick={() => setStyle(style)}
                 >
+                    {label}
+                </button>
             {/each}
         </div>
     {/if}

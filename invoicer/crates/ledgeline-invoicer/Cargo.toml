@@ -6,8 +6,23 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-# Not on crates.io until invoicer PLAN Phase 6 (with invoicer-core).
-publish = false
+keywords = ["hledger", "invoicing", "accounting", "invoice", "finance"]
+categories = ["command-line-utilities", "finance"]
+
+# On crates.io since 0.4.0 (invoicer PLAN I19, lifted), so Linux and Windows
+# can `cargo install ledgeline-invoicer`. An EXPLICIT allowlist for the same
+# reason as Ledgeline's (crates/ledgeline-server/Cargo.toml): `spa/` is the
+# built invoicer SPA, git-ignored, which cargo's default packaging would
+# drop. scripts/publish-crates.sh stages the real one in and refuses
+# build.rs's placeholder. `templates/` is `include_str!`ed by the starters.
+# `tests/` and `examples/` stay out: they read the repo's fixtures.
+include = [
+    "src/**/*",
+    "spa/**/*",
+    "templates/**/*",
+    "build.rs",
+    "Cargo.toml",
+]
 
 # The library is the whole app (`src/lib.rs`); the binary only calls
 # `run_cli`. A library so the iOS crate (`invoicer-ffi`, plan 51) can build
@@ -64,10 +79,12 @@ gui = [
     "dep:objc2",
     "dep:objc2-foundation",
     "dep:objc2-app-kit",
+    "dep:windows-sys",
+    "dep:dunce",
 ]
 
 [dependencies]
-invoicer-core = { workspace = true }
+ledgeline-invoicer-core = { workspace = true }
 ledgeline-core = { workspace = true }
 # Opening the books the way Ledgeline does: the positional journal, then
 # `$LEDGELINE_FIXTURE`, then recents (`ledgeline_shell::recents`, through the
@@ -79,15 +96,16 @@ serde_json = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 # `config` prints the effective settings as the TOML they are written in.
 # Already in Cargo.lock (invoicer-core reads `[invoicer]` with it).
-toml = "0.9"
+toml = "1"
 # Aligned human output by display width. Already in Cargo.lock.
 unicode-width = "0.2"
-# The temporary PDF folder on a shared `/tmp` (SEC-7): a private, randomly
-# named folder. Already in Cargo.lock (a dev-dependency here, and MBR's).
-tempfile = "3"
 # Today's local date, the default for `new --date` and "overdue". The same
 # features as ledgeline-server's, so no crate is added.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Recognises a books folder's untouched copy of an older starter template
+# by its SHA-256 (`starters::upgrade_shipped`). Already in Cargo.lock
+# (ledgeline-shell's).
+sha2 = "0.11"
 
 # The server (`server`). The same versions Ledgeline's server uses, so cargo
 # unifies them; MBR's router is an axum 0.8 `Router` too.
@@ -97,7 +115,7 @@ tower = { version = "0.5", features = ["util"], optional = true }
 tower-http = { version = "0.7", features = ["set-header"], optional = true }
 # The watcher over the journal's files and the markdown under the books
 # folder, feeding the reconciler (ARCHITECTURE §5.4).
-notify = { version = "8", optional = true }
+notify = { version = "9", optional = true }
 # The change events' stream (`GET /api/events`, server-sent events). Already
 # in Cargo.lock (axum's own).
 futures-util = { version = "0.3", default-features = false, features = ["alloc"], optional = true }
@@ -111,22 +129,32 @@ rust-embed = { version = "8", features = ["interpolate-folder-path"], optional =
 # pins: MBR's crates make no API stability promise. Its `watcher` feature
 # (with ours, `server`) keeps MBR's index and live reload current as files
 # change; `mobile` goes without and refreshes MBR's index itself.
-mbr-core = { version = "=0.7.5", optional = true }
-mbr-server = { version = "=0.7.5", optional = true }
+# 0.8.0 moved mbr to tera 2 and the wry 0.58 / tao 0.38 stack ours shares;
+# bump these, mbr-markdown-browser's below and the GUI crates together.
+mbr-core ={ version = "=0.8.0", optional = true }
+mbr-server = { version = "=0.8.0", optional = true }
 
 # The desktop window (`gui`). The same versions as ledgeline-shell's.
-wry = { version = "0.57", optional = true }
-tao = { version = "0.37", optional = true }
-muda = { version = "0.21", optional = true }
-rfd = { version = "0.17", optional = true }
+wry = { version = "0.58", optional = true }
+tao = { version = "0.38", optional = true }
+muda = { version = "0.22", optional = true }
+rfd = { version = "0.18", optional = true }
 # PDF export (`gui`, invoicer PLAN 3c): MBR's `pdf_export::ExportSession`,
 # started on the app's own tao event loop (MBR-CHANGES M4). The lean feature
 # set: the webview export and nothing else (no ffmpeg, no CLI, no SSG). Its
 # wry and tao are the versions above, which is what lets it take our loop.
-mbr-markdown-browser = { version = "=0.7.5", default-features = false, features = ["gui"], optional = true }
+# TODO(mbr release): the published version, with the two pins above.
+mbr-markdown-browser ={ version = "=0.8.0", default-features = false, features = ["gui"], optional = true }
 
 # Share… and Copy file (`gui`, macOS): `NSSharingServicePicker` and a file
 # URL on the general pasteboard. The same objc2 crates tao and MBR link.
+# The temporary PDF folder on a shared `/tmp` (SEC-7): a private, randomly
+# named folder (`pdf::private_temp_dir`, unix but not macOS, which has a
+# per-user temp folder). Already in Cargo.lock (a dev-dependency here, and
+# MBR's).
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+tempfile = "3"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", optional = true }
 objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
@@ -146,6 +174,20 @@ objc2-app-kit = { version = "0.3", optional = true, default-features = false, fe
     "NSSharingService",
     "NSView",
 ] }
+
+# Copy file on Windows (`gui`): the PDF on the clipboard as `CF_HDROP`, what
+# Explorer's Copy puts there. And paths without the `\\?\` prefix
+# `canonicalize` adds, which Explorer and the file dialog don't take. Both
+# already in Cargo.lock (ledgeline-shell, tao and wry use windows-sys; dunce
+# comes with the build tools).
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_UI_Shell",
+] }
+dunce = { version = "1", optional = true }
 
 [dev-dependencies]
 # Each integration test runs on its own copy of a fixture.

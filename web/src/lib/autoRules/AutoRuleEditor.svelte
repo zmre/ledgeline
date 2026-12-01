@@ -153,8 +153,9 @@
             <span
                 class="badge badge-ghost badge-xs"
                 title="The rule is written with tag:_generated-transaction, so `hledger --auto --forecast` applies it to forecast transactions only, as Ledgeline does."
-                >forecasts only</span
             >
+                forecasts only
+            </span>
         {/if}
         {#if !showAdvanced}
             <button type="button" class="btn btn-ghost btn-xs" onclick={() => (advanced = true)}>+ query terms</button>
@@ -162,9 +163,9 @@
     </div>
     {#if showAdvanced}
         <label class="flex items-center gap-2">
-            <span class="text-muted" title="hledger query terms, such as desc:acme or amt:>1000, combined with the account as hledger combines them"
-                >and also</span
-            >
+            <span class="text-muted" title="hledger query terms, such as desc:acme or amt:>1000, combined with the account as hledger combines them">
+                and also
+            </span>
             <input
                 type="text"
                 class="input w-full max-w-md font-mono input-xs"
@@ -241,8 +242,10 @@
                                 type="button"
                                 class="btn btn-ghost text-error-text btn-xs"
                                 aria-label="Remove posting {at + 1} of {name}"
-                                onclick={() => dropPosting(at)}>✕</button
+                                onclick={() => dropPosting(at)}
                             >
+                                ✕
+                            </button>
                         {/if}
                     </td>
                 </tr>
@@ -254,8 +257,9 @@
         <span
             class="text-muted"
             title="Takes the opposite of the postings above, so each firing balances. Leave it empty only when the postings balance by themselves."
-            >balanced against</span
         >
+            balanced against
+        </span>
         <div class="w-64">
             <AccountInput
                 bind:value={() => form.counter ?? "", (next) => (form.counter = next.trim() === "" ? null : next)}

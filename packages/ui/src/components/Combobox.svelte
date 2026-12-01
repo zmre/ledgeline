@@ -229,9 +229,9 @@
             }}
             data-testid={testid === undefined ? undefined : `${testid}-chevron`}
         >
-            <svg viewBox="0 0 20 20" class="size-3.5" aria-hidden="true" fill="currentColor"
-                ><path d="M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4Z" /></svg
-            >
+            <svg viewBox="0 0 20 20" class="size-3.5" aria-hidden="true" fill="currentColor">
+                <path d="M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4Z" />
+            </svg>
         </button>
     {/if}
 </div>

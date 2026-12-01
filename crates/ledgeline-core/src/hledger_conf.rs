@@ -473,9 +473,17 @@ pub struct UserConfDirs {
     /// `$HOME`. `~/.hledger.conf` is looked for here, and the XDG default
     /// (`~/.config`) derives from it.
     pub home: Option<PathBuf>,
-    /// `$XDG_CONFIG_HOME` when it is set and non-empty. `None` means hledger's
-    /// default, `$HOME/.config`.
+    /// `$XDG_CONFIG_HOME` when it is set to an absolute path. `None` means the
+    /// platform default: [`xdg_default`](Self::xdg_default), else
+    /// `$HOME/.config`.
     pub xdg_config_home: Option<PathBuf>,
+    /// Where hledger's XDG config directory is when `$XDG_CONFIG_HOME` is not
+    /// set, if that is not `$HOME/.config`. On Windows it is `%APPDATA%` — the
+    /// Haskell `directory` package's `getXdgDirectory XdgConfig` falls back to
+    /// `CSIDL_APPDATA` there (verified in its source; hledger's `Conf.hs` asks
+    /// it for `XdgConfig "hledger"`), so the file is
+    /// `%APPDATA%\hledger\hledger.conf`. `None` on every other platform.
+    pub xdg_default: Option<PathBuf>,
 }
 
 impl UserConfDirs {
@@ -496,16 +504,30 @@ impl UserConfDirs {
     fn xdg_base(&self) -> Option<PathBuf> {
         self.xdg_config_home
             .clone()
+            .or_else(|| self.default_xdg_base())
+    }
+
+    /// The XDG directory with no `$XDG_CONFIG_HOME`: `%APPDATA%` on Windows,
+    /// `~/.config` elsewhere.
+    fn default_xdg_base(&self) -> Option<PathBuf> {
+        self.xdg_default
+            .clone()
             .or_else(|| self.home.as_ref().map(|home| home.join(".config")))
     }
 
-    /// Whether the XDG directory is somewhere other than `~/.config`, which
-    /// decides how its handle is spelled.
-    fn custom_xdg(&self) -> bool {
-        match (&self.xdg_config_home, &self.home) {
-            (Some(xdg), Some(home)) => *xdg != home.join(".config"),
+    /// Which tier-3 origin a file found in the XDG directory reports, which
+    /// decides how its handle is spelled: by the variable when the user moved
+    /// it, else by the platform default's own name.
+    fn xdg_origin(&self) -> ConfOrigin {
+        let custom = match (&self.xdg_config_home, self.default_xdg_base()) {
+            (Some(xdg), Some(default)) => *xdg != default,
             (Some(_), None) => true,
             (None, _) => false,
+        };
+        if !custom && self.xdg_default.is_some() {
+            ConfOrigin::AppData
+        } else {
+            ConfOrigin::Xdg { custom }
         }
     }
 }
@@ -521,6 +543,10 @@ pub enum ConfOrigin {
     /// `$XDG_CONFIG_HOME/hledger/hledger.conf`. `custom` when that is not the
     /// `~/.config` default, so the handle names the variable instead.
     Xdg { custom: bool },
+    /// `%APPDATA%\hledger\hledger.conf`: the XDG tier at its Windows default
+    /// ([`UserConfDirs::xdg_default`]). The same tier as [`Self::Xdg`] — and
+    /// the same wire code — spelled the way a Windows user finds it.
+    AppData,
 }
 
 impl ConfOrigin {
@@ -534,6 +560,7 @@ impl ConfOrigin {
             Self::Home => "~/.hledger.conf".to_string(),
             Self::Xdg { custom: false } => format!("~/.config/hledger/{CONF_NAME}"),
             Self::Xdg { custom: true } => format!("$XDG_CONFIG_HOME/hledger/{CONF_NAME}"),
+            Self::AppData => format!("%APPDATA%\\hledger\\{CONF_NAME}"),
         }
     }
 
@@ -543,7 +570,7 @@ impl ConfOrigin {
         match self {
             Self::Ledger { .. } => "ledger",
             Self::Home => "home",
-            Self::Xdg { .. } => "xdg",
+            Self::Xdg { .. } | Self::AppData => "xdg",
         }
     }
 }
@@ -592,7 +619,8 @@ impl LocatedConf {
 ///    the vault, then above its root on a vault with a real directory);
 /// 2. `~/.hledger.conf`;
 /// 3. `$XDG_CONFIG_HOME/hledger/hledger.conf` (default
-///    `~/.config/hledger/hledger.conf`).
+///    `~/.config/hledger/hledger.conf`; on Windows
+///    `%APPDATA%\hledger\hledger.conf`).
 ///
 /// Tiers 2 and 3 are consulted **only on a vault with a real directory behind
 /// it** (the desktop), for the reason [`locate_conf`] stops at a sandboxed
@@ -626,12 +654,7 @@ pub fn locate_conf_for(
     vault.local_path(&VaultPath::root())?;
     [
         (user.home_conf(), ConfOrigin::Home),
-        (
-            user.xdg_conf(),
-            ConfOrigin::Xdg {
-                custom: user.custom_xdg(),
-            },
-        ),
+        (user.xdg_conf(), user.xdg_origin()),
     ]
     .into_iter()
     .find_map(|(candidate, origin)| {
@@ -2009,6 +2032,7 @@ mod tests {
         let user = UserConfDirs {
             home: Some(home.clone()),
             xdg_config_home: None,
+            xdg_default: None,
         };
         let vault = LocalVault::new(&books);
         let root = VaultPath::root();
@@ -2049,10 +2073,56 @@ mod tests {
         let user = UserConfDirs {
             home: Some(scratch.0.join("home")),
             xdg_config_home: Some(xdg),
+            xdg_default: None,
         };
         let found = locate_conf_for(&LocalVault::new(&books), &VaultPath::root(), &user).unwrap();
         assert_eq!(found.handle(), "$XDG_CONFIG_HOME/hledger/hledger.conf");
         assert!(!found.handle().contains(&*scratch.0.to_string_lossy()));
+    }
+
+    /// Windows: with no `$XDG_CONFIG_HOME`, tier 3 is `%APPDATA%\hledger`, not
+    /// `~/.config/hledger` — and an `$XDG_CONFIG_HOME` still overrides it.
+    #[test]
+    fn the_windows_default_xdg_dir_is_appdata() {
+        let scratch = Scratch::new("appdata");
+        let books = scratch.0.join("books");
+        let appdata = scratch.0.join("AppData").join("Roaming");
+        let home = scratch.0.join("home");
+        std::fs::create_dir_all(&books).unwrap();
+        std::fs::create_dir_all(appdata.join("hledger")).unwrap();
+        std::fs::create_dir_all(home.join(".config/hledger")).unwrap();
+        std::fs::write(appdata.join("hledger").join(CONF_NAME), "--auto\n").unwrap();
+        std::fs::write(home.join(".config/hledger").join(CONF_NAME), "--depth 1\n").unwrap();
+        let user = UserConfDirs {
+            home: Some(home),
+            xdg_config_home: None,
+            xdg_default: Some(appdata.clone()),
+        };
+        let vault = LocalVault::new(&books);
+        let found = locate_conf_for(&vault, &VaultPath::root(), &user).unwrap();
+        assert_eq!(found.origin, ConfOrigin::AppData);
+        assert_eq!(found.origin.code(), "xdg");
+        assert_eq!(found.handle(), "%APPDATA%\\hledger\\hledger.conf");
+        assert_eq!(found.read(&vault).unwrap(), "--auto\n");
+
+        // `$XDG_CONFIG_HOME` set to the default itself is still the default…
+        let same = UserConfDirs {
+            xdg_config_home: Some(appdata),
+            ..user.clone()
+        };
+        let found = locate_conf_for(&vault, &VaultPath::root(), &same).unwrap();
+        assert_eq!(found.origin, ConfOrigin::AppData);
+
+        // …and set elsewhere, it wins and is named by its variable.
+        let xdg = scratch.0.join("xdg");
+        std::fs::create_dir_all(xdg.join("hledger")).unwrap();
+        std::fs::write(xdg.join("hledger").join(CONF_NAME), "").unwrap();
+        let moved = UserConfDirs {
+            xdg_config_home: Some(xdg),
+            ..user
+        };
+        let found = locate_conf_for(&vault, &VaultPath::root(), &moved).unwrap();
+        assert_eq!(found.origin, ConfOrigin::Xdg { custom: true });
     }
 
     #[test]
@@ -2062,6 +2132,7 @@ mod tests {
         let user = UserConfDirs {
             home: Some(scratch.0.clone()),
             xdg_config_home: None,
+            xdg_default: None,
         };
         let vault = crate::vault::MemVault::new().with_file("main.journal", "");
         assert_eq!(locate_conf_for(&vault, &VaultPath::root(), &user), None);

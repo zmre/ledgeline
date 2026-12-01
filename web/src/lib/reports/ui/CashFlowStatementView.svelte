@@ -146,9 +146,9 @@
 {#snippet figures(columns: CfColumns, emphasis: string, reading: WindowReading = "flow")}
     {#if buckets !== null}
         {#each columns.values as value, i (i)}
-            <td class="w-28 min-w-28 {projectedEdge(i, edgeAt)} text-right align-top font-mono whitespace-nowrap tabular-nums"
-                >{@render amount(cell(value), "")}</td
-            >
+            <td class="w-28 min-w-28 {projectedEdge(i, edgeAt)} text-right align-top font-mono whitespace-nowrap tabular-nums">
+                {@render amount(cell(value), "")}
+            </td>
         {/each}
         {#if versus}
             <CompareCells values={columns.values} {split} {reading} base={base ?? compareBase} {styles} cellClass={emphasis} />
@@ -184,9 +184,9 @@
     <th class="{label} font-normal"><span class="sr-only">{name}</span></th>
     {#if buckets !== null}
         {#each buckets as bucket, i (bucket.key)}
-            <th class="w-28 min-w-28 {projectedEdge(i, edgeAt)} text-right font-normal" title="{bucket.from} to {bucket.to}"
-                >{bucket.label}{#if versus && i >= split}<span class="sr-only">{AS_PROJECTED_SR}</span>{/if}</th
-            >
+            <th class="w-28 min-w-28 {projectedEdge(i, edgeAt)} text-right font-normal" title="{bucket.from} to {bucket.to}">
+                {bucket.label}{#if versus && i >= split}<span class="sr-only">{AS_PROJECTED_SR}</span>{/if}
+            </th>
         {/each}
         {#if versus}
             <CompareHeadCells />
@@ -214,17 +214,19 @@
                     title={row.path ?? undefined}
                     onclick={() => toggle(row)}
                 >
-                    <span class="inline-block w-3 shrink-0 text-[0.65rem] text-muted transition-transform {row.expanded ? 'rotate-90' : ''}" aria-hidden="true"
-                        >▶</span
-                    >
+                    <span class="inline-block w-3 shrink-0 text-[0.65rem] text-muted transition-transform {row.expanded ? 'rotate-90' : ''}" aria-hidden="true">
+                        ▶
+                    </span>
                     {row.label}
                 </button>
             {:else if isOutlineRow(row)}
                 <span
                     class="whitespace-nowrap {row.kind === 'heading' ? 'font-medium text-base-content/80' : 'text-muted'}"
                     style="padding-left: {row.indent * 1.25}rem"
-                    title={row.path ?? undefined}>{row.label}</span
+                    title={row.path ?? undefined}
                 >
+                    {row.label}
+                </span>
             {:else}
                 <span class="flex items-center gap-1.5 font-medium" title={row.path ?? undefined}>
                     <span class="inline-block w-3 shrink-0" aria-hidden="true"></span>{row.label}

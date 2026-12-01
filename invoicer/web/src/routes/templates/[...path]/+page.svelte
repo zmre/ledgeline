@@ -383,19 +383,23 @@
                         disabled={dirty || saving}
                         title={dirty ? "Save first: it copies the saved template" : undefined}
                         onclick={startDuplicate}
-                        data-testid="duplicate-template">Duplicate…</button
+                        data-testid="duplicate-template"
                     >
+                        Duplicate…
+                    </button>
                     <button
                         type="button"
                         class="btn btn-ghost btn-sm"
                         disabled={saving || detail.used_by.length > 0}
                         title={detail.used_by.length > 0 ? "In use: choose another template for its invoices and customers first" : undefined}
                         onclick={() => (deleting = true)}
-                        data-testid="delete-template">Delete…</button
+                        data-testid="delete-template"
                     >
-                    <button type="button" class="btn btn-ghost btn-sm" disabled={!dirty || saving} onclick={discard} data-testid="discard-template"
-                        >Discard changes</button
-                    >
+                        Delete…
+                    </button>
+                    <button type="button" class="btn btn-ghost btn-sm" disabled={!dirty || saving} onclick={discard} data-testid="discard-template">
+                        Discard changes
+                    </button>
                     <button type="button" class="btn btn-primary btn-sm" disabled={!dirty || saving} onclick={() => void save()} data-testid="save-template">
                         {#if saving}<span class="loading loading-xs loading-spinner"></span>{/if}
                         Save
@@ -489,9 +493,9 @@
                         </span>
                         {#if problem.line !== null}
                             {@const line = problem.line}
-                            <button type="button" class="btn btn-ghost btn-xs" onclick={() => editor?.goToLine(line)} data-testid="template-problem-go"
-                                >Go to line {line}</button
-                            >
+                            <button type="button" class="btn btn-ghost btn-xs" onclick={() => editor?.goToLine(line)} data-testid="template-problem-go">
+                                Go to line {line}
+                            </button>
                         {/if}
                     </div>
                 {/if}

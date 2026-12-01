@@ -26,7 +26,9 @@ Every invoice is a markdown file in your books folder, and so is every customer.
 
 ## Getting it
 
-**macOS.** Download `LedgelineInvoicer-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest), open it and drag **Ledgeline Invoicer** to Applications. It is signed and notarized. It runs on Apple silicon Macs only; there is no Intel build.
+**macOS.** Download `LedgelineInvoicer-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest), open it and drag **Ledgeline Invoicer** to Applications. It is signed and notarized. It runs on Apple silicon Macs only; on an Intel Mac, use Nix or Cargo below.
+
+**Windows (x64 and Arm).** Download `LedgelineInvoicer-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**.
 
 **Nix (macOS and Linux).** Installing Ledgeline from the flake installs the invoicer too, as the app and the `ledgeline-invoicer` command:
 
@@ -42,12 +44,14 @@ nix shell --accept-flake-config github:zmre/ledgeline --command ledgeline-invoic
 
 On macOS, `nix build github:zmre/ledgeline` also gives you `result/Applications/Ledgeline Invoicer.app`, which you can open or copy to Applications.
 
-The invoicer isn't on crates.io. Without Nix, build it from the [Ledgeline repository](https://github.com/zmre/ledgeline) inside its development shell:
+**Cargo (Linux, Intel Macs).** Without Nix, install from [crates.io](https://crates.io/crates/ledgeline-invoicer):
 
 ```sh
-just build-invoicer                                   # the app's screens
-cargo run -p ledgeline-invoicer -- ~/books/books.journal
+cargo install ledgeline-invoicer                                          # the desktop window
+cargo install ledgeline-invoicer --no-default-features --features server  # no window, no PDF export
 ```
+
+The desktop build needs, on Linux, webkitgtk-4.1, gtk3, libsoup-3 and libxdo (Debian/Ubuntu: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev`). The build without a window serves the app to your browser: run `ledgeline-invoicer --server ~/books/books.journal` and open the address it prints. Exporting a PDF needs the window.
 
 It doesn't need hledger installed: it reads and writes the journal itself.
 

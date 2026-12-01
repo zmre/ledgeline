@@ -27,7 +27,7 @@
     });
 </script>
 
-<div role="tablist" class="tabs tabs-border" aria-label="Imports">
+<div role="tablist" class="tabs-border tabs" aria-label="Imports">
     {#each tabs as t (t)}
         <button type="button" role="tab" class="tab whitespace-nowrap {t === tab ? 'tab-active' : ''}" aria-selected={t === tab} onclick={() => (tab = t)}>
             {TAB_LABELS[t]}

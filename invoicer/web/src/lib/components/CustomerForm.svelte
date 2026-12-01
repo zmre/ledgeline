@@ -145,9 +145,9 @@
                     <datalist id="{uid}-companies">
                         {#each companies as name (name)}<option value={name}></option>{/each}
                     </datalist>
-                    <span class="label text-xs whitespace-normal"
-                        >A person at a company is billed to the company: its name, and its billing email and address.</span
-                    >
+                    <span class="label text-xs whitespace-normal">
+                        A person at a company is billed to the company: its name, and its billing email and address.
+                    </span>
                 </label>
             {/if}
         </div>
@@ -216,15 +216,17 @@
                             type="button"
                             class="btn btn-ghost btn-sm"
                             aria-label="Remove contract {nameOf(entry)}"
-                            onclick={() => form.contracts.splice(at, 1)}>✕</button
+                            onclick={() => form.contracts.splice(at, 1)}
                         >
+                            ✕
+                        </button>
                     </li>
                 {/each}
             </ul>
             <div>
-                <button type="button" class="btn btn-ghost btn-xs" onclick={() => (picking = {for: "contract"})} data-testid="add-contract"
-                    >Add contract…</button
-                >
+                <button type="button" class="btn btn-ghost btn-xs" onclick={() => (picking = {for: "contract"})} data-testid="add-contract">
+                    Add contract…
+                </button>
             </div>
         </fieldset>
     </section>
@@ -246,12 +248,12 @@
             {#each form.open_pos ?? [] as po, at (at)}
                 {@const poName = po.reference.trim() === "" ? "this PO" : po.reference.trim()}
                 <li class="grid items-end gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]" data-testid="form-po-row">
-                    <label class="flex min-w-0 flex-col gap-1 text-sm"
-                        >Reference
+                    <label class="flex min-w-0 flex-col gap-1 text-sm">
+                        Reference
                         <input class="input w-full input-sm" bind:value={po.reference} placeholder="PO #105" data-testid="form-po-reference" />
                     </label>
-                    <label class="flex min-w-0 flex-col gap-1 text-sm"
-                        >Amount
+                    <label class="flex min-w-0 flex-col gap-1 text-sm">
+                        Amount
                         <input
                             class="input w-full input-sm"
                             bind:value={() => po.amount ?? "", (v) => (po.amount = v)}
@@ -259,8 +261,8 @@
                             data-testid="form-po-amount"
                         />
                     </label>
-                    <label class="flex min-w-0 flex-col gap-1 text-sm"
-                        >Expires
+                    <label class="flex min-w-0 flex-col gap-1 text-sm">
+                        Expires
                         <DateInput
                             class="w-full"
                             value={po.expires ?? ""}
@@ -274,8 +276,10 @@
                         class="btn btn-ghost btn-sm"
                         onclick={() => closePo(at)}
                         aria-label="Close {po.reference.trim() === '' ? 'this PO' : po.reference}"
-                        data-testid="form-po-close">Close</button
+                        data-testid="form-po-close"
                     >
+                        Close
+                    </button>
                     <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm sm:col-span-4" data-testid="form-po-attachment">
                         {#if po.attachment != null && po.attachment.trim() !== ""}
                             {@const entry = po.attachment}
@@ -287,16 +291,20 @@
                                 class="btn btn-ghost btn-xs"
                                 aria-label="Remove the attachment from {poName}"
                                 onclick={() => (po.attachment = null)}
-                                data-testid="form-po-detach">✕</button
+                                data-testid="form-po-detach"
                             >
+                                ✕
+                            </button>
                         {:else}
                             <button
                                 type="button"
                                 class="btn btn-ghost btn-xs"
                                 aria-label="Attach a file to {poName}"
                                 onclick={() => (picking = {for: "po", at})}
-                                data-testid="form-po-attach">Attach…</button
+                                data-testid="form-po-attach"
                             >
+                                Attach…
+                            </button>
                         {/if}
                     </div>
                 </li>

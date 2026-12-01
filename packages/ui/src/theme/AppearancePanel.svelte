@@ -149,8 +149,10 @@
                                     aria-pressed={theme === opt.id}
                                     title={opt.label === "Auto" ? "Follow the system light/dark setting" : (themeVariant(opt.id)?.label ?? opt.label)}
                                     onclick={() => onTheme(opt.id)}
-                                    data-testid="theme-option-{opt.id}">{opt.label}</button
+                                    data-testid="theme-option-{opt.id}"
                                 >
+                                    {opt.label}
+                                </button>
                             {/each}
                         </div>
                     {/if}
@@ -175,8 +177,8 @@
         <p class="text-sm text-base-content/70">
             Scales all text and the layout around it.<span class="key-hint">
                 Shortcuts: <kbd class="kbd kbd-sm">{mod}+</kbd> larger, <kbd class="kbd kbd-sm">{mod}−</kbd> smaller, <kbd class="kbd kbd-sm">{mod}0</kbd> actual
-                size.</span
-            >
+                size.
+            </span>
         </p>
         <div class="flex flex-wrap items-center gap-2">
             <button type="button" class="btn btn-square btn-sm" aria-label="Smaller" onclick={() => zoomOut()} disabled={uiScale <= SCALE_STEPS[0]}>−</button>
@@ -197,8 +199,10 @@
                 class="btn btn-square btn-sm"
                 aria-label="Larger"
                 onclick={() => zoomIn()}
-                disabled={uiScale >= SCALE_STEPS[SCALE_STEPS.length - 1]}>+</button
+                disabled={uiScale >= SCALE_STEPS[SCALE_STEPS.length - 1]}
             >
+                +
+            </button>
             <button type="button" class="btn btn-ghost btn-sm" onclick={() => zoomReset()} disabled={uiScale === DEFAULT_SCALE}>Reset</button>
         </div>
     </div>

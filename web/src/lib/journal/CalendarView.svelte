@@ -124,9 +124,9 @@
             <span class="block h-1.5 w-1.5 shrink-0 rounded-full {DOT[item.severity]}" role="img" aria-label={item.severity}></span>
         {/if}
         {#if item.trade !== null}
-            <span class={["badge shrink-0 badge-xs font-semibold", item.trade.side === "buy" ? "badge-info" : "badge-success"]} data-testid="calendar-trade"
-                >{item.trade.side === "buy" ? "BUY" : "SELL"}</span
-            >
+            <span class={["badge shrink-0 badge-xs font-semibold", item.trade.side === "buy" ? "badge-info" : "badge-success"]} data-testid="calendar-trade">
+                {item.trade.side === "buy" ? "BUY" : "SELL"}
+            </span>
         {/if}
         <span class="min-w-0 grow truncate">{item.label}</span>
         {#if item.amount !== null}
@@ -137,13 +137,14 @@
 
 <div class="flex shrink-0 flex-col gap-1" data-testid="journal-calendar">
     <div class="flex items-center gap-2">
-        <button type="button" class="btn btn-square btn-ghost btn-sm" aria-label="Previous month" title={hint("Previous month", "h")} onclick={() => go(-1)}
-            >‹</button
-        >
+        <button type="button" class="btn btn-square btn-ghost btn-sm" aria-label="Previous month" title={hint("Previous month", "h")} onclick={() => go(-1)}>
+            ‹
+        </button>
         <h2 class="min-w-36 text-center text-base font-semibold" aria-live="polite" data-testid="calendar-month">{monthLabel(month)}</h2>
         <button type="button" class="btn btn-square btn-ghost btn-sm" aria-label="Next month" title={hint("Next month", "l")} onclick={() => go(1)}>›</button>
-        <button type="button" class="btn btn-ghost btn-xs" disabled={month === monthOf(today)} title={hint("This month", "t")} onclick={thisMonth}>Today</button
-        >
+        <button type="button" class="btn btn-ghost btn-xs" disabled={month === monthOf(today)} title={hint("This month", "t")} onclick={thisMonth}>
+            Today
+        </button>
         {#if loading}
             <span class="loading loading-xs loading-spinner" aria-label="Loading transactions"></span>
         {:else if total === 0}
@@ -181,8 +182,10 @@
                                 "tabular-nums",
                                 !inMonth && "text-base-content/35",
                                 day === today && "rounded-full bg-primary px-1.5 font-semibold text-primary-content",
-                            ]}>{Number(day.slice(8))}</span
+                            ]}
                         >
+                            {Number(day.slice(8))}
+                        </span>
                     </div>
                     <div class="flex min-h-0 grow flex-col overflow-hidden" bind:clientHeight={heights[cell]}>
                         {#each list.slice(0, fit.shown) as item (item.index)}
@@ -193,8 +196,10 @@
                                 type="button"
                                 class="h-5 shrink-0 rounded px-1 text-left text-xs leading-5 text-muted hover:bg-base-200 hover:text-base-content"
                                 onclick={() => (openDay = day)}
-                                data-testid="calendar-more">{fit.more} more</button
+                                data-testid="calendar-more"
                             >
+                                {fit.more} more
+                            </button>
                         {/if}
                     </div>
                     {#if openDay === day}

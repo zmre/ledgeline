@@ -57,10 +57,15 @@ watcher = ["dep:notify"]
 external-tools = []
 # Bank sync (plan 43) keeps each connection's SimpleFIN access URL in the OS
 # keychain — macOS Keychain, Linux Secret Service, Windows Credential Manager —
-# through the `keyring` crate. Without it (the iOS/FFI build) there is no
-# secure store, and connecting a bank is refused rather than falling back to a
-# plaintext file.
-keychain = ["dep:keyring"]
+# through `keyring-core` and one native store crate per platform. Without it
+# there is no secure store, and connecting a bank is refused rather than
+# falling back to a plaintext file.
+keychain = [
+  "dep:keyring-core",
+  "dep:apple-native-keyring-store",
+  "dep:zbus-secret-service-keyring-store",
+  "dep:windows-native-keyring-store",
+]
 # The optional assistant (plan 49): chat with a local or hosted model through
 # `genai`, behind our own `ai::provider::ChatProvider`. Nothing shows in the UI
 # until a provider profile is configured. Off in the iOS build for now.
@@ -84,6 +89,7 @@ gui = [
 
 [dependencies]
 ledgeline-core = { workspace = true }
+dunce = { workspace = true }
 # The token and Host guard, CSP, SPA embed, app dirs, recents and the GUI boot
 # pieces, shared with the invoicer. Its `gui` feature follows ours.
 ledgeline-shell = { workspace = true }
@@ -139,7 +145,7 @@ rust-embed = { version = "8", features = ["interpolate-folder-path"] }
 arc-swap = "1"
 # Live reload (the `watcher` feature): a file watcher over the journal's real
 # directories. A host without one polls `AppState::refresh()` instead.
-notify = { version = "8", optional = true }
+notify = { version = "9", optional = true }
 # Settings files (`prefs.toml`, `ui-prefs.toml`, `ledgeline.toml`) are read and
 # rewritten through toml_edit's document model, so a hand-written comment, the
 # key order and keys this build does not know all survive an automatic save.
@@ -152,7 +158,7 @@ toml_edit = "0.25"
 # same as ours, so no second HTTP or TLS stack. It switches on
 # `serde_json/preserve_order` and tokio `test-util` for the whole build (plan 49
 # §2.4); both are harmless here and every suite passes with them.
-genai = { version = "=0.7.5", default-features = false, features = ["rustls-tls"], optional = true }
+genai = { version = "=0.7.6", default-features = false, features = ["rustls-tls"], optional = true }
 # The assistant's read tools call the server's own routes in-process
 # (`Router::oneshot`), so every validation and redaction they apply is the
 # one the SPA gets. Already in the tree through axum.
@@ -179,10 +185,10 @@ html2text = { version = "0.17.4", optional = true }
 dirs = "7"
 # Desktop GUI stack (gated by the `gui` feature). On macOS wry links the system
 # WKWebView; Linux needs webkitgtk (see flake.nix).
-wry = { version = "0.57", optional = true }
-tao = { version = "0.37", optional = true }
-muda = { version = "0.21", optional = true }
-rfd = { version = "0.17", optional = true }
+wry = { version = "0.58", optional = true }
+tao = { version = "0.38", optional = true }
+muda = { version = "0.22", optional = true }
+rfd = { version = "0.18", optional = true }
 # macOS hands a double-clicked document to the app as a `file://` URL, which tao
 # surfaces as `Event::Opened { urls: Vec<url::Url> }`. tao does NOT re-export
 # `url`, so we depend on it directly to call `Url::to_file_path()` (which undoes
@@ -190,37 +196,44 @@ rfd = { version = "0.17", optional = true }
 # in the tree as a tao dependency, so cargo unifies it and it costs no new build.
 url = { version = "2", optional = true }
 
-# Plan 43 bank sync: the OS keychain (the `keychain` feature). keyring 3 with
-# only the native store per platform: Security.framework on macOS, the Secret
-# Service over zbus (pure Rust, `crypto-rust`, `async-io` so it never needs to
-# share our tokio runtime) on Linux, the Credential Manager on Windows. No
-# openssl, no libdbus, no native-tls.
-[target.'cfg(target_os = "macos")'.dependencies.keyring]
-version = "3.6"
+# Plan 43 bank sync: the OS keychain (the `keychain` feature). keyring 4's
+# shape: `keyring-core` for the API plus only the native store per platform,
+# picked by hand rather than through the `keyring` facade (whose `v1` feature
+# has no iOS store and drags every platform's store into the lockfile).
+# Security.framework's login keychain on macOS, its protected-data keychain on
+# iOS (the only one there is), the Secret Service over zbus on Linux (pure
+# Rust, `crypto-rust`, `async-io` so it never needs to share our tokio
+# runtime), the Credential Manager on Windows. No openssl, no libdbus, no
+# native-tls. Every store reads the items keyring 3 wrote, unchanged: same
+# service/account (macOS, iOS), same `{user}.{service}` target name and UTF-16
+# blob (Windows), same `service`+`username` attributes (Linux). See
+# `sync::secrets` for the one exception and how it is handled.
+[dependencies.keyring-core]
+version = "1.1"
 optional = true
-default-features = false
-features = ["apple-native"]
+
+[target.'cfg(target_os = "macos")'.dependencies.apple-native-keyring-store]
+version = "1.0.3"
+optional = true
+features = ["keychain"]
 
 # The iOS app (plan 49 on iOS): the assistant's API keys, in the app's own
-# keychain items (Security.framework, same `apple-native` store). Bank sync
-# stays hidden in the app.
-[target.'cfg(target_os = "ios")'.dependencies.keyring]
-version = "3.6"
+# keychain items. Bank sync stays hidden in the app.
+[target.'cfg(target_os = "ios")'.dependencies.apple-native-keyring-store]
+version = "1.0.3"
 optional = true
-default-features = false
-features = ["apple-native"]
+features = ["protected"]
 
-[target.'cfg(target_os = "linux")'.dependencies.keyring]
-version = "3.6"
+[target.'cfg(target_os = "linux")'.dependencies.zbus-secret-service-keyring-store]
+version = "1.0.1"
 optional = true
-default-features = false
-features = ["async-secret-service", "crypto-rust", "async-io"]
+features = ["rt-async-io-crypto-rust"]
 
-[target.'cfg(windows)'.dependencies.keyring]
-version = "3.6"
+# `search` (regex) is for listing credentials, which we never do.
+[target.'cfg(windows)'.dependencies.windows-native-keyring-store]
+version = "1.1"
 optional = true
 default-features = false
-features = ["windows-native"]
 
 # `setrlimit` for the workbook worker (`workbook_sandbox`): safe, where `libc`'s
 # is `unsafe`. Already in the tree (via tempfile, and wayland on Linux), so this
@@ -248,4 +261,4 @@ tempfile = "3"
 sha2 = "0.11"
 # `tests/ai_eval/` (plan 49 §10, `just ai-eval`) reads its tasks as TOML.
 # Already in the tree (0.9, via other crates), so no new crate.
-toml = "0.9"
+toml = "1"

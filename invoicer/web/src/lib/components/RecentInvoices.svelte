@@ -63,13 +63,13 @@
         <span class="text-xs text-base-content/60">{item.number === null ? "No number" : `No. ${item.number}`}</span>
         <span class="truncate font-medium" title={item.customer ?? undefined}>{item.customer ?? "No customer"}</span>
         <span class="text-xs text-base-content/60">{recentEventText(item)}</span>
-        <span class="mt-auto pt-3 text-right text-xl font-semibold tracking-tight {item.status === 'void' ? 'text-base-content/60 line-through' : ''}"
-            >{item.total ?? "—"}</span
-        >
+        <span class="mt-auto pt-3 text-right text-xl font-semibold tracking-tight {item.status === 'void' ? 'text-base-content/60 line-through' : ''}">
+            {item.total ?? "—"}
+        </span>
     </span>
-    <span class="border-t-4 px-3 py-1 text-xs font-semibold tracking-wide text-base-content uppercase {BAND[status.tone]}" data-testid="recent-status"
-        >{status.label}</span
-    >
+    <span class="border-t-4 px-3 py-1 text-xs font-semibold tracking-wide text-base-content uppercase {BAND[status.tone]}" data-testid="recent-status">
+        {status.label}
+    </span>
 {/snippet}
 
 <section class="@container flex flex-col gap-3" aria-labelledby="recent-title" data-testid="recent">

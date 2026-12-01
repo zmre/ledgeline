@@ -249,9 +249,9 @@
                     >
                         <span class="flex w-full items-center gap-2 md:w-auto md:flex-1">
                             <kbd class="kbd kbd-sm">{slot.key}</kbd>
-                            <span class={slot.running ? "text-success" : "text-base-content/40"} aria-hidden="true"
-                                >{slot.running ? "▶" : slot.key === 0 ? "⋯" : "○"}</span
-                            >
+                            <span class={slot.running ? "text-success" : "text-base-content/40"} aria-hidden="true">
+                                {slot.running ? "▶" : slot.key === 0 ? "⋯" : "○"}
+                            </span>
                             <span class="min-w-0 flex-1 truncate {slot.account === null ? 'text-base-content/50' : 'font-medium'}">{slotName(slot)}</span>
                         </span>
                         <span class="flex w-full items-center gap-2 text-sm md:w-auto">
@@ -334,8 +334,10 @@
                     onclick={() => {
                         personDraft = shown?.person ?? "";
                         editingPerson = true;
-                    }}>Change</button
+                    }}
                 >
+                    Change
+                </button>
             {/if}
         </footer>
     </div>

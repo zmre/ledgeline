@@ -165,8 +165,10 @@
         aria-expanded={isOpen(key)}
         aria-label="{isOpen(key) ? 'Hide' : 'Show'} details of {what}"
         onclick={() => toggle(key)}
-        data-testid="details-toggle">Details {isOpen(key) ? "▾" : "▸"}</button
+        data-testid="details-toggle"
     >
+        Details {isOpen(key) ? "▾" : "▸"}
+    </button>
 {/snippet}
 
 {#snippet side(label: string, item: SettleSide, testid: string, key: string)}
@@ -371,9 +373,9 @@
                         {:else if !linkable(proposal) && proposal.fit.kind !== "over"}
                             <span class="ml-auto flex items-center gap-2 text-xs text-warning" role="status" data-testid="settlement-stale">
                                 Can't link right now: the journal needs a refresh.
-                                <button type="button" class="btn btn-ghost btn-xs" onclick={() => void accrual.reload()} data-testid="settlement-refresh"
-                                    >Refresh</button
-                                >
+                                <button type="button" class="btn btn-ghost btn-xs" onclick={() => void accrual.reload()} data-testid="settlement-refresh">
+                                    Refresh
+                                </button>
                             </span>
                         {/if}
                         <button

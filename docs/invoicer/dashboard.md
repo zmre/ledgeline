@@ -65,7 +65,7 @@ Six cards for the invoices that changed most recently, newest first. Each card s
 | Average days to pay | The average number of days from an invoice's date to the payment that completed it, over every invoice ever paid in full. Voids are left out.                                     |
 | Recognition due     | Shown when your books have a recognition schedule: how many scheduled revenue and expense entries are due through today, and how many more fall in a closed period.               |
 
-**Open in Ledgeline** on the recognition tile opens these books in Ledgeline, where **Journal → Recognition** posts the entries. The button needs Ledgeline installed and is only on macOS. Elsewhere the tile tells you where to go. See [Revenue and expense recognition](../journal/accrual-recognition.md).
+**Open in Ledgeline** on the recognition tile opens these books in Ledgeline, where **Journal → Recognition** posts the entries. The button needs Ledgeline installed and the desktop app. In a browser (`--server`) the tile tells you where to go instead. See [Revenue and expense recognition](../journal/accrual-recognition.md).
 
 ## Time
 

@@ -232,9 +232,9 @@
                         Run from the folder holding your journal. The paths are relative to it, so this works next month with a new statement file.
                     </p>
                     <div class="flex items-center gap-2">
-                        <code class="grow overflow-x-auto rounded bg-base-300 p-2 text-xs whitespace-nowrap select-all" data-testid="imports-cli-command"
-                            >{run.cliCommand}</code
-                        >
+                        <code class="grow overflow-x-auto rounded bg-base-300 p-2 text-xs whitespace-nowrap select-all" data-testid="imports-cli-command">
+                            {run.cliCommand}
+                        </code>
                         <button type="button" class="btn shrink-0 btn-sm" onclick={() => copyCommand(run.cliCommand)} data-testid="imports-copy-cli-command">
                             {copied ? "Copied!" : "Copy"}
                         </button>

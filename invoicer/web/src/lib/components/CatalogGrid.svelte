@@ -153,8 +153,10 @@
                                     ondragend={() => {
                                         dragFrom = null;
                                         dropBefore = null;
-                                    }}>⠿</span
+                                    }}
                                 >
+                                    ⠿
+                                </span>
                             {/if}
                         </td>
                         {#each table.columns as column, c (c)}
@@ -204,22 +206,28 @@
                                     aria-label="Move row {r + 1} up"
                                     data-move="up"
                                     disabled={r === 0}
-                                    onclick={() => move(r, r - 1)}>↑</button
+                                    onclick={() => move(r, r - 1)}
                                 >
+                                    ↑
+                                </button>
                                 <button
                                     type="button"
                                     class="btn btn-square btn-ghost btn-xs"
                                     aria-label="Move row {r + 1} down"
                                     data-move="down"
                                     disabled={r === table.rows.length - 1}
-                                    onclick={() => move(r, r + 1)}>↓</button
+                                    onclick={() => move(r, r + 1)}
                                 >
+                                    ↓
+                                </button>
                                 <button
                                     type="button"
                                     class="btn btn-square btn-ghost btn-xs"
                                     aria-label="Delete row {r + 1}"
-                                    onclick={() => onChange(removeRow(table, r))}>✕</button
+                                    onclick={() => onChange(removeRow(table, r))}
                                 >
+                                    ✕
+                                </button>
                             {/if}
                         </td>
                     </tr>

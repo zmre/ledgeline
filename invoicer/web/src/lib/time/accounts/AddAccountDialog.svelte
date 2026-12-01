@@ -51,8 +51,8 @@
     {onCancel}
     testid="account-add-dialog"
 >
-    <label class="flex flex-col gap-1 text-sm"
-        >Account
+    <label class="flex flex-col gap-1 text-sm">
+        Account
         <input class="input w-full input-sm" bind:value={name} autocomplete="off" spellcheck="false" data-initial data-testid="account-add-name" />
     </label>
 </DialogShell>

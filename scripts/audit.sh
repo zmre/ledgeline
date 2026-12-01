@@ -17,41 +17,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 rust_audit() {
-  # RUSTSEC-2024-0429 (glib < 0.20, `VariantStrIter` unsoundness) is one of
-  # those twelve, and it is the one Dependabot raises as a repo security alert —
-  # GitHub's advisory DB ingests RustSec informational entries without the
-  # unsound/vulnerability split, so it looks more urgent there than it is.
-  # Investigated 2026-08-31; assessed as NOT AFFECTED, on two independent
-  # grounds, both verified rather than reasoned:
-  #
-  #   * NO CALLER EXISTS. The only entry point is `Variant::array_iter_str()`
-  #     (`VariantStrIter::new` is `pub(crate)`). Grepping the whole vendored
-  #     registry for `VariantStrIter|array_iter_str` returns nothing outside
-  #     glib-0.18.5 itself. tao's `Variant` is `dbus::arg::Variant`, unrelated;
-  #     glib's own other uses are `g_variant_get_child_VALUE`, which is not
-  #     variadic and not what the advisory is about.
-  #   * NOT ON macOS AT ALL. `cargo tree -i -p glib@0.18.5 --target
-  #     aarch64-apple-darwin` prints nothing; the GTK subtree is cfg-gated to
-  #     Linux/BSD and appears in Cargo.lock only because lockfiles are
-  #     target-agnostic.
-  #
-  # Note the bug is in the RUST BINDING's `unsafe` block (`&p` where `&mut p`
-  # was needed), NOT in C glib — so "we link GTK3, therefore we are exposed" is
-  # wrong, and is the easy mistake to make here.
-  #
-  # It is deliberately NOT `--ignore`d: it costs nothing to leave visible, and
-  # there is no CI failure to suppress.
-  #
-  # WHAT WOULD MAKE THIS ACTIONABLE: any of tao / wry / muda / gtk / gdk /
-  # webkit2gtk starting to iterate a string-array GVariant (XDG portal replies,
-  # GSettings string lists and GTK action targets are the plausible routes).
-  # That risk arrives with a dependency bump, so re-run the grep above whenever
-  # wry/tao move — not on a calendar (last re-run 2026-10-30, wry 0.57.1 / tao
-  # 0.37.2: still nothing). The real fix is upstream: wry/tao migrating Linux off
-  # GTK3. gtk 0.19 exists as of 2026-09, but wry, tao, muda and webkit2gtk all
-  # still require gtk "^0.18" (and so glib "^0.18"), so no lockfile change can
-  # reach a fixed glib — which is also why Dependabot cannot open a PR for it.
-  # Bumping our own direct `gtk` to 0.19 would only add a second GTK binding.
+  # RUSTSEC-2024-0429 (glib < 0.20, `VariantStrIter` unsoundness), the one
+  # Dependabot used to raise, is gone: wry 0.58 / tao 0.38 / muda 0.22 moved
+  # the Linux stack to gtk 0.19, so the lockfile has glib 0.22 only
+  # (2026-11-30). It had been assessed NOT AFFECTED (no caller of
+  # `Variant::array_iter_str`, and the GTK subtree is Linux-only).
   #
   # Nothing is --ignored here. zip 8.6.0's RUSTSEC-2026-0367/0368/0369 were,
   # until calamine 0.37 moved to zip 9 (2026-10-30, zip 9.1.3).

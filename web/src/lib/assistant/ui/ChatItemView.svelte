@@ -82,14 +82,16 @@
 {:else if item.kind === "dataset"}
     <p class="flex flex-wrap items-center gap-2 text-sm text-muted" data-testid="chat-dataset">
         <span>Dataset {item.datasetId}: {item.title} ({item.rows.toLocaleString()} {item.rows === 1 ? "row" : "rows"})</span>
-        {#if onShow !== undefined}<button type="button" class="btn btn-ghost btn-xs" onclick={() => onShow(item)} data-testid="chat-dataset-show">Show</button
-            >{/if}
+        {#if onShow !== undefined}<button type="button" class="btn btn-ghost btn-xs" onclick={() => onShow(item)} data-testid="chat-dataset-show">
+                Show
+            </button>{/if}
     </p>
 {:else if item.kind === "view"}
     <p class="flex flex-wrap items-center gap-2 text-sm" data-testid="chat-view">
         <span>Showing {item.title} as a {VIEW_KINDS[item.spec.kind] ?? item.spec.kind}.</span>
-        {#if onShow !== undefined}<button type="button" class="btn btn-ghost btn-xs" onclick={() => onShow(item)} data-testid="chat-view-open">Open</button
-            >{/if}
+        {#if onShow !== undefined}<button type="button" class="btn btn-ghost btn-xs" onclick={() => onShow(item)} data-testid="chat-view-open">
+                Open
+            </button>{/if}
     </p>
 {:else if item.kind === "notice"}
     <p class="text-sm text-muted" data-testid="chat-notice">{item.text}</p>

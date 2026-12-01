@@ -532,7 +532,7 @@ fn the_embedded_sample_is_the_fixture() {
     let fixture = std::fs::read_to_string(common::fixtures_dir().join("sample.journal")).unwrap();
     assert_eq!(
         SAMPLE_JOURNAL, fixture,
-        "copy fixtures/sample.journal to crates/ledgeline-server/src/sample.journal"
+        "copy fixtures/sample.journal to crates/ledgeline-core/src/sample.journal"
     );
 }
 

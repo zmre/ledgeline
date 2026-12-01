@@ -164,11 +164,11 @@
                         <p class="text-sm text-warning" role="status" data-testid="qb-date-notice">{dateFormatNotice(preview.dateFormat)}</p>
                     {/if}
                     {#if preview.sample.length > 0}
-                        <span class="rounded bg-base-200 p-2 font-mono text-xs whitespace-pre-wrap" data-testid="qb-sample"
-                            >{preview.sample
+                        <span class="rounded bg-base-200 p-2 font-mono text-xs whitespace-pre-wrap" data-testid="qb-sample">
+                            {preview.sample
                                 .map((txn) => [`${txn.date} ${txn.description}`, ...txn.postings.map((posting) => `    ${posting}`)].join("\n"))
-                                .join("\n\n")}</span
-                        >
+                                .join("\n\n")}
+                        </span>
                     {/if}
                 </section>
 

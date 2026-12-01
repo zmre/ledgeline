@@ -46,9 +46,9 @@
          Breaks between words (a long date may break at its hyphen), never
          inside one. A chevron rather than a "Change" label, which took a
          third of the line at 200 %. -->
-    <span class="line-clamp-2 min-w-0 [overflow-wrap:break-word]" data-testid="{testid}-summary"
-        >{#if lead !== ""}<span class="me-1 text-base-content/60">{lead}</span>{/if}{summary}</span
-    >
+    <span class="line-clamp-2 min-w-0 [overflow-wrap:break-word]" data-testid="{testid}-summary">
+        {#if lead !== ""}<span class="me-1 text-base-content/60">{lead}</span>{/if}{summary}
+    </span>
     <span class="sr-only">{open ? "Done" : "Change"}</span>
     <svg
         xmlns="http://www.w3.org/2000/svg"

@@ -24,7 +24,7 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="results-pane">
-    <div role="tablist" class="tabs tabs-border flex-nowrap overflow-x-auto border-b border-base-content/10 px-2" aria-label="Results">
+    <div role="tablist" class="tabs-border tabs flex-nowrap overflow-x-auto border-b border-base-content/10 px-2" aria-label="Results">
         {#each results.views as view (view.key)}
             <span class="flex shrink-0 items-center">
                 <button

@@ -59,8 +59,10 @@
                                 class="btn btn-ghost btn-xs"
                                 aria-label="Remove {account.name}"
                                 title="Remove this account"
-                                onclick={() => onRemove(index)}>✕</button
+                                onclick={() => onRemove(index)}
                             >
+                                ✕
+                            </button>
                         </td>
                     </tr>
                 {/each}

@@ -1,12 +1,18 @@
 [package]
-name = "invoicer-core"
+# `ledgeline-` on crates.io (the CI token is scoped to `ledgeline*`, and the
+# bare name says nothing about whose invoicer it is); still `invoicer_core`
+# in code.
+name = "ledgeline-invoicer-core"
 description = "Ledgeline Invoicer core: invoice documents, the bill-table engine and the booking bridge."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+keywords = ["hledger", "invoicing", "accounting", "invoice", "finance"]
+categories = ["finance"]
+# Published (since 0.4.0) only because `ledgeline-invoicer` depends on it:
+# crates.io rejects a package whose dependency is not on the registry.
 # See ledgeline-core: benches are named explicitly below.
 autobenches = false
 
@@ -17,7 +23,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 # `[invoicer.words]` is read out of `ledgeline.toml`. toml 0.9 is already in
 # Cargo.lock (through the server's build graph), so this adds no crate.
-toml = "0.9"
+toml = "1"
 # The Settings page writes `[invoicer]` through toml_edit's document model
 # (`settings_edit`), so comments, key order and other tables come back byte
 # for byte, as Ledgeline's own `ledgeline.toml` writers do. The version
@@ -41,6 +47,10 @@ yaml-rust2 = { version = "0.13", default-features = false }
 # Cargo.lock): RFC 4180 quoting, so a quoted field may hold commas, quotes
 # and line breaks.
 csv = { workspace = true }
+# `config` shows the books folder as `C:\…`, not the `\\?\C:\…` its
+# canonical root is on Windows. Ledgeline's own display boundaries use it, so
+# this adds no crate.
+dunce = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
@@ -66,4 +76,5 @@ path = "benches/documents.rs"
 harness = false
 
 [lib]
+name = "invoicer_core"
 bench = false

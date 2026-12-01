@@ -225,12 +225,12 @@
                         <legend class="px-1 text-sm font-medium">Whose note</legend>
                         <p class="text-xs text-base-content/70">No note says whose time “{person}” is. A bill needs a payee: pick their note, or create one.</p>
                         <div class="flex flex-wrap gap-4 text-sm">
-                            <label class="flex items-center gap-2"
-                                ><input type="radio" class="radio radio-sm" bind:group={fields.noteMode} value="pick" data-testid="pay-note-pick" /> Pick a note</label
-                            >
-                            <label class="flex items-center gap-2"
-                                ><input type="radio" class="radio radio-sm" bind:group={fields.noteMode} value="create" data-testid="pay-note-create" /> Create note…</label
-                            >
+                            <label class="flex items-center gap-2">
+                                <input type="radio" class="radio radio-sm" bind:group={fields.noteMode} value="pick" data-testid="pay-note-pick" /> Pick a note
+                            </label>
+                            <label class="flex items-center gap-2">
+                                <input type="radio" class="radio radio-sm" bind:group={fields.noteMode} value="create" data-testid="pay-note-create" /> Create note…
+                            </label>
                         </div>
                         {#if fields.noteMode === "pick"}
                             <Combobox
@@ -242,12 +242,12 @@
                             />
                         {:else}
                             <div class="flex flex-wrap items-end gap-2">
-                                <label class="flex min-w-0 grow basis-48 flex-col gap-1 text-sm"
-                                    >Name
+                                <label class="flex min-w-0 grow basis-48 flex-col gap-1 text-sm">
+                                    Name
                                     <input class="input w-full input-sm" bind:value={fields.newNote.title} autocomplete="off" data-testid="pay-note-title" />
                                 </label>
-                                <label class="flex flex-col gap-1 text-sm"
-                                    >Kind
+                                <label class="flex flex-col gap-1 text-sm">
+                                    Kind
                                     <select class="select w-40 max-w-full select-sm" bind:value={fields.newNote.kind} data-testid="pay-note-kind">
                                         <option value="person">Person</option>
                                         <option value="organization">Organization</option>
@@ -259,8 +259,8 @@
                 {/if}
 
                 <div class="grid gap-2 @2xl:grid-cols-4">
-                    <label class="flex min-w-0 flex-col gap-1 text-sm" data-need={isAsked("rate") ? "rate" : undefined}
-                        >{needLabel("rate")}
+                    <label class="flex min-w-0 flex-col gap-1 text-sm" data-need={isAsked("rate") ? "rate" : undefined}>
+                        {needLabel("rate")}
                         <input
                             class={["input w-full tabular-nums input-sm", need("rate") !== null && "input-warning"]}
                             bind:value={fields.rate}
@@ -279,8 +279,8 @@
                             placeholder="expenses:contractors"
                         />
                     </div>
-                    <label class="flex min-w-0 flex-col gap-1 text-sm"
-                        >Terms (days)
+                    <label class="flex min-w-0 flex-col gap-1 text-sm">
+                        Terms (days)
                         <input
                             class="input w-full input-sm"
                             bind:value={fields.terms}
@@ -304,12 +304,12 @@
                             <span class="text-xs text-warning">{need("payable_account")?.message}</span>
                         {/if}
                     </div>
-                    <label class="flex flex-col gap-1 text-sm"
-                        >Date
+                    <label class="flex flex-col gap-1 text-sm">
+                        Date
                         <DateInput bind:value={fields.date} aria-label="Bill date" data-testid="pay-date" />
                     </label>
-                    <label class="flex min-w-0 flex-col gap-1 text-sm"
-                        >Reference
+                    <label class="flex min-w-0 flex-col gap-1 text-sm">
+                        Reference
                         <input class="input w-full input-sm" bind:value={fields.reference} autocomplete="off" data-testid="pay-reference" />
                     </label>
                 </div>
@@ -321,21 +321,25 @@
                             class={["btn join-item btn-sm", fields.lines === "account" ? "btn-active" : "btn-ghost"]}
                             aria-pressed={fields.lines === "account"}
                             onclick={() => fields !== null && (fields.lines = "account")}
-                            data-testid="pay-lines-account">A line per account</button
+                            data-testid="pay-lines-account"
                         >
+                            A line per account
+                        </button>
                         <button
                             type="button"
                             class={["btn join-item btn-sm", fields.lines === "total" ? "btn-active" : "btn-ghost"]}
                             aria-pressed={fields.lines === "total"}
                             onclick={() => fields !== null && (fields.lines = "total")}
-                            data-testid="pay-lines-total">One line in total</button
+                            data-testid="pay-lines-total"
                         >
+                            One line in total
+                        </button>
                     </div>
                     {#if offerSave}
-                        <label class="flex items-center gap-2 text-sm"
-                            ><input type="checkbox" class="checkbox checkbox-sm" bind:checked={fields.saveToNote} data-testid="pay-save-to-note" />
-                            Save to {noteTitle === "" ? "the note" : `${noteTitle}'s note`}</label
-                        >
+                        <label class="flex items-center gap-2 text-sm">
+                            <input type="checkbox" class="checkbox checkbox-sm" bind:checked={fields.saveToNote} data-testid="pay-save-to-note" />
+                            Save to {noteTitle === "" ? "the note" : `${noteTitle}'s note`}
+                        </label>
                     {/if}
                 </div>
 
@@ -343,21 +347,23 @@
                     <thead><tr><th>Time</th><th class="text-right">Hours</th><th class="text-right">Amount</th></tr></thead>
                     <tbody>
                         {#each preview.lines as line, i (i)}
-                            <tr data-testid="pay-line"
-                                ><td class="break-all">{line.account ?? `${name}'s time`}</td><td class="text-right tabular-nums">{line.hours}</td><td
-                                    class="text-right tabular-nums">{line.amount ?? "—"}</td
-                                ></tr
-                            >
+                            <tr data-testid="pay-line">
+                                <td class="break-all">{line.account ?? `${name}'s time`}</td><td class="text-right tabular-nums">{line.hours}</td><td
+                                    class="text-right tabular-nums"
+                                >
+                                    {line.amount ?? "—"}
+                                </td>
+                            </tr>
                         {/each}
                     </tbody>
                     <tfoot>
-                        <tr
-                            ><th
-                                >Total{#if preview.due !== null}<span class="ml-2 font-normal text-base-content/60">due {preview.due}</span>{/if}</th
-                            ><th class="text-right tabular-nums">{preview.quantity.text}</th><th class="text-right tabular-nums" data-testid="pay-total"
-                                >{preview.amount ?? "—"}</th
-                            ></tr
-                        >
+                        <tr>
+                            <th>
+                                Total{#if preview.due !== null}<span class="ml-2 font-normal text-base-content/60">due {preview.due}</span>{/if}
+                            </th><th class="text-right tabular-nums">{preview.quantity.text}</th><th class="text-right tabular-nums" data-testid="pay-total">
+                                {preview.amount ?? "—"}
+                            </th>
+                        </tr>
                     </tfoot>
                 </table>
                 {#each blocking as n (n.field)}<p class="text-sm text-warning" data-testid="pay-need">{n.message}</p>{/each}

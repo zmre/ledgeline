@@ -52,7 +52,7 @@
 {#if assistantStatus.enabled}
     <div class="assistant-view flex flex-col gap-2" data-testid="assistant-view">
         {#if hasSide}
-            <div role="tablist" class="tabs tabs-box shrink-0 self-center tabs-sm lg:hidden">
+            <div role="tablist" class="tabs-box tabs shrink-0 self-center tabs-sm lg:hidden">
                 <button
                     type="button"
                     role="tab"

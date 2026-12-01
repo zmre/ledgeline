@@ -96,7 +96,7 @@
 {/snippet}
 
 <div class="max-h-[70vh] overflow-auto rounded-box border border-base-content/10">
-    <table class="table table-pin-rows table-pin-cols table-zebra table-sm">
+    <table class="table-pin-rows table-pin-cols table table-zebra table-sm">
         {#if sectioned !== null}
             <thead>
                 <tr>

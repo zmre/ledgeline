@@ -201,19 +201,25 @@
                                     <span class="font-medium">{profile.name}</span>
                                     <span class="text-xs text-muted">{KIND_LABELS[profile.kind]} · <span class="font-mono">{profile.model}</span></span>
                                     {#if profile.network === "hosted"}
-                                        <span class="badge badge-outline badge-sm badge-warning" title="A third-party service: your messages leave this machine"
-                                            >hosted</span
+                                        <span
+                                            class="badge badge-outline badge-sm badge-warning"
+                                            title="A third-party service: your messages leave this machine"
                                         >
+                                            hosted
+                                        </span>
                                     {:else}
                                         <span
                                             class="badge badge-outline badge-sm"
-                                            title={profile.markedLocal ? "Marked as your own server" : "On this machine or your network"}>local</span
+                                            title={profile.markedLocal ? "Marked as your own server" : "On this machine or your network"}
                                         >
+                                            local
+                                        </span>
                                     {/if}
                                     <span class="badge badge-ghost badge-sm" title={TIER_HELP[profile.access]}>{TIER_LABELS[profile.access]}</span>
                                     {#if profile.id === config.default}<span class="badge badge-sm badge-primary">default</span>{/if}
-                                    {#if profile.id === config.active && profile.id !== config.default}<span class="badge badge-sm">used by these books</span
-                                        >{/if}
+                                    {#if profile.id === config.active && profile.id !== config.default}<span class="badge badge-sm">
+                                            used by these books
+                                        </span>{/if}
                                     {#if profile.hasKey}
                                         <span class="text-xs text-muted">key saved</span>
                                     {:else if profile.needsKey}
@@ -225,40 +231,46 @@
                                 {/if}
 
                                 <div class="flex flex-wrap gap-1">
-                                    <button type="button" class="btn btn-xs" onclick={() => (editing = profile.id)} disabled={editing === profile.id}
-                                        >Edit</button
-                                    >
+                                    <button type="button" class="btn btn-xs" onclick={() => (editing = profile.id)} disabled={editing === profile.id}>
+                                        Edit
+                                    </button>
                                     <button
                                         type="button"
                                         class="btn btn-xs"
                                         onclick={() => void check(profile)}
                                         disabled={found?.busy === true}
-                                        data-testid="ai-check">{found?.busy === true ? "Checking…" : "Check"}</button
+                                        data-testid="ai-check"
                                     >
+                                        {found?.busy === true ? "Checking…" : "Check"}
+                                    </button>
                                     {#if profile.id !== config.default}
                                         <button
                                             type="button"
                                             class="btn btn-xs"
                                             onclick={() => void run(profile.id, (a) => a.setDefault(profile.id))}
-                                            data-testid="ai-make-default">Make default</button
+                                            data-testid="ai-make-default"
                                         >
+                                            Make default
+                                        </button>
                                     {/if}
                                     {#if confirmDelete !== profile.id}
                                         <button
                                             type="button"
                                             class="btn ml-auto btn-outline btn-error btn-xs"
                                             onclick={() => (confirmDelete = profile.id)}
-                                            data-testid="ai-delete">Delete…</button
+                                            data-testid="ai-delete"
                                         >
+                                            Delete…
+                                        </button>
                                     {/if}
                                 </div>
 
                                 {#if confirmDelete === profile.id}
                                     <div class="flex flex-wrap items-center gap-2 text-sm" data-testid="ai-delete-confirm">
                                         <span>Delete {profile.name}{profile.hasKey ? " and its saved key" : ""}?</span>
-                                        <button type="button" class="btn btn-error btn-xs" onclick={() => void remove(profile)} data-testid="ai-delete-yes"
-                                            >Delete</button
-                                        >
+                                        <button type="button" class="btn btn-error btn-xs" onclick={() => void remove(profile)} data-testid="ai-delete-yes">
+                                            Delete
+                                        </button>
                                         <button type="button" class="btn btn-ghost btn-xs" onclick={() => (confirmDelete = null)}>Cancel</button>
                                     </div>
                                 {/if}
@@ -276,9 +288,9 @@
                                                 <p>
                                                     The server answered with {found.result.models.length}
                                                     {found.result.models.length === 1 ? "model" : "models"}.
-                                                    {#if found.result.modelFound === false}<span class="text-error-text"
-                                                            >{profile.model} isn't one of them.</span
-                                                        >{/if}
+                                                    {#if found.result.modelFound === false}<span class="text-error-text">
+                                                            {profile.model} isn't one of them.
+                                                        </span>{/if}
                                                 </p>
                                                 <p class="text-muted">This model {capabilityText(found.result)}.</p>
                                             {/if}
@@ -333,8 +345,10 @@
                             type="button"
                             class="btn btn-ghost btn-xs"
                             title="With several profiles and no default, the assistant is off unless the books pick one"
-                            onclick={() => void run("", (a) => a.setDefault(null))}>Clear the default</button
+                            onclick={() => void run("", (a) => a.setDefault(null))}
                         >
+                            Clear the default
+                        </button>
                     </div>
                 {/if}
             </section>

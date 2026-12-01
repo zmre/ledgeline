@@ -57,8 +57,10 @@
 <EntryFrame {entry} {...frame}>
     {#snippet header(id)}
         <h3 {id} class={["flex min-w-0 flex-wrap items-baseline gap-x-3 text-sm", entry.disabled && "line-through decoration-base-content/50"]}>
-            <span class="font-mono text-[0.8125rem] whitespace-nowrap text-base-content/75"><span class="text-base-content/35">~</span> {first.period.raw}</span
-            >
+            <span class="font-mono text-[0.8125rem] whitespace-nowrap text-base-content/75">
+                <span class="text-base-content/35">~</span>
+                {first.period.raw}
+            </span>
             {#if first.note !== ""}
                 <span class="min-w-0 font-medium break-words text-base-content">{first.note}</span>
             {/if}
@@ -66,8 +68,10 @@
                 <span
                     class="size-1.5 self-center rounded-full bg-warning"
                     title="This description was written for the seeded average; the amount has changed since"
-                    data-testid="note-stale"><span class="sr-only">description out of date</span></span
+                    data-testid="note-stale"
                 >
+                    <span class="sr-only">description out of date</span>
+                </span>
             {/if}
             {#if first.ruleComment !== ""}
                 <span class="min-w-0 truncate font-mono text-xs text-muted italic">; {first.ruleComment.split("\n").join(" · ")}</span>

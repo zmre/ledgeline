@@ -210,8 +210,10 @@
                         class={["flex-1 text-sm font-medium", TONE[action.tone]]}
                         onclick={() => runTrailing(action)}
                         aria-label={action.ariaLabel}
-                        data-testid={action.testid}>{action.label}</button
+                        data-testid={action.testid}
                     >
+                        {action.label}
+                    </button>
                 {/each}
             </div>
         {/if}

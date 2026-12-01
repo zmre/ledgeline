@@ -68,8 +68,10 @@
                             confirming = false;
                             onRecalculate(true);
                         }}
-                        data-testid="totals-rebook">Recalculate and re-book</button
+                        data-testid="totals-rebook"
                     >
+                        Recalculate and re-book
+                    </button>
                     <button type="button" class="btn btn-ghost btn-sm" onclick={() => (confirming = false)}>Cancel</button>
                 </div>
             </div>

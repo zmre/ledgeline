@@ -39,7 +39,7 @@
 </script>
 
 <div
-    class="modal modal-open modal-bottom"
+    class="modal-open modal modal-bottom"
     role="dialog"
     aria-modal="true"
     aria-label="Transaction {txn.date} {txn.description}"
@@ -60,8 +60,10 @@
                         type="button"
                         class={["btn grow btn-sm", action.tone === "primary" ? "btn-primary" : action.tone === "error" ? "btn-outline btn-error" : ""]}
                         onclick={action.run}
-                        data-testid={action.testid}>{action.label}</button
+                        data-testid={action.testid}
                     >
+                        {action.label}
+                    </button>
                 {/each}
             </div>
         {:else}

@@ -1097,9 +1097,9 @@
                         </p>
                         {#if source !== null}
                             <p class="max-w-sm text-sm text-muted" data-testid="review-staged-note">
-                                Nothing is written yet. These edits are applied when you press <strong class="font-medium text-base-content/80"
-                                    >{writeLabel}</strong
-                                >.
+                                Nothing is written yet. These edits are applied when you press <strong class="font-medium text-base-content/80">
+                                    {writeLabel}
+                                </strong>.
                             </p>
                         {/if}
                         <button type="button" class="btn btn-sm btn-success" onclick={close}>Done <kbd class="kbd kbd-xs">↵</kbd></button>
@@ -1259,14 +1259,18 @@
                                                         accrualCreateFile = true;
                                                         void saveSingle();
                                                     }}
-                                                    data-testid="accrual-file-create">Create and save</button
+                                                    data-testid="accrual-file-create"
                                                 >
+                                                    Create and save
+                                                </button>
                                                 <button
                                                     type="button"
                                                     class="btn btn-ghost btn-xs"
                                                     onclick={() => (accrualFileAsk = false)}
-                                                    data-testid="accrual-file-cancel">Cancel</button
+                                                    data-testid="accrual-file-cancel"
                                                 >
+                                                    Cancel
+                                                </button>
                                             </span>
                                         </div>
                                     {/if}
@@ -1305,9 +1309,9 @@
                                 >
                                     <span>This card has unsaved changes.</span>
                                     <span class="flex gap-2">
-                                        <button type="button" class="btn btn-ghost btn-sm" onclick={() => ((confirmClose = false), void focusCard())}
-                                            >Keep editing</button
-                                        >
+                                        <button type="button" class="btn btn-ghost btn-sm" onclick={() => ((confirmClose = false), void focusCard())}>
+                                            Keep editing
+                                        </button>
                                         <button type="button" class="btn btn-sm btn-warning" onclick={close}>Discard and close</button>
                                     </span>
                                 </div>
@@ -1319,12 +1323,12 @@
                                 >
                                     <span>Delete this transaction from the journal?</span>
                                     <span class="flex gap-2">
-                                        <button type="button" class="btn btn-error btn-sm" onclick={() => void deleteTxn()}
-                                            >Confirm delete <kbd class="kbd kbd-xs">⇧X</kbd></button
-                                        >
-                                        <button type="button" class="btn btn-ghost btn-sm" onclick={() => ((confirmDelete = false), void focusCard())}
-                                            >Keep</button
-                                        >
+                                        <button type="button" class="btn btn-error btn-sm" onclick={() => void deleteTxn()}>
+                                            Confirm delete <kbd class="kbd kbd-xs">⇧X</kbd>
+                                        </button>
+                                        <button type="button" class="btn btn-ghost btn-sm" onclick={() => ((confirmDelete = false), void focusCard())}>
+                                            Keep
+                                        </button>
                                     </span>
                                 </div>
                             {:else if single !== null}

@@ -33,7 +33,7 @@ use tao::{
 };
 use tao::{
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    event_loop::{ControlFlow, EventLoopProxy},
 };
 
 use super::books::{OpenBooks, OpenFailure};
@@ -41,6 +41,15 @@ use super::desktop::{self, DesktopHost, LoopNative, NativeEvent};
 use super::native::Native;
 use super::serve::plan_security;
 use super::{APP, AppArgs, AppState, SPA_BASE, Unopened, prefs, router, watch};
+
+/// The invoicer's window icon (Windows and Linux), cut from
+/// `assets/invoicer/ledgeline-invoicer{,-small}.png` by
+/// `scripts/gen-icons.sh`. Beside the source because only `src/` is
+/// published with the crate.
+const WINDOW_ICON: shell::WindowIcon = shell::WindowIcon {
+    large: include_bytes!("window-icon.png"),
+    small: include_bytes!("window-icon-small.png"),
+};
 
 /// How many recent journals File → Open Recent shows.
 const RECENT_MENU_LIMIT: usize = 5;
@@ -58,7 +67,7 @@ enum UserEvent {
 pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
     perf::start();
     let (process_token, security_plan) = plan_security(args)?;
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let event_loop = shell::build_event_loop::<UserEvent>();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -279,12 +288,12 @@ fn run_event_loop(
     ctx: Context,
 ) -> Result<(), String> {
     let menu_proxy = event_loop.create_proxy();
-    MenuEvent::set_event_handler(Some(move |event| {
+    MenuEvent::set_event_handler(Some(Arc::new(move |event| {
         let _ = menu_proxy.send_event(UserEvent::Menu(event));
-    }));
+    })));
     let (menu, settings_item) = build_menu();
-    let window =
-        shell::build_window(&APP, &event_loop, &menu.menu_bar).map_err(|e| e.to_string())?;
+    let window = shell::build_window(&APP, &event_loop, &menu.menu_bar, &WINDOW_ICON)
+        .map_err(|e| e.to_string())?;
     perf::stamp("window_built");
 
     let appearance = prefs::boot_appearance(&ctx.state);
@@ -300,6 +309,7 @@ fn run_event_loop(
     };
     let webview = shell::build_webview(
         &APP,
+        ctx.state.app_dirs(),
         &window,
         &ctx.url,
         first_page,
@@ -327,10 +337,10 @@ fn run_event_loop(
     }
 
     let picker_proxy = event_loop.create_proxy();
-    let mut host = DesktopHost::new(desktop::export_sink(
-        event_loop.create_proxy(),
-        UserEvent::Native,
-    ));
+    let mut host = DesktopHost::new(
+        desktop::export_sink(event_loop.create_proxy(), UserEvent::Native),
+        ctx.state.app_dirs(),
+    );
     let Context {
         state,
         runtime,
@@ -493,7 +503,17 @@ fn run_event_loop(
 
 #[cfg(test)]
 mod tests {
-    use super::external_url;
+    use super::{WINDOW_ICON, external_url};
+
+    #[test]
+    fn the_window_icons_decode_at_their_sizes() {
+        for (png, side) in [(WINDOW_ICON.large, 256), (WINDOW_ICON.small, 32)] {
+            let (pixels, width, height) =
+                ledgeline_shell::gui::decode_rgba(png).expect("an RGBA PNG");
+            assert_eq!((width, height), (side, side));
+            assert_eq!(pixels.len(), side as usize * side as usize * 4);
+        }
+    }
 
     #[test]
     fn plain_https_and_mailto_links_go_to_the_default_apps() {

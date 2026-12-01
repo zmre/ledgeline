@@ -67,9 +67,9 @@
                 <span class="badge badge-ghost badge-sm" data-testid="{testid}-default">Default</span>
             {/if}
             {#if offersDefault && onUseDefault !== undefined}
-                <button type="button" class="btn btn-link px-0 btn-xs" {disabled} onclick={onUseDefault} data-testid="{testid}-use-default"
-                    >Use the default</button
-                >
+                <button type="button" class="btn btn-link px-0 btn-xs" {disabled} onclick={onUseDefault} data-testid="{testid}-use-default">
+                    Use the default
+                </button>
             {/if}
         </div>
         {#if problem !== null}

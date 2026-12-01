@@ -31,7 +31,7 @@
 <!-- One line that scrolls sideways rather than wrapping: a wrapped strip on a
      phone is two or three rows of tabs before any content. -->
 <HScroll reveal={tab}>
-    <div role="tablist" class="tabs tabs-border w-max min-w-full flex-nowrap" aria-label="Report">
+    <div role="tablist" class="tabs-border tabs w-max min-w-full flex-nowrap" aria-label="Report">
         {#each TAB_ORDER as t (t)}
             <button type="button" role="tab" class="tab whitespace-nowrap {t === tab ? 'tab-active' : ''}" aria-selected={t === tab} onclick={() => (tab = t)}>
                 {TAB_LABELS[t]}

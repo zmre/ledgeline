@@ -193,9 +193,9 @@
                     />
                     <span class="shrink-0 font-mono text-xs text-muted">{target.field}</span>
                     <ReviewIcon name="arrow-right" class="h-3 w-3 shrink-0 text-base-content/35" />
-                    <span class={["truncate font-mono text-xs", checkedFields.has(target.field) ? "text-success" : "text-muted line-through"]}
-                        >{target.value}</span
-                    >
+                    <span class={["truncate font-mono text-xs", checkedFields.has(target.field) ? "text-success" : "text-muted line-through"]}>
+                        {target.value}
+                    </span>
                 </label>
             </li>
         {/each}

@@ -60,7 +60,14 @@
     import type {FlowReport} from "#lib/reports/types.js";
     import {rootPx} from "#ui/theme/scale.js";
     import {placeLabels, type Bar} from "./sankeyLabels";
-    import {flowPalette, linkTooltip, nodeTooltip, sankeyView, tooltipText, type FlowsPanel, type SankeyTooltip} from "./sankeyModel";
+    import {flowPalette, linkTooltip, nodeTooltip, sankeyView, tooltipText, type FlowsPanel, type SankeyNodeView, type SankeyTooltip} from "./sankeyModel";
+
+    /**
+     * A node after the layout ran: d3-sankey always sets the four coordinates,
+     * but layerchart (since 2.14) types its snippet's nodes as plain records
+     * with them optional, so the snippet narrows them back here.
+     */
+    type LaidOutNode = SankeyNodeView & {x0: number; x1: number; y0: number; y1: number};
 
     let {
         title,
@@ -261,7 +268,7 @@
                                                 />
                                             </g>
                                         {/each}
-                                        {#each nodes as node (node.key)}
+                                        {#each nodes as LaidOutNode[] as node (node.key)}
                                             {@const middle = (node.y0 + node.y1) / 2}
                                             {@const source = node.side === "source"}
                                             {@const spot = spots[node.key]}

@@ -25,6 +25,7 @@ use crate::settings::Settings;
 use crate::table::books::BooksEntry;
 use crate::table::columns::Role;
 use crate::table::{BillTable, RowKind};
+use crate::templates;
 use ledgeline_core::accrual::schedule::{Proration, Term};
 use ledgeline_core::vault::{Vault, VaultError, VaultPath};
 use serde::Serialize;
@@ -656,9 +657,56 @@ pub fn document_problems(session: &Session) -> Vec<Problem> {
     let index = session.index();
     let mut out = index.check(session.vault());
     out.extend(index.catalog_problems().cloned());
+    out.extend(old_template_syntax(session));
     sort(&mut out);
     out
 }
+
+/// Templates in `templates-dir` still written in Tera 1 (MBR moved to
+/// Tera 2), which no longer load: every invoice using one, or extending a
+/// base that is one, shows an error page. Copies of the starters the user
+/// never edited are upgraded when the books open, so what is left here was
+/// edited (or is the user's own). Only that folder is read: it is where the
+/// starters and their base are copied, and this runs on every list.
+fn old_template_syntax(session: &Session) -> Vec<Problem> {
+    let vault = session.vault();
+    let Ok(dir) = VaultPath::new(session.settings().templates_dir.trim().trim_matches('/')) else {
+        return Vec::new();
+    };
+    let Ok(entries) = vault.list_dir(&dir, Some(MAX_TEMPLATE_FILES)) else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter(|e| e.is_file() && e.name().to_ascii_lowercase().ends_with(".html"))
+        .filter_map(|e| {
+            let (bytes, _) = vault
+                .read_pinned(&e.path, Some(templates::MAX_TEMPLATE_BYTES))
+                .ok()?;
+            let (line, what) = templates::tera1_syntax(&String::from_utf8(bytes).ok()?)?;
+            Some(
+                Problem::error(
+                    ProblemCode::OldTemplateSyntax,
+                    format!(
+                        "this template uses {what}, from Tera 1; MBR now reads templates as \
+                         Tera 2, so it doesn't load"
+                    ),
+                )
+                .in_file(&e.path)
+                .at_line(Some(line))
+                .with_fix(
+                    "update it as docs/invoicer/templates.md says under \"Upgrading from 0.3 \
+                     or earlier\" (as_str → str, linebreaksbr → newlines_to_br)",
+                    None,
+                ),
+            )
+        })
+        .collect()
+}
+
+/// At most this many entries of `templates-dir` are read for
+/// [`old_template_syntax`].
+const MAX_TEMPLATE_FILES: usize = 500;
 
 fn sort(out: &mut [Problem]) {
     out.sort_by(|a, b| {
@@ -1416,9 +1464,13 @@ pub struct ConfigView<'a> {
 #[must_use]
 pub fn config(session: &Session) -> ConfigView<'_> {
     let books = session.books_config();
+    // The vault root is canonical, which on Windows is a `\\?\C:\…`
+    // verbatim path; people (and Explorer) know it as `C:\…`. The identity
+    // elsewhere.
+    let shown = |path: &std::path::Path| dunce::simplified(path).display().to_string();
     ConfigView {
-        journal: session.local_path(session.main()).display().to_string(),
-        books_folder: session.vault().root().display().to_string(),
+        journal: shown(&session.local_path(session.main())),
+        books_folder: shown(session.vault().root()),
         books: BooksView {
             basis: books.basis.map(|b| b.code()),
             closed_through: books.closed_through.clone(),

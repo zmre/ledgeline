@@ -41,8 +41,10 @@
                                 data-testid="top-txn-recognition"
                             >
                                 <span class="block truncate">Recognition, {shortMonth(recognition.month)}</span>
-                                <span class="text-xs text-muted">{recognition.count} {recognition.count === 1 ? "entry" : "entries"} · {recognition.month}</span
-                                >
+                                <span class="text-xs text-muted">
+                                    {recognition.count}
+                                    {recognition.count === 1 ? "entry" : "entries"} · {recognition.month}
+                                </span>
                             </button>
                         {:else}
                             <span class="min-w-0">

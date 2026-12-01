@@ -166,13 +166,15 @@
                 class="btn btn-warning btn-xs"
                 disabled={matches.busy}
                 onclick={() => void unlinkBroken(problem)}
-                data-testid="problem-unlink-go">Unlink</button
+                data-testid="problem-unlink-go"
             >
+                Unlink
+            </button>
             <button type="button" class="btn btn-ghost btn-xs" onclick={() => (armedUnlink = null)}>Keep</button>
         {:else}
-            <button type="button" class="btn btn-xs" disabled={matches.busy} onclick={() => void unlinkBroken(problem)} data-testid="problem-unlink"
-                >Unlink</button
-            >
+            <button type="button" class="btn btn-xs" disabled={matches.busy} onclick={() => void unlinkBroken(problem)} data-testid="problem-unlink">
+                Unlink
+            </button>
         {/if}
         {#if fixFailure !== null && fixFailure.txnIndex === problem.txnIndex}
             <span class="text-xs text-error-text" role="alert">{fixFailure.message}</span>

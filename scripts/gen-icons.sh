@@ -31,12 +31,18 @@
 #                                   and the Linux hicolor icons.
 #   assets/ledgeline-small.png      the same, zoomed in (the small variant); flake.nix
 #                                   uses it for the 16/32/48px icns and hicolor slots.
+#   crates/ledgeline-server/src/window-icon{,-small}.png
+#                                   the window icon on Windows and Linux (gui.rs
+#                                   `include_bytes!`es them): 256² from ledgeline.png
+#                                   and 32² from ledgeline-small.png, trimmed to the
+#                                   squircle (Windows icons fill their square)
 #
 #   invoicer/web/static/ledgeline-invoicer-icon{,-small}.svg   as above, for the invoicer SPA
 #   assets/invoicer/Assets.car                 the invoicer's compiled icon (CFBundleIconName
 #                                              LedgelineInvoicer)
 #   assets/invoicer/ledgeline-invoicer{,-small}.png   its flattened render, for the icns
 #                                              and hicolor icons (Phase 6 wires them in)
+#   invoicer/crates/ledgeline-invoicer/src/app/window-icon{,-small}.png   its window icons
 #   The invoicer's "-small" files are copies of the full ones, not a zoomed
 #   crop: its "i" sits low on the right, and any crop that keeps both it and
 #   the arrowhead puts them under the squircle mask's corners.
@@ -118,7 +124,16 @@ cp -R "$ICON" "$tmp/LedgelineSmall.icon"
 perl -pi -e "s/viewBox=\"[^\"]*\"/viewBox=\"$SMALL_VIEWBOX\"/" "$tmp"/LedgelineSmall.icon/Assets/*.svg
 render_flat "$tmp/LedgelineSmall.icon" assets/ledgeline-small.png
 
-echo "regenerated: web/static/ledgeline-icon{,-small}.svg docs/images/ledgeline-icon.svg docs/.mbr/favicon.png assets/Assets.car assets/ledgeline{,-small}.png"
+# 6. Window icons (Windows title bar/taskbar, Linux window list), embedded in
+#    the binary: the flattened renders trimmed to the squircle and resized.
+window_icon() { # <flattened.png> <output.png> <side>
+    magick "$1" -trim +repage -resize "$3x$3" -background none -gravity center \
+        -extent "$3x$3" -depth 8 -strip "PNG32:$2"
+}
+window_icon assets/ledgeline.png crates/ledgeline-server/src/window-icon.png 256
+window_icon assets/ledgeline-small.png crates/ledgeline-server/src/window-icon-small.png 32
+
+echo "regenerated: web/static/ledgeline-icon{,-small}.svg docs/images/ledgeline-icon.svg docs/.mbr/favicon.png assets/Assets.car assets/ledgeline{,-small}.png crates/ledgeline-server/src/window-icon{,-small}.png"
 
 # ---- Ledgeline Invoicer: the same steps for the invoicer's icon ------------
 # No docs copy or favicon: the invoicer has no docs site of its own yet.
@@ -139,5 +154,7 @@ cp "$tmp/invoicer/Assets.car" assets/invoicer/Assets.car
 
 render_flat "$INV_ICON" assets/invoicer/ledgeline-invoicer.png
 cp assets/invoicer/ledgeline-invoicer.png assets/invoicer/ledgeline-invoicer-small.png
+window_icon assets/invoicer/ledgeline-invoicer.png invoicer/crates/ledgeline-invoicer/src/app/window-icon.png 256
+window_icon assets/invoicer/ledgeline-invoicer-small.png invoicer/crates/ledgeline-invoicer/src/app/window-icon-small.png 32
 
-echo "regenerated: invoicer/web/static/ledgeline-invoicer-icon{,-small}.svg assets/invoicer/Assets.car assets/invoicer/ledgeline-invoicer{,-small}.png"
+echo "regenerated: invoicer/web/static/ledgeline-invoicer-icon{,-small}.svg assets/invoicer/Assets.car assets/invoicer/ledgeline-invoicer{,-small}.png invoicer/crates/ledgeline-invoicer/src/app/window-icon{,-small}.png"

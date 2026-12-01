@@ -34,5 +34,6 @@
         kind
     ]}"
     data-badge={kind}
-    >{#if kind === "off"}<span class="sr-only">turned&nbsp;</span>{/if}{LABEL[kind]}</span
 >
+    {#if kind === "off"}<span class="sr-only">turned&nbsp;</span>{/if}{LABEL[kind]}
+</span>

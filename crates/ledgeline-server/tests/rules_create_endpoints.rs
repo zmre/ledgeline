@@ -471,6 +471,8 @@ async fn a_create_whose_name_is_taken_between_draft_and_save_still_refuses() {
     );
 }
 
+// Unix only: making a symlink on Windows needs Developer Mode or admin.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_create_never_follows_a_symlink() {
     // A symlink named `*.rules` pointing at the journal itself. Following it
@@ -487,10 +489,7 @@ async fn a_create_never_follows_a_symlink() {
     // resolution failure returns.
     let tree = Tree::standard();
     let link = tree.path("import/2026/link.csv.rules");
-    #[cfg(unix)]
     std::os::unix::fs::symlink(tree.path("main.journal"), &link).expect("symlink");
-    #[cfg(not(unix))]
-    return;
 
     let journal_before = tree.read("main.journal");
     let (_, body) = draft(
@@ -692,6 +691,8 @@ async fn a_hostile_id_cannot_be_written_through_the_create_put_either() {
     assert!(!outside.exists(), "nothing escaped the journal's directory");
 }
 
+// Unix only: the escape is a directory symlink (see above).
+#[cfg(unix)]
 #[tokio::test]
 async fn a_missing_directory_and_an_escaping_id_answer_alike() {
     // The two refusals that could answer a question about the filesystem, and
@@ -703,8 +704,6 @@ async fn a_missing_directory_and_an_escaping_id_answer_alike() {
     // `../` id would never get that far (it is a `400` decided on shape, by
     // design), so using one here would prove nothing about this pair.
     let tree = Tree::standard();
-    #[cfg(not(unix))]
-    return;
 
     // An escape that survives syntax: a directory symlink pointing out of the
     // tree. `confine` canonicalizes, so this resolves outside the root even
@@ -868,4 +867,42 @@ async fn no_response_from_the_create_route_ever_contains_a_path() {
     // the draft describes the CONVERTED CSV, whose name is the user's to choose
     // in the destination field, not something the stage knows.
     assert!(body["preview"]["dataLabel"].is_null());
+}
+
+/// A name Windows cannot hold is refused on every platform, at the draft and
+/// at the write, and the refusal says which part and why — `What?` is a name a
+/// person types without knowing it is wrong, unlike a traversal.
+#[tokio::test]
+async fn a_name_windows_cannot_hold_is_refused_with_its_reason() {
+    let tree = Tree::standard();
+    let (status, body) = text(
+        &tree.state,
+        "POST",
+        "/api/rules-create",
+        Some(json!({
+            "stageId": stage(&tree.state).await,
+            "id": "import/2026/What?.csv.rules",
+            "account1": "assets:bank:checking"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body.contains(
+            "\"What?.csv.rules\" cannot be used as a file or folder name: it contains `?`"
+        ),
+        "{body}"
+    );
+
+    let (_, draft) = draft(&tree.state, "free.csv.rules", "assets:bank:checking").await;
+    let (status, message) = text(
+        &tree.state,
+        "PUT",
+        "/api/rules/import/2026/CON.csv.rules",
+        Some(create_body(&draft["doc"])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{message}");
+    assert!(message.contains("reserves for a device"), "{message}");
+    assert!(!tree.dir.join("import/2026/CON.csv.rules").exists());
 }

@@ -680,14 +680,15 @@ pub(crate) fn run_cli(
         CliEvent::Native,
         desktop::capabilities(false),
     ));
-    let mut host = DesktopHost::new(desktop::export_sink(
-        event_loop.create_proxy(),
-        CliEvent::Native,
-    ));
+    let app_dirs = ledgeline_shell::AppDirs::from_env();
+    let mut host = DesktopHost::new(
+        desktop::export_sink(event_loop.create_proxy(), CliEvent::Native),
+        &app_dirs,
+    );
 
     let state = AppState::with_native(
         Some(Arc::clone(&books)),
-        ledgeline_shell::AppDirs::from_env(),
+        app_dirs,
         Some(Arc::clone(&native) as Arc<dyn Native>),
     );
     let router = super::router_with_gate(state, Security::local(token, port), Arc::clone(&gate));

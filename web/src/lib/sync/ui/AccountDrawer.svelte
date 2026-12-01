@@ -97,7 +97,7 @@
 </script>
 
 <div
-    class="modal modal-open modal-end"
+    class="modal-open modal modal-end"
     role="dialog"
     aria-modal="true"
     aria-labelledby={headingId}

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ledgeline Invoicer's Windows installer. The same shape as ledgeline.wxs
+  (per-user, WiX 5; see the comment there for why), without hledger (the
+  invoicer reads and writes the journal itself) and without file
+  associations (Ledgeline is the one offered for journals).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Ledgeline Invoicer"
+           Manufacturer="Ledgeline"
+           Version="$(var.Version)"
+           UpgradeCode="85e5ce46-1855-4dd5-954f-110b470e691e"
+           Scope="perUser"
+           Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Ledgeline Invoicer is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="InvoicerIcon" SourceFile="$(var.IconDir)\ledgeline-invoicer.ico" />
+    <Property Id="ARPPRODUCTICON" Value="InvoicerIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://zmre.github.io/ledgeline/invoicer/" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/zmre/ledgeline/issues" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Ledgeline Invoicer" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="Ledgeline Invoicer">
+      <ComponentRef Id="App" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <!-- Fixed GUIDs on the components holding files: a per-user file with a
+         registry key path can't have WiX generate one (WIX0230). Never change
+         them; a new GUID for the same files breaks upgrades and repair. -->
+    <Component Id="App" Directory="INSTALLFOLDER" Guid="9b47fe87-4ba0-4c4d-92ef-de14348be605">
+      <File Id="InvoicerExe" Source="$(var.BinDir)\ledgeline-invoicer.exe" />
+      <RegistryValue Root="HKCU" Key="Software\Ledgeline Invoicer\Installer" Name="App" Type="integer" Value="1" KeyPath="yes" />
+      <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+      <!-- Only removed when empty: other per-user apps live in Programs. -->
+      <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+    </Component>
+
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+      <Shortcut Id="InvoicerShortcut"
+                Name="Ledgeline Invoicer"
+                Description="Plain-text invoices linked into your hledger books"
+                Target="[INSTALLFOLDER]ledgeline-invoicer.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="InvoicerIcon" />
+      <RegistryValue Root="HKCU" Key="Software\Ledgeline Invoicer\Installer" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

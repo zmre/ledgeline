@@ -57,9 +57,9 @@
                 <code class="text-xs text-muted">match:{id}</code>
                 {#if armed === id}
                     <span class="text-xs text-muted">Remove this link from every posting carrying it? Both transactions stay.</span>
-                    <button type="button" class="btn btn-warning btn-xs" disabled={blocked} onclick={() => void unlink(id)} data-testid="review-unlink-go"
-                        >Unlink</button
-                    >
+                    <button type="button" class="btn btn-warning btn-xs" disabled={blocked} onclick={() => void unlink(id)} data-testid="review-unlink-go">
+                        Unlink
+                    </button>
                     <button type="button" class="btn btn-ghost btn-xs" onclick={() => (armed = null)}>Keep</button>
                 {:else}
                     <button

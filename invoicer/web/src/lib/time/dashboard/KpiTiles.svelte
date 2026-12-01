@@ -59,17 +59,17 @@
     data-testid="time-dash-tiles"
 >
     <li class={tile} data-testid="tile-total">
-        <span class="flex items-center gap-1.5 text-sm text-base-content/70"
-            >Total hours <InfoTip label="total hours" text={tip(commands.total)} formula={commands.total.text} /></span
-        >
+        <span class="flex items-center gap-1.5 text-sm text-base-content/70">
+            Total hours <InfoTip label="total hours" text={tip(commands.total)} formula={commands.total.text} />
+        </span>
         <a class={valueLink} href={links.all} data-testid="tile-total-value">{duration(current.total)}</a>
         {#if previous !== null}<Delta delta={deltaOf(current.total, previous.total, "duration")} testid="tile-total-delta" />{/if}
         <span class="text-xs text-base-content/60">{count(current.entries, "entry", "entries")}</span>
     </li>
     <li class={tile} data-testid="tile-billable">
-        <span class="flex items-center gap-1.5 text-sm text-base-content/70"
-            >Billable hours <InfoTip label="billable hours" text={tip(commands.billable)} formula={commands.billable.text} /></span
-        >
+        <span class="flex items-center gap-1.5 text-sm text-base-content/70">
+            Billable hours <InfoTip label="billable hours" text={tip(commands.billable)} formula={commands.billable.text} />
+        </span>
         <a class={valueLink} href={links.billable} data-testid="tile-billable-value">{duration(current.billable)}</a>
         {#if previous !== null}<Delta delta={deltaOf(current.billable, previous.billable, "duration")} testid="tile-billable-delta" />{/if}
         <span class="text-xs text-base-content/60" data-testid="tile-billable-share">
@@ -83,9 +83,9 @@
         </span>
     </li>
     <li class={tile} data-testid="tile-average">
-        <span class="flex items-center gap-1.5 text-sm text-base-content/70"
-            >Average per working day <InfoTip label="the average per working day" text={tip(commands.daily)} formula={commands.daily.text} /></span
-        >
+        <span class="flex items-center gap-1.5 text-sm text-base-content/70">
+            Average per working day <InfoTip label="the average per working day" text={tip(commands.daily)} formula={commands.daily.text} />
+        </span>
         <a class={valueLink} href={links.all} data-testid="tile-average-value">{current.perWorkingDay === null ? "—" : duration(current.perWorkingDay)}</a>
         {#if previous !== null && current.perWorkingDay !== null && previous.perWorkingDay !== null}
             <Delta delta={deltaOf(current.perWorkingDay, previous.perWorkingDay, "duration")} testid="tile-average-delta" />
@@ -93,20 +93,20 @@
         <span class="text-xs text-base-content/60">Over {count(current.workingDays, "working day")}, Monday to Friday</span>
     </li>
     <li class={tile} data-testid="tile-days">
-        <span class="flex items-center gap-1.5 text-sm text-base-content/70"
-            >Days tracked <InfoTip label="days tracked" text={tip(commands.daily)} formula={commands.daily.text} /></span
-        >
+        <span class="flex items-center gap-1.5 text-sm text-base-content/70">
+            Days tracked <InfoTip label="days tracked" text={tip(commands.daily)} formula={commands.daily.text} />
+        </span>
         <a class={valueLink} href={links.all} data-testid="tile-days-value">{current.trackedWorkingDays} of {current.workingDays}</a>
         {#if previous !== null}<Delta delta={deltaOf(current.trackedWorkingDays, previous.trackedWorkingDays, "days")} testid="tile-days-delta" />{/if}
-        <span class="text-xs text-base-content/60"
-            >Working days with time{current.weekendDays > 0 ? `, and ${count(current.weekendDays, "weekend day")}` : ""}</span
-        >
+        <span class="text-xs text-base-content/60">
+            Working days with time{current.weekendDays > 0 ? `, and ${count(current.weekendDays, "weekend day")}` : ""}
+        </span>
     </li>
     {#if showUnbilled}
         <li class={tile} data-testid="tile-unbilled">
-            <span class="flex items-center gap-1.5 text-sm text-base-content/70"
-                >Unbilled hours <InfoTip label="unbilled hours" text={tip(commands.unbilled)} formula={commands.unbilled.text} /></span
-            >
+            <span class="flex items-center gap-1.5 text-sm text-base-content/70">
+                Unbilled hours <InfoTip label="unbilled hours" text={tip(commands.unbilled)} formula={commands.unbilled.text} />
+            </span>
             <a class={valueLink} href={links.unbilled} data-testid="tile-unbilled-value">{duration(current.unbilled)}</a>
             {#if previous !== null}<Delta delta={deltaOf(current.unbilled, previous.unbilled, "duration")} testid="tile-unbilled-delta" />{/if}
             <span class="text-xs text-base-content/60">Billable time for a customer, not on an invoice yet</span>

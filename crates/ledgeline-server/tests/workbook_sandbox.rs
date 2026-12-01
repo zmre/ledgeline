@@ -106,11 +106,12 @@ fn the_sparse_bomb_is_skipped_by_the_capped_reader_inside_the_worker() {
 
 #[test]
 fn a_worker_over_its_memory_budget_dies_rather_than_allocating() {
-    // ~240 GB asked for on open. This is the test of the allocator budget: on
+    // Gigabytes asked for on open. This is the test of the allocator budget: on
     // macOS `setrlimit(RLIMIT_AS)` cannot be lowered to anything useful, so
     // without the budget this request would be handed to the system allocator.
+    let bomb = shared_strings_bomb_xlsx();
     let started = Instant::now();
-    let output = worker("convert:xlsx", &shared_strings_bomb_xlsx());
+    let output = worker("convert:xlsx", &bomb);
     assert!(
         !output.status.success(),
         "the worker must not have survived: {:?}",

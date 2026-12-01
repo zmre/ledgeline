@@ -358,18 +358,22 @@
                                     class="btn btn-ghost btn-sm"
                                     disabled={saving}
                                     onclick={() => (deleting = true)}
-                                    data-testid="delete-snippet">Delete…</button
+                                    data-testid="delete-snippet"
                                 >
-                                <button type="button" class="btn btn-ghost btn-sm" disabled={!dirty || saving} onclick={() => (form = {...original})}
-                                    >Discard</button
-                                >
+                                    Delete…
+                                </button>
+                                <button type="button" class="btn btn-ghost btn-sm" disabled={!dirty || saving} onclick={() => (form = {...original})}>
+                                    Discard
+                                </button>
                                 <button
                                     type="button"
                                     class="btn btn-primary btn-sm"
                                     disabled={!dirty || saving}
                                     onclick={() => void save()}
-                                    data-testid="save-snippet">{saving ? "Saving…" : "Save"}</button
+                                    data-testid="save-snippet"
                                 >
+                                    {saving ? "Saving…" : "Save"}
+                                </button>
                             </div>
                         </div>
                         {#if conflict !== null}

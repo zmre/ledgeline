@@ -57,9 +57,9 @@
                 <PostingAccount account={posting.account} classes={declared} class="text-base-content/90" />
                 <!-- Neutral, minus or not: a minus is a direction here, not a warning. -->
                 <span class="text-right whitespace-nowrap" data-testid="entry-amount">{amount}</span>
-                <span class="min-w-0 truncate text-xs text-muted italic {POSTING_NOTES}" title={posting.comment}
-                    >{#if posting.comment !== ""}; {posting.comment.split("\n").join(" · ")}{/if}</span
-                >
+                <span class="min-w-0 truncate text-xs text-muted italic {POSTING_NOTES}" title={posting.comment}>
+                    {#if posting.comment !== ""}; {posting.comment.split("\n").join(" · ")}{/if}
+                </span>
             {/each}
             {#if counter !== null}
                 <PostingAccount

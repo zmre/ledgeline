@@ -33,6 +33,7 @@
             : ''}"
         onclick={() => onSort(column)}
         data-testid="sort-{column}"
-        >{label}<span aria-hidden="true" class={state === "none" ? "text-base-content/30" : "text-base-content/80"}>{arrow}</span></button
     >
+        {label}<span aria-hidden="true" class={state === "none" ? "text-base-content/30" : "text-base-content/80"}>{arrow}</span>
+    </button>
 </th>

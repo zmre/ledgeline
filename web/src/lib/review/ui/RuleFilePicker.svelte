@@ -64,9 +64,9 @@
                     <option value="" disabled>Choose…</option>
                 {/if}
                 {#each choice.candidates as candidate (candidate.rulesId)}
-                    <option value={candidate.rulesId} title={candidate.reasons.join(" ")}
-                        >{labelOf(candidate.rulesId)}{candidate.recommended ? " (suggested)" : ""}</option
-                    >
+                    <option value={candidate.rulesId} title={candidate.reasons.join(" ")}>
+                        {labelOf(candidate.rulesId)}{candidate.recommended ? " (suggested)" : ""}
+                    </option>
                 {/each}
             </select>
         {/if}
@@ -90,9 +90,9 @@
         <ul class="flex flex-col gap-1 rounded-field bg-base-100/60 px-2 py-1.5 text-xs" data-testid="review-rule-file-reasons">
             {#each choice.candidates as candidate (candidate.rulesId)}
                 <li class="flex min-w-0 flex-col">
-                    <span class={["font-mono", candidate.rulesId === picked ? "font-semibold text-base-content" : "text-base-content/75"]}
-                        >{candidate.rulesId}</span
-                    >
+                    <span class={["font-mono", candidate.rulesId === picked ? "font-semibold text-base-content" : "text-base-content/75"]}>
+                        {candidate.rulesId}
+                    </span>
                     <span class="text-muted">{candidate.reasons.join(" · ") || "No reason given."}</span>
                 </li>
             {/each}

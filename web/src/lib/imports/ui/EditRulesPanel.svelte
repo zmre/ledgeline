@@ -411,7 +411,7 @@
                                  revision: a save must not reset what the user is looking at. -->
                             {#key `${form.id}#${formEpoch}`}
                                 <div class="rounded-box border border-base-content/10">
-                                    <div role="tablist" class="tabs tabs-border px-2 pt-1" aria-label="Rules file settings">
+                                    <div role="tablist" class="tabs-border tabs px-2 pt-1" aria-label="Rules file settings">
                                         {#each TABS as entry (entry.id)}
                                             <button
                                                 type="button"

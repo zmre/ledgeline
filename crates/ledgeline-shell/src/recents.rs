@@ -155,8 +155,21 @@ pub fn most_recent(dirs: &AppDirs) -> Option<PathBuf> {
 #[cfg(feature = "gui")]
 #[must_use]
 pub fn display_label(path: &Path) -> String {
-    if let Some(home) = dirs::home_dir()
-        && let Ok(relative) = path.strip_prefix(&home)
+    label_under(path, dirs::home_dir().as_deref())
+}
+
+/// [`display_label`] with the home directory passed in, for tests.
+///
+/// Both sides go through `dunce::simplified` first: a recent entry is
+/// canonicalized, which on Windows spells it `\\?\C:\Users\…`, while the home
+/// directory is plain `C:\Users\…` — and `strip_prefix` compares prefix
+/// components, so the two would never match and every label would show the
+/// verbatim form. Elsewhere `simplified` is the identity.
+#[cfg(feature = "gui")]
+fn label_under(path: &Path, home: Option<&Path>) -> String {
+    let path = dunce::simplified(path);
+    if let Some(home) = home
+        && let Ok(relative) = path.strip_prefix(dunce::simplified(home))
     {
         return format!("~/{}", relative.display());
     }
@@ -261,7 +274,7 @@ fn read_stored(file: &Path) -> Stored {
 /// recovery and the next write starts from a clean file.
 fn set_corrupt_aside(file: &Path) {
     let aside = file.with_extension("json.corrupt");
-    match std::fs::rename(file, &aside) {
+    match ledgeline_core::pinned::rename_replacing(file, &aside) {
         Ok(()) => eprintln!(
             "ledgeline: recents file {} was unreadable; kept a copy at {} and started a new list",
             file.display(),
@@ -309,6 +322,37 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::TempDir;
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn labels_collapse_the_home_directory() {
+        let home = Path::new("/Users/me");
+        assert_eq!(
+            label_under(Path::new("/Users/me/books/main.journal"), Some(home)),
+            "~/books/main.journal"
+        );
+        assert_eq!(
+            label_under(Path::new("/srv/books/main.journal"), Some(home)),
+            "/srv/books/main.journal"
+        );
+        assert_eq!(label_under(Path::new("/a.journal"), None), "/a.journal");
+    }
+
+    /// A canonical (verbatim) recent entry still collapses against a plain
+    /// home directory, and is shown without the `\\?\` prefix.
+    #[cfg(all(feature = "gui", windows))]
+    #[test]
+    fn verbatim_entries_collapse_against_a_plain_home() {
+        let home = Path::new(r"C:\Users\me");
+        assert_eq!(
+            label_under(Path::new(r"\\?\C:\Users\me\books\main.journal"), Some(home)),
+            r"~/books\main.journal"
+        );
+        assert_eq!(
+            label_under(Path::new(r"\\?\D:\books\main.journal"), Some(home)),
+            r"D:\books\main.journal"
+        );
+    }
 
     /// The desktop token for `path`.
     fn loc(path: &Path) -> RecentLocation {

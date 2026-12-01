@@ -191,7 +191,7 @@
 </script>
 
 <div
-    class="modal modal-open modal-bottom bg-black/55 backdrop-blur-[1.5px] sm:modal-middle"
+    class="modal-open modal modal-bottom bg-black/55 backdrop-blur-[1.5px] sm:modal-middle"
     role="dialog"
     aria-modal="true"
     aria-labelledby={headingId}
