@@ -45,8 +45,11 @@
       <ComponentRef Id="OpenWith" />
     </Feature>
 
+    <!-- Fixed GUIDs on the components holding files: a per-user file with a
+         registry key path can't have WiX generate one (WIX0230). Never change
+         them; a new GUID for the same files breaks upgrades and repair. -->
     <ComponentGroup Id="Files" Directory="INSTALLFOLDER">
-      <Component Id="App">
+      <Component Id="App" Guid="71754eb1-a406-449a-bf72-73ab649dcb0d">
         <File Id="LedgelineExe" Source="$(var.BinDir)\ledgeline.exe" />
         <File Id="LedgelineIco" Source="$(var.IconDir)\ledgeline.ico" />
         <RegistryValue Root="HKCU" Key="Software\Ledgeline\Installer" Name="App" Type="integer" Value="1" KeyPath="yes" />
@@ -54,7 +57,7 @@
         <!-- Only removed when empty: other per-user apps live in Programs. -->
         <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
       </Component>
-      <Component Id="Hledger">
+      <Component Id="Hledger" Guid="9ac74297-9314-4aaf-8535-64a82d212426">
         <File Id="HledgerExe" Source="$(var.HledgerDir)\hledger.exe" />
         <RegistryValue Root="HKCU" Key="Software\Ledgeline\Installer" Name="Hledger" Type="integer" Value="1" KeyPath="yes" />
       </Component>

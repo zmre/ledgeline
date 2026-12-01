@@ -32,7 +32,10 @@
       <ComponentRef Id="StartMenuShortcut" />
     </Feature>
 
-    <Component Id="App" Directory="INSTALLFOLDER">
+    <!-- Fixed GUIDs on the components holding files: a per-user file with a
+         registry key path can't have WiX generate one (WIX0230). Never change
+         them; a new GUID for the same files breaks upgrades and repair. -->
+    <Component Id="App" Directory="INSTALLFOLDER" Guid="9b47fe87-4ba0-4c4d-92ef-de14348be605">
       <File Id="InvoicerExe" Source="$(var.BinDir)\ledgeline-invoicer.exe" />
       <RegistryValue Root="HKCU" Key="Software\Ledgeline Invoicer\Installer" Name="App" Type="integer" Value="1" KeyPath="yes" />
       <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
