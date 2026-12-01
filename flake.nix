@@ -98,6 +98,8 @@
       # `invoicer/crates/ledgeline-invoicer/templates/` holds the starter
       # invoice templates: `include_str!`ed into the binary, and read at
       # runtime by the CLI tests that check a copy is byte for byte.
+      # `invoicer/crates/ledgeline-invoicer/tests/data/` holds the Tera 1
+      # copies of the starters that the upgrade tests `include_str!`.
       src = lib.cleanSourceWith {
         src = ./.;
         name = "ledgeline-source";
@@ -109,6 +111,7 @@
           || (builtins.match ".*/crates/ledgeline-shell/testdata(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/snapshots(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/templates(/.*)?" path != null)
+          || (builtins.match ".*/crates/ledgeline-invoicer/tests/data(/.*)?" path != null)
           || (lib.hasSuffix "/assets" path && type == "directory")
           || (lib.hasSuffix "/assets/Info.plist.in" path)
           # The user docs' Markdown: `crates/ledgeline-server/build.rs` mirrors
