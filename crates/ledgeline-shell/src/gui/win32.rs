@@ -375,9 +375,9 @@ mod platform {
     /// Microsoft's page for the WebView2 runtime (the Evergreen installer).
     const WEBVIEW2_DOWNLOAD: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
-    /// Say why there is no window, in a dialog: by the time the webview is
-    /// built the console is gone ([`super::super::release_own_console`]), so
-    /// the error the app returns would otherwise vanish with the process.
+    /// Say why there is no window, in a dialog: the apps are GUI programs on
+    /// Windows (no console), so the error the app returns would otherwise
+    /// vanish with the process.
     /// Blocks on purpose (the app exits as soon as this returns).
     ///
     /// A missing runtime gets its own message and an offer to open the

@@ -758,28 +758,6 @@ pub fn handoff_target(base: &str, candidate: &str) -> Option<String> {
         .filter(|target| !target.is_empty())
 }
 
-/// Windows: let go of the console when no one else is on it.
-///
-/// Both apps are console programs (the default subsystem), so a script that
-/// runs `ledgeline-invoicer list --json` or `ledgeline import` gets its output
-/// and its exit code, which a GUI-subsystem program can't give `cmd`.
-/// Launched from the Start menu or Explorer, though, Windows makes a console
-/// just for us, and it would sit behind the window for the app's lifetime. A
-/// console with another process on it (the terminal the user typed the
-/// command in) is left alone, so log lines still show there. After this,
-/// std treats the closed handles as a sink, so later `eprintln!`s are no-ops.
-#[cfg(target_os = "windows")]
-fn release_own_console() {
-    use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
-    let mut ids = [0_u32; 2];
-    // SAFETY: `ids` is a writable buffer of exactly the length passed.
-    let attached = unsafe { GetConsoleProcessList(ids.as_mut_ptr(), 2) };
-    if attached == 1 {
-        // SAFETY: takes nothing; detaching from the console is always allowed.
-        unsafe { FreeConsole() };
-    }
-}
-
 /// Windows' "open" verb on `target` (a URL or a file path), which hands it
 /// to the default app for it. `ShellExecuteW` rather than `cmd /C start`: no
 /// shell parses it, so an `&` in a query string is just a character.
@@ -1298,7 +1276,6 @@ pub fn build_window<T>(
             let _ = menu.init_for_hwnd(window.hwnd());
         }
         win32::set_menu_target(&window, menu);
-        release_own_console();
     }
     #[cfg(target_os = "linux")]
     {
