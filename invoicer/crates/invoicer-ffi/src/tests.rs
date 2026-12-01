@@ -366,12 +366,10 @@ fn mbr_pages_and_assets_take_the_bearer_token() {
             .starts_with(SANDBOX)
     );
 
-    // Its own assets, under `/.mbr/` (named with entity-escaped slashes).
+    // Its own assets, under `/.mbr/` (Tera 2 leaves `/` unescaped; Tera 1
+    // wrote `&#x2F;`).
     for asset in ["mbr-bootstrap.js", "pico.min.css"] {
-        assert!(
-            html.contains(&format!("&#x2F;.mbr&#x2F;{asset}")),
-            "{asset}"
-        );
+        assert!(html.contains(&format!("\"/.mbr/{asset}\"")), "{asset}");
         let path = format!("/.mbr/{asset}");
         let served = send(&f.app, "GET", &path, "*/*", None, true);
         assert_eq!(served.status, 200, "{path}: {}", served.text());

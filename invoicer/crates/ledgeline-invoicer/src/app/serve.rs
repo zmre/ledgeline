@@ -206,10 +206,10 @@ mod export_loop {
             HostEvent::Native,
             desktop::capabilities(false),
         ));
-        let mut host = DesktopHost::new(desktop::export_sink(
-            event_loop.create_proxy(),
-            HostEvent::Native,
-        ));
+        let mut host = DesktopHost::new(
+            desktop::export_sink(event_loop.create_proxy(), HostEvent::Native),
+            &setup.app_dirs,
+        );
         let stopped = event_loop.create_proxy();
         runtime.spawn(async move {
             let result = serve(setup, Some(native)).await;

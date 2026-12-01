@@ -2033,3 +2033,51 @@ fn time_setup_creates_the_default_files_once() {
     let again = setup(&[], 2);
     assert_eq!(again["code"], "exists");
 }
+
+/// The CLI upgrades untouched Tera 1 copies of the starters as the app
+/// does, and `check` flags an edited one (which it never touches).
+#[test]
+fn old_starter_copies_are_upgraded_and_edited_ones_flagged() {
+    const OLD_BASE: &str = include_str!("data/tera1/_invoice_base.v1.html");
+    const OLD_CLASSIC: &str = include_str!("data/tera1/classic.html");
+    let shipped_base = include_str!("../templates/_invoice_base.v1.html");
+    let shipped_classic = include_str!("../templates/classic.html");
+    let old_template = |report: &Value| -> Vec<String> {
+        report["problems"]
+            .as_array()
+            .expect("problems")
+            .iter()
+            .filter(|p| p["code"] == "old-template-syntax")
+            .map(|p| p["file"].as_str().unwrap_or_default().to_string())
+            .collect()
+    };
+    let check = |books: &Books| -> Value {
+        let out = books.run(&["--json", "check"]);
+        serde_json::from_slice(&out.stdout).expect("JSON")
+    };
+
+    let books = Books::of("accrual");
+    fs::write(books.file("invoices/tpl/_invoice_base.v1.html"), OLD_BASE).expect("writes");
+    fs::write(books.file("invoices/tpl/classic.html"), OLD_CLASSIC).expect("writes");
+    assert!(old_template(&check(&books)).is_empty());
+    assert_eq!(
+        books.read("invoices/tpl/_invoice_base.v1.html"),
+        shipped_base
+    );
+    assert_eq!(books.read("invoices/tpl/classic.html"), shipped_classic);
+
+    let books = Books::of("accrual");
+    let edited = OLD_CLASSIC.replace("--ink: #1d1d1b;", "--ink: #000;");
+    fs::write(books.file("invoices/tpl/classic.html"), &edited).expect("writes");
+    let report = check(&books);
+    assert_eq!(
+        old_template(&report),
+        ["invoices/tpl/classic.html"],
+        "{report}"
+    );
+    assert_eq!(books.read("invoices/tpl/classic.html"), edited);
+    assert!(
+        report.to_string().contains("Upgrading from 0.3 or earlier"),
+        "the fix points at the docs: {report}"
+    );
+}

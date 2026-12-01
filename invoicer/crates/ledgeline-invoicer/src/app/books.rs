@@ -693,8 +693,18 @@ pub(crate) fn log_mirror(report: Option<&Reconciled>) {
 }
 
 /// [`starters::install_referenced`] over `only` (or every document),
-/// logging what it copied. Returns the files copied.
+/// logging what it copied. Returns the files copied. Over every document
+/// (the books opening), untouched copies of older starters are upgraded
+/// first ([`starters::upgrade_in`]).
 fn install_starters_in(session: &mut Session, only: Option<&[VaultPath]>) -> Vec<VaultPath> {
+    if only.is_none() {
+        for path in starters::upgrade_in(session) {
+            eprintln!(
+                "{}: updated {path}, an unedited starter template, for MBR's Tera 2",
+                APP.log_prefix
+            );
+        }
+    }
     let (copied, failed) = starters::install_referenced(session, only);
     for path in &copied {
         eprintln!(

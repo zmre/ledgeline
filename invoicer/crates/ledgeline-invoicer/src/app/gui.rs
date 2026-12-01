@@ -279,9 +279,9 @@ fn run_event_loop(
     ctx: Context,
 ) -> Result<(), String> {
     let menu_proxy = event_loop.create_proxy();
-    MenuEvent::set_event_handler(Some(move |event| {
+    MenuEvent::set_event_handler(Some(Arc::new(move |event| {
         let _ = menu_proxy.send_event(UserEvent::Menu(event));
-    }));
+    })));
     let (menu, settings_item) = build_menu();
     let window =
         shell::build_window(&APP, &event_loop, &menu.menu_bar).map_err(|e| e.to_string())?;
@@ -327,10 +327,10 @@ fn run_event_loop(
     }
 
     let picker_proxy = event_loop.create_proxy();
-    let mut host = DesktopHost::new(desktop::export_sink(
-        event_loop.create_proxy(),
-        UserEvent::Native,
-    ));
+    let mut host = DesktopHost::new(
+        desktop::export_sink(event_loop.create_proxy(), UserEvent::Native),
+        ctx.state.app_dirs(),
+    );
     let Context {
         state,
         runtime,

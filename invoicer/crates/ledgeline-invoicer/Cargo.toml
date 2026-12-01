@@ -100,6 +100,10 @@ unicode-width = "0.2"
 # Today's local date, the default for `new --date` and "overdue". The same
 # features as ledgeline-server's, so no crate is added.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Recognises a books folder's untouched copy of an older starter template
+# by its SHA-256 (`starters::upgrade_shipped`). Already in Cargo.lock
+# (ledgeline-shell's).
+sha2 = "0.11"
 
 # The server (`server`). The same versions Ledgeline's server uses, so cargo
 # unifies them; MBR's router is an axum 0.8 `Router` too.
@@ -123,19 +127,22 @@ rust-embed = { version = "8", features = ["interpolate-folder-path"], optional =
 # pins: MBR's crates make no API stability promise. Its `watcher` feature
 # (with ours, `server`) keeps MBR's index and live reload current as files
 # change; `mobile` goes without and refreshes MBR's index itself.
-mbr-core = { version = "=0.7.5", optional = true }
-mbr-server = { version = "=0.7.5", optional = true }
+# 0.8.0 moved mbr to tera 2 and the wry 0.58 / tao 0.38 stack ours shares;
+# bump these, mbr-markdown-browser's below and the GUI crates together.
+mbr-core ={ version = "=0.8.0", optional = true }
+mbr-server = { version = "=0.8.0", optional = true }
 
 # The desktop window (`gui`). The same versions as ledgeline-shell's.
-wry = { version = "0.57", optional = true }
-tao = { version = "0.37", optional = true }
-muda = { version = "0.21", optional = true }
-rfd = { version = "0.17", optional = true }
+wry = { version = "0.58", optional = true }
+tao = { version = "0.38", optional = true }
+muda = { version = "0.22", optional = true }
+rfd = { version = "0.18", optional = true }
 # PDF export (`gui`, invoicer PLAN 3c): MBR's `pdf_export::ExportSession`,
 # started on the app's own tao event loop (MBR-CHANGES M4). The lean feature
 # set: the webview export and nothing else (no ffmpeg, no CLI, no SSG). Its
 # wry and tao are the versions above, which is what lets it take our loop.
-mbr-markdown-browser = { version = "=0.7.5", default-features = false, features = ["gui"], optional = true }
+# TODO(mbr release): the published version, with the two pins above.
+mbr-markdown-browser ={ version = "=0.8.0", default-features = false, features = ["gui"], optional = true }
 
 # Share… and Copy file (`gui`, macOS): `NSSharingServicePicker` and a file
 # URL on the general pasteboard. The same objc2 crates tao and MBR link.
