@@ -8,6 +8,10 @@
 //   - ROWS — `/api/journal/rows`, in BLOCKS of 200 in display order, fetched as
 //     the table scrolls (`ensure`), with the neighbouring block prefetched. A
 //     row not loaded yet reads as null and the table draws a skeleton for it.
+//   - LAYOUT — `/api/journal/layout` (plan 52 D9): every row's posting lines
+//     and auto-rule flag, run-length encoded, so the table can size rows it
+//     has not loaded. Fetched only while a caller wants it (`setWantLayout`:
+//     auto or detail rows); held like the summary.
 //
 // A FILTER change is a different list: everything is dropped. So is a PIN
 // change (plan 36) — pinning, unpinning or switching the pinned commodity —
@@ -28,9 +32,9 @@
    add per-key signals nothing reads; `pending` is plain bookkeeping that no
    template or effect observes. */
 import {LedgelineApi, type JournalQueryFilter, type RecognitionRowsQuery, type RunningPinQuery} from "#lib/api/native.js";
-import {decodeJournalSummary, decodeRowPosition, decodeRowsPage} from "#lib/api/journalViewDecode.js";
+import {decodeJournalLayout, decodeJournalSummary, decodeRowPosition, decodeRowsPage} from "#lib/api/journalViewDecode.js";
 import type {Transaction} from "#lib/domain/types.js";
-import type {JournalRow, JournalSummary, RowPosition} from "#lib/journalView/types.js";
+import type {JournalLayout, JournalRow, JournalSummary, RowPosition} from "#lib/journalView/types.js";
 import {localToday} from "./filters.svelte";
 import {journal} from "./journal.svelte";
 import {settings} from "./settings.svelte";
@@ -86,6 +90,10 @@ function stampOf(target: ViewQuery): string {
 let query = $state.raw<ViewQuery | null>(null);
 let key: string | null = null;
 let summary = $state.raw<{key: string; value: JournalSummary} | null>(null);
+/** The layout for a view key; its own `generation` says which snapshot it describes. */
+let layout = $state.raw<{key: string; value: JournalLayout} | null>(null);
+/** Whether the layout is fetched at all (plan 52: only in auto or detail rows). */
+let wantLayout = $state(false);
 /** The filtered count, from whichever answered first for this filter: the summary or a block. */
 let total = $state<number | null>(null);
 let blocks = $state.raw<ReadonlyMap<number, Block>>(new Map());
@@ -94,6 +102,7 @@ let error = $state<string | null>(null);
 /** Bumped on every filter change; a response from an older epoch is dropped. */
 let epoch = 0;
 let summaryToken = 0;
+let layoutToken = 0;
 /** `${epoch}:${generation}:${block}` for every block request in flight. */
 const pending = new Set<string>();
 /** The block the table last asked around — eviction keeps the ones nearest it. */
@@ -122,6 +131,18 @@ async function loadSummary(target: ViewQuery, targetKey: string): Promise<void> 
         error = null;
     } catch (cause) {
         if (token === summaryToken) failed(cause);
+    }
+}
+
+async function loadLayout(target: ViewQuery, targetKey: string): Promise<void> {
+    const token = ++layoutToken;
+    try {
+        const value = decodeJournalLayout(await api(target.serverUrl).journalLayout(target.filter, target.pin, target.recognition));
+        if (token !== layoutToken || targetKey !== key || !wantLayout) return;
+        layout = {key: targetKey, value};
+        error = null;
+    } catch (cause) {
+        if (token === layoutToken) failed(cause);
     }
 }
 
@@ -175,6 +196,32 @@ export const journalView = {
     get summary(): JournalSummary | null {
         return summary !== null && summary.key === key ? summary.value : null;
     },
+    /**
+     * The layout for the CURRENT filter, pin and recognition mode, or null —
+     * while it loads, and always while `wantLayout` is off. Like the summary it
+     * may be the previous generation's (or the previous expanded months')
+     * while a fresh one loads: compare `layout.generation` with
+     * `query.generation` to tell.
+     */
+    get layout(): JournalLayout | null {
+        return wantLayout && layout !== null && layout.key === key ? layout.value : null;
+    },
+    /** Whether the layout is being fetched (`setWantLayout`). */
+    get wantLayout(): boolean {
+        return wantLayout;
+    },
+    /**
+     * Fetch the layout with every view change (true: auto or detail rows), or
+     * stop and drop it (false: compact rows need none). Turning it on fetches
+     * the current view's straight away.
+     */
+    setWantLayout(want: boolean): void {
+        if (want === wantLayout) return;
+        wantLayout = want;
+        layoutToken += 1;
+        layout = null;
+        if (want && query !== null && key !== null) void loadLayout(query, key);
+    },
     /** How many rows the filter keeps, or null until the engine has said. */
     get total(): number | null {
         return total;
@@ -211,9 +258,11 @@ export const journalView = {
             blocks = new Map();
             total = null;
             focusBlock = 0;
+            layout = null;
         }
         query = target;
         void loadSummary(target, nextKey);
+        if (wantLayout) void loadLayout(target, nextKey);
         // The first block alongside the summary: it is what the table shows
         // first, and it answers `total` too. A generation change re-reads the
         // blocks the table asks for next, around where it is looking.
@@ -286,9 +335,12 @@ export const journalView = {
 export function resetJournalView(): void {
     epoch += 1;
     summaryToken += 1;
+    layoutToken += 1;
     query = null;
     key = null;
     summary = null;
+    layout = null;
+    wantLayout = false;
     total = null;
     blocks = new Map();
     error = null;

@@ -15,6 +15,7 @@ import type {
     CashBalancesView,
     ChartData,
     CommoditySummary,
+    JournalLayout,
     JournalRow,
     JournalSummary,
     LineSeries,
@@ -318,6 +319,9 @@ export function decodeRow(raw: unknown, context = "row"): JournalRow {
         reviewed: value.reviewed === undefined ? false : bool(value.reviewed, `${context}.reviewed`),
         // Present only when the request pinned an account (`balance=`).
         running: value.running === undefined ? null : decodeRunningCell(value.running, `${context}.running`),
+        // Plan 52 D8, additive: absent (an older engine, a route that does
+        // not send it) reads as false — the row expands.
+        compact: value.compact === undefined ? false : bool(value.compact, `${context}.compact`),
     };
     // Plan 35 D11, additive: only `/api/journal/rows` sends them, and only on a linked row.
     if (value.linked !== undefined && bool(value.linked, `${context}.linked`)) row.linked = true;
@@ -511,6 +515,33 @@ export function decodeBalanceSeries(raw: unknown): BalanceSeries {
         points: Object.freeze(
             arr(body.points, "balance series points").map((p, i) => decodeSeriesPoint(p, `balance series points[${i}]`))
         ) as BalanceSeriesPoint[],
+    });
+}
+
+/** `GET /api/journal/layout` → every row's posting lines and D8 flag, run-length encoded (plan 52 D9). */
+export function decodeJournalLayout(raw: unknown): JournalLayout {
+    const body = obj(raw, "journal layout");
+    const total = num(body.total, "journal layout total");
+    if (!Number.isSafeInteger(total) || total < 0) throw new ApiShapeError(`journal layout: invalid total ${total}`);
+    let counted = 0;
+    const runs = arr(body.runs, "journal layout runs").map((entry, i) => {
+        const context = `journal layout runs[${i}]`;
+        const run = arr(entry, context);
+        if (run.length !== 3) throw new ApiShapeError(`${context}: expected [lines, compact, count], got ${run.length} entries`);
+        const lines = num(run[0], `${context}.lines`);
+        const compact = bool(run[1], `${context}.compact`);
+        const count = num(run[2], `${context}.count`);
+        if (!Number.isSafeInteger(lines) || lines < 0) throw new ApiShapeError(`${context}: invalid lines ${lines}`);
+        if (!Number.isSafeInteger(count) || count < 1) throw new ApiShapeError(`${context}: invalid count ${count}`);
+        counted += count;
+        return Object.freeze([lines, compact, count] as const);
+    });
+    // The client sizes its scroll area from these: a mismatch would misplace every row after it.
+    if (counted !== total) throw new ApiShapeError(`journal layout: the runs count ${counted} rows, total is ${total}`);
+    return Object.freeze({
+        generation: str(body.generation, "journal layout generation"),
+        total,
+        runs: Object.freeze(runs),
     });
 }
 
