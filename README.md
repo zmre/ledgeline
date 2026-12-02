@@ -4,6 +4,8 @@
 
 # Ledgeline (hledger GUI)
 
+**Local by design. Fast by nature. Free by choice.**
+
 [![CI](https://github.com/zmre/ledgeline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zmre/ledgeline/actions/workflows/ci.yml)
 [![Audit](https://github.com/zmre/ledgeline/actions/workflows/audit.yml/badge.svg?branch=main)](https://github.com/zmre/ledgeline/actions/workflows/audit.yml)
 [![Docs](https://github.com/zmre/ledgeline/actions/workflows/docs.yml/badge.svg)](https://zmre.github.io/ledgeline/)
