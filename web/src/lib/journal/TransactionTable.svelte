@@ -1,7 +1,7 @@
 <script lang="ts">
-    // Virtualized transaction list (WP-03): simple fixed-pitch windowing over a
-    // scroll container (see computeWindow in rowModel.ts) — the rendered-row
-    // count is bounded by viewport/pitch + overscan, independent of the row
+    // Virtualized transaction list (WP-03): windowing over a scroll container
+    // by prefix sums (lineGeometry.ts, plan 52) — the rendered-row count is
+    // bounded by viewport/pitch + overscan, independent of the row
     // count, which keeps 200k rows smooth. Desktop renders a daisyUI table with a
     // sticky header + spacer rows; narrow widths (<640px) render card-per-txn.
     //
@@ -12,8 +12,8 @@
     //
     // Transfers (plan 35 D11): the engine serves a linked pair as ONE row. It
     // expands in place (▸, `l`) into its two halves, two more slots of the same
-    // pitch, so the windowing stays fixed-pitch: `slotAt` maps a display slot
-    // to the engine row (or half) it shows, and the cursor walks slots.
+    // pitch (a layout override): `positionAt` maps a display slot to the
+    // engine row (or half) it shows, and the cursor walks slots.
     //
     // The calendar (plan 40) takes the list's place when the filter says so:
     // the toolbar stays, the table's own keys stand down, and the toggle next
@@ -65,19 +65,8 @@
     import {measureAccountColumn} from "./accountColumn.svelte";
     import {txnModal} from "./edit/modalState.svelte";
     import {rowActions} from "./rowAction.svelte";
-    import {
-        centerOffset,
-        computeWindow,
-        displayTotal,
-        expandedWithin,
-        halfPageRows,
-        listGeometry,
-        nearestOffset,
-        nextStatus,
-        recognitionMonth,
-        slotAt,
-        slotOf,
-    } from "./rowModel";
+    import {buildLineLayout, lineGeometry} from "./lineGeometry";
+    import {expandedWithin, LIST_GEOMETRY_REM, listGeometry, nextStatus, recognitionMonth, transferOverrides} from "./rowModel";
 
     /** Where the Find Matches docs live (plan 35 Phase 4), for the disabled button's "how". */
     const MATCHING_DOCS = "https://zmre.github.io/ledgeline/journal/transfer-matching/";
@@ -137,9 +126,17 @@
             total
         )
     );
+    /**
+     * Where every display slot sits: every row, plus two for each expanded
+     * transfer. Rebuilt only when the rows or the expansions change; a zoom
+     * just re-measures it. Cards and compact rows pass no layout runs, so
+     * every slot is one pitch (plan 52 D10).
+     */
+    const layout = $derived(buildLineLayout({total, overrides: transferOverrides(openPositions)}));
+    const slotGeometry = $derived(lineGeometry(layout, {header: pitch, line: LIST_GEOMETRY_REM.linePitch * rootPx(), rowHeight}));
     /** Display slots: every row, plus two for each expanded transfer. */
-    const shown = $derived(displayTotal(total, openPositions));
-    const win = $derived(computeWindow(scrollTop, viewportHeight, pitch, shown, OVERSCAN));
+    const shown = $derived(layout.slots);
+    const win = $derived(slotGeometry.window(scrollTop, viewportHeight, OVERSCAN));
 
     interface Slot {
         /** The display slot. */
@@ -154,7 +151,7 @@
         shows: JournalRow | null;
     }
     function slotFor(at: number): Slot {
-        const {position, half} = slotAt(at, openPositions);
+        const {position, half} = layout.positionAt(at);
         const row = journalView.rowAt(position);
         const shows = half === null ? row : (row?.transfer?.halves[half] ?? null);
         return {at, position, half, row, shows};
@@ -251,8 +248,8 @@
                 ? // `topInset + headroom`, because rows begin below the sticky
                   // header in content coordinates. `centerOffset` itself is
                   // unchanged — it is simply being given the right origin now.
-                  centerOffset(position, pitch, viewportHeight, topInset + headroom)
-                : nearestOffset(scrollTop, position, pitch, rowHeight, viewportHeight, shown, headroom, topInset);
+                  slotGeometry.centerOffset(position, viewportHeight, topInset + headroom)
+                : slotGeometry.nearestOffset(scrollTop, position, viewportHeight, headroom, topInset);
         if (top === scrollTop) return;
         scrollListTo(top);
     }
@@ -419,7 +416,7 @@
         // The cursor stays on what it showed: a half that folds away hands it
         // to its row, and a row below the toggle moves by the two halves.
         if (before === null) return;
-        if (open && before.position === position) cursor.to(slotOf(position, openPositions));
+        if (open && before.position === position) cursor.to(layout.slotOf(position));
         else if (before.position > position) cursor.move(open ? -2 : 2);
     }
 
@@ -463,7 +460,7 @@
             for (let at = position - 1; at >= 0 && at >= position - 10_000; at -= 1) {
                 const above = journalView.rowAt(at);
                 if (above === null || above.recognitionGroup?.month === month) {
-                    if (above !== null) cursor.to(slotOf(at, openPositions));
+                    if (above !== null) cursor.to(layout.slotOf(at));
                     break;
                 }
             }
@@ -596,10 +593,15 @@
                 // Ctrl-U is view-source in Chrome and not reliably preventable, so
                 // there has to be an uncontested path. Harmless in the WKWebView the
                 // app ships in, real in `just dev`.
-                {keys: "ctrl+d", label: "Half page down", group: "Journal", run: () => moveCursor(halfPageRows(viewportHeight, pitch))},
-                {keys: "PageDown", label: "Half page down", group: "Journal", run: () => moveCursor(halfPageRows(viewportHeight, pitch))},
-                {keys: "ctrl+u", label: "Half page up", group: "Journal", run: () => moveCursor(-halfPageRows(viewportHeight, pitch))},
-                {keys: "PageUp", label: "Half page up", group: "Journal", run: () => moveCursor(-halfPageRows(viewportHeight, pitch))},
+                {keys: "ctrl+d", label: "Half page down", group: "Journal", run: () => moveCursor(slotGeometry.halfPageSlots(cursor.index, 1, viewportHeight))},
+                {
+                    keys: "PageDown",
+                    label: "Half page down",
+                    group: "Journal",
+                    run: () => moveCursor(slotGeometry.halfPageSlots(cursor.index, 1, viewportHeight)),
+                },
+                {keys: "ctrl+u", label: "Half page up", group: "Journal", run: () => moveCursor(-slotGeometry.halfPageSlots(cursor.index, -1, viewportHeight))},
+                {keys: "PageUp", label: "Half page up", group: "Journal", run: () => moveCursor(-slotGeometry.halfPageSlots(cursor.index, -1, viewportHeight))},
                 {keys: "g g", label: "First transaction", group: "Journal", run: () => (cursor.first(), reveal(cursor.index, "nearest"))},
                 {keys: "G", label: "Last transaction", group: "Journal", run: () => (cursor.last(), reveal(cursor.index, "nearest"))},
                 {
@@ -704,7 +706,7 @@
             pulse(index);
             return;
         }
-        const position = found === null || found.position === null ? null : slotOf(found.position, openPositions);
+        const position = found === null || found.position === null ? null : layout.slotOf(found.position);
         if (position === null) return;
         reveal(position, "center");
         // Arriving from the drawer leaves you on that row, so `j` continues from
