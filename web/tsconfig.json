@@ -8,5 +8,5 @@
         "noUnusedLocals": true,
         "noUnusedParameters": true
     },
-    "include": ["src", "vite.config.ts", "playwright.config.ts", "playwright.docs.config.ts", "docs-screenshots"]
+    "include": ["src", "vite.config.ts", "playwright.config.ts", "playwright.docs.config.ts", "docs-screenshots", "playwright.demo.config.ts", "demo-video"]
 }

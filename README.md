@@ -16,6 +16,10 @@
 
 A fast, local, privacy-centric desktop app for [hledger](https://hledger.org) / [ledger](https://ledger-cli.org) plain-text accounting. It is 100% compatible with hledger, but adds graphical views, enhanced reports, forecasts, and expanded import capabilities in a keyboard-first UI.
 
+<p align="center">
+  <a href="https://zmre.github.io/ledgeline/"><img src="docs/images/demo.webp" alt="A transaction typed into the plain-text journal appears in Ledgeline; then, from the keyboard only: search, reports, holdings, reviewing uncategorized transactions, and the budget" width="960"></a>
+</p>
+
 This repository also ships [Ledgeline Invoicer](#invoicer), a separate app that keeps invoices as plain-text notes beside your books and records them in the same hledger journal.
 
 ## Why

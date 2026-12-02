@@ -33,6 +33,21 @@ This regenerates every PNG under `docs/**/images/` from the Playwright harness i
 
 Images live next to the page that uses them, in an `images/` folder, and are linked with relative paths.
 
+## The demo video
+
+The loop at the top of the manual's home page and the README comes from
+`just demo-video`. It drives the real app over staged copies of the fixtures
+(`web/demo-video/demo.demo.ts`, the `demo` and `demoReview` sets in
+`web/docs-screenshots/stage.ts`), records each shot's frames through Chromium's
+screencast, and `scripts/demo-video.sh` joins them into
+`docs/images/demo.{webp,mp4,webm,gif}` and `demo-poster.png`:
+
+- `demo.webp`: the README's (GitHub shows an animated WebP as an image, but won't play a video from the repository).
+- `demo.webm`, then `demo.mp4`: the home page's `<video>` sources, with the poster shown until it plays.
+- `demo.gif`: a fallback for places that take nothing else.
+
+Re-run it after a UI change that the video shows, look at the result, and commit the five files together.
+
 ## How the site is laid out
 
 The site root is `docs/`, marked by `docs/.mbr/config.toml`. Without that file, mbr would look further up and publish the whole repository.
