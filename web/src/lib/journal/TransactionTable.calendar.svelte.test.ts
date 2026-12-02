@@ -117,12 +117,12 @@ describe("COMPONENT TransactionTable calendar view", () => {
     it("switches from the list with the toggle beside the column menu, hiding the menu", async () => {
         filters.pin("assets:bank:checking");
         render(TransactionTable);
-        expect(screen.getByTitle("Configure columns")).toBeTruthy();
+        expect(screen.getByTitle("View options")).toBeTruthy();
 
         await fireEvent.click(screen.getByTestId("view-calendar"));
 
         expect(screen.getByTestId("journal-calendar")).toBeTruthy();
-        expect(screen.queryByTitle("Configure columns")).toBeNull();
+        expect(screen.queryByTitle("View options")).toBeNull();
         expect(filters.value.calendar).toBe(true);
         expect(filters.value.pin).toBeNull();
         expect(screen.getByTestId("view-calendar").getAttribute("aria-pressed")).toBe("true");

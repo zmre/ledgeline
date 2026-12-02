@@ -175,12 +175,15 @@ describe("COMPONENT TransactionTable transfer rows (D11)", () => {
         expect(rowTexts()).toHaveLength(5);
     });
 
-    it("leaves l unbound on an ordinary row", async () => {
+    it("binds l on an ordinary row too, where it shows the postings rather than halves (plan 52 D14)", async () => {
         await show();
         render(TransactionTable);
         await tick();
         await press("j");
-        expect(keymap.active.some((binding) => binding.keys === "l")).toBe(false);
+        expect(keymap.active.some((binding) => binding.keys === "l")).toBe(true);
+        await press("l");
+        expect(screen.queryAllByTestId("posting-line").length).toBeGreaterThan(0);
+        expect(screen.getByTestId("transfer-toggle").getAttribute("aria-expanded")).toBe("false");
         await press("j");
         expect(keymap.active.some((binding) => binding.keys === "l")).toBe(true);
     });

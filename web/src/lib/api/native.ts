@@ -1455,6 +1455,23 @@ export class LedgelineApi {
     }
 
     /**
+     * Every row's height for the filtered view before any row loads (decode
+     * with `decodeJournalLayout`, plan 52 D9): the same rows in the same order
+     * as `journalRows` with the same filter, pin and recognition mode. Only
+     * whether an account is pinned matters (a pin turns recognition grouping
+     * off), so the pinned commodity is not sent.
+     */
+    journalLayout(filter: JournalQueryFilter, pin: RunningPinQuery | null = null, recognition: RecognitionRowsQuery | null = null): Promise<unknown> {
+        return this.getJson(
+            `/api/journal/layout${queryString({
+                ...filterParams(filter),
+                balance: pin?.account,
+                ...recognitionParams(recognition),
+            })}`
+        );
+    }
+
+    /**
      * The pinned subtree's commodities (most postings first) and its balance
      * assertions per commodity in evaluation order (decode with
      * `decodeRunningInfo`) — the pin chip's picker, "first failure" and

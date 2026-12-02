@@ -86,6 +86,7 @@ function accountsObserver(): FakeResizeObserver | undefined {
 }
 
 let columnsBefore: typeof settings.columns;
+let rowsBefore: typeof settings.journalRows;
 
 beforeEach(async () => {
     await showRows(TXNS);
@@ -98,6 +99,7 @@ beforeEach(async () => {
     // a layout claim: no assertion here depends on the number being right.
     Object.defineProperty(HTMLElement.prototype, "clientWidth", {configurable: true, get: () => 1024});
     columnsBefore = settings.columns;
+    rowsBefore = settings.journalRows;
     accountColumn.width = 0;
 });
 
@@ -107,6 +109,7 @@ afterEach(() => {
     resetChipMeasurer();
     Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
     settings.columns = columnsBefore;
+    settings.journalRows = rowsBefore;
     accountColumn.width = 0;
 });
 
@@ -122,12 +125,14 @@ describe("COMPONENT TransactionTable", () => {
     });
 
     it("keeps the column menu mounted and operable alongside the table", () => {
+        // Compact rows: the only mode where Amount can be switched off (plan 52 D17).
+        settings.journalRows = "compact";
         const {container} = render(TransactionTable);
 
         // The menu's own behaviour is ColumnMenu.svelte.test.ts's job; what is
         // checked HERE is that mounting it beside the table leaves it intact and
         // still driving the store — a sibling that throws takes it down.
-        expect(screen.getByTitle("Configure columns")).toBeDefined();
+        expect(screen.getByTitle("View options")).toBeDefined();
         expect(container.querySelector<HTMLDetailsElement>("details.dropdown")?.open).toBe(false);
 
         const amount = screen.getByRole("checkbox", {name: "Amount"});
@@ -198,6 +203,7 @@ describe("COMPONENT TransactionTable", () => {
     });
 
     it("renders when the accounts column is switched off and there is no header to watch", () => {
+        settings.journalRows = "compact";
         settings.columns = {...settings.columns, accounts: false};
 
         expect(() => render(TransactionTable)).not.toThrow();

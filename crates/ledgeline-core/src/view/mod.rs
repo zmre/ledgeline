@@ -13,6 +13,9 @@
 //!   and the display order, formerly `journal/rowModel.ts`.
 //! - [`series`] — the insights summary and charts, formerly
 //!   `insights/series.ts`.
+//! - [`legs`] — each row's posting-line count and whether it stays one line
+//!   (plan 52 D8, D9). New engine logic; its flow test is held to
+//!   `rowModel.ts::accountFlow`'s cases.
 //! - [`running`] — a pinned account's running balance and assertion marks
 //!   (plan 36). New engine logic rather than a port, held to an `hledger reg`
 //!   golden instead.
@@ -24,6 +27,7 @@
 pub mod cash;
 pub mod checks;
 pub mod filter;
+pub mod legs;
 pub mod rows;
 pub mod running;
 pub mod series;

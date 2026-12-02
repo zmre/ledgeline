@@ -2298,6 +2298,9 @@ mod tests {
                 "settlementLeadDays": 4,
                 "returnIncomeAccounts": ["dividend", "staking"],
                 "autoSortJournal": false,
+                "journalRows": "auto",
+                "journalDetail": false,
+                "journalAmounts": "signed",
             })
         );
     }

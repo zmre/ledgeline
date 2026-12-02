@@ -33,13 +33,22 @@ async function settle(): Promise<void> {
 }
 
 let columnsBefore: typeof settings.columns;
+let prefsBefore: {rows: typeof settings.journalRows; detail: boolean; amounts: typeof settings.journalAmounts};
 
 beforeEach(() => {
     columnsBefore = settings.columns;
+    prefsBefore = {rows: settings.journalRows, detail: settings.journalDetail, amounts: settings.journalAmounts};
+    // The column tests below are about compact rows, where every column switches.
+    settings.journalRows = "compact";
+    settings.journalDetail = false;
+    settings.journalAmounts = "signed";
 });
 
 afterEach(() => {
     settings.columns = columnsBefore;
+    settings.journalRows = prefsBefore.rows;
+    settings.journalDetail = prefsBefore.detail;
+    settings.journalAmounts = prefsBefore.amounts;
 });
 
 describe("COMPONENT ColumnMenu", () => {
@@ -100,5 +109,49 @@ describe("COMPONENT ColumnMenu", () => {
         for (const label of ["Date", "Status", "Description", "Accounts", "Amount"]) {
             expect(screen.getByRole("checkbox", {name: label})).toBeDefined();
         }
+    });
+
+    it("is the View menu (plan 52 D17)", () => {
+        render(ColumnMenu);
+
+        expect(screen.getByTitle("View options").textContent).toContain("View");
+    });
+
+    it("disables Accounts and Amount in auto and detail rows, which posting lines draw in", async () => {
+        settings.journalRows = "auto";
+        render(ColumnMenu);
+
+        for (const label of ["Accounts", "Amount"]) {
+            const box = screen.getByRole("checkbox", {name: label}) as HTMLInputElement;
+            expect(box.disabled).toBe(true);
+            expect(box.checked).toBe(true);
+            expect(box.closest("label")?.getAttribute("title")).toContain("Posting lines");
+        }
+        expect((screen.getByRole("checkbox", {name: "Status"}) as HTMLInputElement).disabled).toBe(false);
+
+        settings.journalRows = "compact";
+        settings.journalAmounts = "debitCredit";
+        await tick();
+        expect((screen.getByRole("checkbox", {name: "Amount"}) as HTMLInputElement).disabled).toBe(true);
+    });
+
+    it("toggles Show every posting, which is the d key", () => {
+        render(ColumnMenu);
+        const toggle = screen.getByRole("checkbox", {name: /Show every posting/});
+
+        toggle.click();
+        expect(settings.journalDetail).toBe(true);
+        expect(toggle.closest("label")?.textContent).toContain("d");
+        toggle.click();
+        expect(settings.journalDetail).toBe(false);
+    });
+
+    it("chooses the amounts: Signed, or Debit and credit", () => {
+        render(ColumnMenu);
+
+        screen.getByRole("radio", {name: "Debit and credit"}).click();
+        expect(settings.journalAmounts).toBe("debitCredit");
+        screen.getByRole("radio", {name: "Signed"}).click();
+        expect(settings.journalAmounts).toBe("signed");
     });
 });

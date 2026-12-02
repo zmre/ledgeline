@@ -1,6 +1,7 @@
 // Pure row-model helpers for the journal view (WP-03): the source→destination
 // arrow heuristic, display amounts, totals formatting, and the fixed-pitch
-// windowing math for the virtualized table. No runtime Svelte imports, so
+// windowing math for the virtualized table (the fixed-pitch case of
+// lineGeometry.ts, which the table now uses directly). No runtime Svelte imports, so
 // vitest runs these in node.
 //
 // Filtering and display ORDER are the engine's now (plan 26 B5:
@@ -9,6 +10,11 @@
 
 import {add, formatAmount, isZero, neg, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {Amount, AmountStyle, ISODate, Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
+import type {JournalAmounts, JournalRows} from "#lib/settings/uiPrefs.js";
+import type {ColumnConfig} from "#lib/stores/settings.svelte.js";
+import {buildLineLayout, lineGeometry, type DisplaySlot, type LineGeometry, type RowsMode, type RowWindow} from "./lineGeometry";
+
+export type {DisplaySlot, RowWindow};
 
 type Sign = -1 | 0 | 1;
 
@@ -168,22 +174,16 @@ export function periodLabel(from: ISODate | null, to: ISODate | null): string {
     return `${from} – ${to}`;
 }
 
-export interface RowWindow {
-    start: number; // first rendered row index (inclusive)
-    end: number; // one past the last rendered row index
-    padTop: number; // px spacer above the rendered slice
-    padBottom: number; // px spacer below the rendered slice
-}
-
 /**
  * The table's row geometry, in rem because the classes that draw it are: an
- * `h-10` table row, an `h-20` (three-line) card plus its `mb-2`, the card wrapper's `p-2`,
- * and the container width below which the table becomes cards. That is the
+ * `h-10` table row, an `h-7` posting line (plan 52 D11), an `h-20`
+ * (three-line) card plus its `mb-2`, the card wrapper's `p-2`, and the
+ * container width below which the table becomes cards. That is the
  * `md` breakpoint (48rem on <body>, plan 42) less <main>'s 2rem of padding:
  * the list's own width is what is measured. In rem, because what has to fit
  * is rem-sized columns.
  */
-export const LIST_GEOMETRY_REM = {rowPitch: 2.5, cardPitch: 5.5, cardHeight: 5, cardInset: 0.5, cardBreakpoint: 46} as const;
+export const LIST_GEOMETRY_REM = {rowPitch: 2.5, linePitch: 1.75, cardPitch: 5.5, cardHeight: 5, cardInset: 0.5, cardBreakpoint: 46} as const;
 
 export interface ListGeometry {
     mode: "card" | "table";
@@ -217,11 +217,12 @@ export function listGeometry(containerWidth: number, root: number): ListGeometry
  */
 export function computeWindow(scrollTop: number, viewportHeight: number, rowPitch: number, total: number, overscan = 10): RowWindow {
     if (rowPitch <= 0) throw new RangeError(`computeWindow: rowPitch must be positive, got ${rowPitch}`);
-    if (total <= 0) return {start: 0, end: 0, padTop: 0, padBottom: 0};
-    const top = Math.max(0, scrollTop);
-    const start = Math.min(Math.max(0, Math.floor(top / rowPitch) - overscan), total);
-    const end = Math.min(total, Math.max(start, Math.ceil((top + Math.max(0, viewportHeight)) / rowPitch) + overscan));
-    return {start, end, padTop: start * rowPitch, padBottom: (total - end) * rowPitch};
+    return fixedPitch(total, rowPitch).window(scrollTop, viewportHeight, overscan);
+}
+
+/** `total` rows of one pitch: no posting lines, no extra slots, no per-row arrays. */
+function fixedPitch(total: number, pitch: number, rowHeight = pitch): LineGeometry {
+    return lineGeometry(buildLineLayout({total}), {header: pitch, line: 0, rowHeight});
 }
 
 /**
@@ -234,7 +235,7 @@ export function computeWindow(scrollTop: number, viewportHeight: number, rowPitc
  * this component.
  */
 export function centerOffset(position: number, pitch: number, viewportHeight: number, topInset = 0): number {
-    return Math.max(0, topInset + position * pitch - Math.max(0, viewportHeight - pitch) / 2);
+    return fixedPitch(0, pitch).centerOffset(position, viewportHeight, topInset);
 }
 
 /**
@@ -268,26 +269,16 @@ export function nearestOffset(
     // content, not at 0. Ignoring that under-scrolled every downward move by
     // exactly the header's height, which left the LAST row sitting just below
     // the fold: invisible in jsdom (no layout) and caught only by Playwright's
-    // `toBeInViewport`.
-    //
-    //   rowsStart — where row 0 actually begins in content coordinates.
-    //   headroom  — the strip at the top of the viewport the pinned header
-    //               paints over, which a revealed row must clear.
-    const rowsStart = topInset + headroom;
-    const max = Math.max(0, rowsStart + total * pitch - viewportHeight);
-    const top = rowsStart + position * pitch;
-    const bottom = top + rowHeight;
-    if (top - headroom < scrollTop) return Math.min(max, Math.max(0, top - headroom));
-    if (bottom > scrollTop + viewportHeight) return Math.max(0, Math.min(max, bottom - viewportHeight));
-    return scrollTop;
+    // `toBeInViewport`. lineGeometry.ts keeps the arithmetic.
+    return fixedPitch(total, pitch, rowHeight).nearestOffset(scrollTop, position, viewportHeight, headroom, topInset);
 }
 
 // ---------------------------------------------------------------------------
 // Expanded transfer rows (plan 35 D11)
 //
 // A collapsed transfer row expands IN PLACE into its two halves, each an
-// ordinary row of the same pitch, so the windowing above stays fixed-pitch:
-// the table simply has two more slots per expanded row. The engine's row
+// ordinary row of the same pitch: two more slots per expanded row, given to
+// lineGeometry.ts as an override (`transferOverrides`). The engine's row
 // positions are untouched; these map a DISPLAY slot to the engine row it
 // shows (and which half, for the two slots under an expanded row) and back.
 // ---------------------------------------------------------------------------
@@ -295,10 +286,14 @@ export function nearestOffset(
 /** How many halves an expanded transfer row shows under itself. */
 export const TRANSFER_HALVES = 2;
 
-/** What one display slot shows: engine row `position`, or one of its halves (`half` 0 or 1). */
-export interface DisplaySlot {
-    position: number;
-    half: number | null;
+/** An expanded transfer's override (plan 52): two extra one-line slots. */
+export const TRANSFER_HALF_SLOTS: {readonly extraSlots: readonly number[]} = Object.freeze({
+    extraSlots: Object.freeze(new Array<number>(TRANSFER_HALVES).fill(0)),
+});
+
+/** The lineGeometry overrides for the expanded transfer rows at `expanded` (engine positions). */
+export function transferOverrides(expanded: readonly number[]): Map<number, {readonly extraSlots: readonly number[]}> {
+    return new Map(expanded.map((position) => [position, TRANSFER_HALF_SLOTS]));
 }
 
 /** Ascending, distinct, and inside `total`: the only `expanded` lists the mappings below are defined over. */
@@ -308,30 +303,48 @@ export function expandedWithin(expanded: readonly number[], total: number): numb
 
 /** The table's slot count: every engine row, plus two for each expanded one. */
 export function displayTotal(total: number, expanded: readonly number[]): number {
-    return total + TRANSFER_HALVES * expandedWithin(expanded, total).length;
+    return buildLineLayout({total, overrides: transferOverrides(expanded)}).slots;
 }
 
 /** The engine row (and half) at display slot `slot`. `expanded` must be `expandedWithin` the total. */
 export function slotAt(slot: number, expanded: readonly number[]): DisplaySlot {
-    let shift = 0;
-    for (const position of expanded) {
-        const at = position + shift;
-        if (slot <= at) break;
-        if (slot <= at + TRANSFER_HALVES) return {position, half: slot - at - 1};
-        shift += TRANSFER_HALVES;
-    }
-    return {position: slot - shift, half: null};
+    // Rows at or below `slot` are all that can shift it.
+    return buildLineLayout({total: slot + 1, overrides: transferOverrides(expanded)}).positionAt(slot);
 }
 
 /** The display slot of engine row `position` itself. */
 export function slotOf(position: number, expanded: readonly number[]): number {
-    return position + TRANSFER_HALVES * expanded.filter((open) => open < position).length;
+    return buildLineLayout({total: position + 1, overrides: transferOverrides(expanded)}).slotOf(position);
 }
 
 /** Rows in a Ctrl-d / Ctrl-u step. Always at least 1, so the key is never a silent no-op. */
 export function halfPageRows(viewportHeight: number, pitch: number): number {
     if (pitch <= 0) return 1;
-    return Math.max(1, Math.floor(viewportHeight / pitch / 2));
+    return fixedPitch(0, pitch).halfPageSlots(0, 1, viewportHeight);
+}
+
+// ---------------------------------------------------------------------------
+// Rows modes (plan 52)
+// ---------------------------------------------------------------------------
+
+/** The journal settings that decide the rows mode. */
+export interface RowsPrefs {
+    journalRows: JournalRows;
+    journalDetail: boolean;
+    journalAmounts: JournalAmounts;
+}
+
+/**
+ * The rows mode the settings ask for: Debit and Credit (D6) and the `d`
+ * toggle (D14) show every posting; otherwise the Rows setting decides.
+ */
+export function requestedRowsMode(prefs: RowsPrefs): RowsMode {
+    return prefs.journalAmounts === "debitCredit" || prefs.journalDetail ? "detail" : prefs.journalRows;
+}
+
+/** D17: posting lines need the Accounts and Amount columns, so auto and detail keep them on whatever the View menu says. */
+export function effectiveColumns(columns: ColumnConfig, mode: RowsMode): ColumnConfig {
+    return mode === "compact" || (columns.accounts && columns.amount) ? columns : {...columns, accounts: true, amount: true};
 }
 
 /** The next status in the inline cycle: unmarked → pending → cleared → unmarked. */

@@ -2,13 +2,17 @@ import {describe, expect, it} from "vitest";
 import {
     ACCOUNT_LABEL_BUDGET,
     abbreviateAccount,
+    abbreviateAtDepth,
     accountMatches,
     accountRenderings,
     buildAccountTree,
     categorize,
     clampAccount,
     fitAccount,
+    measureCharacters,
     shareWidths,
+    uniformAccountDepth,
+    uniformAccountLabels,
 } from "./accounts";
 
 // A deliberately LUMPY proportional font, because the bug this file now guards
@@ -291,6 +295,42 @@ describe("UNIT accounts", () => {
             expect(categorize("income:consulting")).toBe("revenue");
             expect(categorize("expenses:food")).toBe("expense");
             expect(categorize("virtual:budget")).toBe("other");
+        });
+    });
+
+    describe("uniformAccountDepth (plan 52 D4)", () => {
+        it("renders every depth by the same rule, never clipping the leaf", () => {
+            const name = "expenses:household:repairs:plumbing";
+            expect(abbreviateAtDepth(name, [0, 0])).toBe(name);
+            expect(abbreviateAtDepth(name, [2, 0])).toBe("exp:hou:repairs:plumbing");
+            expect(abbreviateAtDepth(name, [3, 1])).toBe("e:hou:rep:plumbing");
+            expect(abbreviateAtDepth("revenue", [3, 3])).toBe("revenue");
+        });
+
+        it("is fitAccount for a single name, at every room", () => {
+            for (const name of REAL_NAMES) {
+                for (let room = 0; room <= px(name) + 10; room += 3) {
+                    expect(abbreviateAtDepth(name, uniformAccountDepth([name], room, px))).toBe(fitAccount(name, room, px));
+                }
+            }
+        });
+
+        it("picks the depth the longest name needs and gives it to all, so a shared ancestor reads one way", () => {
+            const names = ["revenue:consulting", "revenue:consulting:delivery", "assets:accounts receivable"];
+            const labels = uniformAccountLabels(names, 23);
+            expect(labels).toEqual(["rev:consulting", "rev:consulting:delivery", "ass:accounts receivable"]);
+            expect(labels.every((label) => measureCharacters(label) <= 23)).toBe(true);
+            // Per name, fitAccount would leave `revenue:consulting` whole above `rev:consulting:delivery`.
+            expect(fitAccount(names[0], 23, measureCharacters)).toBe("revenue:consulting");
+            // Tighter, the next depth applies to all three.
+            expect(uniformAccountLabels(names, 22)).toEqual(["r:consulting", "r:con:delivery", "a:accounts receivable"]);
+        });
+
+        it("keeps every name whole when they all fit, and gives the narrowest depth when nothing does", () => {
+            expect(uniformAccountLabels(REAL_NAMES, 1000, px)).toEqual(REAL_NAMES);
+            const narrowest = uniformAccountDepth(REAL_NAMES, 1, px);
+            expect(abbreviateAtDepth("assets:morganstanley:pw-roth-ira:cash", narrowest)).toBe("a:m:p:cash");
+            expect(uniformAccountDepth([], 10)).toEqual([0, 0]);
         });
     });
 });

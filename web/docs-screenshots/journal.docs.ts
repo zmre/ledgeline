@@ -119,6 +119,35 @@ test.describe("balance over time", () => {
     });
 });
 
+// Plan 52: posting lines. The list's default rows mode is Auto, so the other
+// shots here show it too; these two narrow the dates to a few transactions.
+test("posting lines", async ({page}) => {
+    // 19–30 June 2026: one-line purchases around the June paycheck, which is
+    // not a simple flow, so Auto draws it as a header line and four posting
+    // lines (one with its own `*` and the comment "direct deposit confirmed").
+    await page.goto("/?from=2026-06-19&to=2026-06-30");
+    const salary = page.locator("tbody tr[data-expanded]").filter({hasText: "June salary"});
+    await expect(salary).toBeVisible();
+    await expect(page.getByTestId("posting-line").first()).toBeVisible();
+    const rows = page.locator("tbody tr[data-slot]");
+    await shot(page, SECTION, "detail-rows", {clip: [page.locator("thead").first(), rows.last()], padding: 8});
+});
+
+test.describe("debit and credit", () => {
+    test.use({settings: {insightsOpen: false, journalAmounts: "debitCredit"}});
+
+    test("debit and credit columns", async ({page}) => {
+        // 22–28 June 2026, every transaction expanded: the TSLA sale credits
+        // its cost ($630.00, the quantity and price in the note) and debits
+        // the cash leg's inferred amount in italic; then the paycheck.
+        await page.goto("/?from=2026-06-22&to=2026-06-28");
+        await expect(page.getByTestId("debit-header")).toBeVisible();
+        await expect(page.locator("tbody tr[data-expanded]").filter({hasText: "sell TSLA"})).toBeVisible();
+        const rows = page.locator("tbody tr[data-slot]");
+        await shot(page, SECTION, "debit-credit", {clip: [page.locator("thead").first(), rows.last()], padding: 8});
+    });
+});
+
 test("calendar", async ({page}) => {
     // Plan 40: July 2024. 1 July holds four transactions, one a BUY; the
     // list/calendar toggle is boxed.

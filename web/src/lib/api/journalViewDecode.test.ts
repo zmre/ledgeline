@@ -9,6 +9,7 @@ import {
     decodeBalanceSeries,
     decodeCashBalances,
     decodeDiagnostics,
+    decodeJournalLayout,
     decodeJournalSummary,
     decodeRow,
     decodeRowsPage,
@@ -336,5 +337,67 @@ describe("UNIT recognition rows", () => {
         expect(decodeJournalSummary(summary).recognitionGrouped).toBe(0);
         expect(decodeJournalSummary({...summary, recognitionGrouped: 10}).recognitionGrouped).toBe(10);
         expect(() => decodeJournalSummary({...summary, recognitionGrouped: "10"})).toThrow(ApiShapeError);
+    });
+});
+
+describe("UNIT journal detail layout (plan 52)", () => {
+    const ROW = {index: 3, date: "2026-02-27", status: "unmarked", code: "", description: "Payroll run", comment: "", tags: [], postings: [], flags: []};
+
+    it("reads compact on a row, absent as false", () => {
+        expect(decodeRow(ROW).compact).toBe(false);
+        expect(decodeRow({...ROW, compact: true}).compact).toBe(true);
+        expect(decodeRow({...ROW, compact: false}).compact).toBe(false);
+        expect(() => decodeRow({...ROW, compact: "yes"})).toThrow(ApiShapeError);
+    });
+
+    it("reads compact on each half of a transfer row", () => {
+        const half = (index: number, compact: boolean): Record<string, unknown> => ({...ROW, index, compact});
+        const end = (index: number): Record<string, unknown> => ({index, account: null, label: null});
+        const row = decodeRow({...ROW, compact: true, transfer: {matchId: "m1", halves: [half(3, true), half(4, false)], from: end(3), to: end(4)}});
+        expect(row.compact).toBe(true);
+        expect(row.transfer?.halves.map((h) => h.compact)).toEqual([true, false]);
+    });
+
+    it("decodes the runs as [lines, compact, count] tuples", () => {
+        const layout = decodeJournalLayout({
+            generation: "g7",
+            total: 6,
+            runs: [
+                [6, false, 1],
+                [2, true, 4],
+                [0, true, 1],
+            ],
+        });
+        expect(layout).toEqual({
+            generation: "g7",
+            total: 6,
+            runs: [
+                [6, false, 1],
+                [2, true, 4],
+                [0, true, 1],
+            ],
+        });
+        expect(Object.isFrozen(layout.runs)).toBe(true);
+        expect(decodeJournalLayout({generation: "g", total: 0, runs: []}).runs).toEqual([]);
+    });
+
+    it("refuses runs that would misplace rows", () => {
+        const ok = {generation: "g", total: 2, runs: [[2, true, 2]]};
+        expect(() => decodeJournalLayout({...ok, runs: [[2, true, 1]]})).toThrow(/runs count 1 rows, total is 2/);
+        expect(() => decodeJournalLayout({...ok, runs: [[2, true]]})).toThrow(ApiShapeError);
+        expect(() =>
+            decodeJournalLayout({
+                ...ok,
+                runs: [
+                    [2, true, 0],
+                    [2, true, 2],
+                ],
+            })
+        ).toThrow(ApiShapeError);
+        expect(() => decodeJournalLayout({...ok, runs: [[-1, true, 2]]})).toThrow(ApiShapeError);
+        expect(() => decodeJournalLayout({...ok, runs: [[1.5, true, 2]]})).toThrow(ApiShapeError);
+        expect(() => decodeJournalLayout({...ok, runs: [[2, 1, 2]]})).toThrow(ApiShapeError);
+        expect(() => decodeJournalLayout({...ok, total: -2, runs: []})).toThrow(ApiShapeError);
+        expect(() => decodeJournalLayout({total: 2, runs: [[2, true, 2]]})).toThrow(ApiShapeError);
     });
 });

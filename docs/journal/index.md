@@ -22,7 +22,7 @@ Every screen refreshes within a few seconds while the window is visible. If you 
 
 ## The transaction table
 
-Each row is one transaction. The columns are:
+Each transaction is one row, or a header line and a line per posting when it isn't a simple transfer from one account to another (see [Compact rows and posting lines](#compact-rows-and-posting-lines)). The columns are:
 
 | Column | What it shows |
 | --- | --- |
@@ -37,11 +37,93 @@ Hover the comment marker to read the comments. Hover a problem dot to read what 
 
 A thin stripe on a row's left edge marks work left to do: amber for an uncategorized transaction, faint for one you haven't reviewed. Both mark only transactions inside the review window, the last 365 days unless you change it. See [Reviewing transactions](review.md#row-stripes-and-mark-reviewed).
 
-The gear menu at the right of the table toolbar turns columns on and off. Ledgeline remembers the choice. In a narrow window the table switches to one card per transaction.
+The **View** menu at the right of the table toolbar turns columns on and off, and holds the posting-line choices described below. Ledgeline remembers the choice. In a narrow window the table switches to one card per transaction.
 
 The two buttons next to the gear switch between this list and a month [calendar](calendar.md).
 
 The table only draws the rows on screen, so it stays fast on journals with tens of thousands of transactions.
+
+## Compact rows and posting lines
+
+A transaction that moves money from one account to another stays on one line, as described above. Any other transaction, such as a paycheck split into taxes or an invoice with several revenue lines, gets a header line and then one line per posting, in the same columns:
+
+- **Description** holds the posting's note.
+- **Accounts** holds the posting's account.
+- **Amount** holds the posting's amount, with its sign. Negative amounts on these lines aren't red.
+
+![The journal in Auto rows: one-line purchases above and below a paycheck drawn as a header line and four posting lines](images/detail-rows.png)
+
+This is **Auto**, the default. A transaction stays on one line when its postings go from one account to another, none of them is virtual, and none holds more than one commodity. Postings that [automatic posting rules](automatic-postings.md) add don't count, so a sale with a sales-tax rule stays on one line with its **+N auto** badge.
+
+Alternate transactions get a faint background, so each transaction reads as one block. The cursor highlights the whole block, and <kbd>j</kbd> and <kbd>k</kbd> still move one transaction at a time.
+
+### The header line
+
+The header line shows the date, status and description, as a one-line row does. It adds:
+
+- the transaction's code, such as `(1042)`, muted, before the description;
+- under Accounts, muted, the secondary date (`=2026-01-05`) and the transaction's tags. Hover to read them in full when they're cut off.
+
+The header's Amount cell is empty. The amounts are on the posting lines.
+
+### Posting lines
+
+A posting line's note is made of, in order: the balance assertion, the cost (`@ $315.00 = $-630.00`), the comment's text, and the tags written on that posting. Tags it inherits from the transaction or from an `account` declaration aren't repeated. Hover the note to read all of it.
+
+The Date and Status cells stay empty unless the posting has a date or status of its own. Account names are shortened the same way for every posting of a transaction, so one account never shows two ways. Hover a name for the full path. A virtual posting keeps its `(account)` or `[account]` brackets. A posting added by an automatic posting rule is in italic, with an **auto** badge.
+
+A posting whose amount is left blank in the file shows the amount hledger infers for it, in italic. Hover it to see that it isn't written in the file.
+
+A posting with two commodities takes two lines, one per amount.
+
+### Showing every posting
+
+Press <kbd>d</kbd>, or choose **View → Show every posting**, to give every transaction posting lines, including the ones Auto keeps on one line. Press <kbd>d</kbd> again to go back. Ledgeline remembers the choice.
+
+### One transaction at a time
+
+<kbd>l</kbd> shows or hides the posting lines of the transaction under the cursor. It works on any transaction and in every mode: open one transaction while the rest of the list stays on one line each, or fold a long entry back into one line. Changing the rows mode, with <kbd>d</kbd>, the View menu or Settings, drops these choices, and every transaction is drawn the way the new mode draws it. A new filter does the same.
+
+### Grouping by account
+
+When an account appears more than once in a transaction, <kbd>Shift</kbd>+<kbd>L</kbd> folds the postings into one line per account, in the order the accounts first appear. A line that stands for several postings says how many, such as **3 postings**, where the note would be, and shows their net amount. Hover it to read each posting's note. Press <kbd>Shift</kbd>+<kbd>L</kbd> again to see every posting. The button that appears when you hover the header's description does the same.
+
+![A payment with three deferred-revenue postings, grouped into one line for that account](images/grouped-entry.png)
+
+Grouping a one-line transaction also opens it. A grouping stays while you change the rows mode. A new filter clears it.
+
+### Debit and credit
+
+Choose **View → Amounts → Debit and credit** to replace the Amount column with **Debit** and **Credit** columns. A positive amount is a debit. A negative amount is a credit, shown without its sign. This is hledger's own sign convention, so it works whether or not your accounts declare a type.
+
+![The same journal with Debit and Credit columns: a stock sale credited at its cost of $630.00, the cash leg's inferred amount in italic](images/debit-credit.png)
+
+The columns follow the same rules as the [export](export.md):
+
+- An amount with a price is shown at its cost, and its quantity and price go in the note. Selling `-2 TSLA @ $315.00` is a $630.00 credit.
+- A virtual posting in parentheses, which doesn't have to balance, is shown muted in its column.
+- A grouped line shows the total debits and the total credits of its postings.
+
+Debit and credit shows every posting of every transaction, whatever the rows mode says.
+
+In a narrower window the headers read **Dr** and **Cr**. With a [running balance](running-balances.md) pinned in a narrow window, four amount columns don't fit, so the table shows signed amounts, and the Amount header's tooltip says why.
+
+### With a running balance
+
+While a running balance is pinned, Change and Balance sit on the header line. A posting line in the pinned account is marked ▸.
+
+### Settings
+
+The **Transactions** section of **Settings → Journal** has two choices:
+
+- **Rows**: **Auto** or **Compact**. Compact keeps every transaction on one line until you press <kbd>d</kbd> or <kbd>l</kbd>.
+- **Amounts**: **Signed** or **Debit and credit**.
+
+Each choice has a "Use for this ledger only" box, so a business ledger can show debits and credits while your household ledger doesn't. See [Keeping a setting for one ledger](../settings/settings-files.md#keeping-a-setting-for-one-ledger). The keys are `journalRows`, `journalAmounts` and `journalDetail` (what <kbd>d</kbd> switches), listed under [The keys](../settings/settings-files.md#the-keys).
+
+While posting lines can show, the View menu keeps the Accounts and Amount columns on, because the posting lines use them. To turn either off, choose Compact rows and Signed amounts, and turn off Show every posting.
+
+In a narrow window, where the journal shows one card per transaction, the cards look the same in every mode. Tap or click a card to see all its postings.
 
 ## Editing transactions
 
@@ -54,10 +136,10 @@ Each edit changes only the lines of the transaction you touched. Ledgeline re-re
 Three edits happen in place, without opening a dialog:
 
 - Click the description to rename it. Press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to cancel. Clicking away also saves.
-- Click an account chip to recategorize it. The field suggests existing account names as you type. Every posting in that transaction on the old account moves to the new one.
+- Click an account chip to recategorize it. The field suggests existing account names as you type. Every posting in that transaction on the old account moves to the new one. This works on one-line rows only. A posting line's account can't be edited in place.
 - Click the status badge to cycle it from unmarked to pending to cleared and back to unmarked.
 
-The same edits have [keyboard shortcuts](keyboard.md): <kbd>e</kbd> for the description, <kbd>c</kbd> for the category, and <kbd>s</kbd> for status, all on the row under the cursor.
+The same edits have [keyboard shortcuts](keyboard.md): <kbd>e</kbd> for the description, <kbd>c</kbd> for the category, and <kbd>s</kbd> for status, all on the row under the cursor. On a transaction showing its posting lines, <kbd>e</kbd> opens the [transaction editor](#the-transaction-editor) instead, and <kbd>c</kbd> does nothing, since there is no one category to change. Clicking the description on its header line still renames it in place.
 
 ### The transaction editor
 

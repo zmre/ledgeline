@@ -1,7 +1,7 @@
 <script lang="ts">
-    // Virtualized transaction list (WP-03): simple fixed-pitch windowing over a
-    // scroll container (see computeWindow in rowModel.ts) — the rendered-row
-    // count is bounded by viewport/pitch + overscan, independent of the row
+    // Virtualized transaction list (WP-03): windowing over a scroll container
+    // by prefix sums (lineGeometry.ts, plan 52) — the rendered-row count is
+    // bounded by viewport/pitch + overscan, independent of the row
     // count, which keeps 200k rows smooth. Desktop renders a daisyUI table with a
     // sticky header + spacer rows; narrow widths (<640px) render card-per-txn.
     //
@@ -12,8 +12,8 @@
     //
     // Transfers (plan 35 D11): the engine serves a linked pair as ONE row. It
     // expands in place (▸, `l`) into its two halves, two more slots of the same
-    // pitch, so the windowing stays fixed-pitch: `slotAt` maps a display slot
-    // to the engine row (or half) it shows, and the cursor walks slots.
+    // pitch (a layout override): `positionAt` maps a display slot to the
+    // engine row (or half) it shows, and the cursor walks slots.
     //
     // The calendar (plan 40) takes the list's place when the filter says so:
     // the toolbar stays, the table's own keys stand down, and the toggle next
@@ -65,19 +65,20 @@
     import {measureAccountColumn} from "./accountColumn.svelte";
     import {txnModal} from "./edit/modalState.svelte";
     import {rowActions} from "./rowAction.svelte";
+    import {buildLineLayout, lineGeometry, runLinesAt, type LineGeometry, type PositionOverride, type RowsMode} from "./lineGeometry";
+    import {canGroup, legRowCount, transactionLegs} from "./legs";
     import {
-        centerOffset,
-        computeWindow,
-        displayTotal,
+        effectiveColumns,
         expandedWithin,
-        halfPageRows,
+        LIST_GEOMETRY_REM,
         listGeometry,
-        nearestOffset,
         nextStatus,
         recognitionMonth,
-        slotAt,
-        slotOf,
+        requestedRowsMode,
+        TRANSFER_HALF_SLOTS,
     } from "./rowModel";
+    import type {JournalAmounts} from "#lib/settings/uiPrefs.js";
+    import {belowLg} from "#ui/ui/appWidth.svelte.js";
 
     /** Where the Find Matches docs live (plan 35 Phase 4), for the disabled button's "how". */
     const MATCHING_DOCS = "https://zmre.github.io/ledgeline/journal/transfer-matching/";
@@ -118,6 +119,72 @@
     const headroom = $derived(mode === "card" ? 0 : headHeight);
     /** Rows the filter keeps; 0 until the engine has said. */
     const total = $derived(journalView.total ?? 0);
+    // A pinned running balance (plan 36): the account the rows were fetched
+    // for — the view's, not the filter bar's, so the columns appear and go
+    // with the rows that fill them.
+    const pinned = $derived(journalView.query?.pin?.account ?? null);
+
+    // Posting lines (plan 52). The settings ask for a rows mode: compact (one
+    // line each, today's list), auto (a header plus a line per posting for
+    // anything that is not a simple flow) or detail (every transaction, `d`,
+    // and always with Debit and Credit). Cards never change (D18).
+    const requestedRows: RowsMode = $derived(requestedRowsMode(settings));
+    // Auto and detail need the engine's line counts for rows not loaded yet
+    // (D9): ask for them only then, and stop (dropping them) otherwise.
+    $effect(() => {
+        const want = mode === "table" && requestedRows !== "compact";
+        untrack(() => journalView.setWantLayout(want));
+    });
+    $effect(() => () => journalView.setWantLayout(false));
+    /**
+     * The layout the table is drawn by, or null. The store keeps the
+     * previous generation's layout until the fresh one lands (an edit, a
+     * recognition month opening), so it is null only before the first layout
+     * of a list has arrived: a new filter, or auto/detail just switched on
+     * from compact. Until then the list is drawn as it was, compact, rather
+     * than drawing rows the geometry has no heights for. So a `d` from
+     * compact rows changes the list once, when the counts arrive, and an edit
+     * never flashes the list back to compact and out again.
+     */
+    const viewLayout = $derived(mode === "table" && requestedRows !== "compact" ? journalView.layout : null);
+    /** The rows mode the table DRAWS: the requested one once its layout is in. */
+    const rowsMode: RowsMode = $derived(viewLayout === null ? "compact" : requestedRows);
+    /**
+     * Debit and Credit (D6), unless a running balance is pinned below `lg`,
+     * where four amount columns do not fit: then signed (D7), and the
+     * Amount header says why.
+     */
+    const amountsFallback = $derived(settings.journalAmounts === "debitCredit" && pinned !== null && belowLg());
+    const amountsStyle: JournalAmounts = $derived(mode === "table" && settings.journalAmounts === "debitCredit" && !amountsFallback ? "debitCredit" : "signed");
+    const debitCredit = $derived(amountsStyle === "debitCredit");
+
+    /**
+     * `l` and `L` on ordinary transactions (D14, D16), by engine position:
+     * shown or not, and grouped by account or not. Page state, cleared by a
+     * new filter. An entry whose position no longer holds that transaction
+     * (a write moved rows) quietly stops applying.
+     */
+    interface TxnToggle {
+        index: number;
+        open: boolean;
+        grouped: boolean;
+    }
+    let txnToggles = $state.raw<ReadonlyMap<number, TxnToggle>>(new Map());
+    /** The polite live region's message for a mode or toggle change (`d`, `l`, `L`). */
+    let notice = $state("");
+
+    /** A row that is one transaction of its own: not a transfer pair, not a recognition month. */
+    const ordinaryRow = (row: JournalRow | null): row is JournalRow => row !== null && row.transfer === undefined && row.recognitionGroup === undefined;
+    /** The toggle at `position` while it still describes the row there, else undefined. */
+    function toggleAt(position: number, row: JournalRow | null): TxnToggle | undefined {
+        const toggle = txnToggles.get(position);
+        return toggle !== undefined && row !== null && row.txn.index === toggle.index ? toggle : undefined;
+    }
+    /** Rows `txn`'s posting lines take, as this client draws them. */
+    const clientLines = (txn: Transaction, grouped: boolean): number => legRowCount(transactionLegs(txn, {amounts: amountsStyle, grouped}).lines);
+    /** An expanded transfer's half is drawn by the current mode (D13). */
+    const halfLines = (half: JournalRow): number =>
+        rowsMode === "detail" || (rowsMode === "auto" && half.compact !== true) ? clientLines(half.txn, false) : 0;
 
     /**
      * The expanded transfer rows, by engine position and the link they showed.
@@ -137,9 +204,35 @@
             total
         )
     );
+    /**
+     * Where every display slot sits: every row, plus two for each expanded
+     * transfer. Rebuilt only when the rows or the expansions change; a zoom
+     * just re-measures it. Cards and compact rows pass no layout runs, so
+     * every slot is one pitch (plan 52 D10).
+     */
+    // Overrides apply to loaded rows only (D10): an expanded transfer's halves
+    // (each its own slot, drawn by the mode) and the `l`/`L` toggles.
+    const overrides = $derived.by((): ReadonlyMap<number, PositionOverride> => {
+        // An expanded transfer is one line over its halves, in every mode.
+        const transfers = openPositions.map((position): [number, PositionOverride] => {
+            const halves = journalView.rowAt(position)?.transfer?.halves;
+            return [position, {lines: 0, extraSlots: halves === undefined ? TRANSFER_HALF_SLOTS.extraSlots : halves.map(halfLines)}];
+        });
+        const toggled =
+            mode !== "table"
+                ? []
+                : [...txnToggles].flatMap(([position, toggle]): [number, PositionOverride][] => {
+                      const row = journalView.rowAt(position);
+                      if (openPositions.includes(position) || position >= total || !ordinaryRow(row) || toggleAt(position, row) === undefined) return [];
+                      return [[position, {lines: toggle.open ? clientLines(row.txn, toggle.grouped) : 0}]];
+                  });
+        return new Map([...transfers, ...toggled]);
+    });
+    const layout = $derived(buildLineLayout({total, runs: viewLayout?.runs ?? null, mode: rowsMode, overrides}));
+    const slotGeometry = $derived(lineGeometry(layout, {header: pitch, line: LIST_GEOMETRY_REM.linePitch * rootPx(), rowHeight}));
     /** Display slots: every row, plus two for each expanded transfer. */
-    const shown = $derived(displayTotal(total, openPositions));
-    const win = $derived(computeWindow(scrollTop, viewportHeight, pitch, shown, OVERSCAN));
+    const shown = $derived(layout.slots);
+    const win = $derived(slotGeometry.window(scrollTop, viewportHeight, OVERSCAN));
 
     interface Slot {
         /** The display slot. */
@@ -154,7 +247,7 @@
         shows: JournalRow | null;
     }
     function slotFor(at: number): Slot {
-        const {position, half} = slotAt(at, openPositions);
+        const {position, half} = layout.positionAt(at);
         const row = journalView.rowAt(position);
         const shows = half === null ? row : (row?.transfer?.halves[half] ?? null);
         return {at, position, half, row, shows};
@@ -187,7 +280,8 @@
         const {start, end} = win;
         untrack(() => journalView.ensure(start, end));
     });
-    const columns = $derived(settings.columns);
+    /** D17: auto and detail keep Accounts and Amount on (the View menu disables them); cards keep the user's columns. */
+    const columns = $derived(mode === "table" ? effectiveColumns(settings.columns, requestedRows) : settings.columns);
 
     // Review (plan 32 D18–D20): the badges' counts come with the view's summary
     // (they ignore the filter); the stripes' window test runs here, against
@@ -207,12 +301,10 @@
         reviewMenuOpen = false;
         reviewLaunch.open(kind);
     }
-    // A pinned running balance (plan 36): the account the rows were fetched
-    // for — the view's, not the filter bar's, so the columns appear and go
-    // with the rows that fill them. Its two columns count toward `colCount`, so
-    // skeleton and spacer rows span them and the layout does not jump.
-    const pinned = $derived(journalView.query?.pin?.account ?? null);
-    const colCount = $derived(Object.values(columns).filter(Boolean).length + (pinned === null ? 0 : 2));
+    // Its two columns count toward `colCount`, so skeleton and spacer rows
+    // span them and the layout does not jump; so do Debit and Credit (two
+    // amount columns, plan 52 D6).
+    const colCount = $derived(Object.values(columns).filter(Boolean).length + (debitCredit && columns.amount ? 1 : 0) + (pinned === null ? 0 : 2));
 
     // The keyboard cursor.
     //
@@ -251,8 +343,8 @@
                 ? // `topInset + headroom`, because rows begin below the sticky
                   // header in content coordinates. `centerOffset` itself is
                   // unchanged — it is simply being given the right origin now.
-                  centerOffset(position, pitch, viewportHeight, topInset + headroom)
-                : nearestOffset(scrollTop, position, pitch, rowHeight, viewportHeight, shown, headroom, topInset);
+                  slotGeometry.centerOffset(position, viewportHeight, topInset + headroom)
+                : slotGeometry.nearestOffset(scrollTop, position, viewportHeight, headroom, topInset);
         if (top === scrollTop) return;
         scrollListTo(top);
     }
@@ -419,17 +511,70 @@
         // The cursor stays on what it showed: a half that folds away hands it
         // to its row, and a row below the toggle moves by the two halves.
         if (before === null) return;
-        if (open && before.position === position) cursor.to(slotOf(position, openPositions));
+        if (open && before.position === position) cursor.to(layout.slotOf(position));
         else if (before.position > position) cursor.move(open ? -2 : 2);
     }
 
-    /** `l` on a transfer row (or one of its halves): expand or collapse it. On a recognition group row (or one of its shown entries), the month. */
+    /**
+     * `l` on a transfer row (or one of its halves): expand or collapse it. On a
+     * recognition group row (or one of its shown entries), the month. On any
+     * other transaction (table only), show or hide its posting lines (D14).
+     */
     function toggleCursorTransfer(): void {
         if (cursor.index === -1) return;
         const slot = slotFor(cursor.index);
         if (slot.half === null && slot.row !== null && cursorMonth(slot.row) !== null) toggleGroupAt(slot.position, slot.row);
+        else if (togglableSlot(slot)) toggleOpen(slot.position, slot.row as JournalRow);
         else toggleTransfer(slot.position);
         reveal(cursor.index, "nearest");
+    }
+
+    /** A slot `l` and `L` show or hide posting lines on: an ordinary transaction's own row, in the table. */
+    function togglableSlot(slot: Slot): boolean {
+        return mode === "table" && slot.half === null && ordinaryRow(slot.row) && cursorMonth(slot.row) === null;
+    }
+
+    /** Whether display slot `at` is drawn with its posting lines. */
+    const slotExpanded = (at: number): boolean => at !== -1 && layout.linesOf(at) > 0;
+
+    /**
+     * Record `next` for the transaction at `position`, or forget it when it
+     * says no more than the mode already does (shown as the mode would show
+     * it, ungrouped).
+     */
+    function setToggle(position: number, row: JournalRow, open: boolean, grouped: boolean): void {
+        const byMode = runLinesAt(viewLayout?.runs ?? null, position, rowsMode) > 0;
+        const others = [...txnToggles].filter(([at]) => at !== position);
+        txnToggles = new Map(!grouped && open === byMode ? others : [...others, [position, {index: row.txn.index, open, grouped}]]);
+    }
+
+    /** `l` on a transaction: show its posting lines, or fold them back into one line. */
+    function toggleOpen(position: number, row: JournalRow): void {
+        const open = !slotExpanded(layout.slotOf(position));
+        setToggle(position, row, open, toggleAt(position, row)?.grouped ?? false);
+        notice = open ? `Showing the postings of ${row.txn.description || "the transaction"}` : `One line for ${row.txn.description || "the transaction"}`;
+    }
+
+    /** `L` (D16): one line per account, or every posting again. Grouping a one-line row shows it. */
+    function toggleGrouped(position: number, row: JournalRow): void {
+        if (!canGroup(row.txn)) return;
+        const grouped = !(toggleAt(position, row)?.grouped ?? false);
+        setToggle(position, row, grouped || slotExpanded(layout.slotOf(position)), grouped);
+        notice = grouped ? "Grouped by account" : "Showing every posting";
+    }
+
+    /** `d` (D14): every transaction's postings, or back to the Rows setting. */
+    function toggleDetail(): void {
+        const on = !settings.journalDetail;
+        settings.journalDetail = on;
+        notice =
+            settings.journalAmounts === "debitCredit"
+                ? "Debit and credit always show every posting"
+                : on
+                  ? "Showing every posting"
+                  : settings.journalRows === "auto"
+                    ? "Showing postings for split transactions only"
+                    : "Showing one line per transaction";
     }
 
     // Recognition groups (plan 45 D8): a month of posted recognition entries
@@ -463,7 +608,7 @@
             for (let at = position - 1; at >= 0 && at >= position - 10_000; at -= 1) {
                 const above = journalView.rowAt(at);
                 if (above === null || above.recognitionGroup?.month === month) {
-                    if (above !== null) cursor.to(slotOf(at, openPositions));
+                    if (above !== null) cursor.to(layout.slotOf(at));
                     break;
                 }
             }
@@ -596,10 +741,15 @@
                 // Ctrl-U is view-source in Chrome and not reliably preventable, so
                 // there has to be an uncontested path. Harmless in the WKWebView the
                 // app ships in, real in `just dev`.
-                {keys: "ctrl+d", label: "Half page down", group: "Journal", run: () => moveCursor(halfPageRows(viewportHeight, pitch))},
-                {keys: "PageDown", label: "Half page down", group: "Journal", run: () => moveCursor(halfPageRows(viewportHeight, pitch))},
-                {keys: "ctrl+u", label: "Half page up", group: "Journal", run: () => moveCursor(-halfPageRows(viewportHeight, pitch))},
-                {keys: "PageUp", label: "Half page up", group: "Journal", run: () => moveCursor(-halfPageRows(viewportHeight, pitch))},
+                {keys: "ctrl+d", label: "Half page down", group: "Journal", run: () => moveCursor(slotGeometry.halfPageSlots(cursor.index, 1, viewportHeight))},
+                {
+                    keys: "PageDown",
+                    label: "Half page down",
+                    group: "Journal",
+                    run: () => moveCursor(slotGeometry.halfPageSlots(cursor.index, 1, viewportHeight)),
+                },
+                {keys: "ctrl+u", label: "Half page up", group: "Journal", run: () => moveCursor(-slotGeometry.halfPageSlots(cursor.index, -1, viewportHeight))},
+                {keys: "PageUp", label: "Half page up", group: "Journal", run: () => moveCursor(-slotGeometry.halfPageSlots(cursor.index, -1, viewportHeight))},
                 {keys: "g g", label: "First transaction", group: "Journal", run: () => (cursor.first(), reveal(cursor.index, "nearest"))},
                 {keys: "G", label: "Last transaction", group: "Journal", run: () => (cursor.last(), reveal(cursor.index, "nearest"))},
                 {
@@ -621,8 +771,23 @@
                         else txnModal.openEdit(cursor.item.index);
                     },
                 },
-                {keys: "e", label: "Edit description", group: "Journal", enabled: canEdit, run: () => requestRowAction("description")},
-                {keys: "c", label: "Edit category", group: "Journal", enabled: canEdit, run: () => requestRowAction("category")},
+                // D15: a transaction showing its postings has no one description
+                // field to edit in place worth the trade, and no one category:
+                // `e` opens the editor and `c` stands down.
+                {
+                    keys: "e",
+                    label: "Edit description (the whole transaction when its postings show)",
+                    group: "Journal",
+                    enabled: canEdit,
+                    run: () => (cursor.item !== null && slotExpanded(cursor.index) ? txnModal.openEdit(cursor.item.index) : requestRowAction("description")),
+                },
+                {
+                    keys: "c",
+                    label: "Edit category (one-line rows)",
+                    group: "Journal",
+                    enabled: () => canEdit() && !slotExpanded(cursor.index),
+                    run: () => requestRowAction("category"),
+                },
                 {keys: "s", label: "Cycle status", group: "Journal", enabled: canEdit, run: () => void cycleStatus()},
                 {keys: "x", label: "Delete transaction", group: "Journal", enabled: canEdit, run: armOrConfirmDelete},
                 {keys: "n", label: "Add transaction", group: "Journal", enabled: canEdit, run: () => txnModal.openAdd()},
@@ -634,15 +799,36 @@
                 {keys: "M", label: "Find a match for this transaction", group: "Journal", enabled: () => canEdit() && cursorFindable(), run: findMatchAtCursor},
                 {
                     keys: "l",
-                    label: "Expand or collapse a transfer or a month of recognition entries",
+                    label: "Show or hide a transaction's postings, a transfer's halves or a month of recognition entries",
                     group: "Journal",
                     enabled: () => {
                         if (cursor.index === -1) return false;
                         const slot = slotFor(cursor.index);
-                        return slot.row?.transfer !== undefined || (slot.half === null && slot.row !== null && cursorMonth(slot.row) !== null);
+                        return (
+                            slot.row?.transfer !== undefined ||
+                            (slot.half === null && slot.row !== null && cursorMonth(slot.row) !== null) ||
+                            togglableSlot(slot)
+                        );
                     },
                     run: toggleCursorTransfer,
                 },
+                {
+                    keys: "L",
+                    label: "Group a transaction's postings by account",
+                    group: "Journal",
+                    enabled: () => {
+                        if (cursor.index === -1) return false;
+                        const slot = slotFor(cursor.index);
+                        return togglableSlot(slot) && slot.row !== null && canGroup(slot.row.txn);
+                    },
+                    run: () => {
+                        const slot = slotFor(cursor.index);
+                        if (slot.row === null) return;
+                        toggleGrouped(slot.position, slot.row);
+                        reveal(cursor.index, "nearest");
+                    },
+                },
+                {keys: "d", label: "Show every posting", group: "Journal", enabled: () => mode === "table", run: toggleDetail},
             ] satisfies Binding[]
         ).map((binding): Binding => {
             if (binding.keys === "v" || BOTH_VIEWS.has(binding.keys)) return binding;
@@ -681,6 +867,7 @@
         armedDelete = null;
         armedMatch = null;
         expanded = [];
+        txnToggles = new Map();
     });
 
     // WP-08: problems-drawer navigation. Scroll a txn's row into (centered)
@@ -704,7 +891,7 @@
             pulse(index);
             return;
         }
-        const position = found === null || found.position === null ? null : slotOf(found.position, openPositions);
+        const position = found === null || found.position === null ? null : layout.slotOf(found.position);
         if (position === null) return;
         reveal(position, "center");
         // Arriving from the drawer leaves you on that row, so `j` continues from
@@ -731,6 +918,40 @@
             untrack(() => cursor.index),
             "nearest"
         );
+    });
+
+    // A new rows mode (`d`, the View menu, Settings) is a new way to read the
+    // whole list: the `l` toggles made against the old one go, and the
+    // groupings stay (still shown).
+    let toggledUnder: RowsMode | null = null;
+    $effect(() => {
+        const requested = requestedRows;
+        untrack(() => {
+            if (toggledUnder !== null && toggledUnder !== requested && txnToggles.size > 0) {
+                txnToggles = new Map([...txnToggles].filter(([, toggle]) => toggle.grouped).map(([position, toggle]) => [position, {...toggle, open: true}]));
+            }
+            toggledUnder = requested;
+        });
+    });
+
+    // EFFECT 2b — keep the reader's place when the rows mode changes (`d`, the
+    // View menu, a layout arriving). Every row's height moves at once, so the
+    // same `scrollTop` would point somewhere else: the cursor keeps its place
+    // on screen (then is brought fully into view), or, with no cursor, the
+    // row at the top stays at the top.
+    let drawnBy: {mode: RowsMode; geometry: LineGeometry} | null = null;
+    $effect(() => {
+        const next = {mode: rowsMode, geometry: slotGeometry};
+        untrack(() => {
+            const before = drawnBy;
+            drawnBy = next;
+            if (before === null || before.mode === next.mode || pageScroll || slotGeometry.layout.slots === 0) return;
+            const anchor = cursor.index !== -1 ? cursor.index : before.geometry.slotAt(scrollTop);
+            if (anchor < 0) return;
+            const top = Math.max(0, next.geometry.offsetOf(anchor) - (before.geometry.offsetOf(anchor) - scrollTop));
+            if (top !== scrollTop) scrollListTo(top);
+            if (cursor.index !== -1) reveal(cursor.index, "nearest");
+        });
     });
 
     // EFFECT 3 — consume focus requests from the problems store (declared AFTER
@@ -811,6 +1032,7 @@
             cursor={cursor.index === slot.at}
             {pinned}
             at={slot.at}
+            {debitCredit}
             onToggle={() => {
                 cursor.to(slot.at);
                 toggleGroupAt(slot.position, shows);
@@ -843,6 +1065,16 @@
         onFindMatch={() => matches.openFor(shows.txn.index)}
         swipe={mode === "card" && editing.canEdit ? swipeFor(shows) : null}
         onDetail={mode === "card" ? () => openDetail(shows) : undefined}
+        lines={mode === "row" ? layout.linesOf(slot.at) : 0}
+        {amountsStyle}
+        grouped={slot.half === null && toggleAt(slot.position, slot.row)?.grouped === true}
+        band={mode === "row" && rowsMode !== "compact" ? slot.position % 2 === 1 : null}
+        onGroup={mode === "row" && togglableSlot(slot)
+            ? () => {
+                  cursor.to(slot.at);
+                  if (slot.row !== null) toggleGrouped(slot.position, slot.row);
+              }
+            : undefined}
     />
 {/snippet}
 
@@ -1154,6 +1386,8 @@
     <!-- There is no DOM focus on the cursored row (see the cursor's comment), so
          nothing would otherwise be announced as it moves. -->
     <div class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
+    <!-- Plan 52: what `d`, `l` and `L` just changed. -->
+    <div class="sr-only" aria-live="polite" aria-atomic="true" data-testid="journal-notice">{notice}</div>
     {#if calendar}
         <CalendarView pulse={pulseIndex} />
     {:else}
@@ -1187,7 +1421,9 @@
                         {#if columns.status}<col class="w-16" />{/if}
                         {#if columns.description}<col />{/if}
                         {#if columns.accounts}<col />{/if}
-                        {#if columns.amount}<col class="w-36" />{/if}
+                        {#if columns.amount}
+                            {#if debitCredit}<col class="w-28 lg:w-32" /><col class="w-28 lg:w-32" />{:else}<col class="w-36" />{/if}
+                        {/if}
                         {#if pinned !== null}<col class="w-32" /><col class="w-44" />{/if}
                     </colgroup>
                     <thead class="sticky top-0 z-10 bg-base-200" style:top={pageScroll ? "var(--ll-chrome-top)" : undefined} bind:clientHeight={headHeight}>
@@ -1200,7 +1436,27 @@
                              below fit themselves to real pixels without a
                              ResizeObserver per row. -->
                             {#if columns.accounts}<th class="text-left" use:measureAccountColumn>Accounts</th>{/if}
-                            {#if columns.amount}<th class="text-right">Amount</th>{/if}
+                            {#if columns.amount}
+                                {#if debitCredit}
+                                    <!-- D6: "Dr"/"Cr" below `lg`, where the columns are narrower. -->
+                                    <th class="text-right" aria-label="Debit" title="Debit: positive amounts" data-testid="debit-header">
+                                        <span class="lg:hidden" aria-hidden="true">Dr</span><span class="hidden lg:inline" aria-hidden="true">Debit</span>
+                                    </th>
+                                    <th class="text-right" aria-label="Credit" title="Credit: negative amounts, shown unsigned" data-testid="credit-header">
+                                        <span class="lg:hidden" aria-hidden="true">Cr</span><span class="hidden lg:inline" aria-hidden="true">Credit</span>
+                                    </th>
+                                {:else}
+                                    <th
+                                        class="text-right"
+                                        title={amountsFallback
+                                            ? "Amounts are signed here: Debit and Credit do not fit beside a running balance at this width"
+                                            : undefined}
+                                        data-testid="amount-header"
+                                    >
+                                        Amount
+                                    </th>
+                                {/if}
+                            {/if}
                             {#if pinned !== null}
                                 <th class="text-right" title="What the row did to {pinned}">Change</th>
                                 <th class="text-right" title="{pinned}'s balance after the row, over the whole journal">Balance</th>
@@ -1215,7 +1471,12 @@
                             {#if slot.shows === null}
                                 <!-- A row whose block is still loading: same height, no
                                  `data-txn` (nothing to act on), hidden from AT. -->
-                                <tr class="h-10" aria-hidden="true" data-skeleton>
+                                <tr
+                                    class="h-10"
+                                    style:height={layout.linesOf(slot.at) > 0 ? `${slotGeometry.heightOf(slot.at)}px` : undefined}
+                                    aria-hidden="true"
+                                    data-skeleton
+                                >
                                     <td colspan={colCount} class="py-1"><div class="h-3 w-full skeleton opacity-40"></div></td>
                                 </tr>
                             {:else}

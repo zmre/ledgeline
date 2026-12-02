@@ -156,7 +156,72 @@ export function fitAccount(name: string, room: number, measure: MeasureText): st
 
 /** Shorten an account to `budget` visible characters. The measured `fitAccount` is preferred; see ACCOUNT_LABEL_BUDGET. */
 export function abbreviateAccount(name: string, budget: number = ACCOUNT_LABEL_BUDGET): string {
-    return fitAccount(name, budget, (text) => cells(text).length);
+    return fitAccount(name, budget, measureCharacters);
+}
+
+/** `MeasureText` in visible characters (graphemes): the fallback unit when nothing can measure pixels. */
+export const measureCharacters: MeasureText = (text) => cells(text).length;
+
+/**
+ * One rung of `accountRenderings`' ladder, stated so it applies to ANY name:
+ * entry `s` is how many leading ancestors are clipped to `ANCESTOR_WIDTHS[s]`
+ * (three characters, then one). `[0, 0]` is the full name; `[2, 0]` is
+ * `exp:hou:repairs:plumbing`; `[3, 1]` is `e:hou:rep:plumbing`. A name with
+ * fewer ancestors than a count clips all it has; the leaf is never clipped.
+ */
+export type AccountDepth = readonly number[];
+
+/** `name` rendered at `depth`: the same rule for every name, so a shared ancestor reads the same in all of them. */
+export function abbreviateAtDepth(name: string, depth: AccountDepth): string {
+    const segments = name.split(":");
+    const ancestors = segments.length - 1;
+    ANCESTOR_WIDTHS.forEach((width, stage) => {
+        const count = Math.min(depth[stage] ?? 0, ancestors);
+        for (let i = 0; i < count; i++) segments[i] = clip(segments[i], width);
+    });
+    return segments.join(":");
+}
+
+/** Every depth, widest first, up to the deepest name's ancestor count: `accountRenderings`' order. */
+function* depthLadder(maxAncestors: number): Generator<AccountDepth> {
+    const counts = ANCESTOR_WIDTHS.map(() => 0);
+    yield [...counts];
+    for (let stage = 0; stage < counts.length; stage++) {
+        for (let count = 1; count <= maxAncestors; count++) {
+            counts[stage] = count;
+            yield [...counts];
+        }
+    }
+}
+
+/**
+ * The ONE abbreviation depth for a group of accounts shown together (a
+ * transaction's posting lines, plan 52 D4): the widest at which every name
+ * fits `room`, which is the depth its longest name needs. Applying it to all
+ * of them means one account never shows two ways in one transaction, and
+ * `revenue:consulting` sits over `revenue:consulting:delivery` rather than
+ * `rev:consulting:delivery`.
+ *
+ * For a single name this is exactly `fitAccount`. When nothing fits, the
+ * narrowest depth is returned and the label's CSS clips from the left, as
+ * `fitAccount` does. `measure` is CSS pixels from `textMeasurer` on screen, or
+ * `measureCharacters` as the fallback; `room` is in the same unit and should
+ * already leave out anything drawn beside the name, such as virtual brackets.
+ */
+export function uniformAccountDepth(names: readonly string[], room: number, measure: MeasureText = measureCharacters): AccountDepth {
+    const maxAncestors = names.reduce((most, name) => Math.max(most, name.split(":").length - 1), 0);
+    let narrowest: AccountDepth = ANCESTOR_WIDTHS.map(() => 0);
+    for (const depth of depthLadder(maxAncestors)) {
+        narrowest = depth;
+        if (names.every((name) => measure(abbreviateAtDepth(name, depth)) <= room)) return depth;
+    }
+    return narrowest;
+}
+
+/** `names` shortened together at `uniformAccountDepth`, in the same order. */
+export function uniformAccountLabels(names: readonly string[], room: number, measure: MeasureText = measureCharacters): string[] {
+    const depth = uniformAccountDepth(names, room, measure);
+    return names.map((name) => abbreviateAtDepth(name, depth));
 }
 
 /**

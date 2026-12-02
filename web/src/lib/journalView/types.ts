@@ -82,6 +82,14 @@ export interface JournalRow {
      * (its own `txn` is the month's latest entry). Absent on every other row.
      */
     recognitionGroup?: RecognitionGroup;
+    /**
+     * Plan 52 D8: the row stays one line in auto mode (its written postings
+     * are a simple flow, none virtual, none with two amounts). Always true on
+     * a transfer or recognition group row. The decoder reads an absent flag
+     * (an older engine, a route that does not send it) as false; a row built
+     * outside the decoder may leave it out, which reads the same.
+     */
+    compact?: boolean;
 }
 
 /** A month of posted recognition entries shown as one journal row (plan 45 D8). */
@@ -230,6 +238,20 @@ export interface BalanceSeries {
     from: ISODate;
     to: ISODate;
     points: BalanceSeriesPoint[];
+}
+
+/**
+ * `GET /api/journal/layout` (plan 52 D9) — every row of the filtered view's
+ * height before it loads, in display order: `runs` are run-length encoded
+ * `[lines, compact, count]` over consecutive rows, their counts summing to
+ * `total`. `lines` is the posting lines the row takes when expanded (0 for a
+ * recognition group row, 2 for a collapsed transfer); `compact` is the row's
+ * D8 flag. `generation` and `total` mean what they mean on `RowsPage`.
+ */
+export interface JournalLayout {
+    generation: string;
+    total: number;
+    runs: ReadonlyArray<readonly [lines: number, compact: boolean, count: number]>;
 }
 
 /** `GET /api/journal/rows` — one window of the filtered journal. */
