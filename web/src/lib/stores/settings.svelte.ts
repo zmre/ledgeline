@@ -36,6 +36,10 @@ import {
     MANUAL_REMIND_DAYS_DEFAULT,
     MANUAL_REMIND_DAYS_RANGE,
     RECOGNITION_ROWS,
+    JOURNAL_AMOUNTS,
+    JOURNAL_ROWS,
+    type JournalAmounts,
+    type JournalRows,
     SETTLEMENT_LOOKBACK_DEFAULT,
     SETTLEMENT_LOOKBACK_RANGE,
     SETTLEMENT_LEAD_DEFAULT,
@@ -724,6 +728,36 @@ export const settings = {
     set autoSortJournal(on: boolean) {
         state.autoSortJournal = on;
         save({autoSortJournal: on}, true);
+    },
+    /**
+     * How the journal lays out a transaction when detail is off (plan 52):
+     * compact rows, or posting lines for every transaction that is not a
+     * simple flow.
+     */
+    get journalRows(): JournalRows {
+        return state.journalRows;
+    },
+    set journalRows(mode: JournalRows) {
+        if (!JOURNAL_ROWS.includes(mode)) return;
+        state.journalRows = mode;
+        save({journalRows: mode});
+    },
+    /** The journal's `d` toggle (plan 52): every transaction shows its postings. */
+    get journalDetail(): boolean {
+        return state.journalDetail;
+    },
+    set journalDetail(on: boolean) {
+        state.journalDetail = on;
+        save({journalDetail: on});
+    },
+    /** Signed amounts, or Debit and Credit columns (plan 52 D6). */
+    get journalAmounts(): JournalAmounts {
+        return state.journalAmounts;
+    },
+    set journalAmounts(mode: JournalAmounts) {
+        if (!JOURNAL_AMOUNTS.includes(mode)) return;
+        state.journalAmounts = mode;
+        save({journalAmounts: mode});
     },
     /** How the journal shows posted recognition entries (plan 45 D8): the chip. */
     get recognitionRows(): RecognitionRows {

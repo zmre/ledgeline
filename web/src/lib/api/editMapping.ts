@@ -357,7 +357,8 @@ export const PAYEE_KEY_TAG = "payee-key";
  */
 const MACHINE_TAGS: ReadonlySet<string> = new Set(["modified-transaction", "generated-transaction"]);
 
-function isCardTag(name: string): boolean {
+/** A tag a person wrote: not a hidden `_name` twin, not one `--auto` or the forecast stamps at read time. */
+export function isCardTag(name: string): boolean {
     return !name.startsWith("_") && !MACHINE_TAGS.has(name);
 }
 
