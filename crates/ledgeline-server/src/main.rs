@@ -767,7 +767,12 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
     } else {
         state
     };
-    let state = state.with_feed_fake_from_env().with_ai_fake_from_env();
+    let state = state
+        .with_feed_fake_from_env()
+        .with_ai_fake_from_env()
+        .with_update_checker(ledgeline::UpdateChecker::for_this_install(env!(
+            "CARGO_PKG_VERSION"
+        )));
     // Remember this journal as the most-recently-opened (canonical path).
     ledgeline::recents::record(state.app_dirs(), &editor_path);
     let host = cli.host.clone();
@@ -824,6 +829,10 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
         if !prefs_in_browser {
             tokio::spawn(ledgeline::run_auto_sync(state.clone()));
         }
+        // Plan 53: one check for a newer release, only when the user said
+        // yes (`checkForUpdates = "on"`) and this isn't a nix install.
+        // Unavailable for the browser-prefs harnesses.
+        tokio::spawn(ledgeline::run_update_check(state.clone()));
 
         // Live-reload watcher; held for the serve duration (dropping it stops
         // watching). A watcher failure only disables live reload.

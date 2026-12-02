@@ -70,6 +70,30 @@ describe("COMPONENT UiPrefs", () => {
         expect(api.patch).toHaveBeenCalledTimes(1);
     });
 
+    it("loads the update check's pref, shared with Ledgeline, and saves an answer at once (plan 53)", async () => {
+        const api = fakeApi();
+        api.load.mockResolvedValueOnce({prefs: {checkForUpdates: "off", skippedUpdateVersion: ""}, storage: "files", localKeys: [], issues: []});
+        const prefs = new UiPrefs(api, 400);
+        expect([prefs.checkForUpdates, prefs.skippedUpdateVersion]).toEqual(["ask", null]);
+        await prefs.load();
+        expect([prefs.checkForUpdates, prefs.skippedUpdateVersion]).toEqual(["off", null]);
+
+        // Resolves once the engine has it, with no timer to wait for.
+        await prefs.setCheckForUpdates("on");
+        expect(api.patch).toHaveBeenLastCalledWith({checkForUpdates: "on"});
+        await prefs.setSkippedUpdateVersion("0.5.0");
+        expect(api.patch).toHaveBeenLastCalledWith({skippedUpdateVersion: "0.5.0"});
+        expect([prefs.checkForUpdates, prefs.skippedUpdateVersion]).toEqual(["on", "0.5.0"]);
+    });
+
+    it("ignores an update-check answer it doesn't know", async () => {
+        const api = fakeApi();
+        api.load.mockResolvedValueOnce({prefs: {checkForUpdates: "maybe"}, storage: "files", localKeys: [], issues: []});
+        const prefs = new UiPrefs(api, 400);
+        await prefs.load();
+        expect(prefs.checkForUpdates).toBe("ask");
+    });
+
     it("saves the theme at once and the text size after a zoom burst settles", async () => {
         const api = fakeApi();
         const prefs = new UiPrefs(api, 400);

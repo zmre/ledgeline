@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use ledgeline_shell::AppDirs;
 use ledgeline_shell::security::{self, ProcessToken, SecurityPlan};
+use ledgeline_shell::update_check::UpdateChecker;
 
 use super::books::{OpenBooks, OpenFailure};
 use super::native::Native;
@@ -135,10 +136,15 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
         Err(failure) => return Err(failure.message),
     };
     // Never recorded in recents: `--server` runs over fixtures (e2e).
-    let state = AppState::with_native(books.clone(), app_dirs, native);
+    let state = AppState::with_native(books.clone(), app_dirs, native)
+        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
     if let Some(unopened) = unopened {
         state.set_unopened(unopened);
     }
+    // Plan 53: one check for a newer release, only when the user said yes
+    // (`checkForUpdates = "on"`) and this isn't a nix install. Unavailable
+    // with browser-kept prefs (e2e).
+    tokio::spawn(super::api::run_update_check(state.clone()));
     let addr = format!("{host}:{port}");
     let listener = tokio::net::TcpListener::bind(&addr)
         .await

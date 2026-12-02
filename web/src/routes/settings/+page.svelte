@@ -7,8 +7,9 @@
     // "Automatic postings" (the journal's `=` rules) and "Projections" (which
     // scenario the Projections tab opens by default, plan 33), "Appearance"
     // (theme and text size, plan 39), "Prices" (automatic stock price
-    // updates, plan 41), "Sync" (bank sync, plan 43) and "Journal" (keep
-    // journal files in date order). The tab
+    // updates, plan 41), "Sync" (bank sync, plan 43), "Journal" (keep
+    // journal files in date order) and "General" (the opt-in update check,
+    // plan 53). The tab
     // lives in the query string via the same three pieces the Imports route
     // uses — `searchToParams` after each navigation behind a `restored` latch,
     // a debounced `replaceState` mirror the other way.
@@ -27,6 +28,7 @@
     import SettingsTabs from "#lib/settings/ui/SettingsTabs.svelte";
     import SyncSettingsPanel from "#lib/sync/ui/SyncSettingsPanel.svelte";
     import JournalSettingsPanel from "#lib/settings/ui/JournalSettingsPanel.svelte";
+    import GeneralSettingsPanel from "#lib/settings/ui/GeneralSettingsPanel.svelte";
     import AssistantSettingsPanel from "#lib/assistant/ui/AssistantSettingsPanel.svelte";
     import {isNative} from "#ui/native/detect.js";
     import {journal} from "#lib/stores/journal.svelte.js";
@@ -96,6 +98,8 @@
         <AssistantSettingsPanel />
     {:else if params.tab === "journal"}
         <JournalSettingsPanel />
+    {:else if params.tab === "general"}
+        <GeneralSettingsPanel />
     {:else if params.tab === "books"}
         <!-- Plan 45: the panel itself says when the helpers are off (a restored ?tab=books). -->
         <AccrualSettingsPanel />

@@ -73,6 +73,7 @@ import {
     UI_PREFS_STORAGES,
 } from "#lib/settings/uiPrefs.js";
 import type {ColumnConfig, UiPrefs, UiPrefsIssue, UiPrefsState} from "#lib/settings/uiPrefs.js";
+import {CHECK_PREF_DEFAULT, CHECK_PREFS} from "#ui/update/update.js";
 import type {BenchmarkCatalog, BenchmarkLine, BenchmarksResponse} from "#lib/holdings/benchmarks.js";
 import type {Breakdown, CategoryWeight, HoldingsProfiles, SymbolProfile, YahooStatus} from "#lib/holdings/profileTypes.js";
 import type {
@@ -5204,6 +5205,16 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
                   })(),
         // Defaulted when absent, like the keys above.
         autoSortJournal: prefs.autoSortJournal === undefined ? false : bool("autoSortJournal"),
+        // Plan 53, defaulted when absent like the keys above. No skipped
+        // version may come as null or "" (the engine's empty string).
+        checkForUpdates:
+            prefs.checkForUpdates === undefined
+                ? CHECK_PREF_DEFAULT
+                : decodeEnum(CHECK_PREFS, prefs.checkForUpdates as string | undefined, "ui-prefs checkForUpdates"),
+        skippedUpdateVersion:
+            prefs.skippedUpdateVersion === undefined || prefs.skippedUpdateVersion === null || prefs.skippedUpdateVersion === ""
+                ? null
+                : str(prefs.skippedUpdateVersion, "ui-prefs skippedUpdateVersion"),
     };
     if (!Array.isArray(body.issues)) throw new ApiShapeError("ui-prefs issues: expected an array");
     const issues = body.issues.map((rawIssue, i): UiPrefsIssue => {

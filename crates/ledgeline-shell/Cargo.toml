@@ -32,6 +32,14 @@ gui = [
     "dep:windows-core",
     "dep:png",
 ]
+# The outbound `reqwest` client builder (`http_client`): the OS trust store,
+# else the bundled Mozilla roots. Ledgeline's server turns it on for its price
+# feeds, bank sync and assistant.
+http-client = ["dep:reqwest", "dep:webpki-root-certs"]
+# The opt-in check for a newer release on GitHub (`update_check`, plan 53).
+# Without it the checker always reports itself unavailable and never makes a
+# request: the iOS builds leave it off.
+update-check = ["http-client"]
 
 [dependencies]
 ledgeline-core = { workspace = true }
@@ -57,6 +65,18 @@ rust-embed = { version = "8", features = ["interpolate-folder-path"] }
 mime_guess = "2"
 # The per-user config directory for `AppDirs::from_env` and the recents store.
 dirs = "7"
+# `update_check`: "is the latest release newer than this build" (plan 53 U4).
+# Already in Cargo.lock; std only, so it costs nothing without `update-check`.
+semver = "1"
+
+# `http-client` (and so `update-check`). The versions and features
+# `ledgeline-server` has always used, so cargo unifies them: rustls, not
+# native-tls (IronCore Rust standard). The fallback trust roots are already in
+# the graph via rustls-platform-verifier.
+reqwest = { version = "0.13", default-features = false, features = [
+    "rustls",
+], optional = true }
+webpki-root-certs = { version = "1", optional = true }
 
 # The GUI stack (the `gui` feature). On macOS wry links the system WKWebView;
 # Linux needs webkitgtk (see flake.nix). The same versions as the apps that
@@ -119,3 +139,5 @@ windows-core = { version = "0.62", optional = true }
 [dev-dependencies]
 # Isolated temp dirs for the recents-store and app-dirs unit tests.
 tempfile = "3"
+# The update check's async tests. Already in Cargo.lock.
+tokio = { version = "1", features = ["macros", "rt"] }

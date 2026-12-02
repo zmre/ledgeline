@@ -153,6 +153,12 @@ git push origin main v0.2.0             # pushing the tag starts the release
 The run takes roughly 15–25 minutes when the Cachix layer is warm. Most of that
 is waiting on Apple for two notarization round trips (the app, then the DMG).
 
+Publishing the GitHub Release notifies users. Both apps' [update
+check](../settings/updates.md) reads `releases/latest` on the next launch of
+every opted-in install, so the release must be complete when it appears.
+Drafts and pre-releases are invisible to the check. If in doubt, publish as a
+draft and promote it once the assets are verified.
+
 ### Where the version lives
 
 | Location                                                                                                              | Kept in step by            | What a stale value does                                                                                                                                                             |

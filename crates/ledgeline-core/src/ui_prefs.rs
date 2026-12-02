@@ -159,8 +159,16 @@ const MAX_FILE_ID_BYTES: usize = 1024;
 const WRITE_ATTEMPTS: usize = 3;
 
 /// Keys that must never be honoured from [`LEDGER_FILE`], named so a file that
-/// tries is told so rather than silently ignored.
-const FORBIDDEN_LEDGER_KEYS: &[&str] = &["hledgerPath", "serverUrl", "serverToken"];
+/// tries is told so rather than silently ignored. The update-check keys (plan
+/// 53 U1/U8) are schema keys too: they are read from [`GLOBAL_FILE`] only, so a
+/// cloned repository's file can't turn a network request on.
+const FORBIDDEN_LEDGER_KEYS: &[&str] = &[
+    "hledgerPath",
+    "serverUrl",
+    "serverToken",
+    CHECK_FOR_UPDATES.key,
+    SKIPPED_UPDATE_VERSION.key,
+];
 
 /// Theme ids (plan 39). A family id (`github`) follows the OS light/dark
 /// setting; a variant id (`github-dark`) pins one; dark-only families have one
@@ -331,6 +339,27 @@ pub const SETTLEMENT_LEAD_DAYS: Spec = whole(
     60,
     settle::DEFAULT_LEAD_DAYS as i64,
 );
+
+/// Whether to check GitHub for a newer release on startup (plan 53 U1):
+/// `"ask"` until the user answers the consent dialog. Common to Ledgeline and
+/// Ledgeline Invoicer, which share [`GLOBAL_FILE`], so one answer covers both.
+/// Never read from [`LEDGER_FILE`] ([`FORBIDDEN_LEDGER_KEYS`]).
+pub const CHECK_FOR_UPDATES: Spec = Spec {
+    key: "checkForUpdates",
+    kind: Kind::Choice {
+        allowed: &["ask", "on", "off"],
+        default: "ask",
+    },
+};
+
+/// The release the user chose to skip (plan 53 U8), or none: that version and
+/// older never prompt. Optional short text, re-parsed as semver by its user,
+/// which is what [`Kind::FileId`] bounds. Shared and forbidden as
+/// [`CHECK_FOR_UPDATES`].
+pub const SKIPPED_UPDATE_VERSION: Spec = Spec {
+    key: "skippedUpdateVersion",
+    kind: Kind::FileId,
+};
 
 /// The time tracker's person (plan 46 P-person): the short name written as
 /// `person:` and into the tracker file's path; none is a valid answer.
@@ -921,6 +950,18 @@ fn ledger_layer(schema: &Schema, document: &DocumentMut) -> Layer {
             },
         },
     };
+    // A forbidden key the schema also names is read like any other; drop it
+    // (and any complaint about its value) so the issue below is the only word.
+    layer
+        .values
+        .retain(|key, _| !FORBIDDEN_LEDGER_KEYS.contains(key));
+    layer.issues.retain(|issue| {
+        issue
+            .key
+            .as_deref()
+            .and_then(|key| key.strip_prefix("ui."))
+            .is_none_or(|key| !FORBIDDEN_LEDGER_KEYS.contains(&key))
+    });
     let ui = document.get(UI_TABLE).and_then(Item::as_table_like);
     for key in FORBIDDEN_LEDGER_KEYS {
         let (at_root, in_ui) = (
@@ -948,11 +989,12 @@ fn ledger_layer(schema: &Schema, document: &DocumentMut) -> Layer {
 /// does not count, so the save goes to the global file and nothing a person
 /// wrote is overwritten.
 fn ledger_sets(document: &DocumentMut, key: &str) -> bool {
-    document
-        .get(UI_TABLE)
-        .and_then(Item::as_table_like)
-        .and_then(|ui| lookup(ui, key))
-        .is_some_and(Item::is_value)
+    !FORBIDDEN_LEDGER_KEYS.contains(&key)
+        && document
+            .get(UI_TABLE)
+            .and_then(Item::as_table_like)
+            .and_then(|ui| lookup(ui, key))
+            .is_some_and(Item::is_value)
 }
 
 /// The spec keys a ledger file's `[ui]` table sets ([`ledger_sets`]), in spec
@@ -2298,6 +2340,8 @@ mod tests {
                 "settlementLeadDays": 4,
                 "returnIncomeAccounts": ["dividend", "staking"],
                 "autoSortJournal": false,
+                "checkForUpdates": "ask",
+                "skippedUpdateVersion": null,
             })
         );
     }
@@ -2594,6 +2638,38 @@ unknownKey = { deep = [1, 2] }
             issues.iter().all(|issue| !issue.message.contains("evil")),
             "no value is echoed"
         );
+    }
+
+    /// Plan 53 U1/U8: a cloned repository's `ledgeline.toml` can't turn the
+    /// update check on or skip a release, and a save of either key never goes
+    /// there, even when the file spells it.
+    #[test]
+    fn the_update_check_keys_are_never_read_from_the_ledger_file() {
+        let ledger = "[ui]\ncheckForUpdates = \"on\"\nskippedUpdateVersion = \"99.0.0\"\n";
+        let (prefs, issues) = effective(ledger, "");
+        assert_eq!(prefs["checkForUpdates"], "ask", "the default, not the file");
+        assert_eq!(prefs["skippedUpdateVersion"], Json::Null);
+        let (prefs, _) = effective(ledger, "checkForUpdates = \"off\"\n");
+        assert_eq!(prefs["checkForUpdates"], "off", "the global answer stands");
+        for key in ["ui.checkForUpdates", "ui.skippedUpdateVersion"] {
+            let mine: Vec<&Issue> = issues
+                .iter()
+                .filter(|issue| issue.key.as_deref() == Some(key))
+                .collect();
+            assert_eq!(mine.len(), 1, "one issue for {key}: {issues:?}");
+            assert!(mine[0].message.contains("never read"), "{:?}", mine[0]);
+        }
+        assert!(
+            local_keys(S, &parse(ledger)).is_empty(),
+            "a save of either key goes to the global file"
+        );
+        let (prefs, issues) = effective(
+            "",
+            "checkForUpdates = \"on\"\nskippedUpdateVersion = \"0.5.0\"\n",
+        );
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(prefs["checkForUpdates"], "on");
+        assert_eq!(prefs["skippedUpdateVersion"], "0.5.0");
     }
 
     #[test]

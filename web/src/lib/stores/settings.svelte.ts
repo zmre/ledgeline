@@ -23,6 +23,7 @@ import {HledgerApi, SETTINGS_STORAGE_KEY} from "#lib/api/client.js";
 import {LedgelineApi} from "#lib/api/native.js";
 import {decodeUiPrefsState} from "#lib/api/nativeDecode.js";
 import type {PieDimension} from "#lib/holdings/profileTypes.js";
+import type {CheckPref} from "#ui/update/update.js";
 import {
     applyPatch,
     cleanBenchmarks,
@@ -724,6 +725,32 @@ export const settings = {
     set autoSortJournal(on: boolean) {
         state.autoSortJournal = on;
         save({autoSortJournal: on}, true);
+    },
+    /**
+     * Plan 53 U1: check for a newer release on startup — "ask" until the
+     * consent dialog is answered. App-wide, never in a ledger's file.
+     */
+    get checkForUpdates(): CheckPref {
+        return state.checkForUpdates;
+    },
+    /**
+     * Saved at once, and resolves once the engine has it: it refuses an
+     * unasked check while the pref isn't "on", so the consent's Yes waits for
+     * this before its first check.
+     */
+    async setCheckForUpdates(pref: CheckPref): Promise<void> {
+        state.checkForUpdates = pref;
+        save({checkForUpdates: pref}, true);
+        await flushUiPrefs();
+    },
+    /** Plan 53 U8: the release "Skip this version" was pressed on, or null. */
+    get skippedUpdateVersion(): string | null {
+        return state.skippedUpdateVersion;
+    },
+    async setSkippedUpdateVersion(version: string): Promise<void> {
+        state.skippedUpdateVersion = version;
+        save({skippedUpdateVersion: version}, true);
+        await flushUiPrefs();
     },
     /** How the journal shows posted recognition entries (plan 45 D8): the chip. */
     get recognitionRows(): RecognitionRows {

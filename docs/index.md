@@ -9,7 +9,7 @@ tags: []
 
 # Ledgeline
 
-Ledgeline is a desktop app for [hledger](https://hledger.org) plain-text accounting. It opens your journal file, shows it in a native window, and lets you browse, edit, import into and report on it. Everything runs on your own machine: one binary holds the engine and the UI, and your journal never leaves your disk.
+Ledgeline is a desktop app for [hledger](https://hledger.org) plain-text accounting. It opens your journal file, shows it in a native window, and lets you browse, edit, import into and report on it. Everything runs on your own machine: one binary holds the engine and the UI, and your journal never leaves your disk. Ledgeline goes online only for things you turn on, such as price updates, bank sync or the [update check](settings/updates.md).
 
 Ledgeline reads the journal itself and reproduces hledger's numbers exactly, with exact decimal arithmetic. It doesn't assume where your files live or how your accounts are named. When it writes, it writes ordinary hledger syntax that the `hledger` command reads the same way.
 

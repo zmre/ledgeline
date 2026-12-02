@@ -3,9 +3,9 @@
 // debounced replaceState by the route itself.
 
 export type SettingsTab =
-    "accounts" | "aliases" | "hledgerConf" | "auto" | "projections" | "appearance" | "prices" | "sync" | "books" | "assistant" | "journal";
+    "accounts" | "aliases" | "hledgerConf" | "auto" | "projections" | "appearance" | "prices" | "sync" | "books" | "assistant" | "journal" | "general";
 
-/** "Accounts" is the first (default) tab. New tabs go LAST (Projections, plan 33 D22; Appearance, plan 39; Prices, plan 41; Sync, plan 43; Books, plan 45; Assistant, plan 49; Journal), so the number keys keep their tabs. */
+/** "Accounts" is the first (default) tab. New tabs go LAST (Projections, plan 33 D22; Appearance, plan 39; Prices, plan 41; Sync, plan 43; Books, plan 45; Assistant, plan 49; Journal; General, plan 53), so the number keys keep their tabs. */
 export const TAB_ORDER: SettingsTab[] = [
     "accounts",
     "aliases",
@@ -18,6 +18,7 @@ export const TAB_ORDER: SettingsTab[] = [
     "books",
     "assistant",
     "journal",
+    "general",
 ];
 
 export const TAB_LABELS: Record<SettingsTab, string> = {
@@ -48,6 +49,9 @@ export const TAB_LABELS: Record<SettingsTab, string> = {
     // Keep journal files in date order after imports, syncs and assistant
     // changes (`autoSortJournal`).
     journal: "Journal",
+    // App-wide options (plan 53 U14): for now, the opt-in update check. Hidden
+    // where that can't run (nix installs, the iOS app), which leaves it empty.
+    general: "General",
 };
 
 export interface SettingsParams {

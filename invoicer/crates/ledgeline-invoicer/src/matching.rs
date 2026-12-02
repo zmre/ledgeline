@@ -16,9 +16,9 @@
 use invoicer_core::session::Session;
 use ledgeline_core::accrual::settle::SettleSettings;
 use ledgeline_core::ui_prefs::{
-    self as core, LedgerSlot, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS,
-    SETTLEMENT_TOLERANCE_BPS, Schema, THEME, TIME_LONG_RUNNING, TIME_OTHER, TIME_PERSON,
-    TIME_PINNED, TIME_STEP, TIME_WEEKLY_TARGET, UI_SCALE, UiPrefsSession, flag,
+    self as core, CHECK_FOR_UPDATES, LedgerSlot, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS,
+    SETTLEMENT_TOLERANCE_BPS, SKIPPED_UPDATE_VERSION, Schema, THEME, TIME_LONG_RUNNING, TIME_OTHER,
+    TIME_PERSON, TIME_PINNED, TIME_STEP, TIME_WEEKLY_TARGET, UI_SCALE, UiPrefsSession, flag,
 };
 use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_shell::AppDirs;
@@ -29,7 +29,8 @@ use std::sync::Arc;
 /// tracker's `[time]` (plan 46 Settings), the invoicer's own, whose pins and
 /// slot 0 are kept per ledger (account names belong to one ledger). And the
 /// SPA's own view state: whether the sidebar's Library section is open
-/// (`sidebarLibraryOpen`, closed by default).
+/// (`sidebarLibraryOpen`, closed by default). And the update check's two keys
+/// (plan 53 U12), shared with Ledgeline, so one answer covers both apps.
 pub(crate) static SCHEMA: Schema = Schema {
     specs: &[
         THEME,
@@ -44,6 +45,8 @@ pub(crate) static SCHEMA: Schema = Schema {
         TIME_LONG_RUNNING,
         TIME_WEEKLY_TARGET,
         flag("sidebarLibraryOpen", false),
+        CHECK_FOR_UPDATES,
+        SKIPPED_UPDATE_VERSION,
     ],
     pinnable: &[
         "theme",

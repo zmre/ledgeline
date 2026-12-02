@@ -6,8 +6,8 @@
 //! setting.
 
 use super::{
-    Kind, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS, SETTLEMENT_TOLERANCE_BPS, Schema, Spec,
-    THEME, UI_SCALE, flag, whole,
+    CHECK_FOR_UPDATES, Kind, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS,
+    SETTLEMENT_TOLERANCE_BPS, SKIPPED_UPDATE_VERSION, Schema, Spec, THEME, UI_SCALE, flag, whole,
 };
 
 /// The insights box's two views (`InsightsTab` in `settings.svelte.ts`).
@@ -178,6 +178,10 @@ const SPECS: &[Spec] = &[
     // date edit wrote, with the same format-preserving sort as Re-sort by date. Off
     // until asked for — it moves transactions in the user's files.
     flag("autoSortJournal", false),
+    // Plan 53: the opt-in update check, shared with Ledgeline Invoicer. Global
+    // only — never read from ledgeline.toml.
+    CHECK_FOR_UPDATES,
+    SKIPPED_UPDATE_VERSION,
 ];
 
 /// The keys [`super::GLOBAL_FILE`] keeps per ledger

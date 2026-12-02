@@ -52,7 +52,7 @@ path = "src/main.rs"
 # `--no-default-features` builds the bare engine + HTTP server with none of
 # them. The headless server CI and Linux hosts run is
 # `--no-default-features --features watcher,external-tools,ai`.
-default = ["gui", "watcher", "external-tools", "keychain", "ai"]
+default = ["gui", "watcher", "external-tools", "keychain", "ai", "update-check"]
 watcher = ["dep:notify"]
 external-tools = []
 # Bank sync (plan 43) keeps each connection's SimpleFIN access URL in the OS
@@ -70,6 +70,10 @@ keychain = [
 # `genai`, behind our own `ai::provider::ChatProvider`. Nothing shows in the UI
 # until a provider profile is configured. Off in the iOS build for now.
 ai = ["dep:genai", "dep:tower", "dep:http-body-util", "dep:regex", "dep:similar", "dep:tempfile", "dep:pdf-extract", "dep:mail-parser", "dep:html2text"]
+# The opt-in check for a newer release (plan 53), shared with the invoicer
+# through `ledgeline-shell`. Off in the iOS build (`--no-default-features`),
+# which reports the check as unavailable; the App Store handles its updates.
+update-check = ["ledgeline-shell/update-check"]
 # Test doubles for bank sync: `LEDGELINE_FEED_FAKE=<dir>` swaps in a provider
 # serving `<dir>/accounts.json` with an in-memory secret store, and
 # `AppState::with_sync_loopback_http` lets the client talk to an in-process
@@ -91,8 +95,10 @@ gui = [
 ledgeline-core = { workspace = true }
 dunce = { workspace = true }
 # The token and Host guard, CSP, SPA embed, app dirs, recents and the GUI boot
-# pieces, shared with the invoicer. Its `gui` feature follows ours.
-ledgeline-shell = { workspace = true }
+# pieces, shared with the invoicer. Its `gui` feature follows ours. Its
+# `http-client` is the outbound `reqwest` builder (prices, sync, assistant),
+# with the bundled-roots fallback.
+ledgeline-shell = { workspace = true, features = ["http-client"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -107,10 +113,6 @@ reqwest = { version = "0.13", default-features = false, features = [
     "rustls",
     "query",
 ] }
-# Fallback trust roots for `http_client::build` (prices, sync, assistant) when the OS has no certificate
-# store reqwest's platform verifier can load. Already in the graph via
-# rustls-platform-verifier, so this adds no crate.
-webpki-root-certs = "1"
 # `PriceFeed` (`yahoo.rs`) needs to be a `dyn` trait object on `AppState` so the
 # integration tests can substitute a fake with no network — native
 # async-fn-in-trait is not `dyn`-safe on stable, hence this.

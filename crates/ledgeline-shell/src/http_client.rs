@@ -1,5 +1,6 @@
-//! Building the outbound `reqwest` clients (price feeds, bank sync, the
-//! assistant) so they work where the OS has no certificate store.
+//! Building the outbound `reqwest` clients (Ledgeline's price feeds, bank
+//! sync and assistant; both apps' update check) so they work where the OS has
+//! no certificate store. The `http-client` feature.
 //!
 //! reqwest 0.13 trusts the OS store first (its platform verifier, so a
 //! corporate TLS-inspecting proxy's root works). Where there is no store to
@@ -12,7 +13,10 @@
 /// bundled roots. `builder` is called again for the fallback (a
 /// `ClientBuilder` is spent by `build`), so it must describe the same client
 /// both times.
-pub(crate) fn build(
+///
+/// # Errors
+/// The fallback's own build error, when neither builds.
+pub fn build(
     builder: impl Fn() -> reqwest::ClientBuilder,
 ) -> Result<reqwest::Client, reqwest::Error> {
     or_bundled_roots(builder().build(), builder)
@@ -28,7 +32,8 @@ fn or_bundled_roots(
 }
 
 /// Mozilla's root set, as compiled into `webpki-root-certs`.
-pub(crate) fn bundled_roots() -> Vec<reqwest::Certificate> {
+#[must_use]
+pub fn bundled_roots() -> Vec<reqwest::Certificate> {
     webpki_root_certs::TLS_SERVER_ROOT_CERTS
         .iter()
         .filter_map(|der| reqwest::Certificate::from_der(der).ok())

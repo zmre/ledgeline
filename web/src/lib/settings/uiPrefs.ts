@@ -14,6 +14,7 @@
 // node-only tests can exercise every helper.
 
 import {PIE_DIMENSIONS, type PieDimension} from "#lib/holdings/profileTypes.js";
+import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 
 /** Journal table column toggles (defaults per WP-03: Date, Status, Description, Accounts, Amount). */
 export interface ColumnConfig {
@@ -231,6 +232,13 @@ export interface UiPrefs {
      * transactions in the user's files.
      */
     autoSortJournal: boolean;
+    /**
+     * Plan 53 U1: check GitHub for a newer release on startup. "ask" until the
+     * consent dialog is answered; app-wide (never in a ledger's file).
+     */
+    checkForUpdates: CheckPref;
+    /** Plan 53 U8: the release "Skip this version" was pressed on; it and older never prompt. Null when none. */
+    skippedUpdateVersion: string | null;
 }
 
 export type UiPrefKey = keyof UiPrefs;
@@ -271,6 +279,8 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "settlementLeadDays",
     "returnIncomeAccounts",
     "autoSortJournal",
+    "checkForUpdates",
+    "skippedUpdateVersion",
 ];
 
 /** A partial update, as `PATCH /api/ui-prefs` takes it: `columns` may name only some members. */
@@ -397,6 +407,8 @@ export const defaultUiPrefs = (): UiPrefs => ({
     settlementLeadDays: SETTLEMENT_LEAD_DEFAULT,
     returnIncomeAccounts: [...RETURN_INCOME_DEFAULT],
     autoSortJournal: false,
+    checkForUpdates: CHECK_PREF_DEFAULT,
+    skippedUpdateVersion: null,
 });
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
@@ -458,6 +470,9 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         settlementLeadDays: wholeIn(parsed.settlementLeadDays, SETTLEMENT_LEAD_RANGE, SETTLEMENT_LEAD_DEFAULT),
         returnIncomeAccounts: Array.isArray(parsed.returnIncomeAccounts) ? cleanFilters(parsed.returnIncomeAccounts) : [...base.returnIncomeAccounts],
         autoSortJournal: flag(parsed.autoSortJournal, base.autoSortJournal),
+        checkForUpdates: isCheckPref(parsed.checkForUpdates) ? parsed.checkForUpdates : base.checkForUpdates,
+        // Checked by the engine, which compares it as a version; "" is none.
+        skippedUpdateVersion: typeof parsed.skippedUpdateVersion === "string" && parsed.skippedUpdateVersion !== "" ? parsed.skippedUpdateVersion : null,
     };
 }
 

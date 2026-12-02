@@ -11,7 +11,8 @@
 
      Appearance: the theme and text size, shared with Ledgeline and applied at
      once (no Save), with "Use for these books only" where the books can keep
-     them.
+     them; and Updates, the opt-in check for a newer release (plan 53), also
+     shared with Ledgeline, hidden where the engine can't check.
 
      Getting here: the sidebar's foot, `g ,` and ⌘/Ctrl+,. The tabs move with
      ←/→ (Home, End) once one has focus. -->
@@ -33,6 +34,8 @@
     import {unsavedGuard} from "#lib/unsavedGuard.svelte.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
+    import {updates} from "#lib/update.svelte.js";
+    import UpdateSettings from "#ui/update/UpdateSettings.svelte";
 
     type Tab = "books" | "appearance";
     const TABS: readonly {id: Tab; label: string}[] = [
@@ -203,6 +206,13 @@
             </AppearancePanel>
             {#if uiPrefs.failure !== null}
                 <div role="alert" class="alert alert-soft text-sm alert-error" data-testid="appearance-failure">{settingsMessage(uiPrefs.failure)}</div>
+            {/if}
+            {#if updates.available}
+                <section class="flex max-w-3xl flex-col gap-3" aria-labelledby="settings-updates-title" data-testid="settings-updates">
+                    <h2 id="settings-updates-title" class="text-base font-semibold">Updates</h2>
+                    <p class="text-sm text-base-content/70">Shared with Ledgeline: one answer covers both apps.</p>
+                    <UpdateSettings checker={updates} />
+                </section>
             {/if}
         {:else}
             {#if editor.loadError !== null}

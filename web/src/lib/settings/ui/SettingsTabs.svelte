@@ -7,6 +7,7 @@
     import {PRIORITY} from "#ui/keys/types.js";
     import {accrual} from "#lib/accrual/store.svelte.js";
     import {isNative} from "#ui/native/detect.js";
+    import {updates} from "#lib/update/store.svelte.js";
     import {TAB_LABELS, TAB_ORDER, type SettingsTab} from "#lib/settings/params.js";
 
     let {tab = $bindable()}: {tab: SettingsTab} = $props();
@@ -16,7 +17,9 @@
     // configure them go.
     const hosted = isNative() ? TAB_ORDER.filter((t) => t !== "prices" && t !== "sync") : TAB_ORDER;
     // Books (plan 45) exists only with the accrual helpers on (D-gate): no tab, no number key.
-    const tabs = $derived(accrual.enabled ? hosted : hosted.filter((t) => t !== "books"));
+    // General (plan 53) holds only the update check for now, so it goes where
+    // the engine can't check (a nix install, an older engine, the iOS app).
+    const tabs = $derived(hosted.filter((t) => (t !== "books" || accrual.enabled) && (t !== "general" || updates.available)));
 
     // Digits 1–9 number the VISIBLE tabs, in strip order, so the key you read
     // off the strip is the key you press: with Books hidden, 9 is Assistant.

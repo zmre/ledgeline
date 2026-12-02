@@ -20,6 +20,8 @@
     import {appLayer} from "#lib/keys/appKeys.js";
     import {INVOICER_KEY_GROUPS} from "#lib/keys/groups.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
+    import {updates} from "#lib/update.svelte.js";
+    import UpdatePrompts from "#ui/update/UpdatePrompts.svelte";
     import DownloadingNotice from "#lib/components/DownloadingNotice.svelte";
     import type {NewChoice} from "#lib/components/NewMenu.svelte";
     import Sidebar from "#lib/components/Sidebar.svelte";
@@ -207,6 +209,15 @@
             .catch((error: unknown) => console.warn("unbilled:", error));
     });
 
+    // The opt-in update checker (plan 53 U12), shared with Ledgeline: its
+    // status is asked for once the prefs (which hold the answer) have loaded,
+    // then again while the startup check runs. The GET never goes to the
+    // network. Its dialogs wait for the books to be open.
+    $effect(() => {
+        if (native || !uiPrefs.uiPrefsReady) return;
+        return updates.start();
+    });
+
     // The books at the foot of the sidebar, again after every change.
     $effect(() => {
         void changes.seq;
@@ -250,6 +261,10 @@
         onStopAt={(at) => answerGuard({at})}
         onDiscard={() => answerGuard({discard: true})}
     />
+{/if}
+
+{#if !native}
+    <UpdatePrompts checker={updates} ledgerOpen={books !== null} settingsPlace="Settings → Appearance" />
 {/if}
 
 <KeyHelp

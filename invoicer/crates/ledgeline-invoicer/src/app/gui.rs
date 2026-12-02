@@ -25,6 +25,7 @@ use ledgeline_shell::gui::{
 };
 use ledgeline_shell::recents;
 use ledgeline_shell::security::token_init_script;
+use ledgeline_shell::update_check::UpdateChecker;
 use muda::accelerator::{Accelerator, Code};
 use muda::{IsMenuItem, MenuEvent, MenuItem};
 use notify::RecommendedWatcher;
@@ -105,10 +106,14 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
         UserEvent::Native,
         desktop::capabilities(true),
     ));
-    let state = AppState::with_native(books.clone(), app_dirs, Some(native));
+    let state = AppState::with_native(books.clone(), app_dirs, Some(native))
+        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
     if let Some(unopened) = unopened {
         state.set_unopened(unopened);
     }
+    // Plan 53: one check for a newer release, only when the user said yes
+    // (`checkForUpdates = "on"`) and this isn't a nix install.
+    let _update_check = runtime.spawn(super::api::run_update_check(state.clone()));
 
     let host = args.host.clone();
     let port = args.port.unwrap_or(0);
