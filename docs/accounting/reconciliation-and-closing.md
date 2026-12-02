@@ -13,7 +13,7 @@ General educational material, not professional advice. See [Not professional adv
 
 **Reconciliation** is checking that your books agree with an outside record, usually a bank or card statement. If the statement says the account held $4,210.55 on March 31 and your books say something else, one of you is missing a transaction, has one twice, or has an amount wrong. The mistake is usually in your books, not the bank's.
 
-Reconcile every account that has a statement: bank, credit card, loan, brokerage. Monthly is the usual rhythm. A month is quick to check; a year of unreconciled entries is not.
+Reconcile every account that has a statement: bank, credit card, loan, brokerage. Most people reconcile monthly, because one month is quick to check and a year of unreconciled entries is not.
 
 The steps:
 
@@ -25,7 +25,7 @@ The steps:
 
 ## Balance assertions (recording a reconciled balance in hledger)
 
-hledger records step 5 as a **balance assertion**: an `=` after a posting amount states what the account's balance must be after that posting. If it isn't, hledger reports an error and won't load the journal until you fix it.
+hledger records step 5 as a **balance assertion**. An `=` after a posting amount states what the account's balance must be after that posting. If it isn't, hledger reports an error and won't load the journal until you fix it.
 
 ```journal
 2026-03-01 Opening balance
@@ -45,9 +45,9 @@ hledger records step 5 as a **balance assertion**: an `=` after a posting amount
     assets:bank:checking              $-10.00 = $5,360.55
 ```
 
-The last line says "after this fee, checking holds $5,360.55, as on the March statement". Any later edit that changes March's checking total breaks the assertion, so a reconciled month stays reconciled.
+The last line says "after this fee, checking holds $5,360.55, as on the March statement". Any later edit that changes March's checking total breaks the assertion, so hledger flags any change to a month you have reconciled.
 
-In Ledgeline, [running balances](../journal/running-balances.md) show each assertion as passing or failing next to the balance, and [narrow to the gap](../journal/running-balances.md#narrow-to-the-gap) jumps to the window where a failing one went wrong.
+In Ledgeline, [running balances](../journal/running-balances.md) show each assertion as passing or failing next to the balance, and [narrow to the gap](../journal/running-balances.md#narrow-to-the-gap) jumps to the date range where a failing assertion went wrong.
 
 ## Cleared and pending status
 
@@ -78,29 +78,29 @@ Few people start their books on the day they open their first bank account. You 
     equity:opening balances
 ```
 
-The equity line comes out at `$-7,010`, which is your net worth on that date: what you own minus what you owe. Take the figures from statements dated just before your start date. For an investment account, enter the holdings with their cost (see [Investments](investments.md)).
+The equity line comes out at `$-7,010`, which is your net worth on that date, equal to what you own minus what you owe. Take the figures from statements dated just before your start date. For an investment account, enter the holdings with their cost (see [Investments](investments.md)).
 
 Ledgeline's [New ledger](../new-ledger.md) wizard and [bank sync](../imports/bank-sync.md) can write opening balances for you.
 
 ## Year-end close (closing the books)
 
-At the end of a business's financial year, accountants **close the books**: they finish the adjusting entries, reconcile everything, produce the year's statements, and then reset the income statement so the new year starts from zero. The year's profit or loss moves into equity as **retained earnings**.
+At the end of a business's financial year, accountants **close the books**. They finish the adjusting entries, reconcile everything, produce the year's statements, and then reset the income statement so the new year starts from zero. The year's profit or loss moves into equity as **retained earnings**.
 
 The reset is optional in hledger. Reports take a date range, so a 2027 income statement already ignores 2026 without any closing entry. People close for other reasons:
 
 - Their accountant or tax return expects retained earnings as a figure in the books.
 - They start a new journal file each year and need the balances carried over.
-- They want a firm "this year is final" line.
+- They want a clear marker that the year is final.
 
 ## Retained earnings (where profit goes at year end)
 
 **Retained earnings** are the profits a business has kept rather than paid out to its owners, added up over its whole life. Each year's net income (revenue minus expenses) is added to it, and owner draws or dividends come out of it.
 
-Ledgeline's [balance sheet](../reports/balance-sheet.md#the-equity-box) shows a computed retained earnings line even if you never close the year: all revenue minus all expenses up to the report date. That keeps assets equal to liabilities plus equity.
+Ledgeline's [balance sheet](../reports/balance-sheet.md#the-equity-box) shows a computed retained earnings line even if you never close the year. It is all revenue minus all expenses up to the report date. That keeps assets equal to liabilities plus equity.
 
 ## Closing the year with hledger close --retain
 
-`hledger close --retain` prints a transaction that moves every revenue and expense balance into `equity:retained earnings` (or an account you name with `--close-acct`). Give it the day after the year ends; it dates the transaction on the last day of the year. Check the output, then add it to your journal.
+`hledger close --retain` prints a transaction that moves every revenue and expense balance into `equity:retained earnings` (or an account you name with `--close-acct`). Give it the day after the year ends, and it dates the transaction on the last day of the year. Check the output, then add it to your journal.
 
 ```sh
 hledger close --retain -e 2027-01-01
@@ -132,12 +132,12 @@ Here is a small business's year, followed by the transaction the command printed
     equity:retained earnings
 ```
 
-The `= $0.00` assertions confirm each account is empty afterwards, and the blank amount works out to `$-46,052.00`, the year's profit. From then on the year's revenue and expenses read zero as of year end, and the profit sits in equity.
+The `= $0.00` assertions confirm each account is empty afterwards, and the blank amount works out to `$-46,052.00`, the year's profit. From then on the year's revenue and expenses read zero as of year end, and the profit is in equity.
 
-Because the closing entry falls inside the year, it cancels the year's figures in any 2026 report. Leave it out with the `retain:` tag hledger puts on it: `hledger incomestatement -p 2026 not:tag:retain`.
+Because the closing entry falls inside the year, it cancels the year's figures in any 2026 report. Leave it out with the `retain:` tag hledger puts on it, as in `hledger incomestatement -p 2026 not:tag:retain`.
 
 ## Carrying balances to a new file with hledger close --clopen
 
-If you keep one journal file per year, `hledger close --clopen` prints two transactions: one closing the asset and liability balances at the end of the old year, and one reopening them on the first day of the new year. Put the closing transaction at the end of the old file and the opening one at the start of the new file. hledger 1.52 also accepts `--migrate` for this.
+If you keep one journal file per year, `hledger close --clopen` prints two transactions, one closing the asset and liability balances at the end of the old year, and one reopening them on the first day of the new year. Put the closing transaction at the end of the old file and the opening one at the start of the new file. hledger 1.52 also accepts `--migrate` for this.
 
 Ledgeline handles multi-year books either way. It follows `include` directives, so one main file that includes each year's file is a common setup.

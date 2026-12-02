@@ -1,0 +1,14 @@
+Budget performance in 2026-01-01..2026-07-08, valued at period ends:
+
+                             ||                                 2026-01-01..2026-07-08 
+=============================++========================================================
+ expenses                    ||                         $28,824.79 [615% of $4,685.00] 
+ expenses:subscriptions      ||                            $198.31 [113% of   $175.00] 
+ expenses:food:groceries     ||                          $1,272.50 [ 87% of $1,470.00] 
+ expenses:food:restaurants   ||                            $381.88 [ 73% of   $525.00] 
+ expenses:transport:fuel     ||                            $186.54 [ 76% of   $245.00] 
+ expenses:travel             ||                            $656.40 [ 44% of $1,500.00] 
+ expenses:utilities:electric ||                            $669.16 [ 87% of   $770.00] 
+ <unbudgeted>                || $-25,693.42, -12.0 NVDA, -2.0 TSLA                     
+-----------------------------++--------------------------------------------------------
+                             ||   $3,131.38, -12.0 NVDA, -2.0 TSLA [        $4,685.00] 

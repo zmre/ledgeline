@@ -58,15 +58,15 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
     // depreciation); Net is negative because the $336,000.00 mortgage lands in
     // dollars while the home it bought does not. Figures $20,500.00 lighter are
     // the stale pre-WP-14 ones — do not "correct" the assertions back to them.
-    it("balance sheet renders Total Assets $68,902.56 and Net $-267,628.59", async () => {
+    it("balance sheet renders Total Assets $68,278.56 and Net $-269,268.36", async () => {
         const styles = decodeJournalInfo(await new LedgelineApi(url).journalInfo()).reportStyles;
         const report = decodeSectionedReport(await new LedgelineApi(url).balanceSheet({asOf: AS_OF, depth: 2}));
         expect(report.asOf).toBe(AS_OF);
 
         const assets = report.sections.find((s) => s.title === "Assets");
         expect(assets).toBeDefined();
-        expect(dollarLine(assets!.total, styles)).toBe("$68,902.56");
-        expect(dollarLine(report.grandTotal, styles)).toBe("$-267,628.59");
+        expect(dollarLine(assets!.total, styles)).toBe("$68,278.56");
+        expect(dollarLine(report.grandTotal, styles)).toBe("$-269,268.36");
     });
 
     it("income statement totals revenues $34,010.00 over the year to date", async () => {
@@ -118,8 +118,8 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         // in the current column and the 2025-06-30 $4,000.00 one is in prior.
         const [revenue, expenses] = report.sections;
         expect(dollarLine(revenue.total.current, styles)).toBe("$34,010.00");
-        expect(dollarLine(expenses.total.current, styles)).toBe("$28,626.48");
-        expect(dollarLine(report.netIncome.current, styles)).toBe("$5,383.52");
+        expect(dollarLine(expenses.total.current, styles)).toBe("$28,824.79");
+        expect(dollarLine(report.netIncome.current, styles)).toBe("$5,185.21");
         expect(revenue.groups.map((g) => g.name)).toEqual(["Dividends", "Salary"]);
         expect(revenue.groups.every((g) => g.source === "segment")).toBe(true);
 
@@ -127,7 +127,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         // `is -V -b 2025-06-26 -e 2026-01-01 --depth 2`.
         expect(report.prior).toEqual({from: "2025-06-26", to: "2025-12-31"});
         expect(dollarLine(revenue.total.prior!, styles)).toBe("$39,397.50");
-        expect(dollarLine(report.netIncome.prior!, styles)).toBe("$10,880.79");
+        expect(dollarLine(report.netIncome.prior!, styles)).toBe("$10,402.97");
     });
 
     it("omits every prior figure, not just the header, when compare=none", async () => {
@@ -515,7 +515,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         const report = decodeInsightsReport(await new LedgelineApi(url).insights({start: "2024-07-01", end: "2026-06-30"}));
         expect(report.period.currStart).toBe("2025-07-01");
         expect(dollarLine(report.revenue.current, styles)).toBe("$68,007.50");
-        expect(dollarLine(report.cashBalance.current, styles)).toBe("$50,277.56");
+        expect(dollarLine(report.cashBalance.current, styles)).toBe("$49,653.56");
         expect(report.hasHoldings).toBe(true);
         expect(report.movers.length).toBeGreaterThan(0);
     });
@@ -553,10 +553,10 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
     });
 
     // Plan 26 B1: the whole-journal metadata, against the real engine and the
-    // real decoder. sample.journal has 189 transactions (the e2e footer count).
+    // real decoder. sample.journal has 280 transactions (the e2e footer count).
     it("journal info carries the engine's display metadata and account classes", async () => {
         const info = decodeJournalInfo(await new LedgelineApi(url).journalInfo());
-        expect(info.txnCount).toBe(189);
+        expect(info.txnCount).toBe(280);
         expect(info.dominantCommodity).toBe("$");
         expect(info.reportStyles.get("$")?.precision).toBe(2);
         expect(info.firstDate !== null && info.lastDate !== null && info.firstDate <= info.lastDate).toBe(true);

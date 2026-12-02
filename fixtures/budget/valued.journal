@@ -1,0 +1,49 @@
+; Budget valuation (`hledger bal --budget -V`): actuals in another commodity
+; are valued in the goal's commodity at the last day of the report period.
+; - expenses:food   $ and EUR spending against a $ goal; EUR is priced.
+; - expenses:travel EUR only against a $ goal.
+; - expenses:gifts  $ and CHF; CHF has no price, so the row stays mixed.
+; - income:consulting  a revenue goal earned in EUR, so the value is negative.
+; Two EUR prices, so a window ending before 2026-02-20 values at $1.10 and one
+; ending on or after it at $1.20.
+
+commodity $1,000.00
+commodity 1.000,00 EUR
+commodity CHF 1,000.00
+
+P 2026-01-15 EUR $1.10
+P 2026-02-20 EUR $1.20
+
+~ monthly  household budget
+    (expenses:food)          $300.00
+    (expenses:travel)        $500.00
+    (expenses:gifts)         $100.00
+    (income:consulting)    $-1,000.00
+
+2026-01-05 grocery
+    expenses:food            $120.00
+    assets:cash
+
+2026-01-20 cafe in Paris
+    expenses:food            20,00 EUR
+    assets:eur
+
+2026-02-10 hotel
+    expenses:travel         300,00 EUR
+    assets:eur
+
+2026-02-12 gift from Zurich
+    expenses:gifts          CHF 40.00
+    assets:chf
+
+2026-02-14 card shop
+    expenses:gifts            $10.00
+    assets:cash
+
+2026-02-15 consulting invoice paid
+    assets:eur              800,00 EUR
+    income:consulting
+
+2026-02-25 groceries
+    expenses:food             $95.25
+    assets:cash

@@ -35,12 +35,15 @@ test("counter-account", async ({page}) => {
 });
 
 // A rule's description (file-format.md, "Descriptions and order"): read in
-// full on its card's header line, beside the period.
+// full on its card's header line, beside the period. An ESTIMATED expense
+// rule, whose description is the seed's "unbudgeted — average over …": the
+// sample's `~` household budget is an expense rule too, and comes first.
 test("description bubble", async ({page}) => {
     await page.goto("/projections");
     const expense = page
         .locator('[data-testid="projection-entry"]')
         .filter({has: page.locator('[data-type-badge="expense"]')})
+        .filter({has: page.locator('[data-badge="estimated"]')})
         .first();
     await expect(expense).toBeVisible();
     await shot(page, SECTION, "description", {clip: [expense], padding: 4});

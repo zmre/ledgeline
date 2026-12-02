@@ -9,7 +9,7 @@ tags: [invoicer]
 
 The **Settings** page holds everything you can change about how the invoicer works with your books. It has two tabs. **These books** holds the settings of the books you have open, and **Appearance** holds the theme and text size, which are shared with Ledgeline.
 
-These books' settings are kept in `ledgeline.toml`, the file beside your main journal that Ledgeline also reads. You never have to open that file, but you can: [In the settings file](#in-the-settings-file) lists every setting as the file writes it.
+These books' settings are kept in `ledgeline.toml`, the file beside your main journal that Ledgeline also reads. You never have to open that file, but you can. [In the settings file](#in-the-settings-file) lists every setting as the file writes it.
 
 ## Opening Settings
 
@@ -47,7 +47,7 @@ Each setting has a plain label and one sentence of help on the left, and its con
 - **Changed** marks a setting you have changed but not saved yet.
 - **Affects new bookings** marks a setting that changes how new invoices and payments book. Saving a change to one asks first.
 
-From the widest windows down, a list of the sections sits on the left; in a narrow window it is a row of links above the form. A dot beside a section means it holds unsaved changes.
+In a wide window, a list of the sections is on the left. In a narrow window it is a row of links above the form. A dot beside a section means it holds unsaved changes.
 
 ### Company
 
@@ -83,7 +83,7 @@ Default template lists your templates and the starters. A starter is copied into
 | Deposit account    | Where deposit invoices book until their final invoice uses them up.                                                |
 | Discount account   | An account for every discount that doesn't name one. Without it, a discount is shared over the rows it applies to. |
 
-Each account field suggests your books' accounts as you type. An account you leave unset is found for you, and the row says which one: [Account settings](#account-settings) says how. Every account here affects new bookings.
+Each account field suggests your books' accounts as you type. If you leave an account unset, the invoicer finds one for you and the row says which one. [Account settings](#account-settings) says how it chooses. Every account here affects new bookings.
 
 ### Payments
 
@@ -151,7 +151,7 @@ These two belong to Ledgeline, so the invoicer only shows them. **Open in Ledgel
 
 ### Wording
 
-Wording is folded away at the end, marked "(advanced)". Its settings are the words the app recognizes in tables, total rows, tags and contact labels. The first word in each list is the one the app writes.
+The Wording section is collapsed at the end of the page, marked "(advanced)". Its settings are the words the app recognizes in tables, total rows, tags and contact labels. The first word in each list is the one the app writes.
 
 | Setting                | What it does                                                    |
 |------------------------|-----------------------------------------------------------------|
@@ -203,11 +203,11 @@ The page turns read-only when it can't safely write the settings file:
 - it isn't valid TOML;
 - its invoicer settings have a problem, such as a misspelled setting or a value out of range.
 
-The page then says "These settings can't be changed here.", explains why in plain words, lists any problems by setting, and turns every control off. **Open the settings file** opens it so you can fix it. When the books themselves couldn't open because of the problem, the page still opens and says so. Once you fix the file, the page reloads on its own.
+The page then says "These settings can't be changed here.", explains why in plain words, lists any problems by setting, and turns every control off. **Open the settings file** opens it so you can fix it. When the books themselves couldn't open because of the problem, the page still opens displays a message for the user. Once you fix the file, the page reloads on its own.
 
 ## When the file changes outside the app
 
-The page follows the settings file. When the invoicer's settings in it change outside the app, because you edited the file in another editor or pulled a change with git, the page reloads:
+The page watches the settings file. When the invoicer's settings in it change outside the app, because you edited the file in another editor or pulled a change with git, the page reloads:
 
 - With no unsaved changes, it shows the new values. Nothing asks you anything.
 - With unsaved changes, the page keeps them and says the settings file changed on disk while you were editing it. **Reload theirs (discard mine)** shows the file as it now is. **Keep mine (save over theirs)** saves your changes over it. Until you choose, Save is refused.
@@ -225,11 +225,11 @@ A payment short of its invoice is always offered as a part payment.
 | How far back to look for payments | 180     | 0 to 3650 days; 0 looks back forever |
 | Payment before invoice            | 4       | 0 to 60 days                         |
 
-They save with the rest of the form, when you press Save. They apply to every set of books you open, unless you tick **Use for these books only** under one of them. That keeps its value for the books you have open: the app saves it into their `ledgeline.toml` at once, creating the file if needed, and from then on changes to it in either app stay with these books. Untick it to share the value again. The box isn't offered when [view settings are kept in the browser](../settings/settings-files.md#keeping-view-settings-in-the-browser).
+They save with the rest of the form, when you press Save. They apply to every set of books you open, unless you tick **Use for these books only** under one of them. Ticking it keeps that value for the books you have open. The app saves it into their `ledgeline.toml` at once, creating the file if needed, and from then on changes to it in either app stay with these books. Untick it to share the value again. The box isn't offered when [view settings are kept in the browser](../settings/settings-files.md#keeping-view-settings-in-the-browser).
 
 ## Appearance
 
-The Appearance tab sets the [theme](../settings/themes.md) and the text size. They are shared with Ledgeline: a change here changes it there too. Each applies the moment you choose it. There is no Save.
+The Appearance tab sets the [theme](../settings/themes.md) and the text size. They are shared with Ledgeline, so a change here changes it there too. Each applies the moment you choose it. There is no Save.
 
 - **Theme.** Click a theme's card to use it. On a card with **Auto**, **Light** and **Dark**, Auto follows your system's light or dark setting.
 - **Text size.** Choose from 70% to 200%, or use **−**, **+** and **Reset**. All text grows or shrinks together, and the layout around it follows. <kbd>Cmd</kbd>+<kbd>+</kbd>, <kbd>Cmd</kbd>+<kbd>−</kbd> and <kbd>Cmd</kbd>+<kbd>0</kbd> (<kbd>Ctrl</kbd> on Linux) do the same from anywhere in the app, as does the desktop app's View menu.
@@ -238,7 +238,7 @@ Tick **Use for these books only** beside either one to keep it for the books you
 
 ## Coming later
 
-Some choices are planned but not built yet. The page shows them turned off, marked **Coming later**, so you can see what is on the way:
+Some choices are planned but not built yet. The page shows them turned off, marked **Coming later**, so you can see what is planned:
 
 | Where                         | What happens now                              | Coming later                                                            |
 |-------------------------------|-----------------------------------------------|-------------------------------------------------------------------------|
@@ -249,9 +249,9 @@ Some choices are planned but not built yet. The page shows them turned off, mark
 
 ## In the settings file
 
-The Settings page is the easy way to change these. This section is for reading or editing `ledgeline.toml` yourself, and for scripts.
+You can change all of these on the Settings page. This section is for reading or editing `ledgeline.toml` yourself, and for scripts.
 
-The invoicer's settings go under `[invoicer]` in `ledgeline.toml`, the file beside your main journal. See [Settings files](../settings/settings-files.md) for how that file works. Every setting is optional: books without an `[invoicer]` table get the defaults below.
+The invoicer's settings go under `[invoicer]` in `ledgeline.toml`, the file beside your main journal. See [Settings files](../settings/settings-files.md) for how that file works. Every setting is optional. Books without an `[invoicer]` table get the defaults below.
 
 ```toml
 [invoicer]
@@ -262,7 +262,7 @@ number-start = 1001
 default-terms = 30
 ```
 
-`ledgeline-invoicer config` prints every setting as the app sees it, defaults included, and the payment-matching settings in use. A misspelled setting is an error, not something silently ignored: every command stops and names it, with the list it expected.
+`ledgeline-invoicer config` prints every setting as the app sees it, defaults included, and the payment-matching settings in use. The invoicer doesn't ignore a misspelled setting. Every command stops and names it, with the list of settings it expected.
 
 Your books' basis and closed-through date are Ledgeline's `[books]` settings; see [Booking](booking.md#accrual-or-cash). The theme and text size are view settings shared with Ledgeline; see [Themes](../settings/themes.md).
 
@@ -294,7 +294,7 @@ If `default-template` names a template that isn't in your books, or one that isn
 
 ### Account settings
 
-Each account is found for you when it isn't set. Set it when your books have more than one candidate, or when you want another account.
+When an account isn't set, the invoicer finds one for you. Set it when your books have more than one candidate, or when you want another account.
 
 | Setting              | On the page        | When unset                                                                            | What it is                                                                               |
 |----------------------|--------------------|---------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------|
@@ -307,7 +307,7 @@ The app recognizes accounts by their declared type or `kpi:` tag first and by na
 
 ### Cash-books policies
 
-These matter only in cash books. Each has a sensible default; change it if your accountant does it the other way.
+These matter only in cash books. Each has a default. Change it if your accountant does it the other way.
 
 | Setting              | On the page                   | Default             | Other choice            | What it decides                                                                                                                                                                 |
 |----------------------|-------------------------------|---------------------|-------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

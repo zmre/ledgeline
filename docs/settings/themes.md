@@ -59,7 +59,7 @@ Your choice is saved as `theme` in your view settings, using one of the names in
 theme = "catppuccin"
 ```
 
-Put the same line under `[ui]` in a ledger's `ledgeline.toml` to give that ledger its own theme. [Settings files](settings-files.md) explains which file wins and where changes are saved. A name Ledgeline doesn't know is read as `default`.
+Put the same line under `[ui]` in a ledger's `ledgeline.toml` to give that ledger its own theme. [Settings files](settings-files.md) explains which file wins and where changes are saved. Ledgeline reads a name it doesn't know as `default`.
 
 ## Colours that differ from the original
 

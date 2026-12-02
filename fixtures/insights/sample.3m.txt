@@ -55,7 +55,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 1111859,
+                    mantissa: 1116455,
                     places: 2,
                 },
                 Commodity(
@@ -71,7 +71,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 597974,
+                    mantissa: 604068,
                     places: 2,
                 },
             },
@@ -81,7 +81,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 513885,
+                    mantissa: 512387,
                     places: 2,
                 },
                 Commodity(
@@ -93,7 +93,7 @@ InsightsReport {
             },
         ),
         pct: Some(
-            85.93768290929037,
+            84.82273518875357,
         ),
     },
     net_worth: MetricDelta {
@@ -102,7 +102,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2119514650,
+                    mantissa: 2103116950,
                     places: 4,
                 },
             },
@@ -112,7 +112,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 188416661000,
+                    mantissa: 186822851000,
                     places: 6,
                 },
             },
@@ -122,13 +122,13 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 23534804000,
+                    mantissa: 23488844000,
                     places: 6,
                 },
             },
         ),
         pct: Some(
-            12.490829566287667,
+            12.57278961019603,
         ),
     },
     cost_of_living: CostOfLiving {
@@ -137,7 +137,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 1111859,
+                    mantissa: 1116455,
                     places: 2,
                 },
                 Commodity(
@@ -153,7 +153,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 597974,
+                    mantissa: 604068,
                     places: 2,
                 },
             },
@@ -191,7 +191,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 4840256,
+                    mantissa: 4777856,
                     places: 2,
                 },
                 Commodity(
@@ -207,7 +207,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 4365244,
+                    mantissa: 4302844,
                     places: 2,
                 },
                 Commodity(
@@ -235,7 +235,7 @@ InsightsReport {
             },
         ),
         pct: Some(
-            10.881682673408394,
+            11.039489230843587,
         ),
     },
     expense_changes: [
@@ -421,7 +421,7 @@ InsightsReport {
     ],
     top_txns: [
         TopTxn {
-            index: 174,
+            index: 261,
             date: "2026-05-27",
             description: "Acme Corp | May salary",
             amount: Dec {
@@ -431,7 +431,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 184,
+            index: 274,
             date: "2026-06-27",
             description: "Acme Corp | June salary",
             amount: Dec {
@@ -441,7 +441,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 186,
+            index: 276,
             date: "2026-06-30",
             description: "vehicle depreciation FY2026",
             amount: Dec {
@@ -451,7 +451,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 175,
+            index: 262,
             date: "2026-06-01",
             description: "Oakview Properties | rent",
             amount: Dec {
@@ -461,7 +461,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 187,
+            index: 277,
             date: "2026-07-01",
             description: "Oakview Properties | rent",
             amount: Dec {
@@ -505,20 +505,20 @@ InsightsReport {
             pct: None,
         },
         PayeeRow {
-            payee: "Safeway",
+            payee: "Hotel Laimer Hof",
             current: Dec {
-                mantissa: 24039,
-                places: 2,
+                mantissa: 2415000,
+                places: 4,
             },
             previous: None,
             delta: None,
             pct: None,
         },
         PayeeRow {
-            payee: "Hotel Laimer Hof",
+            payee: "Safeway",
             current: Dec {
-                mantissa: 239820000,
-                places: 6,
+                mantissa: 24039,
+                places: 2,
             },
             previous: None,
             delta: None,
@@ -567,14 +567,58 @@ InsightsReport {
             pct: None,
         },
         PayeeRow {
+            payee: "Netflix",
+            current: Dec {
+                mantissa: 3098,
+                places: 2,
+            },
+            previous: Some(
+                Dec {
+                    mantissa: 3098,
+                    places: 2,
+                },
+            ),
+            delta: Some(
+                Dec {
+                    mantissa: 0,
+                    places: 2,
+                },
+            ),
+            pct: Some(
+                0.0,
+            ),
+        },
+        PayeeRow {
             payee: "Bäckerei Rischart",
             current: Dec {
-                mantissa: 21412500,
-                places: 6,
+                mantissa: 215625,
+                places: 4,
             },
             previous: None,
             delta: None,
             pct: None,
+        },
+        PayeeRow {
+            payee: "Spotify",
+            current: Dec {
+                mantissa: 1199,
+                places: 2,
+            },
+            previous: Some(
+                Dec {
+                    mantissa: 2398,
+                    places: 2,
+                },
+            ),
+            delta: Some(
+                Dec {
+                    mantissa: -1199,
+                    places: 2,
+                },
+            ),
+            pct: Some(
+                -50.0,
+            ),
         },
     ],
     has_holdings: true,

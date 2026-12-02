@@ -7,7 +7,7 @@ tags: [journal]
 
 # Keyboard shortcuts
 
-You can use all of Ledgeline from the keyboard. The keys follow vim where vim has an answer: <kbd>j</kbd> and <kbd>k</kbd> move, <kbd>/</kbd> searches, and some commands are two-key sequences that start with <kbd>g</kbd>.
+You can use all of Ledgeline from the keyboard. The keys follow vim where vim has an equivalent: <kbd>j</kbd> and <kbd>k</kbd> move, <kbd>/</kbd> searches, and some commands are two-key sequences that start with <kbd>g</kbd>.
 
 ## Press `?` for help
 

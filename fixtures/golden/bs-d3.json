@@ -36,9 +36,9 @@
                   "acost": null,
                   "acostbasis": null,
                   "aquantity": {
-                    "decimalMantissa": 3016781,
+                    "decimalMantissa": 2954381,
                     "decimalPlaces": 2,
-                    "floatingPoint": 30167.81
+                    "floatingPoint": 29543.81
                   },
                   "astyle": {
                     "ascommodityside": "L",
@@ -62,9 +62,9 @@
                 "acost": null,
                 "acostbasis": null,
                 "aquantity": {
-                  "decimalMantissa": 3016781,
+                  "decimalMantissa": 2954381,
                   "decimalPlaces": 2,
-                  "floatingPoint": 30167.81
+                  "floatingPoint": 29543.81
                 },
                 "astyle": {
                   "ascommodityside": "L",
@@ -88,9 +88,9 @@
                 "acost": null,
                 "acostbasis": null,
                 "aquantity": {
-                  "decimalMantissa": 3016781,
+                  "decimalMantissa": 2954381,
                   "decimalPlaces": 2,
-                  "floatingPoint": 30167.81
+                  "floatingPoint": 29543.81
                 },
                 "astyle": {
                   "ascommodityside": "L",
@@ -2080,9 +2080,9 @@
                 "acost": null,
                 "acostbasis": null,
                 "aquantity": {
-                  "decimalMantissa": 7077756,
+                  "decimalMantissa": 7015356,
                   "decimalPlaces": 2,
-                  "floatingPoint": 70777.56
+                  "floatingPoint": 70153.56
                 },
                 "astyle": {
                   "ascommodityside": "L",
@@ -2673,9 +2673,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 7077756,
+                "decimalMantissa": 7015356,
                 "decimalPlaces": 2,
-                "floatingPoint": 70777.56
+                "floatingPoint": 70153.56
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -3266,9 +3266,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 7077756,
+                "decimalMantissa": 7015356,
                 "decimalPlaces": 2,
-                "floatingPoint": 70777.56
+                "floatingPoint": 70153.56
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -3960,9 +3960,9 @@
                   "acost": null,
                   "acostbasis": null,
                   "aquantity": {
-                    "decimalMantissa": 6211,
+                    "decimalMantissa": 106239,
                     "decimalPlaces": 2,
-                    "floatingPoint": 62.11
+                    "floatingPoint": 1062.39
                   },
                   "astyle": {
                     "ascommodityside": "L",
@@ -3986,9 +3986,9 @@
                 "acost": null,
                 "acostbasis": null,
                 "aquantity": {
-                  "decimalMantissa": 6211,
+                  "decimalMantissa": 106239,
                   "decimalPlaces": 2,
-                  "floatingPoint": 62.11
+                  "floatingPoint": 1062.39
                 },
                 "astyle": {
                   "ascommodityside": "L",
@@ -4012,9 +4012,9 @@
                 "acost": null,
                 "acostbasis": null,
                 "aquantity": {
-                  "decimalMantissa": 6211,
+                  "decimalMantissa": 106239,
                   "decimalPlaces": 2,
-                  "floatingPoint": 62.11
+                  "floatingPoint": 1062.39
                 },
                 "astyle": {
                   "ascommodityside": "L",
@@ -4041,9 +4041,9 @@
                 "acost": null,
                 "acostbasis": null,
                 "aquantity": {
-                  "decimalMantissa": 33606211,
+                  "decimalMantissa": 33706239,
                   "decimalPlaces": 2,
-                  "floatingPoint": 336062.11
+                  "floatingPoint": 337062.39
                 },
                 "astyle": {
                   "ascommodityside": "L",
@@ -4067,9 +4067,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 33606211,
+                "decimalMantissa": 33706239,
                 "decimalPlaces": 2,
-                "floatingPoint": 336062.11
+                "floatingPoint": 337062.39
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -4093,9 +4093,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 33606211,
+                "decimalMantissa": 33706239,
                 "decimalPlaces": 2,
-                "floatingPoint": 336062.11
+                "floatingPoint": 337062.39
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -4126,9 +4126,9 @@
           "acost": null,
           "acostbasis": null,
           "aquantity": {
-            "decimalMantissa": -26528455,
+            "decimalMantissa": -26690883,
             "decimalPlaces": 2,
-            "floatingPoint": -265284.55
+            "floatingPoint": -266908.83
           },
           "astyle": {
             "ascommodityside": "L",
@@ -4719,9 +4719,9 @@
         "acost": null,
         "acostbasis": null,
         "aquantity": {
-          "decimalMantissa": -26528455,
+          "decimalMantissa": -26690883,
           "decimalPlaces": 2,
-          "floatingPoint": -265284.55
+          "floatingPoint": -266908.83
         },
         "astyle": {
           "ascommodityside": "L",
@@ -5312,9 +5312,9 @@
         "acost": null,
         "acostbasis": null,
         "aquantity": {
-          "decimalMantissa": -26528455,
+          "decimalMantissa": -26690883,
           "decimalPlaces": 2,
-          "floatingPoint": -265284.55
+          "floatingPoint": -266908.83
         },
         "astyle": {
           "ascommodityside": "L",

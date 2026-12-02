@@ -91,6 +91,12 @@ enum InvoicerShell {
     /// types and listed in ours as `LSApplicationQueriesSchemes`.
     static let ledgelineLinkScheme = "ledgeline-app"
 
+    /// The scheme Ledgeline's Invoices page opens us with:
+    /// `ledgeline-invoicer-app://open?books=<id>`. Declared as a URL type in
+    /// project.yml. Not `ledgeline-invoicer`: that is our web view's own
+    /// scheme.
+    static let appLinkScheme = "ledgeline-invoicer-app"
+
     @MainActor
     static let config = ShellConfig(
         displayName: "Invoicer",
@@ -121,7 +127,7 @@ enum InvoicerShell {
             mainFile: sampleFile,
             install: installSample(in:)
         ),
-        appLinkScheme: nil,
+        appLinkScheme: appLinkScheme,
         legacyListKey: nil,
         legacyConfigFolder: nil,
         menuItems: { _ in [] },
@@ -133,11 +139,11 @@ enum InvoicerShell {
     static let sampleFile = "books.journal"
 
     /// Writes the sample books into `folder`, every time the sample is
-    /// opened: Ledgeline's sample journal moved into this month, with the
-    /// invoices, customers and catalog of a small side business made by the
-    /// invoicer's own Rust code (`ledgeline_invoicer::sample`), every date
-    /// relative to today. Edits to the sample do not survive a reopen. Rust
-    /// removes only what an earlier sample wrote.
+    /// opened: the same books Ledgeline's sample ledger opens
+    /// (`ledgeline_core::sample_books`), Ledgeline's sample household with
+    /// the invoices, customers, catalog and time of a small side business,
+    /// every date moved into this month. Edits to the sample do not survive
+    /// a reopen. Rust removes only what an earlier sample wrote.
     @Sendable
     static func installSample(in folder: URL) async throws {
         try await Task.detached(priority: .userInitiated) {

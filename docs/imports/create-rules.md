@@ -31,7 +31,7 @@ The name defaults to your CSV destination with `.rules` added, so `bank.csv` get
 
 ### Currency
 
-The currency is added in front of every amount. Fill it in when your file has bare numbers, so the imported amounts add up with the `$` amounts already in your journal. Leave it blank when the amounts already carry a symbol. hledger adds the prefix blindly, so `$` in front of `$-4.50` gives `$$-4.50`, which hledger treats as a different commodity.
+The currency is added in front of every amount. Fill it in when your file has bare numbers, so the imported amounts add up with the `$` amounts already in your journal. Leave it blank when the amounts already carry a symbol. hledger adds the prefix without checking, so `$` in front of `$-4.50` gives `$$-4.50`, which hledger treats as a different commodity.
 
 ### Which column is which
 
@@ -41,7 +41,7 @@ Every import needs a `date` and an amount. That is either `amount`, or `amount-i
 
 Columns Ledgeline can't identify keep their own header as the name. When the data has a `fitid` column, as every OFX, QFX and QBO file does, the draft also writes `comment id:%fitid`, which makes [re-downloads safe](new-transactions.md#re-downloading-a-statement).
 
-## Warnings worth reading
+## Warnings
 
 hledger accepts many mistakes in a rules file without complaint, so Ledgeline lists the ones it can detect in your data:
 

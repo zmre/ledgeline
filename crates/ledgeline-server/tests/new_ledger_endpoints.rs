@@ -14,8 +14,8 @@ use axum::body::Body;
 use axum::http::{HeaderName, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use ledgeline::{
-    AccessToken, AppDirs, AppState, DesktopHost, SAMPLE_JOURNAL, Security, current_sample_journal,
-    router_with_security, router_with_state,
+    AccessToken, AppDirs, AppState, DesktopHost, SAMPLE_JOURNAL, SAMPLE_PROJECTION,
+    SAMPLE_PROJECTION_FILE, Security, router_with_security, router_with_state,
 };
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -48,6 +48,15 @@ impl DesktopHost for FakeHost {
 
     fn journal_opened(&self, main: &Path) {
         self.opened.lock().unwrap().push(main.to_path_buf());
+    }
+
+    // tests/invoicer_endpoints.rs covers the Invoicer.
+    fn can_open_invoicer(&self) -> bool {
+        false
+    }
+
+    fn open_invoicer(&self, _journal: &Path) -> Result<(), String> {
+        Err("not in these tests".to_string())
     }
 }
 
@@ -500,23 +509,41 @@ async fn only_the_picked_folder_can_be_named() {
 
 #[tokio::test]
 async fn the_sample_opens_from_the_app_cache() {
+    use ledgeline_core::sample_books;
     let desktop = Desktop::new();
+    // An earlier version's sample in the cache: a journal and its scenario,
+    // with no marker. It is replaced.
+    let folder = desktop.scratch.path().join("app/cache/sample");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("sample.journal"), SAMPLE_JOURNAL).unwrap();
+    std::fs::write(folder.join(SAMPLE_PROJECTION_FILE), SAMPLE_PROJECTION).unwrap();
     let (status, body) = desktop.call("POST", "/api/new-ledger/sample", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_no_path(&body, desktop.scratch.path());
-    let copy = desktop
-        .scratch
-        .path()
-        .join("app/cache/sample/sample.journal");
-    // Moved up to this month (UTC, as the server reads the clock).
-    let days = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        / 86_400;
-    let today = ledgeline_core::reports::periods::iso_from_days(i64::try_from(days).unwrap());
+    assert!(
+        !folder.join("sample.journal").exists(),
+        "the old copy is gone"
+    );
+    let copy = folder.join(sample_books::MAIN_FILE);
+    // The sample books, moved up to this month: the local month, as the
+    // Invoicer moves the same sample and Recognition reads the clock.
+    let today = chrono::Local::now().date_naive().to_string();
+    let files = sample_books::files_for(&today).unwrap();
+    for (path, text) in &files {
+        assert_eq!(
+            &std::fs::read_to_string(folder.join(path)).unwrap(),
+            text,
+            "{path}"
+        );
+    }
     let written = std::fs::read_to_string(&copy).unwrap();
-    assert_eq!(written, current_sample_journal(&today));
+    assert!(written.contains("kpi: receivable"), "the business's books");
+    assert!(folder.join(SAMPLE_PROJECTION_FILE).is_file());
+    let names: Vec<&str> = files.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({"folder": "sample", "files": names})
+    );
     assert!(
         written.contains(&format!("\n{}-", &today[..7])),
         "the newest transaction is in {}",
@@ -525,6 +552,13 @@ async fn the_sample_opens_from_the_app_cache() {
     assert_eq!(desktop.host.opened(), vec![copy.canonicalize().unwrap()]);
     let (_, rows) = desktop.call("GET", "/api/journal/summary", None).await;
     assert!(!rows.contains("\"count\":0"), "{rows}");
+    // Opened again, it is rewritten; books of the user's own there are not.
+    let (status, _) = desktop.call("POST", "/api/new-ledger/sample", None).await;
+    assert_eq!(status, StatusCode::OK);
+    std::fs::remove_file(folder.join(sample_books::MARKER)).unwrap();
+    let (status, body) = desktop.call("POST", "/api/new-ledger/sample", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_no_path(&body, desktop.scratch.path());
 }
 
 #[test]
@@ -533,6 +567,16 @@ fn the_embedded_sample_is_the_fixture() {
     assert_eq!(
         SAMPLE_JOURNAL, fixture,
         "copy fixtures/sample.journal to crates/ledgeline-core/src/sample.journal"
+    );
+}
+
+#[test]
+fn the_embedded_sample_projection_is_the_fixture() {
+    let fixture =
+        std::fs::read_to_string(common::fixtures_dir().join("sample-projection.journal")).unwrap();
+    assert_eq!(
+        SAMPLE_PROJECTION, fixture,
+        "copy fixtures/sample-projection.journal to crates/ledgeline-core/src/sample-projection.journal"
     );
 }
 

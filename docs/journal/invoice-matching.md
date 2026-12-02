@@ -9,9 +9,9 @@ tags: [journal, account-tags, accrual]
 
 On accrual books an invoice and its payment are two transactions. The invoice debits accounts receivable, and the payment credits it when the money arrives. Bills work the same way through accounts payable. Until the two are paired, you can't tell from the books which invoices are still open.
 
-Ledgeline proposes the pairs and links them with the same `match:` tag [transfer matching](transfer-matching.md) uses, with accounts receivable and accounts payable acting as the clearing accounts. Both transactions stay as they are; a link adds one tag to each side's receivable (or payable) posting.
+Ledgeline proposes the pairs and links them with the same `match:` tag [transfer matching](transfer-matching.md) uses, with accounts receivable and accounts payable acting as the clearing accounts. Both transactions stay as they are. A link adds one tag to each side's receivable (or payable) posting.
 
-Invoice matching appears with the [recognition helpers](accrual-recognition.md#when-the-helpers-appear): when an account is a receivable or payable, by `kpi: receivable` or `kpi: payable` or by its name.
+Invoice matching appears when the [recognition helpers](accrual-recognition.md#when-the-helpers-appear) do, which is when an account is a receivable or payable, by `kpi: receivable` or `kpi: payable` or by its name.
 
 ## Where to find it
 
@@ -19,6 +19,12 @@ Invoice matching appears with the [recognition helpers](accrual-recognition.md#w
 - The **Invoices** tab of the Recognition overlay on the Journal (<kbd>a</kbd>).
 
 Both show the same list.
+
+## Invoice matching and Ledgeline Invoicer
+
+This page doesn't write invoices. It works with the invoices and bills already in your journal. [Ledgeline Invoicer](../invoicer/index.md) is the separate app that writes them: customers, drafts, PDFs from your templates, and billing tracked time. On accrual books, each invoice you send from the Invoicer is booked into the journal, and then it shows up here to match.
+
+**Open Ledgeline Invoicer** at the top of the Invoices page opens the books you have open in the Invoicer. It needs the Invoicer installed. On a Mac, Windows or Linux it needs the desktop app; on iPhone and iPad it needs the Invoicer app, and the books added as a folder. In a browser (`--server`) the button isn't shown, and the page links to the Invoicer's documentation instead.
 
 ![The Invoices page: Tailspin Invoice 2001 paired with a payment $30 short, with the fee account; Wingtip Invoice 2002 paired with its payment, exact and clear; the Gusto payroll bill, paid 3 days before it; the open invoices and payments below](images/invoice-matching.png)
 
@@ -33,7 +39,7 @@ Ledgeline pairs an invoice with a payment on the same account and in the same co
 3. **Amount.** An exact amount first, then a payment short of the invoice by no more than the fee tolerance (3% by default). A payment larger than its invoice is shown, but it can't be linked.
 4. **Days apart.** The fewest days between the two.
 
-A pair is **clear** when it's the only good candidate for both sides, the amount is exact, and the invoice number or the customer matches. Anything else is marked **check**: look at it before you link it.
+A pair is **clear** when it's the only good candidate for both sides, the amount is exact, and the invoice number or the customer matches. Anything else is marked **check**, which means you should look at it before you link it.
 
 ### Payments made before the invoice
 
@@ -57,7 +63,7 @@ The list covers the last 180 days. Change it with **Look back** in the page head
 
 They apply to every ledger. Tick **Use for this ledger only** under one of them to keep its value for the open ledger alone: Ledgeline writes it into the `[ui]` table of that ledger's `ledgeline.toml`, creating the file if needed. Untick it to go back to the shared value. See [Keeping a setting for one ledger](../settings/settings-files.md#keeping-a-setting-for-one-ledger).
 
-[Ledgeline Invoicer](../invoicer/index.md) matches payments to invoices with the same lookback and lead settings, under **Settings → These books → Payments** there. It doesn't use the fee tolerance: it offers a short payment as a part payment. A change in either app, or a value kept for one ledger, applies to both. See [Payment matching, shared with Ledgeline](../invoicer/settings.md#payment-matching-shared-with-ledgeline).
+[Ledgeline Invoicer](../invoicer/index.md) matches payments to invoices with the same lookback and lead settings, under **Settings → These books → Payments** there. It doesn't use the fee tolerance. Instead, it offers a short payment as a part payment. A change in either app, or a value kept for one ledger, applies to both. See [Payment matching, shared with Ledgeline](../invoicer/settings.md#payment-matching-shared-with-ledgeline).
 
 ## Linking a pair
 
@@ -85,7 +91,7 @@ Set the tolerance with **Fee tolerance** in the page header, or in [Settings →
 
 ### Link all
 
-**Link all clear** links every clear pair in the list, after asking. It links exactly the pairs you see, in one write to the journal, so it takes about as long as a single link. If the journal changed since the list was read, it refuses and the list refreshes. Nothing is proposed again partway through: a pair that only becomes clear because its rival was just linked waits for the next look.
+**Link all clear** links every clear pair in the list, after asking. It links exactly the pairs you see, in one write to the journal, so it takes about as long as a single link. If the journal changed since the list was read, it refuses and the list refreshes. Nothing is proposed again partway through. A pair that only becomes clear because its rival was just linked is proposed the next time the list loads.
 
 ## Details
 
@@ -108,7 +114,7 @@ See [Revenue and expense recognition](accrual-recognition.md#setting-up-a-schedu
 
 ## Unlinking
 
-Open either transaction in the editor. Its match line lists the link with **Unlink**, which removes the `match:` tag from both sides and leaves both transactions otherwise as they are. A fee posting a link added stays; delete it by hand if you no longer want it.
+Open either transaction in the editor. Its match line lists the link with **Unlink**, which removes the `match:` tag from both sides and leaves both transactions otherwise as they are. A fee posting that a link added stays. Delete it by hand if you no longer want it.
 
 Unlike a transfer, a linked invoice and payment stay two rows in the journal. See [Transfer matching](transfer-matching.md#what-each-answer-writes) for the tags themselves.
 

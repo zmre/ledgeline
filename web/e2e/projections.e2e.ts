@@ -22,10 +22,13 @@
 //
 // # Fixture facts
 //
-// `fixtures/sample.journal` declares no `~` periodic rules, so EVERY revenue and
-// expense category in it is unbudgeted: the seed is entirely
-// `source: "unbudgeted"` rows, each described as an average of its trailing
-// window. That is the same fact `budget.e2e.ts` relies on for its gaps section.
+// `fixtures/sample.journal`'s `~` rules (a monthly household budget and a
+// yearly travel fund) seed `source: "journal"` rows for the accounts they
+// budget. Everything else, income:salary included, is unbudgeted and seeds a
+// `source: "unbudgeted"` row described as an average of its trailing window.
+// Those unbudgeted accounts are the same gaps `budget.e2e.ts` opens its
+// "Not budgeted" section on. The seed's rows are in
+// `fixtures/native/v1/projections-seed.json`.
 //
 // Note the one thing this spec cannot pin: the engine takes opening balances as
 // of ITS today, and `page.clock` only moves the browser's. So nothing here
@@ -64,9 +67,9 @@ test("projections: seeds the scenario list from the journal, flagging what it es
     const salary = list.locator('[data-testid="projection-entry"][data-key="gap:income:salary:$"]');
     await expect(salary.getByTestId("entry-postings").locator('[data-type-badge="income"]')).toBeVisible();
 
-    // sample.journal has no `~` rules, so every seeded rule is an average of
-    // the trailing twelve months — and says so, rather than reading as
-    // something the user wrote.
+    // No `~` rule in sample.journal budgets income:salary, so its seeded rule
+    // is an average of the trailing twelve months — and says so, rather than
+    // reading as something the user wrote.
     await expect(salary.locator('[data-badge="estimated"]')).toBeVisible();
     await expect(salary).toContainText("average over");
     await expect(page.getByTestId("projection-seeded")).toContainText("nothing is saved until you Save as");

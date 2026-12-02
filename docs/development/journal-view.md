@@ -7,11 +7,11 @@ tags: [development]
 
 # Journal view internals
 
-This page is for maintainers. Until plan 26, the SPA downloaded every transaction (`/transactions`, hundreds of megabytes at 200k transactions) and computed the table, search, totals, charts, cash balances and problem checks itself. Now the engine computes them and the SPA asks for exactly what it draws. The logic is in `crates/ledgeline-core/src/view/`; the routes are in `crates/ledgeline-server/src/journal_api.rs`.
+This page is for maintainers. Until plan 26, the SPA downloaded every transaction (`/transactions`, hundreds of megabytes at 200k transactions) and computed the table, search, totals, charts, cash balances and problem checks itself. Now the engine computes them and the SPA asks for exactly what it draws. The logic is in `crates/ledgeline-core/src/view/`, and the routes are in `crates/ledgeline-server/src/journal_api.rs`.
 
 ## The routes
 
-Every route below is token-guarded and gzip'd like the rest of `/api`, carries the snapshot's `ETag` (a `304` costs nothing), and runs its CPU work on the report pool. Exact decimals travel as `{m: "<mantissa>", p: places}`, the mantissa a string so no digit is lost in JavaScript.
+Every route below is token-guarded and gzip'd like the rest of `/api`, carries the snapshot's `ETag` (a `304` response does no work), and runs its CPU work on the report pool. Exact decimals are sent as `{m: "<mantissa>", p: places}`. The mantissa is a string so that JavaScript loses no digits.
 
 | Route | Answers |
 |---|---|
@@ -26,11 +26,11 @@ Every route below is token-guarded and gzip'd like the rest of `/api`, carries t
 | `GET /api/diagnostics?today&limit` | Every problem: the engine diagnostics, then the five local check rules. `count` and `maxSeverity` cover the whole list even when `limit` truncates it, so the badge asks for `limit=0`. |
 | `GET /api/balances/cash?asOf` | The Balances view: cash and short-term liabilities for every commodity, as written. |
 
-The filter means what it always did: the date range is inclusive on the transaction's primary date, a transaction matches the account selection when any posting is in any selected subtree, and the search text is trimmed, lowercased and matched as a substring of each transaction's search text. That text is built with the same display formatter the SPA uses (`display.rs`), so a query typed off the screen finds its row.
+The filter works as it always did. The date range is inclusive on the transaction's primary date, a transaction matches the account selection when any posting is in any selected subtree, and the search text is trimmed, lowercased and matched as a substring of each transaction's search text. That text is built with the same display formatter the SPA uses (`display.rs`), so a query typed off the screen finds its row.
 
 ### Running balances
 
-Plan 36. `rows?balance=<account>` pins an account. Every row then carries:
+Running balances were added in plan 36. `rows?balance=<account>` pins an account, and every row then carries:
 
 ```jsonc
 "running": {
@@ -42,15 +42,15 @@ Plan 36. `rows?balance=<account>` pins an account. Every row then carries:
 }
 ```
 
-`RowAmount` is the shape posting amounts already use (`{commodity, qty: {m, p}, style}`). The figures are for one commodity: `balanceCommodity`, or the subtree's default (most postings, ties by name) when it's absent or the subtree never posts it, so a stale link still draws a column. An account with no posting in its subtree is a `400`.
+`RowAmount` is the shape posting amounts already use (`{commodity, qty: {m, p}, style}`). The figures are for one commodity, either `balanceCommodity` or the subtree's default (most postings, ties by name) when it's absent or the subtree never posts it, so a stale link still draws a column. An account with no posting in its subtree is a `400`.
 
-The logic is `view/running.rs`. Postings are summed in `assertions::posting_order`, the order the assertion checker evaluates in (posting date, then read order), and the same order `hledger reg` lists them in. `crates/ledgeline-core/tests/running_balance.rs` holds it to `hledger reg -H` output captured into `fixtures/journal-view/errors/running/` by `scripts/gen-golden.sh`. The balance covers the whole journal and the subtree (virtual and generated postings included, costs ignored); filters only choose rows. A row with no posting in the subtree in the chosen commodity shows the balance carried from the last posting keyed at or before its (date, position). The table's tie-break is `tindex` and the stream's is position; they agree because tindexes are assigned in read order, `include`d files at their directive (pinned by a test).
+The logic is in `view/running.rs`. Postings are summed in `assertions::posting_order`, the order the assertion checker evaluates in (posting date, then read order), and the same order `hledger reg` lists them in. `crates/ledgeline-core/tests/running_balance.rs` checks it against `hledger reg -H` output captured into `fixtures/journal-view/errors/running/` by `scripts/gen-golden.sh`. The balance covers the whole journal and the subtree (virtual and generated postings included, costs ignored). Filters only choose which rows appear. A row with no posting in the subtree in the chosen commodity shows the balance carried from the last posting keyed at or before its (date, position). The table's tie-break is `tindex` and the stream's is position. They agree because tindexes are assigned in read order, `include`d files at their directive (pinned by a test).
 
-An assertion mark's pass or fail comes from the checker's `AssertionFailure`s, never from comparing with the column: a plain `=` on a child asserts the child alone. A row shows the marks in the chosen commodity, plus any `==` zero-check failure in another commodity.
+An assertion mark's pass or fail comes from the checker's `AssertionFailure`s, never from comparing with the column, because a plain `=` on a child asserts the child alone. A row shows the marks in the chosen commodity, plus any `==` zero-check failure in another commodity.
 
 #### Balance over time
 
-Plan 36 amendment A1. `running/series` answers from the same cached `RunningBalance` as the rows route, so pinning builds it once for both:
+This was added in plan 36 amendment A1. `running/series` answers from the same cached `RunningBalance` as the rows route, so pinning builds it once for both:
 
 ```jsonc
 {
@@ -68,23 +68,23 @@ Plan 36 amendment A1. `running/series` answers from the same cached `RunningBala
 }
 ```
 
-`commodity` resolves exactly as `balanceCommodity` does. An open `from` is the subtree's first posting and an open `to` is `today`; an open side never inverts the window. Without `interval` the server uses `holdings::auto_interval`, the Holdings value chart's rule (months from six of them, weeks from six weeks, days below that, quarters past ten years). Periods come from `reports::range_buckets`, and each point is the total after the last posting with an effective date on or before its clamped end, by binary search over the stream's entries. A failure is a failing mark in the commodity whose effective date falls in the period. Its `expected` is the point's balance shifted by `asserted − calculated`, so the gap drawn from the line is the "off by" even for a plain `=` on a child account. `running_balance.rs` holds every daily point to `hledger reg`'s running total and checks, by property test, that each point equals the Balance cell of the newest row on or before its end. The `ETag` is dated by `today`.
+`commodity` resolves exactly as `balanceCommodity` does. An open `from` is the subtree's first posting and an open `to` is `today`. An open side never inverts the window. Without `interval` the server uses `holdings::auto_interval`, the Holdings value chart's rule (months from six of them, weeks from six weeks, days below that, quarters past ten years). Periods come from `reports::range_buckets`, and each point is the total after the last posting with an effective date on or before its clamped end, by binary search over the stream's entries. A failure is a failing mark in the commodity whose effective date falls in the period. Its `expected` is the point's balance shifted by `asserted − calculated`, so the gap drawn from the line is the "off by" even for a plain `=` on a child account. `running_balance.rs` checks every daily point against `hledger reg`'s running total and checks, by property test, that each point equals the Balance cell of the newest row on or before its end. The `ETag` is dated by `today`.
 
 `today` is always the browser's local date. Two checks depend on it (future dates, and cash balances as of today), and the server's time zone must not change their answer. Routes that take it extend the `ETag` with the date.
 
 ## Caches
 
-Each snapshot (one per load, edit or file change) carries a `ViewCache`. Everything in it is built at most once and dropped with the snapshot, so nothing can go stale:
+Each snapshot (one per load, edit or file change) has a `ViewCache`. Everything in it is built at most once and dropped with the snapshot, so nothing can go stale:
 
 - the display order, the account classes, the declared styles, the sign conventions, and every transaction's search text;
 - the engine diagnostics, plus the local check results for the last four dates asked about;
 - the last eight filter results, as positions into the journal;
-- the posting evaluation order, built the first time an account is pinned (not prewarmed: most sessions never pin);
+- the posting evaluation order, built the first time an account is pinned (not prewarmed, because most sessions never pin);
 - the running balance and assertion marks of the last four pinned roots. One build covers every commodity, so the commodity picker costs nothing.
 
-The engine diagnostics keep the raw `AssertionFailure`s from their one assertion check, and the running-balance marks reuse them; the journal is never checked twice.
+The engine diagnostics keep the raw `AssertionFailure`s from their one assertion check, and the running-balance marks reuse them, so the journal is never checked twice.
 
-A background thread warms the cache as soon as the snapshot exists, in the order the first screen needs it, so the first requests after a load or an edit find it ready. A request that arrives first simply builds the piece itself; both share one `OnceLock`.
+A background thread warms the cache as soon as the snapshot exists, in the order the first screen needs it, so the first requests after a load or an edit find it ready. A request that arrives first builds the piece itself, and both share one `OnceLock`.
 
 `/transactions` is kept for hledger-web clients and is byte-for-byte what it was, but it is now serialized on first request rather than at every snapshot build.
 
@@ -98,6 +98,6 @@ A background thread warms the cache as soon as the snapshot exists, in the order
 
 ## Goldens
 
-Every computation was ported from TypeScript and is held to output captured from that TypeScript before it was deleted. The goldens are in `fixtures/journal-view/`, and the tests are `cash_balances_golden.rs`, `checks_golden.rs` and `journal_view_golden.rs` in `crates/ledgeline-core/tests/`. A failure means the port drifted. Don't regenerate the goldens from Rust.
+Every computation was ported from TypeScript and is tested against output captured from that TypeScript before it was deleted. The goldens are in `fixtures/journal-view/`, and the tests are `cash_balances_golden.rs`, `checks_golden.rs` and `journal_view_golden.rs` in `crates/ledgeline-core/tests/`. A failure means the port drifted. Don't regenerate the goldens from Rust.
 
 Launch and scroll performance at 200k is in [Performance baseline](perf-baseline.md) (section 8).

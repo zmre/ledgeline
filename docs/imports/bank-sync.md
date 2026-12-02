@@ -33,7 +33,7 @@ Read this before you sign up. Bank sync means a company other than you and your 
 
 You may have read that SimpleFIN lets a bank serve your data itself. The standard allows it, but no bank runs its own SimpleFIN server. Every SimpleFIN server in use today is an aggregator like the Bridge.
 
-The other no-middleman route is OFX Direct Connect, the bank connection Quicken and GnuCash use. It is fading. Fidelity, Schwab and Chase no longer answer, many banks only accept clients that pretend to be Quicken, and logins that need a one-time code can't be automated. Ledgeline doesn't offer it.
+The other no-middleman route is OFX Direct Connect, the bank connection Quicken and GnuCash use. Fewer banks support it each year. Fidelity, Schwab and Chase no longer answer, many banks only accept clients that pretend to be Quicken, and logins that need a one-time code can't be automated. Ledgeline doesn't offer it.
 
 If you don't want a third party involved, don't link your banks. Download statements from your bank's website and import them on [New transactions](new-transactions.md). That always works, and the Accounts tab reminds you when an account hasn't had new transactions for a while.
 
@@ -97,14 +97,14 @@ Ledgeline lists every account SimpleFIN found, with its current balance. For eac
 
 **The balance sign.** Some banks report a card balance as positive when your ledger has it negative. When the bank's balance is exactly the ledger's with the sign flipped, Ledgeline asks, for example: "Chase reports this as +1,032.18. Your ledger has −1,032.18. Treat Chase's sign as reversed?" Tick it if so. This only affects the [balance check](#balance-check), not the transactions. You can change it later in the account's drawer.
 
-**Start syncing.** The first date to import. For an existing account it defaults to the day after its last transaction in your journal, so nothing you already have is fetched again. Rows dated before it are dropped. Two notes can appear under the date:
+**Start syncing.** This is the first date to import. For an existing account it defaults to the day after its last transaction in your journal, so nothing you already have is fetched again. Rows dated before it are dropped. Two notes can appear under the date:
 
 - "*Bank* only provides history back to *date*": the bank sent nothing older, so an earlier start date gains nothing.
 - "That much history takes *N* requests to SimpleFIN, which allows about 24 a day": SimpleFIN serves at most 90 days per request, so a long history is fetched in 90-day pieces. See [The daily limit](#the-daily-limit).
 
-**Write into.** The journal file new transactions are appended to. Ledgeline suggests the file that holds the account's newest transaction.
+**Write into.** This is the journal file Ledgeline appends new transactions to. Ledgeline suggests the file that holds the account's newest transaction.
 
-**Rules file.** The rules file that categorizes this account's transactions. You pick it here, on purpose, and you can change it later.
+**Rules file.** This is the rules file that categorizes this account's transactions. Ledgeline doesn't pick it for you. You choose it here, and you can change it later.
 
 - **New: *name*.sync.csv.rules** (the default) creates a sync rules file in your journal's folder, named after the journal account. For `liabilities:cc:chase` that is `chase.sync.csv.rules`.
 - Any existing sync rules file is listed too. Only files that read the sync format appear. A rules file you use for manual downloads reads a different set of columns, so it isn't offered. The next section explains how to share its categories instead.
@@ -123,7 +123,7 @@ Press **Finish**. Ledgeline writes the links, the rules files, any new accounts 
 
 ## Sharing categories with your manual rules
 
-An account can be synced and still be imported by hand now and then, for example to backfill history older than what SimpleFIN offers. The sync file and your bank's CSV or OFX file have different columns, so they need two rules files. Your `if` rules shouldn't have to live in both.
+An account can be synced and still be imported by hand now and then, for example to backfill history older than what SimpleFIN offers. The sync file and your bank's CSV or OFX file have different columns, so they need two rules files. Ledgeline can share your `if` rules between them, so you don't keep two copies.
 
 When the wizard finds a manual rules file whose `account1` is the account you chose, it asks:
 
@@ -132,7 +132,7 @@ When the wizard finds a manual rules file whose `account1` is the account you ch
 - **Share them** moves the `if` rules out of `chase.csv.rules` into a new `chase.categories.rules` beside it. The manual file and the new sync rules file both end with `include chase.categories.rules`. The categories file is named after the manual rules file, and the sync rules file is created in the same folder.
 - **Keep separate** leaves the manual file alone. The sync rules file starts with no `if` rules of its own.
 
-Before you decide, **Share them** opens a preview. It says how many rules move, lists any that stay, and shows both files' changes. Then Ledgeline runs the manual rules file over the last statement you imported with it, before and after the change. When hledger's output is byte for byte the same, it says "✓ hledger reads your last statement exactly the same before and after." When it isn't, sharing is turned off and the difference is shown. Nothing is written until you press **Finish**.
+Before you decide, **Share them** opens a preview. It says how many rules move, lists any that stay, and shows both files' changes. Then Ledgeline runs the manual rules file over the last statement you imported with it, before and after the change. When hledger's output is byte for byte the same, it says "✓ hledger reads your last statement exactly the same before and after." When it isn't, Ledgeline turns sharing off and shows the difference. Nothing is written until you press **Finish**.
 
 ![The Share categorization with sync dialog: 3 rules move from checking.csv.rules into checking.categories.rules, a green check that hledger reads the last statement exactly the same, and the two file diffs folded](images/bank-sync-share-dialog.png)
 
@@ -154,7 +154,7 @@ Once shared, the categories file appears on **Edit Rules** like any other rules 
 
 Each sync, whether you clicked or it ran on its own, follows the same steps for every linked account:
 
-1. Fetch recent transactions from SimpleFIN. Each fetch re-reads the last five days before the previous successful sync, because SimpleFIN is vague about which date it filters on.
+1. Fetch recent transactions from SimpleFIN. Each fetch re-reads the last five days before the previous successful sync, because SimpleFIN doesn't say clearly which date it filters on.
 2. Drop pending transactions, and anything dated before the account's start date.
 3. Drop transactions your journal already has, and hold possible duplicates for you.
 4. Save the rest as a CSV and import it through the account's rules file, exactly as New transactions would.
@@ -183,11 +183,11 @@ imports/sync/<connection>/<account>-<id>/2026-11-14T0712.csv
 ```
 
 - The folder is the **Save downloaded statements in** setting, `imports/sync` by default. It must be inside your journal's folder.
-- Every file is kept unless you say otherwise. Set **Keep them for** to a number of days and older files are deleted. They are only Ledgeline's copies of what it downloaded: deleting them never touches your journal. 0, the default, keeps every file.
+- Every file is kept unless you say otherwise. Set **Keep them for** to a number of days and older files are deleted. They are only Ledgeline's copies of what it downloaded, and deleting them never touches your journal. 0, the default, keeps every file.
 - `hledger import` with the account's rules file reads these files the same way Ledgeline does, so you can check or repeat an import from a terminal.
 - Each sync writes a new file, and Ledgeline deletes the `.latest` file hledger leaves beside it. Duplicates are caught by id instead, so a transaction that arrives late still gets in.
 - Ledgeline writes no `.gitignore`. If your journal is in git, decide yourself whether to commit these files.
-- SimpleFIN's raw answers are never saved anywhere.
+- Ledgeline never saves SimpleFIN's raw answers.
 
 ### What's in the sync file
 
@@ -214,7 +214,7 @@ When a transaction has a merchant category, sync tags it with it:
     expenses:unknown
 ```
 
-Ledgeline doesn't categorize anything from the code by itself. To do that, add rules to the account's sync rules file or its shared categories file. The words are easier to read; the code is exact:
+Ledgeline doesn't categorize anything from the code by itself. To do that, add rules to the account's sync rules file or its shared categories file. The `mcc_name` words are easier to read, and the `mcc` code is exact:
 
 ```
 if %mcc_name Grocery
@@ -229,7 +229,7 @@ if %extra "store":"552"
 
 Not every bank sends a code. The `category:` tag and these rules only apply to transactions that have one.
 
-**A sync rules file from before these columns** names seven columns on its `fields` line, and keeps working unchanged: hledger ignores the extra columns. It can't match on `mcc`, `mcc_name` or `extra`, and it adds no `category:` tag. To get them, add `, mcc, mcc_name, extra` to the end of its `fields` line, and append the category tag rule last:
+**A sync rules file from before these columns** names seven columns on its `fields` line, and keeps working unchanged, because hledger ignores the extra columns. It can't match on `mcc`, `mcc_name` or `extra`, and it adds no `category:` tag. To get them, add `, mcc, mcc_name, extra` to the end of its `fields` line, and append the category tag rule last:
 
 ```
 if %mcc_name .
@@ -242,15 +242,15 @@ To see what a bank actually sends, use **Copy diagnostic report** (or `ledgeline
 
 Ledgeline checks every fetched transaction against your journal in three ways.
 
-**By id.** Every synced transaction gets an `id:` tag, made from a short code for the account and the bank's own transaction id. A transaction whose id is already in the journal is skipped quietly. If you edited that transaction since, your edit wins and nothing is reported.
+**By id.** Every synced transaction gets an `id:` tag, made from a short code for the account and the bank's own transaction id. Ledgeline skips a transaction whose id is already in the journal, without reporting it. If you edited that transaction since, Ledgeline keeps your edit and reports nothing.
 
-**By start date.** Rows dated before the account's start date are never imported. That protects history you imported before linking, which has no sync ids.
+**By start date.** Ledgeline never imports rows dated before the account's start date. That protects history you imported before linking, which has no sync ids.
 
 **By looking alike.** A transaction with a new id is held when your journal already has one on the same account that looks like the same money moving: the same amount, dated within three days, sharing a word of the payee, and not already matched to something in this fetch. That is what a bank re-issuing its ids looks like, and what an OFX file you imported by hand for a synced account looks like.
 
 ### Possible duplicates
 
-Held transactions are never written on their own. The account's row says how many are waiting, and its drawer lists them under **Needs a look**, each beside the transaction it resembles.
+Ledgeline never writes a held transaction on its own. The account's row says how many are waiting, and its drawer lists them under **Needs a look**, each beside the transaction it resembles.
 
 ![The Needs a look list: a transaction from the bank above the matching one already in the journal, with It's a duplicate and Import anyway buttons](images/bank-sync-held.png)
 
@@ -259,7 +259,7 @@ Held transactions are never written on their own. The account's row says how man
 
 ## Sync now and automatic sync
 
-**Sync now**, on the Accounts tab, fetches and writes in one step, like **Update prices** on Holdings. The click is your go-ahead, so there is no separate confirm. The ⋯ menu on a connection also has **Sync this connection now**.
+**Sync now**, on the Accounts tab, fetches and writes in one step, like **Update prices** on Holdings. The click is the confirmation, so there is no separate confirm step. The ⋯ menu on a connection also has **Sync this connection now**.
 
 Automatic sync is off until you turn it on, either from the wizard's last step or with **Settings → Sync → Keep linked accounts up to date in the background**. With it off, Ledgeline never contacts SimpleFIN unless you ask.
 
@@ -268,8 +268,8 @@ With it on, Ledgeline syncs while it is open:
 - **Shortly after it starts**, 45 seconds plus a random delay of up to ten minutes, it checks whether a sync is due. The delay keeps many computers from asking SimpleFIN at the same moment.
 - **A sync is due** when the last successful one was before 7:00 this morning, local time, or longer ago than **Sync at most every** (6 hours by default, 3 to 24). SimpleFIN's data provider updates overnight, so a sync after 7:00 picks up yesterday's complete day, and fetching more often gains nothing.
 - **It checks again every five minutes.** That check is done on your own computer. A request goes out only when a sync is due.
-- **Quiet on success.** No message pops up. The status line and the header icon change.
-- **Quiet on failure, too.** A laptop that is offline for a weekend doesn't nag. After a network error it waits 15 minutes before trying again, then twice as long each time, up to 6 hours.
+- **A successful sync shows no message.** The status line and the header icon change.
+- **A failed sync shows no message either**, so a laptop that is offline for a weekend doesn't show a stream of errors. After a network error it waits 15 minutes before trying again, then twice as long each time, up to 6 hours.
 
 Like automatic prices, automatic sync can be kept for one ledger. Tick **Use for this ledger only** on the Sync settings tab to keep these settings in that ledger's `ledgeline.toml`. See [Settings files](../settings/settings-files.md).
 
@@ -331,7 +331,7 @@ The download page and the reminder setting are saved in the ledger's `ledgeline.
 
 Disconnecting doesn't tell SimpleFIN anything. To stop SimpleFIN sharing your data, also disable the "Ledgeline" app connection on SimpleFIN's website. The confirmation has an **Open SimpleFIN ↗** button for that.
 
-If you only need a new token, use **Replace token…** instead. It keeps your links. Linking the same accounts again through a new connection gives their transactions new ids, so the start date and the duplicate check are all that stand between you and a second copy.
+If you only need a new token, use **Replace token…** instead. It keeps your links. Linking the same accounts again through a new connection gives their transactions new ids, so only the start date and the duplicate check prevent a second copy.
 
 ## Where things are kept
 
@@ -342,7 +342,7 @@ If you only need a new token, use **Replace token…** instead. It keeps your li
 | Sync settings | `autoSync`, `autoSyncEveryHours`, `syncSourceDir`, `syncKeepSourceDays` and `manualRemindDays`, in `ui-prefs.toml` or a ledger's `ledgeline.toml`, like other [settings](../settings/settings-files.md#the-keys). |
 | Request counts, recent results, held transactions | `sync-state.json` in Ledgeline's cache folder. Deleting it costs one extra fetch and the history list. |
 
-`ledgeline.toml` travels with your journal, so Ledgeline treats it as untrusted. It holds no secret and no server address: the address comes from the keychain. Rules files, target files and the source folder named there must be inside the journal's folder, or that link is skipped with a [setup problem](#setup).
+`ledgeline.toml` moves with your journal, so Ledgeline treats it as untrusted. It holds no secret and no server address, because the address comes from the keychain. Rules files, target files and the source folder named there must be inside the journal's folder. Otherwise Ledgeline skips that link and reports a [setup problem](#setup).
 
 ### A ledger shared between computers
 
@@ -390,7 +390,7 @@ Each problem says who has to act (**Your bank**, **SimpleFIN**, **Ledgeline**, *
 
 **Why.** The bank stopped accepting the login SimpleFIN uses. A changed password, a new security question or a periodic re-consent all cause it. It affects every account at that bank.
 
-**What to do.** Press **Fix at SimpleFIN ↗**, find the institution, and sign in again. Then press **I've fixed it** to sync those accounts. Nothing is lost in between: the next sync reaches back to where the data stopped.
+**What to do.** Press **Fix at SimpleFIN ↗**, find the institution, and sign in again. Then press **I've fixed it** to sync those accounts. Nothing is lost in between, because the next sync fetches back to where the data stopped.
 
 <a id="act-failed"></a>
 
@@ -434,7 +434,7 @@ or
 
 **Why.** The first comes from SimpleFIN itself. The second is Ledgeline stopping **Sync now** before SimpleFIN disables your key. See [The daily limit](#the-daily-limit).
 
-**What to do.** Wait until the next UTC day. Both clear on their own. If this happens often, raise **Sync at most every** in Settings → Sync, and avoid pressing Sync now repeatedly: SimpleFIN only updates once a day.
+**What to do.** Wait until the next UTC day. Both clear on their own. If this happens often, raise **Sync at most every** in Settings → Sync, and avoid pressing Sync now repeatedly, because SimpleFIN only updates once a day.
 
 <a id="network"></a>
 
@@ -442,7 +442,7 @@ or
 
 "Couldn't reach *host*. Check your connection." Later: "Can't reach SimpleFIN since *date*."
 
-**Why.** No internet, a timeout, or SimpleFIN's servers having trouble. For the first 24 hours this is a quiet note. Automatic sync retries after 15 minutes, then waits longer each time, up to 6 hours. After a day of failures it turns amber.
+**Why.** There is no internet, the request timed out, or SimpleFIN's servers are having trouble. For the first 24 hours this is a quiet note. Automatic sync retries after 15 minutes, then waits longer each time, up to 6 hours. After a day of failures it turns amber.
 
 **What to do.** Check your connection and press **Try again**. If it lasts, check whether SimpleFIN Bridge is down.
 
@@ -480,7 +480,7 @@ or
 
 ### hledger is missing or too old
 
-The same message the New transactions tab shows when it can't run hledger.
+This is the same message the New transactions tab shows when it can't run hledger.
 
 **Why.** Sync imports through hledger, like every import. Ledgeline couldn't find hledger 1.40 or newer.
 
@@ -527,7 +527,7 @@ The same message the New transactions tab shows when it can't run hledger.
 
 "Can't write to 2025.journal."
 
-**Why.** The file the account writes into is missing, read-only, or no longer part of your journal: perhaps you renamed it or removed its `include` line.
+**Why.** The file the account writes into is missing, read-only, or no longer part of your journal. Perhaps you renamed it or removed its `include` line.
 
 **What to do.** Press **Choose another file**, pick a file under **Write into**, and save.
 
@@ -537,7 +537,7 @@ The same message the New transactions tab shows when it can't run hledger.
 
 "Not connected on this computer."
 
-**Why.** This computer was connected before, but its keychain has no access key for the connection any more: you deleted the keychain item, or pressed **Disconnect…**. A computer that was never connected reads [Syncs on another computer](#elsewhere) instead.
+**Why.** This computer was connected before, but its keychain has no access key for the connection any more. This happens when you delete the keychain item or press **Disconnect…**. A computer that was never connected reads [Syncs on another computer](#elsewhere) instead.
 
 **What to do.**
 
@@ -574,7 +574,7 @@ The same message the New transactions tab shows when it can't run hledger.
 
 ### Anything else
 
-Anything that fits none of the above, with the message as written. Some you may see:
+This covers anything that fits none of the above, shown with its message as written. Some you may see:
 
 - "SimpleFIN didn't return this account. It may have been removed at the bank." The account was closed, or removed on SimpleFIN. Stop syncing it, or link it again if it moved.
 - "This account uses a custom currency (points or miles)…" The amounts are written with the commodity `?`. Change the `currency` line in the account's sync rules file.

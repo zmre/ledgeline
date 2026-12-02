@@ -37,7 +37,15 @@ use tower::ServiceExt;
 // ---------------------------------------------------------------------------
 
 async fn send(request: Request<Body>) -> (StatusCode, String) {
-    let response = app(&fixture_journal())
+    send_to(&fixture_journal(), request).await
+}
+
+/// One request against a fresh router over `journal`.
+async fn send_to(
+    journal: &ledgeline_core::Journal,
+    request: Request<Body>,
+) -> (StatusCode, String) {
+    let response = app(journal)
         .oneshot(request)
         .await
         .expect("router responds");
@@ -59,6 +67,31 @@ async fn post(body: Value) -> (StatusCode, String) {
         .body(Body::from(body.to_string()))
         .expect("request builds");
     send(request).await
+}
+
+/// `fixtures/sample.journal` with its `~` budget rules blanked (each line
+/// emptied, so nothing else moves): the sample as it seeded before it had a
+/// budget, when every category was an unbudgeted average.
+fn sample_without_budget() -> ledgeline_core::Journal {
+    let text = std::fs::read_to_string(fixture_journal_path()).expect("read the sample");
+    let mut in_rule = false;
+    let blanked = text
+        .lines()
+        .map(|line| {
+            if line.starts_with('~') {
+                in_rule = true;
+            } else if !line.starts_with([' ', '\t']) {
+                in_rule = false;
+            }
+            if in_rule { "" } else { line }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let journal =
+        ledgeline_core::parse_journal(&blanked, &fixture_journal_path().to_string_lossy())
+            .expect("the sample parses without its budget");
+    assert!(journal.periodic_transactions.is_empty());
+    journal
 }
 
 /// `POST /api/projections/run` expecting a `200`, parsed.
@@ -658,7 +691,13 @@ async fn the_seed_emits_derived_period_fields_that_a_run_accepts_back() {
     assert_eq!(status, StatusCode::OK, "{text}");
     let seed: Value = serde_json::from_str(&text).expect("the seed body is JSON");
 
-    let first = &seed["lines"][0];
+    // The budget's own rules come first; the first unbudgeted average after them.
+    let first = seed["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .find(|line| line["source"] == "unbudgeted")
+        .expect("an unbudgeted line");
     assert_eq!(first["period"]["raw"], "monthly");
     assert_eq!(first["period"]["simple"], "monthly");
     assert_eq!(first["period"]["from"], Value::Null);
@@ -692,12 +731,38 @@ async fn the_seed_emits_derived_period_fields_that_a_run_accepts_back() {
 /// the EUR seed lines were added unvalued against a dollar-valued opening, and
 /// the `$` food line defaulted to the EUR-only Wise account. And projected
 /// depreciation drained checking.
+///
+/// Run over the sample with its `~` budget blanked out: the budget covers food
+/// and travel, which would otherwise seed as `$` budget rules, and it is their
+/// UNBUDGETED `$` and EUR lines that this regression is about.
 #[tokio::test]
 async fn the_sample_seed_raises_no_false_runway_and_infers_counters_per_commodity() {
-    let (status, text) = get("/api/projections/seed?end=2026-07-08&count=12&depth=2").await;
+    let journal = sample_without_budget();
+    let (status, text) = send_to(
+        &journal,
+        Request::builder()
+            .method("GET")
+            .uri("/api/projections/seed?end=2026-07-08&count=12&depth=2")
+            .body(Body::empty())
+            .expect("request builds"),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{text}");
     let seed: Value = serde_json::from_str(&text).expect("the seed body is JSON");
-    let projection = run(json!({"scenario": seed, "asOf": "2026-07-08", "count": 12})).await;
+    let (status, text) = send_to(
+        &journal,
+        Request::builder()
+            .method("POST")
+            .uri("/api/projections/run")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"scenario": seed, "asOf": "2026-07-08", "count": 12}).to_string(),
+            ))
+            .expect("request builds"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let projection: Value = serde_json::from_str(&text).expect("the run body is JSON");
 
     // Total cash never closes below zero in any commodity, so no runway.
     assert_eq!(projection["runway"], Value::Null, "{}", projection["cash"]);
@@ -2885,19 +2950,20 @@ async fn the_seed_names_its_categories_at_the_requested_depth() {
         deep.iter().all(|account| account.split(':').count() <= 3),
         "{deep:?}"
     );
-    // sample.journal's food is `expenses:food:groceries` and
-    // `expenses:food:restaurants`: one row at depth 2, two at depth 3.
+    // sample.journal's taxes are `expenses:taxes:federal` and
+    // `expenses:taxes:state`, and unbudgeted (its budget covers food, not
+    // taxes): one row at depth 2, two at depth 3.
     assert!(
-        shallow.iter().any(|account| account == "expenses:food"),
+        shallow.iter().any(|account| account == "expenses:taxes"),
         "{shallow:?}"
     );
     assert!(
         deep.iter()
-            .any(|account| account == "expenses:food:groceries"),
+            .any(|account| account == "expenses:taxes:federal"),
         "{deep:?}"
     );
     assert!(
-        !deep.iter().any(|account| account == "expenses:food"),
+        !deep.iter().any(|account| account == "expenses:taxes"),
         "{deep:?}"
     );
 }
@@ -4897,4 +4963,84 @@ async fn with_compare_the_tabs_readings_are_the_comparisons() {
     let bare = compare_run(json!({})).await;
     assert!(bare["compare"]["accounts"].is_null());
     assert!(bare["compare"]["journal"].is_null());
+}
+
+/// The scenario "Try with sample data" writes beside the sample: listed first
+/// as a projection, read back with nothing Ledgeline would warn about, its
+/// step linked, its alternative off and its headings kept, and projected from
+/// the sample without a runway or a warning.
+#[tokio::test]
+async fn the_sample_projection_loads_beside_the_sample_and_projects_cleanly() {
+    let dir = tempfile::TempDir::new().expect("temp dir");
+    let journal = dir.path().join("sample.journal");
+    std::fs::write(&journal, ledgeline::SAMPLE_JOURNAL).expect("write the sample");
+    std::fs::write(
+        dir.path().join(ledgeline::SAMPLE_PROJECTION_FILE),
+        ledgeline::SAMPLE_PROJECTION,
+    )
+    .expect("write the scenario");
+    let state = AppState::from_journal_path(&journal).expect("editor opens");
+
+    let (status, index) = file_json(&state, "GET", "/api/projections", None).await;
+    assert_eq!(status, StatusCode::OK, "{index}");
+    let first = &index["files"][0];
+    assert_eq!(first["id"], json!(ledgeline::SAMPLE_PROJECTION_FILE));
+    assert_eq!(first["isProjection"], json!(true));
+    assert_eq!(first["name"], json!("Household plan"));
+
+    let uri = format!("/api/projections/{}", ledgeline::SAMPLE_PROJECTION_FILE);
+    let (status, doc) = file_json(&state, "GET", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    let scenario = doc["scenario"].clone();
+    let lines = scenario["lines"].as_array().expect("lines");
+    let rent_steps = lines
+        .iter()
+        .filter(|line| line["account"] == json!("expenses:housing:rent"))
+        .count();
+    assert_eq!(rent_steps, 2, "{scenario}");
+    let off = |line: &&Value| {
+        line["group"]
+            .as_str()
+            .is_some_and(|g| g.starts_with("off:"))
+    };
+    let assets = lines
+        .iter()
+        .filter(|line| line["role"] == json!("asset") && !off(line))
+        .count();
+    assert_eq!(assets, 2, "the brokerage and the home: {scenario}");
+    // The alternative is one turned-off rule, its two rows kept for Turn on.
+    assert_eq!(lines.iter().filter(off).count(), 2, "{scenario}");
+    let layout = scenario["layout"].as_array().expect("layout");
+    assert_eq!(
+        layout
+            .iter()
+            .filter(|entry| entry["disabled"] == json!(true))
+            .count(),
+        1,
+        "{scenario}"
+    );
+    let headings: Vec<&str> = scenario["comments"]
+        .as_array()
+        .expect("comments")
+        .iter()
+        .filter(|comment| comment["style"] == json!("section"))
+        .filter_map(|comment| comment["text"].as_str())
+        .collect();
+    assert_eq!(headings, ["Income", "Spending", "Saving and investing"]);
+    assert_eq!(
+        scenario["events"].as_array().map(Vec::len),
+        Some(1),
+        "the trip"
+    );
+
+    let (status, projection) = file_json(
+        &state,
+        "POST",
+        "/api/projections/run",
+        Some(json!({"scenario": scenario, "asOf": "2026-07-08", "count": 24})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{projection}");
+    assert_eq!(projection["warnings"], json!([]));
+    assert_eq!(projection["runway"], Value::Null, "{}", projection["cash"]);
 }

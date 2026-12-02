@@ -7,7 +7,7 @@ tags: [journal, review]
 
 # Reviewing transactions
 
-Imported statements leave work behind. Some rows land in `expenses:unknown` because no rule matched, and bank descriptions like `SQ *BLUE BOTTLE 4412 OAKLAND` need a better name. Review shows you those transactions one at a time, as a stack of cards, so you can categorize, rename and confirm each one from the keyboard.
+Imported statements often need cleanup. Some rows land in `expenses:unknown` because no rule matched, and bank descriptions like `SQ *BLUE BOTTLE 4412 OAKLAND` need a better name. Review shows you those transactions one at a time, as a stack of cards, so you can categorize, rename and confirm each one from the keyboard.
 
 Each card you confirm gets a `reviewed:` tag with the date. The tag is plain hledger, so you can query it from a terminal, and Ledgeline uses it to know what you have already looked at.
 
@@ -36,18 +36,18 @@ Press <kbd>u</kbd> or <kbd>r</kbd> in the journal to open the same queues from t
 
 ## The card
 
-The review opens over the journal. A bar at the top shows the queue's name, your position ("3 of 8"), a progress bar, and a ⋯ menu. The current transaction sits on top of the deck, and the next two wait beneath it.
+The review opens over the journal. A bar at the top shows the queue's name, your position ("3 of 8"), a progress bar, and a ⋯ menu. The current transaction's card is on top, and the next two are stacked beneath it.
 
 ![A review card for SQ *BLUE BOTTLE 4412 OAKLAND, −$6.75, with an uncategorized posting outlined, a suggestion chip for food:coffee with the rename Blue Bottle Coffee, a Similar section with 7 rows, and a disabled Reviewed button. Two cards peek out below it.](images/review-card.png)
 
-The top of the card says who and how much: the payee in large type, the amount, the date, and the account the money came from or went to. The amount is green for money coming in, blue for a transfer between your own accounts, and plain for money going out.
+The top of the card shows the payee in large type, the amount, the date, and the account the money came from or went to. The amount is green for money coming in, blue for a transfer between your own accounts, and plain for money going out.
 
 The date line also shows the status and the code when they're set. Click it, or press `D`, to edit the date, the status, the code and a secondary date. Press `!` to cycle the status (unmarked, pending, cleared) and `#` to edit the code. The line stays open while you've changed any of them.
 
 Below that are the fields you can change:
 
 - **Description.** It completes from the payees already in your journal.
-- **Postings.** One row per posting with its account, its commodity and its amount. An uncategorized account is outlined in amber. You can add and remove postings. A posting the journal leaves blank shows the amount it balances to in grey, and stays blank unless you type one. Its comment shows under the row; ⋯ adds one. A balance assertion is a chip such as `== $500.00`, and its × removes it.
+- **Postings.** One row per posting with its account, its commodity and its amount. An uncategorized account is outlined in amber. You can add and remove postings. A posting the journal leaves blank shows the amount it balances to in grey, and stays blank unless you type one. Its comment shows under the row, and ⋯ adds one. A balance assertion is a chip such as `== $500.00`, and its × removes it.
 - **Tags.** Each tag is a chip. Type a name, then `:` and a value. Both complete from the tags in your journal.
 - **Comment.** The free text of the transaction's comment, one line per comment line. Enter starts a new line.
 
@@ -78,7 +78,7 @@ Saves happen in the background, in order. The next card appears at once, and a s
 
 <kbd>Esc</kbd> closes the review. If the card has unsaved edits, the footer asks first, with **Keep editing** and **Discard and close**. When you close, the journal's cursor lands on the last transaction you saved.
 
-When the last card leaves, a summary counts what you did, for example "5 reviewed · 3 fixed via similar · 1 skipped".
+After the last card, a summary counts what you did, for example "5 reviewed · 3 fixed via similar · 1 skipped".
 
 ## Accepting a suggestion in one keystroke
 
@@ -93,11 +93,11 @@ A suggestion can carry a rename too, when you have renamed this payee before. Th
 
 When a suggestion is strong, meaning at least half of the evidence agrees, it is selected already. Press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> on Linux and Windows), or <kbd>Y</kbd> when no field has focus. That takes the selected suggestion, marks the transaction reviewed, saves and moves on. Most uncategorized transactions need only that one keystroke. With no suggestion selected, the keys act like **Reviewed**.
 
-Up to two weaker suggestions sit beside the first. In the account field, <kbd>Tab</kbd> fills in the selected suggestion without saving. Press it again to cycle to the next one. When every suggestion is weak, none is selected until you press <kbd>Tab</kbd>.
+Up to two weaker suggestions appear beside the first. In the account field, <kbd>Tab</kbd> fills in the selected suggestion without saving. Press it again to cycle to the next one. When every suggestion is weak, none is selected until you press <kbd>Tab</kbd>.
 
 On a categorized card in Review Recents, a chip appears only when the account disagrees with a strong history, and it reads "usually food:coffee". It is never selected for you, so the one-keystroke accept can't recategorize a transaction unless you <kbd>Tab</kbd> to it first.
 
-The one-keystroke accept never changes similar transactions. That always takes the checkboxes described next.
+The one-keystroke accept never changes similar transactions. To change them, use the checkboxes described next.
 
 ## Similar transactions
 
@@ -120,7 +120,7 @@ Similar transactions get the change but are **not** marked reviewed. Only the ca
 
 A change to an amount, or adding or removing a posting, isn't offered to similar transactions. The section is replaced by "Splits aren't applied to similar transactions."
 
-## How the stack shrinks
+## How the queue updates
 
 Applying a change to similar transactions that are also in the queue updates the queue at once.
 
@@ -131,7 +131,7 @@ The position and total in the top bar update to match. Ledgeline also re-checks 
 
 ## The reviewed: tag
 
-Review state lives in one tag on the transaction's own comment line:
+Ledgeline stores review state in one tag on the transaction's own comment line:
 
 ```journal
 2026-10-12 Blue Bottle Coffee  ; reviewed:2026-10-30, payee-key:sq blue bottle oakland
@@ -212,7 +212,7 @@ The journal doesn't record which rules file wrote a transaction, and Ledgeline d
 - **Transaction ids.** A transaction with an `id:` tag points to a rules file that writes one, such as `comment id:%fitid`. A transaction without one points to a file that doesn't.
 - **hledger's `.latest` files.** `hledger import` leaves a `.latest.citi-2026.csv` file beside each statement, holding the newest date it imported. A rules file whose imports stop before the transaction's date can't have written it.
 
-Many setups keep one rules file per year, such as `citi-2025.csv.rules` and `citi-2026.csv.rules`. Files whose names differ only by a year or a date form one family. That holds in one folder, and across sibling year folders such as `2025/citi.csv.rules` and `2026/citi.csv.rules`. Within a family, Ledgeline picks the file named for the transaction's year. Without one, it picks the newest year before the transaction. A family with no years in its names goes by the newest `.latest` date, then by when the file last changed.
+Many setups keep one rules file per year, such as `citi-2025.csv.rules` and `citi-2026.csv.rules`. Files whose names differ only by a year or a date form one family. This works within one folder, and across sibling year folders such as `2025/citi.csv.rules` and `2026/citi.csv.rules`. Within a family, Ledgeline picks the file named for the transaction's year. Without one, it picks the newest year before the transaction. A family with no years in its names goes by the newest `.latest` date, then by when the file last changed.
 
 When a 2025 transaction has its 2025 file but a 2026 file exists too, the 2026 file is listed second, in case you are importing ahead.
 
@@ -233,7 +233,7 @@ The live check needs something to test the rule against:
 - When the rules file's statement is still on disk, the check runs the rule over it, as in "Matches 2 of 3 rows in citi-2026.csv · 0 already categorised". Ledgeline looks for the statement where the rules file's `source` line points, or beside the rules file under the same name without `.rules`. When `source` matches several files, it uses the newest.
 - With no statement found, the check counts journal transactions instead, as in "Matches 3 of 9 transactions from liabilities:credit-card:citi (no statement file found to test against)". It counts the transactions from the rules file's account whose description the pattern matches.
 
-When the pattern matches no row of the statement, another rule may have renamed this transaction's description on the way in. The card then shows a name the bank never sent. The check says so. Change the pattern to match the text in the statement.
+When the pattern matches no row of the statement, another rule may have renamed this transaction's description during the import. The card then shows a name the bank never sent. The check says so. Change the pattern to match the text in the statement.
 
 The rule is saved first, at the end of the rules file, then the card. If the rule can't be saved, the card keeps your edits and the reason shows under the rule. A new rule changes nothing already in the journal. It applies from the next import. To change similar transactions now, use [Similar](#similar-transactions).
 

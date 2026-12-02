@@ -53,7 +53,9 @@ final class BooksSession {
             booksID: ledger.id,
             scope: ledger.scope,
             root: access.path,
-            mainFile: ledger.mainFile,
+            // The sample's journal is the app's to name, whatever an older
+            // saved entry says.
+            mainFile: ledger.scope == .sample ? (config.sample?.mainFile ?? ledger.mainFile) : ledger.mainFile,
             cacheDir: AppPaths.cacheFolder(for: ledger.id).path(percentEncoded: false),
             configDir: store.storage.configFolder.path(percentEncoded: false),
             // The sample is inside the app's own container: plain writes are right.

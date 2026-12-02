@@ -294,14 +294,14 @@ async fn balancesheet_matches_bs_d1_golden() {
 // ===========================================================================
 
 /// `hledger -f fixtures/sample.journal bs -V -e 2026-07-09` reports
-/// `$548,112.62, 5.0 GLD, -2.0 TSLA` of assets against `$336,531.15` of
-/// liabilities, and `bse -B` / `is -B` agree on a Net of `$35,498.91,
+/// `$547,488.62, 5.0 GLD, -2.0 TSLA` of assets against `$337,546.92` of
+/// liabilities, and `bse -B` / `is -B` agree on a Net of `$33,859.14,
 /// -933,25 EUR`. The whole point of the report is that those reconcile, so
 /// `check` must be `{}`.
 ///
 /// The `$` figures here are the UNROUNDED ones; hledger's CLI displays them to
-/// two places, and `bs -V -c '$1000.0000'` prints the `$548112.6150` /
-/// `$211581.4650` asserted below.
+/// two places, and `bs -V -c '$1000.0000'` prints the `$547488.6150` /
+/// `$209941.6950` asserted below.
 #[tokio::test]
 async fn balancesheet_grouped_matches_the_hledger_cli() {
     let journal = sample_journal();
@@ -341,29 +341,29 @@ async fn balancesheet_grouped_matches_the_hledger_cli() {
     assert_eq!(
         wire_ma(&sections[0]["total"]),
         Canon::from([
-            ("$".to_string(), canon(5_481_126_150, 4)),
+            ("$".to_string(), canon(5_474_886_150, 4)),
             ("GLD".to_string(), canon(5, 0)),
             ("TSLA".to_string(), canon(-2, 0)),
         ])
     );
     assert_eq!(
         wire_ma(&sections[1]["total"]),
-        Canon::from([("$".to_string(), canon(33_653_115, 2))])
+        Canon::from([("$".to_string(), canon(33_754_692, 2))])
     );
     // `bs -V` Net: assets − liabilities.
     assert_eq!(
         wire_ma(&body["netWorth"]),
         Canon::from([
-            ("$".to_string(), canon(2_115_814_650, 4)),
+            ("$".to_string(), canon(2_099_416_950, 4)),
             ("GLD".to_string(), canon(5, 0)),
             ("TSLA".to_string(), canon(-2, 0)),
         ])
     );
     // A == L + E, from exact values rather than displayed ones. Note the
     // displayed group subtotals need NOT visibly add up. hledger's own figures
-    // for the four asset groups are $49,059.99 + $10,552.62 + $468,000.00 +
-    // $20,500.00, which reads as $548,112.61 — while the exact total is
-    // $548,112.6150 and displays as $548,112.62. The half-cent lives in
+    // for the four asset groups are $48,435.99 + $10,552.62 + $468,000.00 +
+    // $20,500.00, which reads as $547,488.61 — while the exact total is
+    // $547,488.6150 and displays as $547,488.62. The half-cent lives in
     // Investments, whose true value is $10,552.6250.
     assert_eq!(
         wire_ma(&sections[0]["total"]),
@@ -504,7 +504,7 @@ async fn balancesheet_grouped_reports_groups_and_their_provenance() {
     assert_eq!(
         wire_ma(&retained["total"]),
         Canon::from([
-            ("$".to_string(), canon(3_549_891, 2)),
+            ("$".to_string(), canon(3_385_914, 2)),
             ("EUR".to_string(), canon(-93_325, 2)),
         ])
     );
@@ -542,8 +542,8 @@ async fn balancesheet_grouped_reports_groups_and_their_provenance() {
     );
     assert_eq!(
         wire_ma(&cash_rows[1]["amount"]),
-        Canon::from([("$".to_string(), canon(2_829_281, 2))]),
-        "assets:bank:checking, `hledger bal` $28,292.81"
+        Canon::from([("$".to_string(), canon(2_766_881, 2))]),
+        "assets:bank:checking, `hledger bal` $27,668.81"
     );
     // An account's own `name:` tag is its label (sample.journal:
     // `assets:property:home ; …, name: Family home`).
@@ -561,7 +561,7 @@ async fn balancesheet_grouped_reports_groups_and_their_provenance() {
 ///
 /// `hledger -f fixtures/sample.journal bse -B -e 2026-07-09`:
 /// ```text
-///  Assets  $498,580.06, -933,25 EUR, 5.0 GLD
+///  Assets  $497,956.06, -933,25 EUR, 5.0 GLD
 ///  Equity  $126,550.00, 5.0 GLD
 /// ```
 /// The house enters at its `1 HOME @ $420,000.00` cost here, not the
@@ -583,7 +583,7 @@ async fn balancesheet_grouped_at_cost_matches_hledger_bse_b() {
     assert_eq!(
         wire_ma(&body["sections"][0]["total"]),
         Canon::from([
-            ("$".to_string(), canon(49_858_006, 2)),
+            ("$".to_string(), canon(49_795_606, 2)),
             ("EUR".to_string(), canon(-93_325, 2)),
             ("GLD".to_string(), canon(5, 0)),
         ])
@@ -619,7 +619,7 @@ async fn balancesheet_grouped_at_cost_matches_hledger_bse_b() {
 ///
 /// `hledger -f fixtures/sample.journal bse -e 2026-07-09` Assets:
 /// ```text
-///  $68,902.56, 19.5000 AAPL, 566,75 EUR, 5.0 GLD, 1.0 HOME, -2.0 TSLA, 17.0 VTI
+///  $68,278.56, 19.5000 AAPL, 566,75 EUR, 5.0 GLD, 1.0 HOME, -2.0 TSLA, 17.0 VTI
 /// ```
 /// The house is the bare `1.0 HOME` it was booked as — no `P` directive is
 /// consulted — while the car is `$20,500.00`, its depreciation being postings
@@ -639,7 +639,7 @@ async fn balancesheet_grouped_unvalued_matches_hledger_bse() {
     assert_eq!(
         wire_ma(&body["sections"][0]["total"]),
         Canon::from([
-            ("$".to_string(), canon(6_890_256, 2)),
+            ("$".to_string(), canon(6_827_856, 2)),
             ("AAPL".to_string(), canon(195, 1)),
             ("EUR".to_string(), canon(56_675, 2)),
             ("GLD".to_string(), canon(5, 0)),
@@ -1354,11 +1354,11 @@ fn assert_amounts(amounts: &Value, current: i128, prior: Option<i128>, what: &st
 ///
 /// `hledger -f fixtures/sample.journal is -V -b 2026-01-01 -e 2026-07-09 --depth 2`
 /// ```text
-///  Revenues  $34,010.00   Expenses  $28,626.48   Net:  $5,383.52
+///  Revenues  $34,010.00   Expenses  $28,824.79   Net:  $5,185.21
 /// ```
 /// and the prior window (`2025-06-26..2025-12-31`, the preceding 188 days):
 /// ```text
-///  Revenues  $39,397.50   Expenses  $28,516.71   Net:  $10,880.79
+///  Revenues  $39,397.50   Expenses  $28,994.53   Net:  $10,402.97
 /// ```
 /// The two windows take one `expenses:depreciation` entry each — `$3,500.00`
 /// (2026-06-30) current, `$4,000.00` (2025-06-30) prior — so a boundary
@@ -1406,11 +1406,11 @@ async fn incomestatement_grouped_matches_the_hledger_cli() {
     );
     assert_amounts(
         &is_box(&body, "opex")["total"],
-        2_862_648,
-        Some(2_851_671),
+        2_882_479,
+        Some(2_899_453),
         "Expenses",
     );
-    assert_amounts(&body["netIncome"], 538_352, Some(1_088_079), "Net income");
+    assert_amounts(&body["netIncome"], 518_521, Some(1_040_297), "Net income");
 }
 
 /// The group shape the SPA renders, with the plan's own pinned figures.
@@ -1461,6 +1461,7 @@ async fn incomestatement_grouped_reports_groups_and_their_provenance() {
             "Depreciation",
             "Food",
             "Housing",
+            "Subscriptions",
             "Taxes",
             "Transport",
             "Travel",
@@ -1483,6 +1484,7 @@ async fn incomestatement_grouped_reports_groups_and_their_provenance() {
         ("opex", "Depreciation", 350_000),
         ("opex", "Food", 165_438),
         ("opex", "Housing", 1_312_500),
+        ("opex", "Subscriptions", 19_831),
         ("opex", "Taxes", 876_000),
         ("opex", "Transport", 18_654),
         ("opex", "Travel", 65_640),
@@ -1696,7 +1698,7 @@ async fn incomestatement_grouped_keeps_a_line_that_exists_in_only_one_period() {
 /// basis produced its numbers.
 ///
 /// `hledger -f fixtures/sample.journal is -B -b 2024-07-01 -e 2026-07-09`
-/// Net: `$35,498.91, -933,25 EUR` — the at-cost net income that IS the balance
+/// Net: `$33,859.14, -933,25 EUR` — the at-cost net income that IS the balance
 /// sheet's Retained earnings line, and which `bse -B` reports as the same Net.
 #[tokio::test]
 async fn incomestatement_grouped_honors_value_and_value_in() {
@@ -1711,7 +1713,7 @@ async fn incomestatement_grouped_honors_value_and_value_in() {
     assert_eq!(
         wire_ma(&at_cost["netIncome"]["current"]),
         Canon::from([
-            ("$".to_string(), canon(3_549_891, 2)),
+            ("$".to_string(), canon(3_385_914, 2)),
             ("EUR".to_string(), canon(-93_325, 2)),
         ]),
         "at-cost net income == the grouped balance sheet's Retained earnings"
@@ -2960,7 +2962,7 @@ async fn hledger_date_spellings_normalize_to_the_iso_date() {
 }
 
 /// RPT-4, with the finding's own numbers. `?asOf=2026-7-1` is a date hledger
-/// accepts; it used to serve the ALL-TIME grand total (`-$267,628.59`) with a
+/// accepts; it used to serve the ALL-TIME grand total (`-$269,268.36`) with a
 /// `200` because `"2026-7-1"` sorts above every real 2026 date.
 ///
 /// This endpoint takes no `value` parameter — it is the flat, UNVALUED
@@ -2968,16 +2970,16 @@ async fn hledger_date_spellings_normalize_to_the_iso_date() {
 /// `-B`, and its `$` component is legitimately NEGATIVE: the house sits in the
 /// assets as `1.0 HOME` while the mortgage against it is `$336,000.00` of real
 /// dollars. Unvalued, those two do not meet. `bs -V` nets them to a healthy
-/// `$211,581.46`; this figure is not a net worth and is not read as one.
+/// `$209,941.70`; this figure is not a net worth and is not read as one.
 ///
 /// ```text
 /// $ hledger -f fixtures/sample.journal bs -e 2026-07-02   (i.e. asOf 2026-07-01)
-///   Net:  $-267,159.55, 19.5000 AAPL, 566,75 EUR, 5.0 GLD, 1.0 HOME, -2.0 TSLA, 17.0 VTI
+///   Net:  $-268,783.83, 19.5000 AAPL, 566,75 EUR, 5.0 GLD, 1.0 HOME, -2.0 TSLA, 17.0 VTI
 /// $ hledger -f fixtures/sample.journal bs -e 2027-01-01   (i.e. asOf 2026-12-31)
-///   Net:  $-267,628.59, 19.5000 AAPL, 566,75 EUR, 5.0 GLD, 1.0 HOME, -2.0 TSLA, 17.0 VTI
+///   Net:  $-269,268.36, 19.5000 AAPL, 566,75 EUR, 5.0 GLD, 1.0 HOME, -2.0 TSLA, 17.0 VTI
 /// ```
-/// The $469.04 between them is the July visa activity ($412.80 of flights plus
-/// $56.24 of groceries) — the same gap the pre-`plans/14` figures had, so the
+/// The $484.53 between them is the July visa activity ($412.80 of flights,
+/// $56.24 of groceries and $15.49 of Netflix) — the same gap the pre-`plans/14` figures had, so the
 /// test still separates "the date I asked for" from "everything".
 #[tokio::test]
 async fn hand_typed_as_of_no_longer_serves_the_all_time_total() {
@@ -2987,15 +2989,15 @@ async fn hand_typed_as_of_no_longer_serves_the_all_time_total() {
     assert_eq!(hand_typed, padded);
     assert_eq!(
         wire_ma(&hand_typed["grandTotal"])["$"],
-        canon(-26_715_955, 2),
-        "asOf=2026-7-1 must be the 2026-07-01 total, -$267,159.55"
+        canon(-26_878_383, 2),
+        "asOf=2026-7-1 must be the 2026-07-01 total, -$268,783.83"
     );
     assert_eq!(
         wire_ma(
             &body_ok(&journal, "/api/reports/balancesheet?asOf=2026-12-31").await["grandTotal"]
         )["$"],
-        canon(-26_762_859, 2),
-        "the all-time total is a DIFFERENT number, -$267,628.59 — the one the bug served"
+        canon(-26_926_836, 2),
+        "the all-time total is a DIFFERENT number, -$269,268.36 — the one the bug served"
     );
 }
 

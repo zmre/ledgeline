@@ -40,6 +40,8 @@
 //!   writing one into it (Enhanced imports)
 //! - `date_shift` — moving a whole journal by whole months, so the sample
 //!   ledger always ends in the current month
+//! - `sample_books` — the sample books both apps open (the household and its
+//!   invoiced side business), embedded and moved to the current month
 //! - `title` — the derived "what am I looking at" title for the open journal
 //! - `accounts` — `account NAME  ; tags...` declarations: the format-preserving
 //!   span editor over them (Account list editor; see
@@ -101,6 +103,7 @@ pub mod reimport;
 pub mod reports;
 pub mod review;
 pub mod rules;
+pub mod sample_books;
 pub mod single_entry;
 pub mod sort;
 pub mod text;
@@ -120,13 +123,23 @@ pub use model::Journal;
 pub use parse::{ParseError, parse_journal};
 pub use reports::ReportError;
 
-/// Ledgeline's sample journal, `fixtures/sample.journal` byte for byte (a
-/// ledgeline-server test pins it). It lives here, in the engine every app
-/// depends on, so Ledgeline's "Try with sample data", the iOS sample and the
-/// invoicer's sample books embed one file and can't drift, and so each
-/// published crate carries it (a crates.io package can't reach a sibling's
-/// folder).
+/// Ledgeline's sample household journal, `fixtures/sample.journal` byte for
+/// byte (a ledgeline-server test pins it): the base of the [`sample_books`]
+/// both apps open, and many tests' fixture. It lives here, in the engine
+/// every app depends on, so each published crate carries it (a crates.io
+/// package can't reach a sibling's folder).
 pub const SAMPLE_JOURNAL: &str = include_str!("sample.journal");
+
+/// The saved projection scenario that ships with the sample,
+/// `fixtures/sample-projection.journal` byte for byte (pinned beside
+/// [`SAMPLE_JOURNAL`]). The [`sample_books`] hold it as
+/// [`SAMPLE_PROJECTION_FILE`], beside their journal, so the Projections tab
+/// lists it.
+pub const SAMPLE_PROJECTION: &str = include_str!("sample-projection.journal");
+
+/// The name [`SAMPLE_PROJECTION`] is written under, beside the sample: a
+/// `projection-*.journal` name is what the Projections tab lists first.
+pub const SAMPLE_PROJECTION_FILE: &str = "projection-household-plan.journal";
 
 /// Parse `text` and serialize its transactions to the hledger-compatible JSON
 /// array in one step.

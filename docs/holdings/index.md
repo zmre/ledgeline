@@ -36,15 +36,15 @@ Design notes and the reasoning behind each decision live in
 
 They are keyed differently, and no single table can be keyed both ways. A
 security is a *commodity*: you hold 19.5 AAPL across three accounts, and the
-interesting row is AAPL. A house is an *account*: `assets:property:home` is the
-thing, and what it holds is an implementation detail. Averaging cost across lots
+row you care about is AAPL. A house is an *account*: `assets:property:home` is
+the row, whatever commodity it holds. Averaging cost across lots
 makes sense for the first and is meaningless for the second.
 
 ![Holdings → Other: the value-over-time chart above rows for a home and a car](images/other.png)
 
 ## Which tab an account lands on
 
-Without any tag, the rule is mechanical:
+Without any tag, Ledgeline applies this rule:
 
 | The account…                                              | Tab            |
 |-----------------------------------------------------------|----------------|
@@ -53,9 +53,9 @@ Without any tag, the rule is mechanical:
 | is `type:C` (cash)                                         | neither        |
 | is a liability, equity, revenue or expense account         | neither        |
 
-"Not cash" is exact: hledger folds `type:C` into Asset for most purposes, but the
-Other tab tests for `type:A` *specifically*, or every bank account would appear
-on it.
+"Not cash" is precise. hledger folds `type:C` into Asset for most purposes, but
+the Other tab tests for `type:A` *specifically*. Otherwise every bank account
+would appear on it.
 
 "Currency" means a symbol like `$`, `€` or `£`, or a three-letter ISO code
 that your journal uses as money: one that is posted to a cash, liability,
@@ -100,13 +100,13 @@ period all apply to whichever tab is open.
 
 The **Period** control sets two things at once, on both tabs: the window the
 gain (Stocks) or change (Other) figures are measured over, and the span of the
-*Value over time* chart. A chart of the last twelve months beside a one-week
-gain would be two answers to the same question, so there is one control.
+*Value over time* chart. One control keeps the two on the same window, so a
+twelve-month chart never sits beside a one-week gain.
 Holdings opens on **12 months**; a link without `?gain=` means that too.
 
 Every window ends at the as-of date. Gain and change columns carry a suffix
-naming it — `Gain (1wk)`, `Change (5yr)` — so a windowed number is never read as
-an all-time one.
+naming the window, such as `Gain (1wk)` or `Change (5yr)`, so a windowed number
+is never read as an all-time one.
 
 | Period        | Gain measured from                     | Chart                                   |
 |---------------|----------------------------------------|-----------------------------------------|
@@ -127,7 +127,7 @@ starts on 28 September 2025, then runs through the twelve month-ends to 28
 September 2026. The benchmark comparison is seeded at that same first point.
 
 A windowed gain is measured against the value at the *end* of its start date,
-and counts only money moved in or out after it. That is why year to date starts
+and counts only money moved in or out after it. This is why year to date starts
 from December 31: its closing value is what the year opened with, and anything
 you bought or sold on January 1 belongs to this year.
 
@@ -135,7 +135,7 @@ For **year to date** and **all time** the engine picks the interval so the line
 has enough points to read without crowding: months once there are at least six
 of them, weeks (or days) before that, and quarters or years past ten years of
 history. "All time" starts at the first transaction that moved a holding in the
-current scope *on that tab* — so the Other tab's chart starts at the house, not
+current scope *on that tab*, so the Other tab's chart starts at the house, not
 at the first share you bought.
 
 Daily and weekly points are labelled by date on the chart ("Sep 28"); a weekly
@@ -198,7 +198,7 @@ Performance uses the same horizons and the same padding, measured from the
 chart's first point, but it can go below zero, so it has no floor. A thin line
 marks 0 %.
 
-**Colour says whether the period made money.** On Value the line and the
+**Colour shows whether the period made money.** On Value the line and the
 shading under it follow the **Gain** figure above the chart: green when the
 gain over the period is positive, red when it is negative, the plain text
 colour when it is zero. A sale that leaves less value at the end does not turn
@@ -216,7 +216,7 @@ large portfolio are not marked. The Other tab shows the same markers when money
 moves into or out of those accounts. Performance has no markers, because
 buying and selling do not move it.
 
-**Income your holdings earn is return.** A purchase paid for by a dividend or
+**Income your holdings earn counts as return.** A purchase paid for by a dividend or
 a staking reward is not money you put in, so it raises Performance and gets no
 marker. This applies to income accounts (`type: R`) whose name contains one of
 the words set in **Settings → Prices → Income that counts as investment
@@ -266,11 +266,11 @@ was taken ("live 2:35 PM (delayed)"). These quotes are held in memory and never 
 prices file. A holding priced in the last 15 minutes, by this or by
 [Update prices](prices.md), is not asked for again, and if Yahoo Finance says
 "too many requests" Ledgeline stops asking for 15 minutes and shows saved
-prices. Ledgeline is not a market monitor. The quote is there to show what a big day in the market
-did to your money.
+prices. The quote shows what a big day in the market did to your money.
+Ledgeline is not a market monitor and does not track prices continuously.
 
-The account chooser's options are **not** filtered by the current scope or date,
-deliberately. An option that vanished the moment you deselected it could not be
-reselected, and one that vanished when you travelled back a month would make a
-scope impossible to compose. So it offers every account that could ever be a row,
-whether or not it holds anything today.
+The account chooser's options are **not** filtered by the current scope or
+date. This is deliberate. If an option disappeared when you deselected it, you
+could not reselect it. If options disappeared when you moved the as-of date back
+a month, some scopes would be impossible to build. So the chooser offers every
+account that could ever be a row, whether or not it holds anything today.

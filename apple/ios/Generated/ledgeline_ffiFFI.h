@@ -386,6 +386,11 @@ uint64_t uniffi_ledgeline_ffi_fn_method_ledgelineapp_refresh(uint64_t ptr
 RustBuffer uniffi_ledgeline_ffi_fn_method_ledgelineapp_root_path(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_METHOD_LEDGELINEAPP_SET_INVOICER_LINK
+#define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_METHOD_LEDGELINEAPP_SET_INVOICER_LINK
+void uniffi_ledgeline_ffi_fn_method_ledgelineapp_set_invoicer_link(uint64_t ptr, RustBuffer link, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_METHOD_LEDGELINEAPP_TOKEN_INIT_SCRIPT
 #define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_METHOD_LEDGELINEAPP_TOKEN_INIT_SCRIPT
 RustBuffer uniffi_ledgeline_ffi_fn_method_ledgelineapp_token_init_script(uint64_t ptr, RustBuffer origin, RustCallStatus *_Nonnull out_status
@@ -432,9 +437,9 @@ int8_t uniffi_ledgeline_ffi_fn_func_materializes_dataless_files(RustCallStatus *
 void uniffi_ledgeline_ffi_fn_func_set_materialize_dataless_files(int8_t materialize, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_FUNC_SAMPLE_JOURNAL
-#define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_FUNC_SAMPLE_JOURNAL
-RustBuffer uniffi_ledgeline_ffi_fn_func_sample_journal(RustBuffer today_iso, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_FUNC_WRITE_SAMPLE_BOOKS
+#define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_FUNC_WRITE_SAMPLE_BOOKS
+RustBuffer uniffi_ledgeline_ffi_fn_func_write_sample_books(RustBuffer folder, RustBuffer today_iso, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_LEDGELINE_FFI_RUSTBUFFER_ALLOC
@@ -709,9 +714,9 @@ uint16_t uniffi_ledgeline_ffi_checksum_func_set_materialize_dataless_files(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_FUNC_SAMPLE_JOURNAL
-#define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_FUNC_SAMPLE_JOURNAL
-uint16_t uniffi_ledgeline_ffi_checksum_func_sample_journal(void
+#ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_FUNC_WRITE_SAMPLE_BOOKS
+#define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_FUNC_WRITE_SAMPLE_BOOKS
+uint16_t uniffi_ledgeline_ffi_checksum_func_write_sample_books(void
     
 );
 #endif
@@ -784,6 +789,12 @@ uint16_t uniffi_ledgeline_ffi_checksum_method_ledgelineapp_refresh(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_METHOD_LEDGELINEAPP_ROOT_PATH
 #define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_METHOD_LEDGELINEAPP_ROOT_PATH
 uint16_t uniffi_ledgeline_ffi_checksum_method_ledgelineapp_root_path(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_METHOD_LEDGELINEAPP_SET_INVOICER_LINK
+#define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_CHECKSUM_METHOD_LEDGELINEAPP_SET_INVOICER_LINK
+uint16_t uniffi_ledgeline_ffi_checksum_method_ledgelineapp_set_invoicer_link(void
     
 );
 #endif

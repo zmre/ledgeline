@@ -19,7 +19,7 @@ Formal rules come from bodies such as the FASB (US GAAP) and the IASB (IFRS), an
 
 ## How the examples work
 
-Every example is a complete hledger journal that `hledger check` accepts. Copy one into a file and run `hledger -f example.journal balance` to see what it does. The account names are common conventions, not requirements: hledger and Ledgeline only care about each account's type, which you can declare (see [Account types](../settings/accounts.md#account-types)).
+Every example is a complete hledger journal that `hledger check` accepts. Copy one into a file and run `hledger -f example.journal balance` to see what it does. The account names are common conventions, not requirements. hledger and Ledgeline only use each account's type, which you can declare (see [Account types](../settings/accounts.md#account-types)).
 
 Amounts use `$`, but nothing here depends on the currency.
 
@@ -38,7 +38,7 @@ Amounts use `$`, but nothing here depends on the currency.
 
 ## Where Ledgeline helps
 
-Several Ledgeline features carry out the ideas in this guide:
+Several Ledgeline features put the ideas in this guide into practice:
 
 - [Revenue and expense recognition](../journal/accrual-recognition.md) spreads prepaid revenue and expenses over the months they cover.
 - [Running balances](../journal/running-balances.md) and [balance assertions](../journal/running-balances.md#balance-assertions) help you reconcile against statements.

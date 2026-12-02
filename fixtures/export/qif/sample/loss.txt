@@ -1,11 +1,12 @@
-QIF export: 189 transactions written as 194 records in 2 files.
-  sample-dollar.qif ($): 187 records
+QIF export: 280 transactions written as 285 records in 2 files.
+  sample-dollar.qif ($): 278 records
   sample-EUR.qif (EUR): 7 records
 
 Not exported (QIF has no place for these):
   2 balance assertions
   3 market prices (P directives) of things other than securities
-  4 exchange rates (P directives between currencies)
+  16 exchange rates (P directives between currencies)
+  2 periodic transactions (budgets and forecasts)
   4 account declarations' tags
   32 transactions' tags other than class:
   2 postings' tags other than class:

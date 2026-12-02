@@ -2634,7 +2634,7 @@ function decodeBudgetRow(raw: RawBudgetRow | undefined, context: string): Budget
 }
 
 const BUDGET_HEALTHS: readonly BudgetHealth[] = ["healthy", "behind", "over"];
-const BUDGET_LABEL_KINDS: readonly BudgetLabelKind[] = ["onPlan", "behindPace", "aboveTarget", "toGo", "over", "aheadOfPace", "left"];
+const BUDGET_LABEL_KINDS: readonly BudgetLabelKind[] = ["onPlan", "behindPace", "aboveTarget", "toGo", "over", "aheadOfPace", "left", "unpriced"];
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], context: string): T {
     const found = allowed.find((candidate) => candidate === value);

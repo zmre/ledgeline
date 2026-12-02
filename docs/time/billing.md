@@ -105,7 +105,7 @@ Each row's description is the account's last part and the period. The billed lin
     internal:admin                   15m
 ```
 
-The tags are written before the draft. If the draft can't be written, they're taken off again.
+Billing writes the tags before the draft. If it can't write the draft, it takes the tags off again.
 
 ## Rounding
 
@@ -145,11 +145,11 @@ For different rates per person on one account, group by account and person and g
 
 ## Releasing time
 
-Time on an invoice stays tagged as long as the invoice needs it:
+Time on an invoice keeps its `invoice:` tag while the invoice exists:
 
 - **Deleting a draft** takes its `invoice:` tags off. **Delete draft…** in the invoice editor says how much, such as *Its 8.4 hours of time go back to To bill.*
 - **Voiding a sent invoice** asks what happens to its time. **Release it: back to To bill, to bill again** is the default. **Mark it not billed (written off)** replaces each `invoice: 108` with `nobill: invoice 108 void`.
-- **Editing and re-booking** a sent invoice leaves the time tags alone. The invoice decides what was billed, not the time file.
+- **Editing and re-booking** a sent invoice leaves the time tags alone. The invoice is the record of what was billed, not the time file.
 
 A line on a sent invoice is read-only in Entries until the invoice is voided.
 
@@ -159,7 +159,7 @@ From the command line, `void` takes `--time release` (the default) or `--time no
 ledgeline-invoicer void 108 --time nobill
 ```
 
-`time release 108` (and **Release** on the To bill page) is for tags left behind by an invoice that no longer exists, such as one whose file you deleted by hand. `--nobill` writes the time off instead. It's refused while invoice 108 is still a draft or a sent invoice that isn't void, since the same hours would then be billed twice. Delete the draft or void the invoice instead, which releases the time itself.
+`time release 108` (and **Release** on the To bill page) is for tags left behind by an invoice that no longer exists, such as one whose file you deleted by hand. `--nobill` writes the time off instead. The command refuses to run while invoice 108 is still a draft or a sent invoice that isn't void, since the same hours would then be billed twice. Delete the draft or void the invoice instead, which releases the time itself.
 
 ## Writing time off
 
@@ -167,7 +167,7 @@ To keep time from ever being billed, mark it **not billable** in Entries (**Mark
 
 ## Paying a contractor
 
-Some of the time in your books may be a contractor's, paid by the hour. Their time becomes a bill you owe, booked to accounts payable, rather than an invoice to a customer. The same time can still be billed to your customer: the `invoice:` and `bill:` tags are separate.
+Some of the time in your books may be a contractor's, paid by the hour. Their time becomes a bill you owe, booked to accounts payable, rather than an invoice to a customer. You can still bill the same time to your customer, because the `invoice:` and `bill:` tags are separate.
 
 ### Their time cards
 
@@ -226,7 +226,7 @@ Record the payment the way you record any bill you pay.
 
 ### Voiding a bill
 
-A line on a bill is read-only in Entries. Its **Void bill and release time…** writes a reversing entry for the bill in the books, so nothing is owed on it, and takes the `bill:` tag off every line on it. The time is unpaid again, and can be changed and billed anew.
+A line on a bill is read-only in Entries. Its **Void bill and release time…** writes a reversing entry for the bill in the books, so nothing is owed on it, and takes the `bill:` tag off every line on it. The time is unpaid again, and you can change it and bill it again.
 
 A bill that's paid, with a payment linked to it, can't be voided this way. Unlink the payment first. From the command line, `time release --bill REF` does the same, and `--nobill` writes the time off instead, as `nobill: bill <reference> void`:
 

@@ -1,12 +1,14 @@
-//! Writes the iOS app's sample books (plan 51 V14) into a folder, for poking
-//! at them on the desktop: `cargo run -p ledgeline-invoicer --example
-//! write_sample_books -- <empty folder> [YYYY-MM-DD]`, then
-//! `just invoicer-server <folder>/books.journal`. The date defaults to today.
+//! Generates the sample books into a folder, for poking at them on the
+//! desktop: `cargo run -p ledgeline-invoicer --example write_sample_books --
+//! <empty folder> [YYYY-MM-DD]`, then `just invoicer-server
+//! <folder>/books.journal`. The date defaults to today. This runs the
+//! generator as of that day; the apps write the checked-in copy moved to
+//! it (`just sample-books` refreshes that copy).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use ledgeline_invoicer::sample::write_sample_books;
+use ledgeline_invoicer::sample::generate_sample_books;
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -21,7 +23,7 @@ fn main() -> ExitCode {
         eprintln!("{}: {e}", folder.display());
         return ExitCode::FAILURE;
     }
-    match write_sample_books(&folder, &today) {
+    match generate_sample_books(&folder, &today) {
         Ok(main) => {
             println!("{}", folder.join(main).display());
             ExitCode::SUCCESS

@@ -212,10 +212,11 @@ const BASES: [Valuation; 3] = [Valuation::Market, Valuation::Cost, Valuation::No
 ///  Revenues            income:salary $33,960.00, income:dividends $50.00
 ///                                                          $34,010.00
 ///  Expenses            depreciation $3,500.00, food $1,654.38,
-///                      housing $13,125.00, taxes $8,760.00, transport $186.54,
-///                      travel $656.40, unknown $75.00, utilities $669.16
-///                                                          $28,626.48
-///  Net:                                                     $5,383.52
+///                      housing $13,125.00, subscriptions $198.31,
+///                      taxes $8,760.00, transport $186.54, travel $656.40,
+///                      unknown $75.00, utilities $669.16
+///                                                          $28,824.79
+///  Net:                                                     $5,185.21
 /// ```
 /// `--depth 2` is what the shared-prefix rule reproduces on this chart: every
 /// member of each section shares one root segment and the shortest has two, so
@@ -261,11 +262,11 @@ fn untagged_journal_is_two_boxes_and_matches_hledger_is_v() {
     );
     assert_amounts(
         &report.section(IsSectionKind::Opex).total,
-        2_862_648,
+        2_882_479,
         None,
         "Expenses",
     );
-    assert_amounts(&report.net_income, 538_352, None, "Net income");
+    assert_amounts(&report.net_income, 518_521, None, "Net income");
 
     assert_eq!(report.from, "2026-01-01");
     assert_eq!(report.to, "2026-07-08");
@@ -279,8 +280,9 @@ fn untagged_journal_is_two_boxes_and_matches_hledger_is_v() {
 
 /// The same run's per-group figures, which are `hledger is -V --depth 2`'s
 /// per-account rows: Salary `$33,960.00`, Dividends `$50.00`; Depreciation
-/// `$3,500.00`, Food `$1,654.38`, Housing `$13,125.00`, Taxes `$8,760.00`,
-/// Transport `$186.54`, Travel `$656.40`, Unknown `$75.00`, Utilities `$669.16`.
+/// `$3,500.00`, Food `$1,654.38`, Housing `$13,125.00`, Subscriptions
+/// `$198.31`, Taxes `$8,760.00`, Transport `$186.54`, Travel `$656.40`, Unknown
+/// `$75.00`, Utilities `$669.16`.
 ///
 /// Travel is the one that proves the valuation ran: `210,00 EUR` of Munich
 /// lodging at the 2026-06-30 rate of `$1.16` is `$243.60`, and `$412.80` of
@@ -318,6 +320,7 @@ fn untagged_groups_are_the_humanized_second_segment() {
             "Depreciation",
             "Food",
             "Housing",
+            "Subscriptions",
             "Taxes",
             "Transport",
             "Travel",
@@ -332,6 +335,7 @@ fn untagged_groups_are_the_humanized_second_segment() {
         (IsSectionKind::Opex, "Depreciation", 350_000),
         (IsSectionKind::Opex, "Food", 165_438),
         (IsSectionKind::Opex, "Housing", 1_312_500),
+        (IsSectionKind::Opex, "Subscriptions", 19_831),
         (IsSectionKind::Opex, "Taxes", 876_000),
         (IsSectionKind::Opex, "Transport", 18_654),
         (IsSectionKind::Opex, "Travel", 65_640),
@@ -374,13 +378,13 @@ fn untagged_groups_are_the_humanized_second_segment() {
 
 /// `hledger -f fixtures/sample.journal is -V -b 2024-07-01 -e 2026-07-09 --depth 2`
 /// ```text
-///  Revenues  $132,851.25   Expenses  $98,434.91   Net:  $34,416.34
+///  Revenues  $132,851.25   Expenses  $100,074.68   Net:  $32,776.57
 /// ```
 /// (`expenses:depreciation $7,500.00` — both write-downs — is the whole of the
 /// difference from the pre-`plans/14` Expenses figure.)
 ///
 /// Note the valued net income is NOT the balance sheet's at-cost retained
-/// earnings (`$35,498.91`); the difference is exactly what the Valuation
+/// earnings (`$33,859.14`); the difference is exactly what the Valuation
 /// adjustment line absorbs there.
 #[test]
 fn untagged_journal_over_the_whole_history() {
@@ -400,11 +404,11 @@ fn untagged_journal_over_the_whole_history() {
     );
     assert_amounts(
         &report.section(IsSectionKind::Opex).total,
-        9_843_491,
+        10_007_468,
         None,
         "Expenses",
     );
-    assert_amounts(&report.net_income, 3_441_634, None, "Net income");
+    assert_amounts(&report.net_income, 3_277_657, None, "Net income");
 }
 
 // ===========================================================================
@@ -416,7 +420,7 @@ fn untagged_journal_over_the_whole_history() {
 ///
 /// `hledger -f fixtures/sample.journal is -V -b 2025-06-26 -e 2026-01-01 --depth 2`
 /// ```text
-///  Revenues  $39,397.50   Expenses  $28,516.71   Net:  $10,880.79
+///  Revenues  $39,397.50   Expenses  $28,994.53   Net:  $10,402.97
 /// ```
 /// (2026-01-01 .. 2026-07-08 is 188 days, so the prior window is the 188 days
 /// ending 2025-12-31 — which is 2025-06-26.)
@@ -451,11 +455,11 @@ fn the_prior_window_is_the_preceding_equal_length_range() {
     );
     assert_amounts(
         &report.section(IsSectionKind::Opex).total,
-        2_862_648,
-        Some(2_851_671),
+        2_882_479,
+        Some(2_899_453),
         "Expenses",
     );
-    assert_amounts(&report.net_income, 538_352, Some(1_088_079), "Net income");
+    assert_amounts(&report.net_income, 518_521, Some(1_040_297), "Net income");
 }
 
 /// A full calendar year yields the prior calendar year — with ONE documented
@@ -1508,8 +1512,8 @@ fn unpriced_commodities_stay_on_the_line_and_are_reported() {
 /// `hledger -f fixtures/sample.journal is -B -b 2024-07-01 -e 2026-07-09`
 /// ```text
 ///  Revenues  $132,851.25  (salary $132,720.00 + dividends $131.25)
-///  Expenses   $97,352.34, 933,25 EUR  (incl. depreciation $7,500.00)
-///  Net:       $35,498.91, -933,25 EUR
+///  Expenses   $98,992.11, 933,25 EUR  (incl. depreciation $7,500.00)
+///  Net:       $33,859.14, -933,25 EUR
 /// ```
 /// The at-cost net is the balance sheet's Retained earnings, which is the whole
 /// reason that line can exist — so this is the two reports tying out. The same
@@ -1521,7 +1525,7 @@ fn unpriced_commodities_stay_on_the_line_and_are_reported() {
 fn at_cost_net_income_is_the_balance_sheets_retained_earnings() {
     let journal = common::fixture_journal();
     let report = report(&journal, "2024-07-01", "2026-07-08", Valuation::Cost, false);
-    let mut want = usd(3_549_891);
+    let mut want = usd(3_385_914);
     want.accumulate(&commodity("EUR"), Dec::new(-93_325, 2))
         .unwrap();
     assert_money(&report.net_income.current, &want, "at-cost net income");

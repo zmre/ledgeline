@@ -1,0 +1,12 @@
+; Time accounts. Tags: customer (links to an Invoicer customer), billable
+; (yes/no, nearest ancestor wins), item (catalog code to bill as),
+; archived (hide from pickers). Edit freely.
+
+account clients                                   ; billable: yes
+account clients:bluebird-bakery                   ; customer: Bluebird Bakery, item: DEV
+account clients:harbor-dental                     ; customer: Harbor Dental, item: DEV
+account clients:maya-patel                        ; customer: Maya Patel, item: DEV
+account clients:northwind-traders                 ; customer: Northwind Traders, item: DEV
+
+account internal                                  ; billable: no
+account internal:admin

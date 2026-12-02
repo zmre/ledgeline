@@ -104,13 +104,13 @@ kind = "anthropic"
 model = "claude-sonnet-5-5"   # the service's model id
 ```
 
-A hosted profile starts at Help, which sends the service your question and the manual sections the assistant looks up, and nothing about your books. Raising it needs your explicit say-so; see the next section.
+A hosted profile starts at Help, which sends the service your question and the manual sections the assistant looks up, and nothing about your books. Raising it needs your explicit confirmation; see [What the assistant may do](#what-the-assistant-may-do).
 
 ### On iPhone and iPad
 
 The iOS app has its own assistant settings, separate from your Mac's. Set a profile up in the app's **Settings › Assistant**, then open the chat from the menu's **Assistant** item.
 
-A phone or iPad doesn't run a model server, so a profile that points at `localhost` or `127.0.0.1` does nothing there. The app leaves such profiles out and says so in Settings, and if that leaves none, the assistant is off. Use one of these instead:
+A phone or iPad doesn't run a model server, so a profile that points at `localhost` or `127.0.0.1` does nothing there. The app leaves such profiles out and notes this in Settings, and if that leaves none, the assistant is off. Use one of these instead:
 
 - A model server on a computer on your network, by its network address: `http://192.168.1.20:8080/v1` or `http://my-mac.local:11434`. The server has to accept connections from other machines: start llama.cpp with `llama-server --host 0.0.0.0`, and Ollama with `OLLAMA_HOST=0.0.0.0`. The first time the app connects, iOS asks whether Ledgeline may find devices on your local network. Answer **Allow**. If you said no, turn **Local Network** on for Ledgeline under Settings › Privacy & Security.
 - The same server over Tailscale, by its `.ts.net` name or `100.x` address, which also works away from home.
@@ -132,7 +132,7 @@ Each profile has an access level. Each level includes the one before it.
 | Read | Also reads your books to answer: transactions, payees, amounts and account names. | |
 | Propose | Also reads the books' files as written, and proposes changes to your books. Nothing is written until you approve it. | Local profiles |
 
-Ledgeline enforces the level itself. The model is only told about the tools its level allows, and a call to any other tool is refused, so a model can't talk its way into more access.
+Ledgeline enforces the level itself. The model is only told about the tools its level allows, and a call to any other tool is refused, so a model can't gain access by asking for it.
 
 At Help, the model is told nothing about your books, not even your account names. From Read up, it also gets a short summary of them: the main journal's file name, how many transactions there are and over which dates, the commodities, and the top-level accounts. The summary has no amounts and no payees.
 
@@ -165,9 +165,9 @@ profile = "local"
 enabled = false
 ```
 
-`profile` picks one of the profiles in your `ui-prefs.toml` by id, as the default for these books. If no profile has that id, the books use the default as usual. It doesn't stop you [picking another profile for a chat](#choosing-the-profile-for-a-chat); only `enabled = false` keeps the assistant away from a ledger. `enabled = false` turns the assistant off for these books whatever else is set, so you can keep it away from a ledger entirely.
+`profile` picks one of the profiles in your `ui-prefs.toml` by id, as the default for these books. If no profile has that id, the books use the default as usual. It doesn't stop you [picking another profile for a chat](#choosing-the-profile-for-a-chat). `enabled = false` turns the assistant off for these books whatever else is set, and is the only way to keep it away from a ledger entirely.
 
-That is all a books folder can say. A `ledgeline.toml` travels with the books, so somebody else may have written it, and it can't add a profile, name a server or model, or change an access level. Anything else under its `[ai]` is ignored.
+A books folder can make only these two choices. A `ledgeline.toml` travels with the books, so somebody else may have written it, and it can't add a profile, name a server or model, or change an access level. Anything else under its `[ai]` is ignored.
 
 Ledgeline never writes `[ai]` in `ledgeline.toml`; edit the file by hand. Settings → Assistant shows what the open books' file says.
 
@@ -198,7 +198,7 @@ When the rounds run out, the assistant answers with what it has found so far. Ra
 
 Sometimes a model's reply arrives empty, with no text and no lookup. This usually means the model asked for a lookup in a form its server couldn't read, and the server dropped it. The chat says so, and the model is asked to try again, at most twice per message. Each retry uses one round. If the reply is still empty, the answer stops with an error. Trying again often works; a different model may work better.
 
-A model can also stop on a promise: "Now let me check the purchase:", with no lookup after it. The usual cause is the same, a lookup the server couldn't read. When a reply ends like that and rounds remain, the chat says so and the model is asked to make the lookup or give its answer. This happens at most once per message, and uses one round.
+A model can also stop after announcing a lookup, such as "Now let me check the purchase:", without making it. The usual cause is the same, a lookup the server couldn't read. When a reply ends like that and rounds remain, the chat says so and the model is asked to make the lookup or give its answer. This happens at most once per message, and uses one round.
 
 At 0 the assistant is a plain chat. It gets no tools at all, not even the manuals, and answers from the model's own knowledge and what you type. It can't see your books at any access level.
 
@@ -235,7 +235,7 @@ At Propose, also:
 
 Reading the files themselves is for making changes, so it comes with Propose. At Read, answers come from the tools above, which read the books the way Ledgeline does.
 
-Some details of how these stay contained:
+These limits keep the tools contained:
 
 - Only files below the main journal's folder can be listed, read or searched. Ledgeline won't follow symbolic links or enter dot-folders, and a path it didn't list is refused, so `../` and absolute paths go nowhere.
 - The model never writes an hledger command line. It fills in a request (which report, which query, which period), and Ledgeline builds the command from that. A query term can't start with `-`, so the model can't add options of its own.
@@ -411,7 +411,7 @@ There is no git integration. If your books are in git, your own history works al
 
 ## Big changes
 
-A change to hundreds of transactions, written out one edit at a time by a model, is where mistakes come from. For those, the assistant proposes a **bulk edit** instead: an hledger query that picks the transactions, plus one operation that Ledgeline applies to each of them. The operations are:
+A change to hundreds of transactions, written out one edit at a time by a model, is likely to contain mistakes. For those, the assistant proposes a **bulk edit** instead: an hledger query that picks the transactions, plus one operation that Ledgeline applies to each of them. The operations are:
 
 - move postings from one account (and its subaccounts) to another;
 - set or remove a tag;
@@ -455,7 +455,7 @@ Reading PDFs and emails, such as turning a receipt or an invoice into a transact
 [Assistant models](assistant-models.md) has the results of Ledgeline's tests for each model tried so far.
 
 - **Tool calling matters most.** Everything past answering from your own words goes through tool calls: searching the manuals, reading the books, building tables, proposing changes. A model that doesn't support tool calls can only answer from what you type, and **Check** says so. Recent llama.cpp builds turn on the chat templates tool calls need. With an older `llama-server`, start it with `--jinja`.
-- **Bigger is better here.** Multi-step tool use, choosing the right hledger report and writing a correct proposal are hard for small models. The checks stop a bad proposal from being written, but a weak model will spend more of your time sending proposals back.
+- **Larger models do better.** Multi-step tool use, choosing the right hledger report and writing a correct proposal are hard for small models. The checks stop a bad proposal from being written, but a weak model will spend more of your time sending proposals back.
 - **Context size limits how much it sees at once.** Ledgeline sizes each tool result to the model's context window, so a model with a small window gets fewer rows per result, and older parts of a long conversation are left out sooner. **Check** shows the window when the server reports it. When it doesn't, Ledgeline assumes 8,192 tokens for a local server and 128,000 for a hosted one.
 - **Ledgeline doesn't use constrained JSON output.** Some local servers can force a model's output to match a JSON schema with a grammar. In Ledgeline's testing that made one local model's answers worse, while the same request without it came out right. Ledgeline asks for structured answers through tool calls instead, and checks every field itself, rejecting anything that doesn't parse rather than cleaning it up.
 - **Image support varies by model.** **Check** reports whether a local model reads images: llama.cpp reports it when the server was started with a vision projector, and Ollama reports it per model. Hosted services are assumed to take them. Images will matter once attachments arrive, and in testing, models that accept images didn't all read an invoice correctly.

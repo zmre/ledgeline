@@ -20,31 +20,29 @@ This repository also ships [Ledgeline Invoicer](#invoicer), a separate app that 
 
 ## Why
 
-I built this because I was dissatisfied with existing GUIs. They often hard code expectations for where files are and how they link. Or they're ugly. They rarely handle stocks well. If they allow editing, it's limited and buggy. 
+I built this because I was dissatisfied with existing GUIs. They often hard-code where files are and how they link. Some are ugly. Few handle stocks well. If they allow editing, it's limited and buggy.
 
-I love the command line and editing in the terminal, but sometimes I want graphs, something pretty, and something my wife (in personal context) and coworkers (in business context) can use. 
-
-Ledgeline scratches that itch.
+I like the command line and editing in the terminal, but sometimes I want graphs, a nicer view, and something my wife (personal finances) and coworkers (business books) can use. Ledgeline is the app I built for that.
 
 > [!Note]
-> I built this for myself and based it on patterns I've built by hand in the past (see [mbr](https://github.com/zmre/mbr-markdown-browser/)), but this project heavily leveraged AI for development.
+> I built this for myself and based it on patterns I've built by hand in the past (see [mbr](https://github.com/zmre/mbr-markdown-browser/)), but I leveraged AI to accelerate this project.
 
 
 ## Features
 
 In most cases, changes to files in a separate editor show up right away in the UI across all interfaces.
 
-There are no preconceived notions on how accounts are setup or where things live or are organized.  If it works in hledger, it should work in Ledgeline.
+Ledgeline makes no assumptions about how your accounts are set up or where your files live. If it works in hledger, it should work in Ledgeline.
 
-### The [Journal](https://zmre.github.io/ledgeline/journal/) Tab
+### The [Journal](https://zmre.github.io/ledgeline/journal/) tab
 
 ![The Journal tab: filter bar, transaction table and totals footer](docs/journal/images/overview.png)
 
-A quick way to browse or find transactions, with some graphics to summarize what's loaded.  Frankly, the command line does much of this (minus the graphs) as well or better.
+The Journal tab lets you browse or find transactions, with charts that summarize what's loaded. The command line does much of this (minus the charts) as well or better.
 
-Where the journal gets interesting is the editor and the review system.  I want categorizing and reviewing to be fast and efficient.
+The editor and the review system are what the command line lacks. I want categorizing and reviewing to be fast.
 
-Ledgeline recommends accounts based on previous transactions. And it gives you a chance to apply changes to description or account to similar transactions so you can operate in batch. And you can make such changes into rules for the next import.
+Ledgeline recommends accounts based on previous transactions. When you change a description or account, it offers to apply the same change to similar transactions, so you can work in batches. You can also turn those changes into rules for the next import.
 
 Other Journal features:
 
@@ -54,25 +52,25 @@ Other Journal features:
 * Quick [balances](https://zmre.github.io/ledgeline/journal/) for cash accounts
 
 
-### The [Holdings](https://zmre.github.io/ledgeline/holdings/) Tab
+### The [Holdings](https://zmre.github.io/ledgeline/holdings/) tab
 
 ![The Holdings tab: market value, cost basis and gain, allocation by holding, top gainers and value over time](docs/holdings/images/stocks.png)
 
-Contains two sub tabs: Stocks and Other.
+The Holdings tab has two sub-tabs, Stocks and Other.
 
 * Stocks: track value over time, download [updated prices](https://zmre.github.io/ledgeline/holdings/prices/), view graphs showing [allocation](https://zmre.github.io/ledgeline/holdings/allocation/) by holding, asset class, sector, and more. Also shows top gainers and losers.
-* Lets you [compare](https://zmre.github.io/ledgeline/holdings/benchmarks/) to the markets.
-* Other: other investments and assets including property, vehicles, partnerships, etc. In a business context, tracks equipment, inventory, and so on.  Tracks value over time.
+* Stocks also lets you [compare](https://zmre.github.io/ledgeline/holdings/benchmarks/) your returns to the markets.
+* Other: other investments and assets including property, vehicles, partnerships, etc. For a business, it tracks equipment, inventory, and so on. It tracks value over time.
 
-### The [Budget](https://zmre.github.io/ledgeline/budget/) Tab
+### The [Budget](https://zmre.github.io/ledgeline/budget/) tab
 
-Edit periodic rules (hledger `~` rules) as budgets then compare how you're doing compared to your goals. Visual progress bars.
+Edit periodic rules (hledger `~` rules) as budgets, then compare your actual spending and income to your goals, with pretty progress bars.
 
-### The [Projections](https://zmre.github.io/ledgeline/projections/) Tab
+### The [Projections](https://zmre.github.io/ledgeline/projections/) tab
 
-Lets you create files of periodic rules similar to budgets, but used to project transactions into the future for scenario modeling and forecasting.
+The Projections tab lets you create files of periodic rules similar to budgets, but used to project transactions into the future for scenario modeling and forecasting.
 
-It agrees with hledger's `--forecast` projections in most ways, but has one extra trick: you can set a compounding rate and time period to model increases in asset values, expenses, or whatever, over time.
+It agrees with hledger's `--forecast` projections in most ways, but adds one feature. You can set a compounding rate and time period to model increases in asset values, expenses, or income over time.
 
 Reports that project into the future:
 
@@ -83,36 +81,36 @@ Reports that project into the future:
 * Accounts (balances and sums)
 * Journal (projected transactions)
 
-### The [Reports](https://zmre.github.io/ledgeline/reports/) Tab
+### The [Reports](https://zmre.github.io/ledgeline/reports/) tab
 
-Most of these reproduce what you can do with hledger in the terminal. Subscriptions is an analysis finding where you have recurring payments and that's unique. Each of the reports has a graphical aspect and an ability to customize groupings using account tags. This lets you make more sophisticated reports that align with different types of businesses and needs.
+Most of these reports reproduce what you can do with hledger in the terminal. Subscriptions, which finds your recurring payments, has no hledger equivalent. Each report has charts, and you can customize its groupings with account tags, so the reports can match how different kinds of businesses present their numbers.
 
 * **[Insights](https://zmre.github.io/ledgeline/reports/insights/)** is a dashboard showing useful stats and summaries like total revenue, expenses, net worth, investment performance, biggest changes, top transactions, etc., for a chosen timeframe and compared to the prior timeframe.
 * **[Balance sheet](https://zmre.github.io/ledgeline/reports/balance-sheet/)** lines up with hledger by default. However, there are tags that can be added to group accounts so they better line up with existing balance sheets from other tools like Quickbooks. Supports export to Excel.
-* **[Profit and Loss](https://zmre.github.io/ledgeline/reports/income-statement/)** shows sources of revenue and expenses, rolled up and compared to previous periods, either as one total or split into monthly, quarterly or yearly columns with % change. Sankey diagrams visualize inflows and outflows.  You can tag accounts to customize how they show up in the P&L to make things prettier or to make more sophisticated business statements. Supports export Excel.
+* **[Profit and Loss](https://zmre.github.io/ledgeline/reports/income-statement/)** shows sources of revenue and expenses, rolled up and compared to previous periods, either as one total or split into monthly, quarterly or yearly columns with % change. Sankey diagrams visualize inflows and outflows.  You can tag accounts to customize how they show up in the P&L to make things prettier or to make more sophisticated business statements. Supports export to Excel.
 * **[Cash Flow](https://zmre.github.io/ledgeline/reports/cash-flow/)** captures net income, adjusted by the change in receivables, payables, deferred revenue, equipment, loans and every other non-cash balance-sheet account, sorted into operating, investing and financing, and reconciled to cash balances. Customizable with tags on accounts. Exportable to Excel.
-* **[Net Worth](https://zmre.github.io/ledgeline/reports/net-worth/)** uses shows assets and liabilities over time, with relevant values. A chart above the table stacks the accounts.
+* **[Net Worth](https://zmre.github.io/ledgeline/reports/net-worth/)** shows assets and liabilities over time, with relevant values. A chart above the table stacks the accounts.
 * **[Subscriptions](https://zmre.github.io/ledgeline/reports/subscriptions/)** looks through journal entries to find recurring entries of similar description and price that happen monthly or annually to sum up what you're getting charged for on a recurring basis. Variable cost items like utility bills may not be caught, but for the things it detects, it says when the next charge is and how much it costs annually.
 
-### The [Imports](https://zmre.github.io/ledgeline/imports/) Tab
+### The [Imports](https://zmre.github.io/ledgeline/imports/) tab
 
-This is where Ledgeline deviates from hledger the most.  Ledgeline actually calls out to hledger for most imports, but it adds a few tricks.
+Imports are where Ledgeline differs most from hledger. Ledgeline calls hledger for most imports, but it adds a few things.
 
-For example, in hledger, you can't import a binary file even if you have a script that can transform it from, say, Excel to CSV.  hledger also doesn't work with QuickBooks exports or QFX format (both XML), which I find superior to CSV since they have transaction IDs that make for better duplicate checks. hledger uses a simple date assumptions that can lead to issues.  
+For example, in hledger, you can't import a binary file even if you have a script that can transform it from, say, Excel to CSV.  hledger also doesn't work with QuickBooks exports or QFX format (both XML), which I find superior to CSV since they have transaction IDs that make for better duplicate checks. hledger also makes simple assumptions about dates that can cause problems.
 
-So the import tab will take a much wider set of file types and will then try to find an existing rules file that lines up.  User chooses from options or makes a new one. User gets a preview of what's going to happen, can sort after writing, and then, to make scripting easier, is told the command line arguments to ledgeline that would reproduce the import and all the choices that were made.
+The Imports tab accepts many more file types and tries to find an existing rules file that matches. You choose from its suggestions or make a new rules file. You get a preview of what will be written, can sort the journal after writing, and, to make scripting easier, Ledgeline shows the command-line arguments that would reproduce the import with all the choices you made.
 
-QuickBooks Online Journal exports have [their own importer](https://zmre.github.io/ledgeline/imports/quickbooks/) in case you're moving over from QuickBooks or keeping a plaintext accounting copy of what you have there.  These files can't be simplified down to simple CSVs because they can get quite complicated.
+QuickBooks Online Journal exports have [their own importer](https://zmre.github.io/ledgeline/imports/quickbooks/) for when you're moving from QuickBooks or keeping a plain-text copy of your QuickBooks books. These exports are too complex to reduce to simple CSVs.
 
-### Keyboard Driven
+### Keyboard driven
 
-I abhor having to use the mouse, even in GUIs.  Which is why you can navigate everything in Ledgeline (hopefully... file an issue if you spot something I missed) just with the keyboard.  I'm a vim user so expect <kbd>j</kbd>/<kbd>k</kbd> type options to help you move up and down lists and <kbd>/</kbd> to trigger a search field. And like vim, we sometimes use sequences. For example, <kbd>gb</kbd> (`g` followed by `b`) will switch to the budget tab.
+I dislike using the mouse, even in GUIs, so you can navigate everything in Ledgeline with the keyboard alone. If you find something that needs the mouse, please file an issue. I'm a vim user, so expect <kbd>j</kbd>/<kbd>k</kbd> type options to help you move up and down lists and <kbd>/</kbd> to trigger a search field. And like vim, we sometimes use sequences. For example, <kbd>gb</kbd> (`g` followed by `b`) will switch to the budget tab.
 
-The most important thing to know though is that <kbd>?</kbd> will show you the currently relevant keyboard shortcuts, which will change depending on the tab you're in. The full list is in the [keyboard shortcuts docs](https://zmre.github.io/ledgeline/journal/keyboard/).
+Press <kbd>?</kbd> to see the keyboard shortcuts for the tab you're in. The full list is in the [keyboard shortcuts docs](https://zmre.github.io/ledgeline/journal/keyboard/).
 
 ## Invoicer
 
-[Ledgeline Invoicer](https://zmre.github.io/ledgeline/invoicer/) is a companion app in this repository for billing customers. Each invoice is a markdown note in your books folder, and each customer is a person or organization note, so you can edit them by hand, keep them in git and `grep` them. Drafts never touch the journal. Sending an invoice books it into the same hledger journal Ledgeline reads, as an accrual receivable or, in cash books, when the payment arrives. The invoicer reads payments back from the books and marks each invoice paid, partly paid or unpaid.
+[Ledgeline Invoicer](https://zmre.github.io/ledgeline/invoicer/) is a companion app in this repository for billing customers. Each invoice is a markdown note in your books folder, and each customer is a person or organization note, so you can edit them by hand, keep them in git and `grep` them.  Sending an invoice books it into the same hledger journal Ledgeline reads, as an accrual receivable or, in cash books, when the payment arrives. The invoicer reads payments back from the books and marks each invoice paid, partly paid or unpaid so an account sync with your bank flows straight back to the invoice tracker.
 
 It has a bill table that does its own discounts, subtotals, tax and deposits; PDF export through templates you can [customize](https://zmre.github.io/ledgeline/invoicer/templates/) without writing a whole page; a receivables [dashboard](https://zmre.github.io/ledgeline/invoicer/dashboard/) with aging, DSO and what was paid recently; Ledgeline's keyboard shortcuts; and a [command line](https://zmre.github.io/ledgeline/invoicer/cli/) that does nearly everything the app does, with JSON output for [scripts](https://zmre.github.io/ledgeline/invoicer/scripting/). It shares Ledgeline's themes and settings file.
 
@@ -123,7 +121,7 @@ You don't need the invoicer to use Ledgeline. [Install](#install) covers getting
 The user manual is published at **<https://zmre.github.io/ledgeline/>**. The same pages are in [`docs/`](docs/index.md) in this repository, so you can also read them on GitHub.
 
 
-It is a local app, but it uses a web UI for cross-platform reasons that also let us bring in good charting libraries. It serves a same-origin API that is hledger-web compatible for everything that hledger-web does (ie, `/version`, `/transactions`, `/prices`), but then adds a bunch of endpoints under `/api` for reports, budget, and editing capabilities. A special token is needed so the API stays private, but you could still, if desired, expose it for a remote view.
+Ledgeline is a local app, but its UI is a web UI, which makes it cross-platform and lets it use good charting libraries. It serves a same-origin API that is compatible with hledger-web for everything hledger-web does (`/version`, `/transactions`, `/prices`), and adds endpoints under `/api` for reports, budgets and editing. The API requires a token so it stays private, but you can expose it for remote viewing if you want.
 
 ## Install
 
@@ -152,9 +150,9 @@ cargo install ledgeline-invoicer --no-default-features --features server        
 
 On Windows, `cargo install` needs [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the "Desktop development with C++" workload (it supplies `link.exe`); the MSIs above need nothing. The headless builds print an address to open in your browser. Imports need hledger 1.40 or newer on your `PATH` (or point Ledgeline at one in settings). The invoicer never needs hledger.
 
-If there's demand, I can add homebrew support and possibly support for other Linux repos (eg, AUR).
+If there's demand, I can add Homebrew support and possibly other Linux repositories (for example, the AUR).
 
-**To run it directly in Nix**:
+**To run it directly with Nix:**
 
 ```sh
 nix run --accept-flake-config github:zmre/ledgeline -- ~/finance/2026.journal   # opens the desktop window on the specified journal (or don't specify and you can open from inside the app)
@@ -167,18 +165,18 @@ nix shell --accept-flake-config github:zmre/ledgeline --command ledgeline-invoic
 ```
 
 `--accept-flake-config` opts you into our [binary cache](#nix-binary-cache-skip-the-build) so this
-downloads rather than compiles. Drop it if you'd rather build everything yourself.
+downloads prebuilt binaries instead of compiling. Drop it if you'd rather build everything yourself.
 
 ### Linux notes
 
 The default package puts `ledgeline` and `ledgeline-invoicer` in `bin/`, with a desktop entry and icons for each. Both apps use the same window code, so the notes below apply to both.
 
-The window opens with **no title bar and no menu bar**: the app draws its own header, and an in-window GTK menu bar is out of place under a tiling Wayland
-compositor. Press <kbd>F10</kbd> to bring both back (and again to dismiss them). You'll need the menu bar if you want to use the mouse to open a file. Alternately just use <kbd>Ctrl</kbd>+<kbd>O</kbd> to pick a ledger file to open.
+The window opens with **no title bar and no menu bar**. The app draws its own header, and an in-window GTK menu bar is out of place under a tiling Wayland
+compositor. Press <kbd>F10</kbd> to show both (and again to hide them). You need the menu bar to open a file with the mouse. Otherwise, use <kbd>Ctrl</kbd>+<kbd>O</kbd> to pick a ledger file to open.
 
 The Linux package wraps both binaries so that nixpkgs' Mesa is available as a **last-resort** EGL driver, appended to the search path and never substituted for it, so your host driver still wins wherever there is one. Without it, WebKitGTK aborts its web process on any non-NixOS host and you get a blank window. This is also why `.#ledgeline` and `.#invoicerWithSpa` (the bare, unwrapped binaries) are not the things to install.
 
-### Mac Nix Notes
+### Mac Nix notes
 
 **Build the macOS app bundles** to open or drag into `/Applications`:
 
@@ -209,7 +207,7 @@ or, on NixOS / nix-darwin, the equivalent `nix.settings.{extra-substituters,extr
 > `ignoring untrusted flake configuration setting 'extra-substituters'` and builds from source,
 > which is fine, but slower.
 
-CI pushes the Linux and macOS `ledgeline` binaries, the macOS distributable (`.#macDist`, which holds `Ledgeline.app` and `Ledgeline Invoicer.app`) and the crane dependency layer. Coverage is best-effort.  Cachix garbage-collects, so an older revision will be evicted.
+CI pushes the Linux and macOS `ledgeline` binaries, the macOS distributable (`.#macDist`, which holds `Ledgeline.app` and `Ledgeline Invoicer.app`) and the crane dependency layer. Coverage is best-effort. Cachix garbage-collects, so it eventually evicts older revisions.
 
 ## Development (or if you don't have nix)
 
@@ -228,13 +226,13 @@ The [development section of the manual](https://zmre.github.io/ledgeline/develop
 - **[Architecture](https://zmre.github.io/ledgeline/development/architecture/)**: how core, the server and the hosts fit together, and where a native UI would plug in.
 - **[Building](https://zmre.github.io/ledgeline/development/building/)**: the Nix + Crane build cache, the `nix build .#{ledgeline,clippy,tests,fmt,macApp}` outputs, CI, and how the SPA is built and embedded.
 - **[Releasing](https://zmre.github.io/ledgeline/development/releasing/)**: `scripts/release.sh`, the signed and notarized DMGs, and crates.io publishing.
-- **[Imports internals](https://zmre.github.io/ledgeline/development/imports-internals/)**: the CSV rules-file editor — the format-preserving model, what it will and won't edit, and the guards on its write path.
+- **[Imports internals](https://zmre.github.io/ledgeline/development/imports-internals/)**: the CSV rules-file editor, including its format-preserving model, what it will and won't edit, and the guards on its write path.
 - **[Docs site](https://zmre.github.io/ledgeline/development/docs-site/)**: how this manual is built with mbr and published.
 - **[Invoicer code layout](https://zmre.github.io/ledgeline/development/invoicer/)**: the invoicer's crates, its SPA and the shared `packages/ui`.
 
 ## Architecture
 
-Three layers:
+Ledgeline has three layers:
 
 - **`ledgeline-core`**: the product. Journal storage behind a `Vault` trait, parsing, safe in-place edits, and every report and view (exact decimals throughout). No platform code, no HTTP.
 - **`ledgeline-server`**: a tokio/axum API over core, with immutable journal snapshots and injected app directories. Cargo features add the desktop window (`gui`), a file watcher (`watcher`) and the `hledger` subprocess (`external-tools`).
@@ -242,7 +240,7 @@ Three layers:
 
 The invoicer adds two crates under `invoicer/crates/`. `invoicer-core` holds the invoice model, booking into the journal (through `ledgeline-core`) and payment reconciliation. `ledgeline-invoicer` is its command line and desktop app. It boots through `ledgeline-shell`, the same window, token and CSP code Ledgeline uses, and uses [mbr](https://github.com/zmre/mbr-markdown-browser/) to render the invoice and note pages and to export PDFs. See [Invoicer code layout](https://zmre.github.io/ledgeline/development/invoicer/).
 
-The Svelte app only presents what the API computes. All assets are built into the single binary, which is pretty snappy. See [Architecture](https://zmre.github.io/ledgeline/development/architecture/) in the manual for the details.
+The Svelte app only presents what the API computes. All assets are built into the single binary. See [Architecture](https://zmre.github.io/ledgeline/development/architecture/) in the manual for the details.
 
 ## License
 

@@ -20,9 +20,11 @@
 //! what Explorer's Copy does); Linux has no one way to put a file on the
 //! clipboard that every file manager pastes, so it isn't offered there.
 //!
-//! **Opening and showing files**, the open dialog and **Open in Ledgeline**
-//! work on macOS (`open`, Launch Services), Windows (`ShellExecuteW`,
-//! Explorer) and Linux (`xdg-open`).
+//! **Opening and showing files** and the open dialog work on macOS (`open`,
+//! Launch Services), Windows (`ShellExecuteW`, Explorer) and Linux
+//! (`xdg-open`). **Open in Ledgeline** is the shell's
+//! [`ledgeline_shell::gui::companion`], which Ledgeline's Invoices page uses
+//! to open this app the same way.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -147,47 +149,8 @@ impl<E: Send + 'static> Native for LoopNative<E> {
         if !self.caps.open_ledgeline {
             return Err("this process has no window to open Ledgeline from".to_string());
         }
-        platform::open_in_ledgeline(journal)
+        shell::companion::open(&shell::companion::LEDGELINE, journal)
     }
-}
-
-/// Ledgeline's executable, on the desktops where it is found by file.
-#[cfg_attr(
-    target_os = "macos",
-    allow(dead_code, reason = "macOS finds Ledgeline by its bundle id")
-)]
-const LEDGELINE_EXE: &str = if cfg!(windows) {
-    "ledgeline.exe"
-} else {
-    "ledgeline"
-};
-
-/// Where to look for Ledgeline's executable, in order: beside this one (a
-/// portable or development build), Ledgeline's per-user install
-/// (`%LOCALAPPDATA%\Programs\Ledgeline`, from its MSI; `local_app_data` is
-/// `None` off Windows), then each folder of `path` (`$PATH`).
-///
-/// Pure, so it is compiled and unit-tested everywhere; macOS finds
-/// Ledgeline by bundle id instead.
-#[cfg_attr(
-    target_os = "macos",
-    allow(dead_code, reason = "macOS finds Ledgeline by its bundle id")
-)]
-fn ledgeline_candidates(
-    exe_dir: Option<&Path>,
-    local_app_data: Option<&Path>,
-    path: Option<&std::ffi::OsStr>,
-) -> Vec<std::path::PathBuf> {
-    let installed = local_app_data.map(|d| d.join("Programs").join("Ledgeline"));
-    exe_dir
-        .map(Path::to_path_buf)
-        .into_iter()
-        .chain(installed)
-        .chain(path.into_iter().flat_map(std::env::split_paths))
-        // A relative `$PATH` entry would depend on the working folder.
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(LEDGELINE_EXE))
-        .collect()
 }
 
 /// The sink MBR's exports report through: back into the loop.
@@ -507,16 +470,13 @@ mod macos {
     }
 }
 
-/// Opening and showing files, and launching Ledgeline: macOS.
+/// Opening and showing files: macOS.
 #[cfg(target_os = "macos")]
 mod platform {
     use std::path::Path;
     use std::process::Command;
 
     use ledgeline_shell::gui as shell;
-
-    /// Ledgeline's bundle id (`assets/Info.plist.in`).
-    const LEDGELINE_BUNDLE_ID: &str = "com.zmre.ledgeline";
 
     /// `path` as the system's tools take it: as it is, here.
     pub(super) fn plain(path: &Path) -> &Path {
@@ -532,26 +492,9 @@ mod platform {
     pub(super) fn reveal(file: &Path) -> std::io::Result<()> {
         shell::spawn_reaped(Command::new("/usr/bin/open").arg("-R").arg(file)).map(drop)
     }
-
-    /// Launch Services by bundle id: Ledgeline opens a document handed to
-    /// it (tao's `Opened`), so it opens these books, or switches to them.
-    /// `open` waits only for the hand-off, and fails when no app has the
-    /// id: Ledgeline isn't installed.
-    pub(super) fn open_in_ledgeline(journal: &Path) -> Result<(), String> {
-        let output = Command::new("/usr/bin/open")
-            .args(["-b", LEDGELINE_BUNDLE_ID])
-            .arg(journal)
-            .output()
-            .map_err(|e| format!("couldn't open Ledgeline: {e}"))?;
-        if output.status.success() {
-            Ok(())
-        } else {
-            Err("Ledgeline isn't installed on this Mac".to_string())
-        }
-    }
 }
 
-/// Opening and showing files, and launching Ledgeline: Windows.
+/// Opening and showing files: Windows.
 #[cfg(target_os = "windows")]
 mod platform {
     use std::ffi::OsString;
@@ -598,25 +541,16 @@ mod platform {
             .unwrap_or_else(|| PathBuf::from("explorer.exe"))
     }
 
-    pub(super) fn no_console(command: &mut Command) {
+    fn no_console(command: &mut Command) {
         command.creation_flags(CREATE_NO_WINDOW);
-    }
-
-    /// Ledgeline's per-user install folder's parent: `%LOCALAPPDATA%`.
-    pub(super) fn local_app_data() -> Option<PathBuf> {
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-    }
-
-    pub(super) fn open_in_ledgeline(journal: &Path) -> Result<(), String> {
-        super::launch_ledgeline(journal)
     }
 }
 
-/// Opening and showing files, and launching Ledgeline: Linux (and any
+/// Opening and showing files: Linux (and any
 /// other desktop with `xdg-open`, though only Linux is offered them).
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod platform {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::process::Command;
 
     use ledgeline_shell::gui as shell;
@@ -637,48 +571,6 @@ mod platform {
         let folder = file.parent().unwrap_or(file);
         shell::spawn_reaped(Command::new("xdg-open").arg(folder)).map(drop)
     }
-
-    pub(super) fn no_console(_command: &mut Command) {}
-
-    /// No per-user install folder to look in here.
-    pub(super) fn local_app_data() -> Option<PathBuf> {
-        None
-    }
-
-    pub(super) fn open_in_ledgeline(journal: &Path) -> Result<(), String> {
-        super::launch_ledgeline(journal)
-    }
-}
-
-/// Start Ledgeline's executable ([`ledgeline_candidates`]) on `journal`
-/// (`ledgeline <journal>` opens its window on those books). Not waited
-/// for: it runs as long as its window does.
-#[cfg(not(target_os = "macos"))]
-fn launch_ledgeline(journal: &Path) -> Result<(), String> {
-    use std::process::{Command, Stdio};
-
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf));
-    let path = std::env::var_os("PATH");
-    let binary = ledgeline_candidates(
-        exe_dir.as_deref(),
-        platform::local_app_data().as_deref(),
-        path.as_deref(),
-    )
-    .into_iter()
-    .find(|candidate| candidate.is_file())
-    .ok_or_else(|| "Ledgeline isn't installed on this computer".to_string())?;
-    let mut command = Command::new(binary);
-    command
-        .arg(platform::plain(journal))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    platform::no_console(&mut command);
-    shell::spawn_reaped(&mut command)
-        .map(drop)
-        .map_err(|e| format!("couldn't open Ledgeline: {e}"))
 }
 
 #[cfg(target_os = "windows")]
@@ -871,27 +763,5 @@ mod tests {
         assert_eq!(window.open_file, desktop);
         assert_eq!(window.pick_file, desktop);
         assert_eq!(window.open_ledgeline, desktop);
-    }
-
-    #[test]
-    fn ledgeline_is_looked_for_beside_us_then_installed_then_on_the_path() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let root = dir.path();
-        let (exe_dir, local) = (root.join("bin"), root.join("Local"));
-        let path = std::env::join_paths([root.join("one"), "relative".into(), root.join("two")])
-            .expect("joined");
-        let found = ledgeline_candidates(Some(&exe_dir), Some(&local), Some(&path));
-        assert_eq!(
-            found,
-            vec![
-                exe_dir.join(LEDGELINE_EXE),
-                local.join("Programs").join("Ledgeline").join(LEDGELINE_EXE),
-                root.join("one").join(LEDGELINE_EXE),
-                root.join("two").join(LEDGELINE_EXE),
-            ],
-            "a relative $PATH entry is skipped"
-        );
-        assert!(ledgeline_candidates(None, None, None).is_empty());
-        assert_eq!(LEDGELINE_EXE.ends_with(".exe"), cfg!(windows));
     }
 }

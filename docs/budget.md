@@ -5,21 +5,20 @@ order: 50
 tags: [budget]
 ---
 
-# The Budget tab, and the `~` rules behind it
+# The Budget tab and its `~` rules
 
-The Budget tab shows two things about the same subject: how you are doing
-against your plan (the bars), and what the plan actually says (the goals). The
-second half is editable — Ledgeline writes your budget back into your journal as
-ordinary hledger `~` periodic rules, which `hledger balance --budget` reads
-exactly as it always has.
+The Budget tab shows how you are doing against your plan (the bars) and what
+the plan says (the goals). You can edit the goals. Ledgeline writes your budget
+back into your journal as ordinary hledger `~` periodic rules, which
+`hledger balance --budget` reads the same way it always has.
 
-The two halves share one table: each goal sits on the same row as its
+The bars and the goals share one table. Each goal sits on the same row as its
 progress, and you change a goal by clicking its budgeted amount. See
 [The budget table](#the-budget-table).
 
-![The Budget tab for the year to date: the controls, the budget bars and the start of the goals list](images/budget-overview.png)
+![The Budget tab for the year to 8 July 2026: the controls, then a bar for each budgeted expense. Subscriptions is over its goal and the other five are under, travel included](images/budget-overview.png)
 
-Design notes and the reasoning behind each decision live in
+The design notes and the reasons for each decision are in
 [`plans/15-budget-editor.md`](https://github.com/zmre/ledgeline/blob/main/plans/15-budget-editor.md).
 
 ## What a budget is, in the file
@@ -37,11 +36,11 @@ A budget goal is one posting inside a `~` periodic transaction rule:
 
 `~ monthly` says how often the goal recurs. Each indented line is one goal: an
 account and an amount. The parentheses make it an *unbalanced virtual* posting,
-which is what lets a rule state a food goal without also stating where the money
-comes from. This is the form every hledger budget example uses, and it is the
-form Ledgeline writes.
+which lets a rule state a food goal without also stating where the money comes
+from. Every hledger budget example uses this form, and it is the form Ledgeline
+writes.
 
-Everything in the tab is a reading of these lines. There is no separate budget
+Everything in the tab comes from these lines. There is no separate budget
 database, no sidecar file of Ledgeline's own, and nothing here that hledger
 cannot read.
 
@@ -49,100 +48,101 @@ cannot read.
 
 [Revenue and expense recognition](journal/accrual-recognition.md) schedules are
 `~` rules too, but they live in their own file, which the journal does not
-include, so neither hledger nor this tab reads them as goals. Even if a journal
-does include that file by mistake, any rule carrying a `recognition:` tag is
-left out of the budget, the "Not budgeted" section and projections, and
-[Problems](journal/problems.md#recognition-file-included) asks you to remove the
-`include`. `hledger bal --budget` has no such filter, so it would still count
-them.
+include, so neither hledger nor this tab reads them as goals. If a journal
+does include that file by mistake, Ledgeline still leaves any rule with a
+`recognition:` tag out of the budget, the "Not budgeted" section and
+projections, and [Problems](journal/problems.md#recognition-file-included) asks
+you to remove the `include`. `hledger bal --budget` has no such filter, so it
+would still count them.
 
-![The budget goals list: monthly goals, each with Edit and Remove buttons](images/budget-goals.png)
+![The Other budget goals section with its Add a budget goal button. Every goal already has a row in the table, so the list says so](images/budget-goals.png)
 
 ## Picking a category
 
 The category field is a combobox over your chart of accounts. Start typing and it
-suggests matches — segment-aware, so `ex:gr` finds `expenses:groceries` and `xpg`
-does not have to be in order. Tab completes to the longest shared prefix, the
-arrow keys walk the list, Enter picks, and Escape closes the list without
-discarding what you were typing.
+suggests matches. Matching is by segment, so `ex:gr` finds `expenses:groceries`,
+and the letters of `xpg` do not have to be in order. Tab completes to the
+longest shared prefix, the arrow keys move through the list, Enter picks, and
+Escape closes the list without discarding what you typed.
 
-It opens on typing rather than on focus, deliberately: the field is focused for
-you when the dialog opens, and a list opened at that moment would be positioned
-against a dialog that is still animating into place.
+The list opens when you type, not when the field gets focus. The field is
+focused for you when the dialog opens, and a list opened at that moment would be
+positioned against a dialog that is still animating into place.
 
-Any account is allowed. Most goals are expenses, but budgeting an income account
-is the same gesture. See [Income and the sign](#income-and-the-sign).
+Any account is allowed. Most goals are expenses, but you budget an income
+account the same way. See [Income and the sign](#income-and-the-sign).
 
 ## Where your goals get written
 
-**Wherever they already are.** Ledgeline finds every `~` rule in every file your
-journal includes, and edits a goal in the file it is already written in. It never
-moves one.
+Ledgeline edits each goal where it already is. It finds every `~` rule in every
+file your journal includes, and edits a goal in the file it is already written
+in. It never moves one.
 
-If you have no goals at all yet, the tab offers to start you off:
+If you have no goals yet, the tab offers to create a budget file:
 
 > Create **budget.journal**
 
-Taking it does exactly two things, and says so before you do:
+This does two things, and the tab tells you both before you confirm:
 
-1. writes a new `budget.journal` beside your main journal, holding a comment and
-   nothing else;
-2. appends `include budget.journal` to the **end** of your main journal.
+1. It writes a new `budget.journal` beside your main journal, holding only a
+   comment.
+2. It appends `include budget.journal` to the **end** of your main journal.
 
-The end, specifically, because that is the one position that provably cannot
-change the meaning of anything already in the file — an `include` placed
-mid-file changes which directives are in force for everything after it.
+Ledgeline puts the `include` at the end because that is the only position
+that cannot change the meaning of anything already in the file. An `include`
+placed mid-file changes which directives are in force for everything after it.
 
-Two refusals, both about not surprising you:
+Ledgeline refuses in two cases:
 
-- If a `budget.journal` already exists beside your journal, it is **never**
-  written over, appended to, or included. Move it aside or include it yourself.
-- If your journal already declares `~` rules, no second file is created — you
-  already have a home for goals, and splitting them across files is not something
-  Ledgeline will do to you unasked.
+- If a `budget.journal` already exists beside your journal, Ledgeline **never**
+  writes over it, appends to it, or includes it. Move it aside or include it
+  yourself.
+- If your journal already declares `~` rules, Ledgeline does not create a second
+  file. Your goals already have a file, and Ledgeline will not split them across
+  files unless you ask.
 
-Once the file exists, new goals go there by default. You are free to move them
-anywhere hledger can read them; Ledgeline will find them again.
+Once the file exists, new goals go there by default. You can move them
+anywhere hledger can read them, and Ledgeline will still find them.
 
 ## Weekly, monthly, quarterly, annual
 
-The tab groups your goals by how often they recur, because that is how you think
-about them: "my monthly budget", "what I expect to earn this year". Which `~`
-block a goal lives in, and which file that block sits in, are storage details —
-shown in each goal's tooltip, not used as the organising idea.
+The tab groups your goals by how often they recur, such as "my monthly budget"
+or "what I expect to earn this year". Each goal's tooltip shows which `~` block
+it is in and which file holds that block, but the tab does not group by them.
 
-Adding a goal puts it in the existing rule of that period — the first writable
-one, in file order, **whatever it is called** — and opens a new rule
-(`~ monthly  monthly budget`) only when that period has no rule at all. Your
-monthly rule can be called `household budget`; goals still go in it. A rule shown
-read-only (see [What Ledgeline will not rewrite](#what-ledgeline-will-not-rewrite)) is never joined; a new one is
-opened instead. So a journal edited through Ledgeline tends toward one block per
-interval, which is legible.
+Adding a goal puts it in the first writable rule of that period, in file order,
+**whatever the rule is called**. Ledgeline opens a new rule
+(`~ monthly  monthly budget`) only when that period has no rule at all. If your
+monthly rule is called `household budget`, goals still go in it. Ledgeline never
+adds a goal to a read-only rule (see [What Ledgeline will not rewrite](#what-ledgeline-will-not-rewrite)),
+and opens a new rule instead. A journal edited through Ledgeline therefore tends
+toward one block per interval.
 
-The tab can say which rule it means, because it has the listing in front of it.
-The engine, asked for a goal under a period *and* a name — which is what an API
-client does, and all the tab can do when it is opening a rule rather than joining
-one — joins only a rule matching **both**. `--budget=DESCPAT` filters on the
-description, so folding a goal into a rule of the right period but another name
-would quietly change which filtered report it turns up in.
+The tab knows which rule it means, because it has the list of rules. The engine
+works differently when asked for a goal under a period *and* a name. An API
+client makes that request, and so does the tab when it opens a new rule. The
+engine then adds the goal only to a rule matching **both**. `--budget=DESCPAT`
+filters on the description, so adding a goal to a rule of the right period but
+another name would change which filtered report it shows up in.
 
-Spacing is not part of that identity: `~ monthly   monthly budget` and
-`~ monthly  monthly budget` are the same rule, compared with their whitespace
-collapsed. Only the comparison is normalised — the header itself is never
-rewritten, and a goal joining a rule adds its line and touches nothing else.
+Spacing does not count when matching a rule. `~ monthly   monthly budget` and
+`~ monthly  monthly budget` are the same rule, because Ledgeline compares them
+with their whitespace collapsed. It normalises only the comparison. It never
+rewrites the header, and adding a goal to a rule adds its line and changes
+nothing else.
 
-One goal per account per rule. Adding a second goal for an account a rule already
-budgets is refused, naming the goal to edit instead: hledger would add the two
-lines together, so a second one is not another goal but an unreadable way of
-writing the first.
+Each rule can have one goal per account. If you add a second goal for an
+account the rule already budgets, Ledgeline refuses and names the goal to edit
+instead. hledger would add the two lines together, so the second line would only
+be a harder-to-read way of changing the first.
 
 hledger's other two intervals, `daily` and `quarterly`, are read and edited
-normally; the tab just does not offer *daily* when creating a new rule.
+normally. The tab just does not offer *daily* when creating a new rule.
 
 ### Periods that are more than an interval
 
-hledger's period expressions go a long way past those five words. All of these
-are read, and all of them count toward the bars exactly as hledger counts them:
+hledger's period expressions go well beyond those five words. Ledgeline reads
+all of these, and counts each toward the bars the same way hledger does:
 
 ```journal
 ~ every 2 weeks  paycheck
@@ -167,16 +167,15 @@ are read, and all of them count toward the bars exactly as hledger counts them:
 ```
 
 A date in a period can be a year (`2027`), a month (`2027-03`, `202703`), a
-day (`2027-03-15`, `20270315`) or a quarter (`2027q2`). A word like `jan` or
-`this year` is not read, because its meaning would change from one day to the
-next.
+day (`2027-03-15`, `20270315`) or a quarter (`2027q2`). Ledgeline does not read
+words like `jan` or `this year`, because their meaning changes from one day to
+the next.
 
-Two rules of hledger's own that are worth knowing, because they are easy to get
-wrong and Ledgeline follows them exactly:
+Ledgeline follows these hledger rules exactly. They are easy to get wrong:
 
-- **`from` sets the rhythm, it does not just clip it.** `~ monthly from
+- **`from` sets the schedule's start day, not just a cutoff.** `~ monthly from
   2026-01-15` falls on the 15th of every month, not the 1st.
-- **`to` is exclusive.** `~ monthly from 2026 to 2028` is 24 goals — January
+- **`to` is exclusive.** `~ monthly from 2026 to 2028` is 24 goals, January
   2026 through December 2027. The month you write as `to` is not included.
 - **A yearly date past the end of its month rolls over.** `~ every 2/29`
   falls on March 1st in a year with no February 29th, and `~ every 31st apr`
@@ -188,21 +187,21 @@ One known difference: `~ every 5th sunday of month` (or any other *fifth*
 weekday) skips the months that have no fifth one. hledger moves those into
 the following month instead, in a pattern Ledgeline does not reproduce.
 
-These rules are shown under **Other periods**, labelled with their own words, and
-they are read-only: the tab writes headers using one of the five plain interval
-words, so it has no way to write `every 2 weeks` back. Edit those in your
-journal; Ledgeline will keep reporting them.
+The tab shows these rules under **Other periods**, labelled with their own
+words, and they are read-only. The tab writes headers using one of the five
+plain interval words, so it cannot write `every 2 weeks` back. Edit those rules
+in your journal, and Ledgeline will keep reporting them.
 
-A period expression Ledgeline cannot make sense of at all is a weaker case: the
-rule is still listed, still shown exactly as written, but it contributes no goals
-to the bars, and it says so. **It does not stop your journal opening** — that is
-worth stating plainly, because it used to. A single unreadable `~` header
-anywhere in a 40,000-line ledger once meant the whole file refused to load.
+If Ledgeline cannot parse a period expression at all, the tab still lists the
+rule exactly as written, but the rule adds no goals to the bars, and the tab
+says so. **An unreadable period does not stop your journal opening.** Earlier
+versions did fail: a single unreadable `~` header anywhere in a 40,000-line
+ledger stopped the whole file from loading.
 
 ## Recent activity, and why it is subaccount-inclusive
 
 When you set a goal, the last four periods of that account's actual activity
-appear above the amount box, plus the period now running, plus their average:
+appear above the amount box, along with the current period and the average:
 
 ```
 expenses:food — monthly
@@ -212,53 +211,50 @@ expenses:food — monthly
 ```
 
 These figures **include subaccounts**: `expenses:food` counts `food:dining` and
-`food:groceries` too. That is not a convenience — it is what makes the number
-comparable to the goal you are about to set it against, because the budget report
-aggregates a parent's goal from its children and shows the parent's inclusive
-actual. A reference figure that excluded subaccounts would disagree with the very
-bar it exists to inform, quietly, and only for people who have subaccounts.
+`food:groceries` too. This makes the number comparable to the goal you are
+setting, because the budget report adds a parent's goal up from its children and
+shows the parent's actual including subaccounts. A figure that left subaccounts
+out would disagree with the bar it is meant to inform, and only for people who
+use subaccounts.
 
-The period still running is labelled "so far" rather than shown as a whole one.
+The current period is labelled "so far" rather than shown as a whole one.
 
-**The average covers the complete periods only**, and says how many — "Average of
-4" above, not of 5. This is the number most people will actually budget from, so
-it has to mean something stable: folding in a month that is four days old would
-drag it down by however far through the month you happen to be, which changes
-every day for reasons that have nothing to do with spending. If no period has
-finished yet, no average is shown at all — that is a different fact from an
-average of zero, and printing `$0.00` for it would be a confident answer to a
-question nobody can answer.
+**The average covers complete periods only**, and says how many: "Average of 4"
+above, not 5. Most people budget from this number, so it needs to stay stable.
+Including a month that is four days old would pull the average down by however
+far through the month you are, and that changes every day regardless of your
+spending. If no period has finished yet, the tab shows no average. That is
+different from an average of zero, and showing `$0.00` would be wrong.
 
-Each commodity is averaged on its own, over the same period count. A month in
-which a commodity did not appear still counts toward its mean, because "nothing"
-is a real month of spending in it.
+Each commodity is averaged on its own, over the same number of periods. A month
+in which a commodity did not appear still counts toward its average, as a month
+with zero spending in that commodity.
 
 ## Income and the sign
 
-hledger records income as negative. Ledgeline does not make you think about that:
-you type `1200` for an annual interest goal and the journal gets `$-1200`. The
-recent-activity figures and their average are shown the same way up, so the strip
-and the box never disagree about which direction the numbers run. The modal says
+hledger records income as negative. Ledgeline handles the sign for you. You type
+`1200` for an annual interest goal and the journal gets `$-1200`. The modal says
 so, and shows you the exact line before you save:
 
 ```
 (income:interest)  $-1200
 ```
 
-The same flip applies in reverse everywhere: an income goal reads back as `1200`
-in the box, and its recent-activity figures are shown positive, so the strip and
-the box agree about which way round the numbers go.
+The flip also works in reverse. An income goal reads back as `1200` in the box,
+and its recent-activity figures and their average are shown positive, so the
+figures and the box agree about which way the numbers go.
 
-Whether an account is income is taken from its declared type — `account
-income:interest ; type: R`, or hledger's own inference from the name. If you have
-an income account under an unusual name, declare its type and the tab will follow.
+Ledgeline decides whether an account is income from its declared type
+(`account income:interest ; type: R`) or from hledger's own inference from the
+name. If you have an income account with an unusual name, declare its type and
+the tab will follow it.
 
 ## What Ledgeline will not rewrite
 
 Some rules are shown read-only, with a sentence saying why. They still count
-toward the report; they simply cannot be edited from here. This is deliberate:
-a rule Ledgeline cannot promise to rewrite safely is one you should edit
-yourself, in your own editor, rather than have it guessed at.
+toward the report, but you cannot edit them from here. If Ledgeline cannot
+rewrite a rule safely, it leaves the rule for you to edit in your own editor
+rather than guessing.
 
 | You will see                                    | Because                                                                                     |
 |--------------------------------------------------|---------------------------------------------------------------------------------------------|
@@ -266,10 +262,10 @@ yourself, in your own editor, rather than have it guessed at.
 | the whole rule locked                            | Ledgeline cannot work out how often its period recurs at all (`~ every weekday`)              |
 | the whole rule locked                            | it uses balanced-virtual `[account]` postings, which balance as a second group                |
 | the whole rule locked                            | its postings are not all in one commodity                                                    |
-| one goal locked                                  | it has no written amount — hledger works it out from the other lines, so it changes when they do |
+| one goal locked                                  | it has no written amount, because hledger works it out from the other lines, so it changes when they do |
 | one goal locked                                  | its amount carries an `@` cost annotation or a `=` balance assertion                          |
 
-Note the fourth row. In a rule like
+The fifth row needs an example. In a rule like
 
 ```journal
 ~ monthly  budget
@@ -277,14 +273,15 @@ Note the fourth row. In a rule like
     assets:checking
 ```
 
-the `assets:checking` leg has no number of its own — hledger derives it. Editing
-the food goal is all it takes; the leg follows on its own, and Ledgeline writes
-nothing to it.
+the `assets:checking` leg has no number of its own, because hledger derives it.
+You only need to edit the food goal. hledger recalculates the other leg, and
+Ledgeline writes nothing to it.
 
 ## Rules that balance explicitly
 
 If every amount in a rule is written down, changing one would leave the rule
-unbalanced — so Ledgeline changes the counter-leg too, by exactly the difference:
+unbalanced. Ledgeline therefore changes the counter-leg too, by exactly the
+difference:
 
 ```journal
 ~ monthly  budget
@@ -293,61 +290,75 @@ unbalanced — so Ledgeline changes the counter-leg too, by exactly the differen
     assets:checking  $-1900     ← and this becomes $-1950
 ```
 
-The counter-leg is the one posting, other than the one you changed, whose amount
-is signed the opposite way. If there is not exactly one — as when you try to edit
-`assets:checking` itself above, where both food and rent are candidates —
-Ledgeline refuses rather than picking, and tells you to edit that rule in your
-journal. Nothing in the file says whether food or rent should absorb the
-difference, and guessing would silently re-point somebody's budget.
+The counter-leg is the one other posting whose amount has the opposite sign.
+If there is not exactly one, Ledgeline refuses rather than picking one, and
+tells you to edit that rule in your journal. Editing `assets:checking` above is
+an example, because both food and rent are candidates. Nothing in the file says
+whether food or rent should absorb the difference, and a guess could change
+someone's budget without their noticing.
 
 ## What an edit does to the rest of your file
 
-Nothing. An edit rewrites bytes only inside the amount it names; every other byte
-comes out of the file exactly as it went in. Column alignment survives, comments
-survive, blank lines survive — not because anything reformats them back, but
-because they are never touched. A new goal is padded to line up with the block it
-joins.
+Nothing. An edit rewrites bytes only inside the amount it names, and every other
+byte stays exactly as it was. Ledgeline does not reformat column alignment,
+comments or blank lines, so they stay as you wrote them. A new goal is padded to
+line up with the block it joins.
 
-Before anything is written, Ledgeline re-parses your whole journal with the
-edited text in memory and requires that it still reads — and that the goal reads
-back as the number you typed. If either check fails, nothing is written.
+Before writing anything, Ledgeline re-parses your whole journal with the edited
+text in memory. It checks that the journal still parses and that the goal reads
+back as the number you typed. If either check fails, Ledgeline writes nothing.
 
 If the file changed on disk since the tab loaded it (you edited it in vim, or
-another window saved), the save is refused with "reload and re-apply" rather than
-clobbering the other change.
+another window saved), Ledgeline refuses the save with "reload and re-apply"
+rather than overwriting the other change.
 
 ## Removing a goal
 
 Removing a goal removes its line. Removing a rule's *last* goal removes the whole
-rule, header and all — a bare `~` header with no postings is not something
-hledger accepts, and not something worth leaving behind.
+rule, header and all, because hledger does not accept a bare `~` header with no
+postings.
 
 ## Reading the bars
 
 ![The Expenses table: one row per budgeted account and the Total under them, with one Remaining figure boxed](images/budget-bars.png)
 
-The table is `hledger balance --budget` in envelope form: one bullet bar per
-category, split into Income and Expenses, with the goal marker where your budget
-sits and the fill showing what has actually happened.
+The table is `hledger balance --budget` in envelope form. It has one bullet bar
+per category, split into Income and Expenses. The goal marker shows your budget,
+and the fill shows what has actually happened.
 
-The bars cover **whole months**. The engine walks month buckets backwards from
-the range end, so a range starting mid-month still starts its first bar on the
-1st; the tab shows the real span under the heading, and a category's journal link
-uses that same span, so the transactions you drill into always add up to the bar
+The bars cover **whole months**. The engine counts month buckets backwards from
+the end of the range, so a range starting mid-month still starts its first bar
+on the 1st. The tab shows the real span under the heading. A category's journal
+link uses that same span, so the transactions you open always add up to the bar
 you clicked.
+
+### Spending in another currency
+
+A goal is in one commodity, such as `$`. If a category's spending also
+includes another commodity, such as euros spent on a trip, Ledgeline converts
+it to the goal's commodity before drawing the bar. It uses your journal's `P`
+price directives, at the price in effect on the last day of the span. This
+matches what `hledger balance --budget -V` prints for the same dates. Prices
+implied by `@` costs are not used, which is also hledger's default. The goal
+itself is never converted.
+
+If no price connects a commodity to the goal's commodity, that part is left as
+it is. The row then shows both amounts, draws no bar, and says
+`no price for EUR` (or whichever commodity it is) under **Remaining**. Add a
+`P` directive for that commodity and the row gets its bar.
 
 ### Pace: where you should be by now
 
-Each bar carries **two** marks. The tall, bright one is your goal for the
-whole span; it stands a little above and below the bar so you can still see it
-when the fill has run past it. The quieter, half-height one is **pace** — the goal prorated to the days that
-have actually elapsed. Look at January-to-June of an annual budget and the pace
-mark sits at the halfway point; look at a period that has already finished and it
-sits exactly on the goal, because a finished period is fully paced.
+Each bar has **two** marks. The tall, bright one is your goal for the whole
+span. It extends a little above and below the bar so you can still see it when
+the fill has gone past it. The fainter, half-height one is **pace**, the goal
+prorated to the days that have elapsed. For January to June of an annual
+budget, the pace mark is at the halfway point. For a period that has already
+finished, it is exactly on the goal.
 
-The verdict is the sentence at the bar's right end, under **Remaining**, and
-its colour (the bar's own colour is about the goal, not pace; see
-[The budget table](#the-budget-table)):
+The verdict is the text at the bar's right end, under **Remaining**, and its
+colour. The bar's own colour shows progress toward the goal, not pace; see
+[The budget table](#the-budget-table).
 
 | Type    | Situation                    | Label              | Colour |
 |---------|------------------------------|--------------------|--------|
@@ -358,26 +369,26 @@ its colour (the bar's own colour is about the goal, not pace; see
 | Revenue | at or past pace, under goal  | `$X to go`         | green  |
 | Revenue | short of pace                | `$X behind pace`   | amber  |
 
-Income and expenses are read by the same sentence, in opposite directions, which
-is the only way a two-section screen stays legible. It also fixes two things that
-were plainly wrong: earning **more** than you targeted used to paint the bar red
-and call it "over", and a half-year view of an annual expense goal used to report
-a large, reassuring underspend that was only the calendar.
+Income and expenses use the same rules in opposite directions. This fixed two
+earlier bugs. Earning **more** than your target used to turn the bar red and
+call it "over". A half-year view of an annual expense goal used to report a
+large underspend that came only from the calendar.
 
-Pace is prorated by **days elapsed in the span**, not by completed months. That
-is what makes a `~ yearly` goal and twelve `~ monthly` ones behave identically —
-the engine has already folded both into one span total — and it keeps a bar from
-flipping colour on the 1st for reasons that have nothing to do with money.
+Pace is prorated by **days elapsed in the span**, not by completed months. This
+makes a `~ yearly` goal and twelve `~ monthly` goals behave the same, since the
+engine has already combined both into one total for the span. It also stops a
+bar from changing colour on the 1st of the month when nothing about your
+spending has changed.
 
-"Today" is your computer's local date. Nothing in the report engine reads a
-clock; the page sends the date with the request (`/api/budget?asOf=`), so the
-server's time zone cannot move a bar.
+"Today" is your computer's local date. The report engine never reads a clock.
+The page sends the date with the request (`/api/budget?asOf=`), so the server's
+time zone cannot move a bar.
 
-Pace is exact: the engine compares `actual × days in span` with
-`goal × days elapsed`, so a bar sitting precisely on pace counts as on pace.
-The pace *figure* it reports (and quotes in "behind pace" / "ahead of pace") is
-that ratio rounded six decimal places past the goal's own precision, far below
-anything a bar or a label can show.
+Pace is exact. The engine compares `actual × days in span` with
+`goal × days elapsed`, so a bar exactly on pace counts as on pace. The pace
+*figure* it reports (and quotes in "behind pace" / "ahead of pace") is that
+ratio rounded to six decimal places past the goal's own precision, far finer
+than any bar or label can show.
 
 ### The budget table
 
@@ -390,18 +401,18 @@ Each section is a table with four columns:
 | Actual    | What has happened so far, above the bar.                                                        |
 | Remaining | The bar's sentence (`$170.00 left`, `$25.00 over`, `$400.00 behind pace`), at the bar's right end. |
 
-A **Total** row closes each section, under a rule. It sums the rows above it
+A **Total** row ends each section, under a rule. It sums the rows above it
 and can't be edited.
 
 On a narrow window (a phone, a half-screen window, or a large interface size)
 each row folds onto two lines: the account and its Budgeted amount on the
 first, then Actual and Remaining above the bar on the second. The Actual and
-Remaining headings are dropped there, because the figures over each bar say
+Remaining headings are hidden there, because the figures over each bar say
 what they are. The fold happens when the table is narrower than 42rem, which
 scales with the interface size.
 
 **Editing from the Budgeted column.** Hover or tab to a row and a pencil
-appears before its budgeted amount; on a touch screen the pencil is always
+appears before its budgeted amount. On a touch screen the pencil is always
 shown, dimmed. The pencil and the amount are one button. What a click does
 depends on how many goals make up the figure:
 
@@ -413,78 +424,77 @@ depends on how many goals make up the figure:
   to see why (see [What Ledgeline will not rewrite](#what-ledgeline-will-not-rewrite)).
 
 A figure can be made of several goals for two reasons. Goals of different
-periods on one account add up: a $50 monthly gift budget plus a $600 yearly
-one is one row. And the depth slider rolls accounts up: at depth 2,
+periods on one account add up, so a $50 monthly gift budget plus a $600 yearly
+one is one row. The depth slider also rolls accounts up. At depth 2,
 `expenses:fun` and `expenses:fun:movies` are both counted in the
 `expenses:fun` row, so both goals are listed behind it. In the list, a goal
 written on a subaccount shows that subaccount's name under its period.
 
-**The goals list below the table** shrinks to the goals the table has no row
-for, under the heading *Other budget goals*. There are two cases. One is a goal
-on a parent account whose subaccounts have goals of their own, at a depth deep
-enough to show those subaccounts: at depth 3, an `expenses:fun` goal sits
-beside an `expenses:fun:movies` row, and the bars show only the subaccount.
-The other is a goal on an account that is neither income nor expense. **Add a
-budget goal** stays at the top of the list. If every goal has a row, the list
-says so.
+**The goals list below the table** shows only the goals the table has no row
+for, under the heading *Other budget goals*. There are two cases. The first is a
+goal on a parent account whose subaccounts have goals of their own, at a depth
+that shows those subaccounts. At depth 3, an `expenses:fun` goal sits beside an
+`expenses:fun:movies` row, and the bars show only the subaccount. The second is
+a goal on an account that is neither income nor expense. **Add a budget goal**
+stays at the top of the list. If every goal has a row, the list says so.
 
 **Bar colours in the table** show how far along the goal a line is. The colour
-is laid across the whole track, keyed to the goal marker, and the fill only
-uncovers it:
+gradient spans the whole track, keyed to the goal marker, and the fill reveals
+the part you have reached:
 
 - **Expenses** run green, then amber at three-quarters of the goal, then
   orange at the goal. Past the goal marker the bar turns red. A line at 40 % of
   its budget is all green, and one at 90 % is green fading into orange.
-- **Income** runs from blue to green and never turns red. Earning more than the
-  target is good news.
+- **Income** runs from blue to green and never turns red, because earning more
+  than the target is good news.
 
-The pace verdict moves to the **Remaining** text. It is green on the right side
-of pace, amber when it is not, and red only for an expense past its goal.
+The pace verdict is shown in the **Remaining** text. It is green when you are on
+the right side of pace, amber when you are not, and red only for an expense past
+its goal.
 
-The orange is worked out from each theme's own amber and red, so it matches
-whichever theme you use.
+Ledgeline computes the orange from each theme's own amber and red, so it
+matches whichever theme you use.
 
 ### Ordering
 
-One **Sort by** control, next to the depth slider, governs the bars *and* the
-goals below them — they are the same subject read two ways and must not disagree
-about order. Sort by name or by amount, ascending or descending, and the choice
-travels in the URL like every other control on the tab.
+One **Sort by** control, next to the depth slider, orders both the bars *and*
+the goals below them, so the two always appear in the same order. Sort by name
+or by amount, ascending or descending. The choice is saved in the URL like
+every other control on the tab.
 
-Sorting by amount compares **annualised** figures, so a weekly goal and a yearly
-one rank against each other honestly ($100 a week outranks $300 a month). Goals
-in a period Ledgeline does not model, and goals written in several commodities,
-have no single comparable figure and sort to the end rather than being guessed
-at. Within the goals editor, the grouping by period is not disturbed — the sort
-operates inside each group, because "my monthly budget" is the organising idea.
+Sorting by amount compares **annualised** figures, so weekly and yearly goals
+rank fairly against each other ($100 a week outranks $300 a month). Goals in a
+period Ledgeline does not model, and goals written in several commodities, have
+no single comparable figure, so they sort to the end. In the goals editor, the
+grouping by period stays as it is, and the sort applies inside each group.
 
 ## What your budget does not cover
 
-Under the bars, collapsed, is **Not budgeted**: the income and expense categories
-with activity in the same period, at the same depth, that no `~` rule mentions.
+Under the bars is a collapsed section, **Not budgeted**. It lists the income and
+expense categories with activity in the same period, at the same depth, that no
+`~` rule mentions.
 
-This is not a list of chores. Budgeting some things and not others is a
-perfectly good way to work — clothing yes, insurance no — and the section exists
-to tell you how much of your financial life the bars above are *silent* about.
-Its header says the count and the total, so a shut section still answers "is
-this worth opening".
+You don't have to budget these. Budgeting some things and not others is a good
+way to work (clothing yes, insurance no). The section shows how much of your
+spending and income the bars leave out. Its header shows the count and the
+total, so you can tell whether it is worth opening without opening it.
 
-Three things decide what appears:
+Three rules decide what appears:
 
 - **Coverage is by goal, not by ancestry.** A category is covered when it, or an
   ancestor of it, has a goal of its own. Budgeting `expenses:food` covers
-  `expenses:food:dining`; it does not quietly cover `expenses:insurance` just
-  because both live under `expenses`.
+  `expenses:food:dining`. It does not cover `expenses:insurance` just because
+  both are under `expenses`.
 - **Only income and expenses**, decided by declared account type (see
-  [the income statement page](reports/income-statement.md)). The cash and card legs of
-  an unbudgeted purchase are not spending, and including them would net the
-  section against itself and answer nothing.
-- **The same span and depth as the bars.** The numbers on one screen have to tie
-  to each other; each row links into the journal for that same span, exactly as
-  a bar does.
+  [the income statement page](reports/income-statement.md)). The cash and card
+  legs of an unbudgeted purchase are not spending, and including them would
+  cancel out the section's own totals.
+- **The same span and depth as the bars.** The numbers on one screen have to
+  agree. Each row links to the journal for that same span, as a bar does.
 
-The section is fetched only when you open it, so leaving it shut costs nothing.
+Ledgeline fetches the section only when you open it, so leaving it collapsed
+costs nothing.
 
-See [the income statement page](reports/income-statement.md) for how account types are
-resolved — the same `type:` rules decide which side of the budget an account
-lands on.
+See [the income statement page](reports/income-statement.md) for how Ledgeline
+resolves account types. The same `type:` rules decide which side of the budget
+an account appears on.

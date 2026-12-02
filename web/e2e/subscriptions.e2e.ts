@@ -6,10 +6,16 @@
 // clock fixes at 2026-07-08 — so the trailing 24 months are a stable
 // 2024-07-08 → 2026-07-08 and these numbers do not rot with real time.
 //
-// In that window the sample journal has exactly one genuine recurring charge:
-// rent at its current $1,875 lease price ($22,500/yr). Its variable-amount
-// utilities, its grocery runs, and the payroll-tax withholding on its paychecks
-// are all correctly excluded.
+// In that window the sample journal's genuine recurring charges are:
+//   - monthly: rent at its current $1,875 lease price, Netflix $15.49, Spotify
+//     at its risen $11.99 (it was $10.99 until 2025-04) and Apple iCloud+
+//     $2.99 = $1,905.47/mo, $22,865.64/yr
+//   - annual: Amazon Prime, $139.00 on 2024-08-14 and 2025-08-14
+//     ($11.58/mo, next due 2026-08-14)
+// Ironworks Gym charged $39.00 monthly until it was cancelled after 2025-10,
+// so it is not a live subscription and must not be listed. Its variable-amount
+// utilities, its grocery runs, and the payroll-tax withholding on its
+// paychecks are all correctly excluded.
 
 import {expect, test} from "@playwright/test";
 import {API_TOKEN} from "../playwright.config";
@@ -39,20 +45,35 @@ test("subscriptions: has its own tab and lists recurring charges", async ({page}
     const monthly = page.getByTestId("subs-box-monthly");
     await expect(monthly).toContainText("Oakview Properties");
     await expect(monthly).toContainText("$1,875.00");
+    await expect(monthly).toContainText("Netflix");
+    // Spotify at its CURRENT price, after the 2025-04 rise.
+    await expect(monthly).toContainText("Spotify");
+    await expect(monthly).toContainText("$11.99");
+    await expect(monthly).toContainText("Apple");
     await expect(monthly).not.toContainText("Acme Corp");
     await expect(monthly).not.toContainText("Safeway");
+    // Cancelled after 2025-10, so it has dropped off.
+    await expect(monthly).not.toContainText("Ironworks");
 
-    // No annual charges here — the box says so rather than sitting blank.
-    await expect(page.getByTestId("subs-box-annual")).toContainText("No recurring charges found");
+    // Amazon Prime is the one annual charge.
+    const annual = page.getByTestId("subs-box-annual");
+    await expect(annual).toContainText("Amazon");
+    await expect(annual).toContainText("$139.00");
+    await expect(annual).toContainText("2026-08-14");
 });
 
 test("subscriptions: each box totals its charges per month and per year", async ({page}) => {
     await page.goto("/reports?tab=subs");
 
-    // The single $1,875/mo charge → $1,875.00/mo and $22,500.00/yr.
+    // $1,875.00 + $15.49 + $11.99 + $2.99 = $1,905.47/mo, × 12 = $22,865.64/yr.
     const total = page.getByTestId("subs-box-monthly-total");
-    await expect(total).toContainText("$1,875.00/mo");
-    await expect(total).toContainText("$22,500.00/yr");
+    await expect(total).toContainText("$1,905.47/mo");
+    await expect(total).toContainText("$22,865.64/yr");
+
+    // Amazon Prime alone: $139.00/yr, $139.00 / 12 = $11.58/mo.
+    const annualTotal = page.getByTestId("subs-box-annual-total");
+    await expect(annualTotal).toContainText("$11.58/mo");
+    await expect(annualTotal).toContainText("$139.00/yr");
 });
 
 test("subscriptions: clicking a charge opens the journal filtered to that payee", async ({page}) => {
@@ -68,7 +89,7 @@ test("subscriptions: clicking a charge opens the journal filtered to that payee"
     await expect(page).toHaveURL(/[?&]preset=all/);
     await expect(page.getByLabel("Search transactions")).toHaveValue("Oakview Properties");
 
-    // The filter really applied: all dates, and far fewer than the journal's 185
+    // The filter really applied: all dates, and far fewer than the journal's 280
     // transactions — just this subscription's own charges. 25 rather than the 24
     // the detector matched, because "all dates" reaches back past the 24-month
     // detection window to the very first rent payment.

@@ -42,7 +42,7 @@ no counter-account. Ledgeline picks a default for them, in this order:
      on `liabilities:visa` would never reduce cash in a projection, because
      the projection does not project the card payments. So when the pairing is
      a liability, and that liability is mostly paid down from a cash account,
-     the cash account is the default. One hop only.
+     the cash account is the default. Ledgeline follows only one such hop.
    - **Commodities are kept apart.** A `$` line is only paired with an account
      that took `$`; a EUR line with one that took EUR. Dollar groceries never
      land in your euro account.
@@ -64,10 +64,10 @@ commodity is passed over for that line. Only when no cash account holds the
 commodity does the order run without that preference.
 
 A cash account is one whose type is Cash: declared `type: C`, or inferred the
-way hledger infers it. Account names are never guessed at.
+way hledger infers it. Ledgeline never guesses from account names.
 
 The default only applies to the money a rule leaves **unbalanced**. A rule
-that already states its own cash leg balances, and nothing is added:
+that already states its own cash leg balances, and Ledgeline adds nothing:
 
 | the rule | what is posted | net cash |
 |---|---|---|
@@ -96,7 +96,7 @@ The scenario's own default, the `; cash:` header, is the **Default cash
 account** box above the list. It starts greyed with the account Ledgeline
 falls back to (steps 3 and 4 above).
 
-![The Default cash account box boxed above the filter chips, and a seeded salary rule's greyed default counter-account line, → assets:bank:checking (default), boxed](images/counter-account.png)
+![The Default cash account box boxed above the filter chips, and the household budget rule's greyed default counter-account line, → assets:bank:checking (default), boxed](images/counter-account.png)
 
 A rule has exactly one counter-account. It is the rule's one posting with no
 amount, which is how hledger reads it. To balance one posting against a
@@ -229,7 +229,7 @@ the rule the tab's badge shows. Three things differ:
   appreciation, which the tab shows as separate **growth** transactions to the
   gains account. Accounts shows the same differences. A grown price is not a
   posting, so neither tab shows it.
-- **Old `(account)` lines.** A pre-plan line written as `(expenses:food)` stays
+- **Old `(account)` lines.** An older line written as `(expenses:food)` stays
   virtual in hledger, which prints the parentheses. The tab books it as an
   ordinary posting. The amounts are the same.
 - **Show empty accounts.** hledger's `-E` adds an account only if it has a

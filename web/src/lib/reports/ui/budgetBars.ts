@@ -26,7 +26,7 @@ export interface BudgetBarView {
     remainderText: string;
     /** The engine's label kind, for a layout that styles "over" apart from "behind pace". */
     labelKind: BudgetLabelKind;
-    /** null for a multi-commodity line, which has no single comparison to make. */
+    /** null for a line with no single comparison to make (an unpriced commodity, or a goal in several). */
     health: BudgetHealth | null;
     pct: number | null;
     geom: BarGeometry | null;
@@ -73,13 +73,18 @@ export function labelText(label: WireBar["label"], styles: ReadonlyMap<string, A
             return `${amount} ahead of pace`;
         case "left":
             return `${amount} left`;
+        case "unpriced":
+            // The quoted amount is the part the journal has no price for; name
+            // its commodities rather than repeat the figure the row already shows.
+            return `no price for ${label.amount === null ? "another commodity" : [...label.amount.keys()].join(", ")}`;
     }
 }
 
 /** An engine bar → what a row renders. Geometry is the only arithmetic, and it is pixels. */
 export function toBarView(bar: WireBar, styles: ReadonlyMap<string, AmountStyle>): BudgetBarView {
-    // A bar with no health has no single magnitude to draw (multi-commodity):
-    // the engine withheld the verdict, so no geometry either.
+    // A bar with no health has no single magnitude to draw (a commodity with no
+    // price in the goal's, or a goal in several): the engine withheld the
+    // verdict, so no geometry either.
     const spent = primaryValue(bar.actual);
     const budget = primaryValue(bar.goal);
     const pace = primaryValue(bar.pace);

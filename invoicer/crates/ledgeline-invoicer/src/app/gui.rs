@@ -9,14 +9,16 @@
 //!    `/app/settings`), window, webview at `/app/` (at `/app/settings` when
 //!    a problem in `ledgeline.toml` kept the books shut), with the token and
 //!    the shared theme and scale handed over by initialization script.
-//! 4. The event loop: File → Open / Open Recent swap the books (MBR server
-//!    and watcher included) without restarting the server; PDF exports,
-//!    Share… and Copy file run on it ([`super::desktop`], PLAN 3c).
+//! 4. The event loop: File → Open / Open Recent / Open Sample Books swap the
+//!    books (MBR server and watcher included) without restarting the
+//!    server; PDF exports, Share… and Copy file run on it
+//!    ([`super::desktop`], PLAN 3c).
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ledgeline_core::sample_books::{self, SampleError};
 use ledgeline_shell::AppDirs;
 use ledgeline_shell::gui::{
     self as shell, AppMenu, MenuSpec, RecentMenu, Shortcut, appearance_init_script, perf,
@@ -242,6 +244,24 @@ fn spawn_file_picker(proxy: EventLoopProxy<UserEvent>) {
     });
 }
 
+/// File → Open Sample Books: a fresh copy of the sample books as of
+/// `today`, in the folder Ledgeline's "Try with sample data" writes too
+/// ([`AppDirs::sample_books_dir`]), replacing an earlier sample there.
+/// Returns the main journal, which is then opened as File → Open opens one.
+fn write_sample_books(app_dirs: &AppDirs, today: &str) -> Result<PathBuf, SampleError> {
+    let folder = app_dirs.sample_books_dir();
+    let main = sample_books::write(&folder, today)?;
+    Ok(folder.join(main))
+}
+
+/// Whether the open journal `current` is inside the sample folder, whose
+/// files a rewrite removes.
+fn is_in_sample(current: &Path, app_dirs: &AppDirs) -> bool {
+    let folder = app_dirs.sample_books_dir();
+    let folder = folder.canonicalize().unwrap_or(folder);
+    !current.as_os_str().is_empty() && current.starts_with(folder)
+}
+
 fn show_open_error(path: &Path, error: &str) {
     shell::show_error(
         "Failed to open the books",
@@ -252,34 +272,61 @@ fn show_open_error(path: &Path, error: &str) {
 /// The "Settings…" item's id.
 const SETTINGS_ID: &str = "settings";
 
-/// The menus, and the "Settings…" item (⌘, / Ctrl+,): in the app menu on
-/// macOS, after Open Recent in File elsewhere.
-fn build_menu() -> (AppMenu, MenuItem) {
-    let none: [&dyn IsMenuItem; 0] = [];
-    let settings = MenuItem::with_id(
-        SETTINGS_ID,
-        "&Settings…",
-        true,
-        Some(Accelerator::new(shell::COMMAND_MODIFIER, Code::Comma)),
-    );
-    let items: [&dyn IsMenuItem; 1] = [&settings];
-    let (app_menu_items, after_recent): (&[&dyn IsMenuItem], &[&dyn IsMenuItem]) =
-        if cfg!(target_os = "macos") {
-            (&items, &none)
+/// The "Open Sample Books" item's id.
+const OPEN_SAMPLE_ID: &str = "open-sample";
+
+/// The custom items [`build_menu`] adds, matched against menu events.
+struct AppItems {
+    /// "Settings…" (⌘, / Ctrl+,).
+    settings: MenuItem,
+    /// File → "Open Sample Books" (no shortcut).
+    open_sample: MenuItem,
+}
+
+/// Where [`build_menu`] puts the app's own items, by id: the macOS app
+/// menu's, then File's right after Open Recent. "Open Sample Books" is in
+/// File on every platform; "Settings…" is in the app menu on macOS and
+/// after Open Sample Books in File elsewhere.
+fn item_placement(macos: bool) -> (&'static [&'static str], &'static [&'static str]) {
+    if macos {
+        (&[SETTINGS_ID], &[OPEN_SAMPLE_ID])
+    } else {
+        (&[], &[OPEN_SAMPLE_ID, SETTINGS_ID])
+    }
+}
+
+/// The menus, and the app's own items, placed by [`item_placement`].
+fn build_menu() -> (AppMenu, AppItems) {
+    let items = AppItems {
+        open_sample: MenuItem::with_id(OPEN_SAMPLE_ID, "Open &Sample Books", true, None),
+        settings: MenuItem::with_id(
+            SETTINGS_ID,
+            "&Settings…",
+            true,
+            Some(Accelerator::new(shell::COMMAND_MODIFIER, Code::Comma)),
+        ),
+    };
+    let by_id = |id: &&str| -> &dyn IsMenuItem {
+        if *id == SETTINGS_ID {
+            &items.settings
         } else {
-            (&none, &items)
-        };
+            &items.open_sample
+        }
+    };
+    let (app_ids, file_ids) = item_placement(cfg!(target_os = "macos"));
+    let app_menu_items: Vec<&dyn IsMenuItem> = app_ids.iter().map(by_id).collect();
+    let after_recent: Vec<&dyn IsMenuItem> = file_ids.iter().map(by_id).collect();
     let menu = AppMenu::build(
         &APP,
         &MenuSpec {
             version: env!("CARGO_PKG_VERSION"),
             new_label: "&New Invoice…",
             open_label: "&Open Books…",
-            app_menu_items,
-            after_recent,
+            app_menu_items: &app_menu_items,
+            after_recent: &after_recent,
         },
     );
-    (menu, settings)
+    (menu, items)
 }
 
 /// Build the window and webview, then run the (diverging) event loop.
@@ -291,7 +338,7 @@ fn run_event_loop(
     MenuEvent::set_event_handler(Some(Arc::new(move |event| {
         let _ = menu_proxy.send_event(UserEvent::Menu(event));
     })));
-    let (menu, settings_item) = build_menu();
+    let (menu, items) = build_menu();
     let window = shell::build_window(&APP, &event_loop, &menu.menu_bar, &WINDOW_ICON)
         .map_err(|e| e.to_string())?;
     perf::stamp("window_built");
@@ -355,9 +402,9 @@ fn run_event_loop(
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
 
-        // File → Open and Open Recent: open the new books, swap them in
-        // (the old MBR server stops once its last request ends), re-point
-        // the watcher, and reload the page.
+        // File → Open, Open Recent and Open Sample Books: open the new
+        // books, swap them in (the old MBR server stops once its last
+        // request ends), re-point the watcher, and reload the page.
         let open = |raw: &Path| match open_books(&runtime, raw, state.app_dirs()) {
             Ok(books) => {
                 // The old watcher first: it holds the old books.
@@ -427,10 +474,34 @@ fn run_event_loop(
             false
         };
 
+        // File → Open Sample Books: rewrite the sample folder, then open its
+        // journal as File → Open would (recents, title, watcher). The sample
+        // may be what is open: its watcher stops first, so nothing
+        // reconciles the old books against a half-written folder.
+        let open_sample = || {
+            let stopped = is_in_sample(&current.borrow(), state.app_dirs())
+                && watcher.replace(None).is_some();
+            match write_sample_books(state.app_dirs(), &super::api::local_today()) {
+                Ok(main) => open(&main),
+                Err(error) => {
+                    eprintln!("{}: the sample books: {error}", APP.log_prefix);
+                    if stopped && let Some(books) = state.books() {
+                        watcher.replace(start_watcher(&books));
+                    }
+                    shell::show_error(
+                        "Failed to open the sample books",
+                        format!("Could not write the sample books:\n{error}"),
+                    );
+                }
+            }
+        };
+
         match event {
             Event::UserEvent(UserEvent::Menu(menu_event)) => {
-                if menu_event.id == *settings_item.id() {
+                if menu_event.id == *items.settings.id() {
                     let _ = webview.load_url(&settings_page);
+                } else if menu_event.id == *items.open_sample.id() {
+                    open_sample();
                 } else if let Some(shortcut) = menu.shortcut_for(&menu_event.id) {
                     if perform(shortcut) {
                         #[cfg(target_os = "linux")]
@@ -503,7 +574,111 @@ fn run_event_loop(
 
 #[cfg(test)]
 mod tests {
-    use super::{WINDOW_ICON, external_url};
+    use std::path::Path;
+
+    use ledgeline_core::sample_books::{MAIN_FILE, MARKER, SampleError};
+    use ledgeline_shell::{AppDirs, recents};
+
+    use super::{
+        OPEN_SAMPLE_ID, SETTINGS_ID, WINDOW_ICON, external_url, is_in_sample, item_placement,
+        open_books, write_sample_books,
+    };
+
+    /// The ids the shell's own File, View and Open Recent items use.
+    const SHELL_IDS: [&str; 9] = [
+        "new",
+        "open",
+        "quit",
+        "reload",
+        "back",
+        "forward",
+        "zoom-in",
+        "zoom-out",
+        "actual-size",
+    ];
+
+    #[test]
+    fn open_sample_books_is_in_file_on_every_platform() {
+        let (app_menu, file) = item_placement(true);
+        assert_eq!(app_menu, [SETTINGS_ID]);
+        assert_eq!(file, [OPEN_SAMPLE_ID]);
+        let (app_menu, file) = item_placement(false);
+        assert!(app_menu.is_empty());
+        assert_eq!(file, [OPEN_SAMPLE_ID, SETTINGS_ID]);
+        for id in [OPEN_SAMPLE_ID, SETTINGS_ID] {
+            assert!(!SHELL_IDS.contains(&id), "{id}");
+            assert!(!id.starts_with("recent-"), "{id}");
+        }
+    }
+
+    #[test]
+    fn open_sample_writes_the_shared_folder_and_opens_books_journal() {
+        let root = tempfile::TempDir::new().expect("temp dir");
+        let dirs = AppDirs::under(root.path());
+        let main = write_sample_books(&dirs, "2026-12-01").expect("the sample");
+        let folder = dirs.sample_books_dir();
+        assert_eq!(main, folder.join(MAIN_FILE));
+        assert!(main.is_file());
+        assert!(folder.join(MARKER).is_file());
+        assert!(folder.join("invoices").is_dir());
+
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let books = open_books(&runtime, &main, &dirs).expect("the sample opens");
+        let canonical = main.canonicalize().expect("canonical");
+        assert_eq!(books.journal(), canonical);
+        assert!(is_in_sample(books.journal(), &dirs));
+        // Recorded in the shared recent list, as Ledgeline records its sample.
+        assert_eq!(recents::most_recent(&dirs), Some(canonical));
+
+        // Opening it again replaces the earlier sample, even while open.
+        let again = write_sample_books(&dirs, "2026-12-01").expect("rewritten");
+        assert_eq!(again, main);
+        drop(books);
+    }
+
+    #[test]
+    fn open_sample_never_overwrites_books_that_are_not_the_sample() {
+        let root = tempfile::TempDir::new().expect("temp dir");
+        let dirs = AppDirs::under(root.path());
+        let folder = dirs.sample_books_dir();
+        std::fs::create_dir_all(&folder).expect("folder");
+        let real = "2026-11-02 Rent\n    expenses:rent  $1,000\n    assets:checking\n";
+        std::fs::write(folder.join(MAIN_FILE), real).expect("real books");
+
+        let refused = write_sample_books(&dirs, "2026-12-01");
+        assert!(
+            matches!(refused, Err(SampleError::NotASample)),
+            "{refused:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(folder.join(MAIN_FILE)).expect("still there"),
+            real
+        );
+        assert!(!folder.join(MARKER).exists());
+    }
+
+    #[test]
+    fn open_sample_refuses_a_date_that_is_not_one() {
+        let root = tempfile::TempDir::new().expect("temp dir");
+        let dirs = AppDirs::under(root.path());
+        assert!(matches!(
+            write_sample_books(&dirs, "December"),
+            Err(SampleError::BadDate(_))
+        ));
+        assert!(!dirs.sample_books_dir().join(MAIN_FILE).exists());
+    }
+
+    #[test]
+    fn only_a_journal_inside_the_sample_folder_is_the_sample() {
+        let root = tempfile::TempDir::new().expect("temp dir");
+        let dirs = AppDirs::under(root.path());
+        let main = write_sample_books(&dirs, "2026-12-01").expect("the sample");
+        let canonical = main.canonicalize().expect("canonical");
+        assert!(is_in_sample(&canonical, &dirs));
+        assert!(!is_in_sample(&root.path().join("books.journal"), &dirs));
+        // No books open.
+        assert!(!is_in_sample(Path::new(""), &dirs));
+    }
 
     #[test]
     fn the_window_icons_decode_at_their_sizes() {

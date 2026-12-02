@@ -11,9 +11,9 @@ General educational material, not professional advice. See [Not professional adv
 
 ## Double-entry bookkeeping (every transaction has two sides)
 
-Double entry means every transaction moves value from at least one account to at least one other, and the amounts add up to zero. Money doesn't appear or vanish; it comes from somewhere and goes somewhere. Buying groceries with a debit card lowers your bank balance and raises what you have spent on groceries by the same amount.
+Double entry means every transaction moves value from at least one account to at least one other, and the amounts add up to zero. Money doesn't appear or vanish. It comes from one account and goes to another. Buying groceries with a debit card lowers your bank balance and raises what you have spent on groceries by the same amount.
 
-That rule catches mistakes. If a transaction doesn't balance, something is missing, and hledger refuses to load it.
+This rule catches mistakes. If a transaction doesn't balance, something is missing, and hledger refuses to load it.
 
 ```journal
 2026-03-02 Corner Grocery
@@ -35,13 +35,13 @@ Every account belongs to one of five types:
 | Revenue (income) | What you earned in a period | Sales, salary, interest, dividends |
 | Expenses | What you used up in a period | Rent, groceries, software, wages, depreciation |
 
-Assets, liabilities and equity describe a moment: what you have on a date. They make up the **balance sheet**. Revenue and expenses describe a stretch of time: what you earned and spent between two dates. They make up the **income statement**, also called the profit and loss statement or P&L.
+Assets, liabilities and equity describe what you have on a single date. They make up the **balance sheet**. Revenue and expenses describe what you earned and spent between two dates. They make up the **income statement**, also called the profit and loss statement or P&L.
 
 hledger has a few subtypes on top of these. **Cash** is an asset you can spend right away, such as a bank account, and the [cash flow report](../reports/cash-flow.md) follows it. **Conversion** is an equity account that records currency exchanges. See [Account types](../settings/accounts.md#account-types) for how Ledgeline decides each account's type.
 
 ## The accounting equation (assets = liabilities + equity)
 
-The five types are tied together by one equation:
+One equation ties the five types together:
 
 > Assets = Liabilities + Equity
 
@@ -53,7 +53,7 @@ Because every transaction balances, the equation always holds. When Ledgeline's 
 
 ## Debits and credits, in plain words
 
-**Debit** and **credit** are the traditional names for the two sides of a posting. A debit is an entry on the left; a credit is an entry on the right. They don't mean "good" or "bad", and "credit" on your bank statement uses the bank's point of view, not yours.
+**Debit** and **credit** are the traditional names for the two sides of a posting. A debit is an entry on the left, and a credit is an entry on the right. They don't mean "good" or "bad", and "credit" on your bank statement uses the bank's point of view, not yours.
 
 What a debit or credit does depends on the account type:
 
@@ -89,7 +89,7 @@ hledger doesn't use the words debit and credit. A **positive amount is a debit**
 
 ## Normal balances (why revenue and liabilities are negative in hledger)
 
-An account's **normal balance** is the side it usually sits on:
+An account's **normal balance** is the side its balance is usually on:
 
 - **Debit (positive in hledger):** assets and expenses.
 - **Credit (negative in hledger):** liabilities, equity and revenue.
@@ -100,7 +100,7 @@ hledger's financial statement commands, `balancesheet`, `incomestatement` and `c
 
 ## Splitting one transaction across several accounts
 
-A transaction can have more than two postings, as long as they sum to zero. A paycheck is the classic case: gross pay, minus taxes and deductions, arrives as net pay.
+A transaction can have more than two postings, as long as they sum to zero. A paycheck is a common example. Gross pay, minus taxes and deductions, arrives as net pay.
 
 ```journal
 2026-03-31 Paycheck

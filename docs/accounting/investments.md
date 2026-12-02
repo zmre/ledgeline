@@ -25,13 +25,13 @@ hledger writes the quantity as its own commodity and the cost after `@` (per uni
     assets:brokerage:cash         $-2,000.00
 ```
 
-`10 VTI @@ $2,000.00` means the same thing. Brokerage fees can be included in the cost, which raises the basis, or posted to `expenses:fees`; the first matches how cost basis is usually reported for tax in many places.
+`10 VTI @@ $2,000.00` means the same thing. Brokerage fees can be included in the cost, which raises the basis, or posted to `expenses:fees`. The first matches how cost basis is usually reported for tax in many places.
 
 `hledger balance` shows the account holding `10 VTI`. `hledger balance -B` (`--cost`) shows it at cost, `$2,000.00`.
 
 ## Market value and price directives (P)
 
-The **market value** of a holding is its quantity times the current price. Prices go in the journal as `P` directives: a date, a commodity and its price in another commodity.
+The **market value** of a holding is its quantity times the current price. Prices go in the journal as `P` directives, each with a date, a commodity and its price in another commodity.
 
 ```journal
 2026-01-05 Fund the brokerage account
@@ -47,7 +47,7 @@ P 2026-06-30 VTI $230.00
 
 `hledger balance -V -e 2026-07-01` values the holding with the latest price on or before the report's end, here `$2,300.00`. Without a price, hledger can only show the share count.
 
-Ledgeline can write `P` directives for you from Yahoo Finance; see [Prices and valuation](../holdings/prices.md). That page also explains why the balance sheet and the Holdings tab can use slightly different prices.
+Ledgeline can write `P` directives for you from Yahoo Finance. See [Prices and valuation](../holdings/prices.md). That page also explains why the balance sheet and the Holdings tab can use slightly different prices.
 
 ## Cost vs market value (which one your reports show)
 
@@ -64,11 +64,11 @@ In hledger, plain `balance` shows quantities, `-B` shows cost, and `-V` shows ma
 
 An **unrealized gain** (or loss) is the difference between a holding's market value and its cost basis while you still own it. In the example above, 10 shares that cost $2,000 and are worth $2,300 carry a $300 unrealized gain.
 
-It is unrealized because nothing has happened yet: the price could fall back before you sell. Most personal and small-business books don't record unrealized gains as transactions. They show up in reports when you value at market: `hledger balance --gain` shows market value minus cost, and the **Valuation adjustment** line on Ledgeline's [balance sheet](../reports/balance-sheet.md#the-equity-box) holds the difference that keeps the sheet balanced.
+It is unrealized because you haven't sold, and the price could fall before you do. Most personal and small-business books don't record unrealized gains as transactions. They show up in reports when you value at market. `hledger balance --gain` shows market value minus cost, and the **Valuation adjustment** line on Ledgeline's [balance sheet](../reports/balance-sheet.md#the-equity-box) holds the difference that keeps the sheet balanced.
 
 ## Realized gains (selling an investment)
 
-A **realized gain** (or loss) happens when you sell: the sale proceeds minus the cost basis of the units sold. It is real income, and it is usually what gets taxed.
+A **realized gain** (or loss) happens when you sell. It is the sale proceeds minus the cost basis of the units sold. It is real income, and it is usually what gets taxed.
 
 The common hledger pattern takes the units out of the account at their cost, records the cash you received, and posts the difference to a gains account:
 
@@ -91,7 +91,7 @@ The 4 shares cost $800 and sold for $1,000, so $200 is a realized gain. Writing 
 
 ## Lots, FIFO and average cost for investments
 
-If you bought the same investment several times at different prices, each purchase is a **lot** with its own cost. A sale then needs a rule for which lots it uses: first in, first out (FIFO), specific lots you choose, or the average cost of all of them. The rule you may use for tax depends on your country and, sometimes, on the kind of investment.
+If you bought the same investment several times at different prices, each purchase is a **lot** with its own cost. A sale then needs a rule for which lots it uses, such as first in, first out (FIFO), specific lots you choose, or the average cost of all of them. The rule you may use for tax depends on your country and, sometimes, on the kind of investment.
 
 Ledgeline's [Holdings](../holdings/index.md) tab shows average-cost basis. For tax reporting, follow your broker's cost-basis statements, which apply the rules for your jurisdiction.
 
@@ -105,8 +105,8 @@ Dividends and interest are income when they are paid, separate from any change i
     revenue:dividends                $-16.40
 ```
 
-A reinvested dividend is two steps in one: the dividend as income, then a purchase of more units at cost. Ledgeline's holdings performance doesn't count dividends yet; see [Holdings](../holdings/index.md).
+A reinvested dividend is two steps in one, the dividend as income and then a purchase of more units at cost. Ledgeline's holdings performance doesn't count dividends yet. See [Holdings](../holdings/index.md).
 
 ## Other assets that change value
 
-Houses, cars, collectibles and crypto follow the same ideas: record the purchase at cost, add `P` prices or valuations as you get them, and decide whether a decline is a market price change or wear and tear that you depreciate. See [The holdings and valuation tags](../holdings/tags.md) and [Crypto](../holdings/crypto.md).
+Houses, cars, collectibles and crypto follow the same ideas. Record the purchase at cost, add `P` prices or valuations as you get them, and decide whether a decline is a market price change or wear and tear that you depreciate. See [The holdings and valuation tags](../holdings/tags.md) and [Crypto](../holdings/crypto.md).

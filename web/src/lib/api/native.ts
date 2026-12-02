@@ -1921,6 +1921,22 @@ export class LedgelineApi {
         return this.mutate<unknown>("POST", "/api/new-ledger/sample", 200, {});
     }
 
+    // --- Ledgeline Invoicer (the Invoices page) ------------------------------
+
+    /** Whether this host can open Ledgeline Invoicer on the open books, and how (decode with `decodeInvoicerStatus`). */
+    invoicerStatus(): Promise<unknown> {
+        return this.getJson("/api/invoicer");
+    }
+
+    /**
+     * Open the open books in Ledgeline Invoicer (the desktop app). 501 without
+     * the desktop app; a 500 carries the host's sentence ("Ledgeline Invoicer
+     * isn't installed on this Mac").
+     */
+    openInvoicer(): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/invoicer/open", 200, {});
+    }
+
     /** Every budget goal the journal declares (decode with `decodeBudgetListing`). */
     listBudgetLines(): Promise<unknown> {
         return this.getJson("/api/budget/lines");

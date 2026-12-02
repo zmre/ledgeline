@@ -45,12 +45,12 @@ describe("UNIT reports/ui/incomeStatementRows — sectionDisplayRows", () => {
     it("shows one row per group when everything is collapsed", () => {
         const rows = rowsOf(EXPENSES, NONE);
 
-        expect(rows.map((r) => r.label)).toEqual(["Depreciation", "Food", "Housing", "Taxes", "Transport", "Travel", "Unknown", "Utilities"]);
+        expect(rows.map((r) => r.label)).toEqual(["Depreciation", "Food", "Housing", "Subscriptions", "Taxes", "Transport", "Travel", "Unknown", "Utilities"]);
         expect(rows.every((r) => r.kind === "group")).toBe(true);
         // Collapsed is the DEFAULT, and a collapsed group still has to be
         // cursorable — otherwise `j` on a freshly-loaded report does nothing at
         // all, because no account row exists yet.
-        expect(rows).toHaveLength(8);
+        expect(rows).toHaveLength(9);
     });
 
     it("carries each group's own subtotal, not a row's balance", () => {
@@ -87,6 +87,7 @@ describe("UNIT reports/ui/incomeStatementRows — sectionDisplayRows", () => {
             "Groceries",
             "Restaurants",
             "Housing",
+            "Subscriptions",
             "Taxes",
             "Transport",
             "Travel",
@@ -347,8 +348,8 @@ describe("UNIT reports/ui/incomeStatementRows — isDisplayModel and the cursor 
     });
 
     it("grows the cursor list as groups open", () => {
-        expect(isCursorRows(isDisplayModel(REPORT, NONE))).toHaveLength(10); // 2 revenue + 8 expense groups
-        expect(isCursorRows(isDisplayModel(REPORT, ALL)).length).toBeGreaterThan(10);
+        expect(isCursorRows(isDisplayModel(REPORT, NONE))).toHaveLength(11); // 2 revenue + 9 expense groups
+        expect(isCursorRows(isDisplayModel(REPORT, ALL)).length).toBeGreaterThan(11);
     });
 });
 
@@ -356,9 +357,9 @@ describe("UNIT reports/ui/incomeStatementRows — isSummary", () => {
     it("carries the bottom line and its margin, and nothing else", () => {
         const summary = isSummary(REPORT);
 
-        expect(summary.netIncome.current.get("$")).toEqual({m: 538352n, p: 2});
-        expect(summary.netIncome.prior?.get("$")).toEqual({m: 1088079n, p: 2});
-        expect(fmtPct(summary.netPct)).toBe("-50.5%");
+        expect(summary.netIncome.current.get("$")).toEqual({m: 518521n, p: 2});
+        expect(summary.netIncome.prior?.get("$")).toEqual({m: 1040297n, p: 2});
+        expect(fmtPct(summary.netPct)).toBe("-50.2%");
         // The per-section restatement is gone on purpose. Every section total is
         // already in a box footer and every intermediate figure is already a rung
         // of the ladder, so repeating them was the duplicate-totals complaint
@@ -415,11 +416,11 @@ describe("UNIT reports/ui/incomeStatementRows — over the committed engine gold
     it("takes the change at the precision the engine actually sends", () => {
         const expenses = GOLDEN.sections.find((s) => s.kind === "opex")?.total;
 
-        // $28,626.4800 against $28,516.7100, both at places 4 — the shapes the
+        // $28,824.7900 against $28,994.5300, both at places 4 — the shapes the
         // engine sends, not the cents-on-both-sides the literals use.
         expect(expenses?.current.get("$")?.p).toBe(4);
-        expect(fmtPct(expenses === undefined ? null : amountsPct(expenses, "$"))).toBe("0.4%");
-        expect(fmtPct(isSummary(GOLDEN).netPct)).toBe("-50.5%");
+        expect(fmtPct(expenses === undefined ? null : amountsPct(expenses, "$"))).toBe("-0.6%");
+        expect(fmtPct(isSummary(GOLDEN).netPct)).toBe("-50.2%");
     });
 
     it("renders the same figures the hand-written fixture claims", () => {
@@ -441,9 +442,19 @@ describe("UNIT reports/ui/incomeStatementRows — over the committed engine gold
         const box = (kind: string) => isDisplayModel(GOLDEN, NONE).boxes.find((b) => b.kind === kind);
 
         expect(box("revenue")?.total.current.get("$")).toMatchObject({m: 3401000n}); // $34,010.00
-        expect(box("opex")?.rows.map((r) => r.label)).toEqual(["Depreciation", "Food", "Housing", "Taxes", "Transport", "Travel", "Unknown", "Utilities"]);
+        expect(box("opex")?.rows.map((r) => r.label)).toEqual([
+            "Depreciation",
+            "Food",
+            "Housing",
+            "Subscriptions",
+            "Taxes",
+            "Transport",
+            "Travel",
+            "Unknown",
+            "Utilities",
+        ]);
         expect(fmtPct(box("revenue")?.totalPct ?? null)).toBe("-13.7%"); // against $39,397.50
-        expect(fmtPct(box("opex")?.totalPct ?? null)).toBe("0.4%");
+        expect(fmtPct(box("opex")?.totalPct ?? null)).toBe("-0.6%");
     });
 });
 
@@ -472,8 +483,8 @@ describe("UNIT reports/ui/incomeStatementRows — interval mode", () => {
         expect(isCursorRows(model).every((r) => r.amounts === null || r.amounts.values?.length === 7)).toBe(true);
         // Market-valued, but nothing on this journal is revalued between the
         // month ends and the range's end, so the sum of the months IS the
-        // whole-range figure: $5,383.52.
-        expect(fmt("$", model.summary.netIncome.current.get("$") ?? dec(0, 0), new Map())).toBe(fmt("$", dec(538352, 2), new Map()));
+        // whole-range figure: $5,185.21.
+        expect(fmt("$", model.summary.netIncome.current.get("$") ?? dec(0, 0), new Map())).toBe(fmt("$", dec(518521, 2), new Map()));
     });
 });
 

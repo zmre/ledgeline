@@ -38,6 +38,31 @@ for case in "${cases[@]}"; do
   hledger -f "$DIR/$name.journal" bal -M $args >"$DIR/$stem.budget.txt"
 done
 
+# Valued budgets (the Budget tab's bars): ONE column over the whole span with
+# `-V`, so every actual is valued at the span's last day, as the tab values its
+# span total. No -M: a monthly report would value each month at its own end,
+# and the tab's bar is the span, not a sum of months. The Rust test
+# (tests/budget_valued_golden.rs) runs budget_report + budget_summary over the
+# same span and compares each bar with its row.
+# journal|args|out-stem
+valued=(
+  "$DIR/valued.journal|-b 2026-01-01 -e 2026-03-01|valued-jan-feb"
+  "$DIR/valued.journal|-b 2026-02-01 -e 2026-02-20|valued-feb-partial"
+  # The sample journal ("Try with sample data"): the e2e/docs year to date as
+  # of the pinned 2026-07-08, the Munich trip's month, and the Berlin trip's.
+  "fixtures/sample.journal|-b 2026-01-01 -e 2026-07-09|sample-ytd"
+  "fixtures/sample.journal|-b 2026-06-01 -e 2026-07-01|sample-2026-06"
+  "fixtures/sample.journal|-b 2025-09-01 -e 2025-10-01|sample-2025-09"
+)
+
+for case in "${valued[@]}"; do
+  IFS='|' read -r journal args stem <<<"$case"
+  # shellcheck disable=SC2086
+  hledger -f "$journal" bal --budget -V $args -O json >"$DIR/$stem.valued.json"
+  # shellcheck disable=SC2086
+  hledger -f "$journal" bal --budget -V $args >"$DIR/$stem.valued.txt"
+done
+
 hledger --version >"$DIR/HLEDGER_VERSION"
 
-echo "regenerated $(ls "$DIR"/*.budget.json | wc -l | tr -d ' ') budget goldens in $DIR ($(cat "$DIR/HLEDGER_VERSION"))"
+echo "regenerated $(ls "$DIR"/*.budget.json "$DIR"/*.valued.json | wc -l | tr -d ' ') budget goldens in $DIR ($(cat "$DIR/HLEDGER_VERSION"))"

@@ -83,7 +83,7 @@ An `=` rule posts to an account that no `account` directive declares and no tran
 
 ### Unknown account tag value
 
-An `account` directive uses one of Ledgeline's account tags with a value it doesn't recognize. Ledgeline ignores the tag and falls back to its default, and the message says what that costs:
+An `account` directive uses one of Ledgeline's account tags with a value it doesn't recognize. Ledgeline ignores the tag and falls back to its default, and the message says what that changes:
 
 | Tag | Accepted values | What happens when the value is wrong |
 | --- | --- | --- |
@@ -125,9 +125,9 @@ It warns only when the name's type differs from the declared type, and at least 
 - the account has subaccounts with their own `type:`, and every one of them matches the name
 - the account carries a tag that only the name's statement uses, such as `issection:` or `isgroup:` on an account declared as an asset, or `bsgroup:`, `bsterm:`, `cfsection:` or `cfgroup:` on one declared as an expense
 
-A disagreement with the name alone is not reported, because it is often deliberate. `expenses:prepaid ; type: A` stays quiet, and so does a parent whose subaccounts have mixed types. Cash, Gain and Conversion count as Asset, Revenue and Equity, so `assets:bank ; type: C` is not a disagreement.
+A disagreement with the name alone is not reported, because it is often deliberate. `expenses:prepaid ; type: A` is not reported, and neither is a parent whose subaccounts have mixed types. Cash, Gain and Conversion count as Asset, Revenue and Equity, so `assets:bank ; type: C` is not a disagreement.
 
-This warning is advice. Ledgeline still classifies the account by the type you declared, so until you fix it the account sits on the balance sheet, and anything posted to it directly, including a projection, is booked as an asset. When this warning fires, the separate "tag is ignored" warnings for the same account are left out, since fixing the type fixes those too.
+This warning is advice. Ledgeline still classifies the account by the type you declared, so until you fix it the account appears on the balance sheet, and anything posted to it directly, including a projection, is booked as an asset. When this warning fires, the separate "tag is ignored" warnings for the same account are left out, since fixing the type fixes those too.
 
 The tags are explained on [Accounts](../settings/accounts.md), [Balance sheet](../reports/balance-sheet.md), [Income statement](../reports/income-statement.md) and [Holdings](../holdings/index.md).
 
@@ -185,9 +185,9 @@ hledger's CSV import writes `expenses:unknown` and `income:unknown` when no rule
 
 ### Negative cash balance
 
-A cash account's balance is below zero today. You can't hold less than nothing in a bank account, so it is either an overdraft or a booking mistake, such as a payment recorded against the wrong account or a missing deposit.
+A cash account's balance is below zero today. A negative bank balance is either an overdraft or a booking mistake, such as a payment recorded against the wrong account or a missing deposit.
 
-This check uses the same accounts as the Balances tab of the journal's insights panel. A red row there always has a finding here. Liabilities are not checked, because a negative balance is what owing money looks like. Accounts tagged `bsterm: noncurrent` are excluded.
+This check uses the same accounts as the Balances tab of the journal's insights panel. A red row there always has a finding here. Liabilities are not checked, because a negative liability balance means you owe money, which is normal. Accounts tagged `bsterm: noncurrent` are excluded.
 
 ### Missing description
 
@@ -221,15 +221,15 @@ The journal `include`s the recognition file. hledger and the Budget tab then rea
 
 ### Duplicate recognition entry
 
-Two or more transactions are the entry for the same schedule and period: they carry the same `recognition:` and `recognized:` values. The period's revenue (or expense) is counted twice. Each copy is flagged. Delete all but one.
+Two or more transactions carry the same `recognition:` and `recognized:` values, so each is the entry for the same schedule and period. The period's revenue (or expense) is counted twice. Each copy is flagged. Delete all but one.
 
 ### Schedule total mismatch
 
-A schedule no longer adds up. Either its rules, posted entries and adjustments don't sum to the deferred line they spread, or a posted entry's amount differs from its rule's. This usually means the source transaction or an entry was edited outside Ledgeline. Open the source transaction in the editor and save the schedule again: the [restatement preview](accrual-recognition.md#changing-a-schedule-restatement) shows what it will rewrite.
+A schedule no longer adds up. Either its rules, posted entries and adjustments don't sum to the deferred line they spread, or a posted entry's amount differs from its rule's. This usually means the source transaction or an entry was edited outside Ledgeline. Open the source transaction in the editor and save the schedule again. The [restatement preview](accrual-recognition.md#changing-a-schedule-restatement) shows what it will rewrite.
 
 ### Schedule without a rule or source
 
-A schedule id is only half there: a posted entry or a source posting names an id with no rule in the recognition file, or a rule's id has no source posting carrying `recognition:` with that id. Usually the recognition file was edited, replaced or not committed alongside the journal. Restore the rules, or open the source in the editor and set up the schedule again. This is information, not an error: the entries already posted are real transactions and count as they are.
+A schedule id is incomplete. Either a posted entry or a source posting names an id with no rule in the recognition file, or a rule's id has no source posting carrying `recognition:` with that id. Usually the recognition file was edited, replaced or not committed alongside the journal. Restore the rules, or open the source in the editor and set up the schedule again. This is information, not an error, because the entries already posted are real transactions and count as they are.
 
 ### Due in a closed period
 

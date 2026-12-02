@@ -120,6 +120,32 @@ pub fn internal(message: impl std::fmt::Display) -> MobileError {
     }
 }
 
+/// Write the sample books (`ledgeline_core::sample_books`, the folder both
+/// apps open) into `folder` as of `today_iso` (`YYYY-MM-DD`, the device's
+/// local date), every file moved by whole months into that month. Each app
+/// calls this every time its sample is opened, so the sample is always
+/// pristine and always current. Returns the main journal, relative to
+/// `folder` (`books.journal`).
+///
+/// An earlier sample in `folder` is replaced (only the entries the sample
+/// writes are removed); a folder holding other books is refused untouched.
+///
+/// # Errors
+/// [`MobileError::InvalidRequest`] for a `today_iso` that isn't a date or a
+/// folder that holds other books; [`MobileError::Internal`] when a write
+/// fails.
+pub fn write_sample_books_into(folder: &str, today_iso: &str) -> Result<String, MobileError> {
+    use ledgeline_core::sample_books::{self, SampleError};
+    sample_books::write(std::path::Path::new(folder), today_iso)
+        .map(str::to_string)
+        .map_err(|error| match error {
+            SampleError::BadDate(_) | SampleError::NotASample => MobileError::InvalidRequest {
+                message: error.to_string(),
+            },
+            SampleError::Failed(_) => internal(error),
+        })
+}
+
 /// What a [`LedgelineApp::refresh`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(target_vendor = "apple", derive(uniffi::Enum))]
@@ -179,16 +205,15 @@ pub fn canonical_dir(path: &Path) -> Result<std::path::PathBuf, MobileError> {
 #[cfg(feature = "mobile")]
 pub const MOBILE_ORIGIN: &str = "ledgeline://localhost";
 
-/// The sample journal with its dates moved by whole months so its newest
-/// transaction falls in the month of `today_iso` (`YYYY-MM-DD`, the device's
-/// local date). The app writes this over its sample copy every time the sample
-/// ledger is opened, so the sample is always pristine and always current. An
-/// unreadable `today_iso` returns the sample as authored.
+/// Ledgeline's sample ledger: [`write_sample_books_into`], which see. The
+/// app opens the folder at the journal it returns.
+///
+/// # Errors
+/// As [`write_sample_books_into`].
 #[cfg(feature = "mobile")]
 #[cfg_attr(target_vendor = "apple", uniffi::export)]
-#[must_use]
-pub fn sample_journal(today_iso: String) -> String {
-    ledgeline::current_sample_journal(&today_iso)
+pub fn write_sample_books(folder: String, today_iso: String) -> Result<String, MobileError> {
+    write_sample_books_into(&folder, &today_iso)
 }
 
 /// The result of a [`LedgelineApp::refresh`].
@@ -326,6 +351,20 @@ impl LedgelineApp {
     #[must_use]
     pub fn token_init_script(&self, origin: Option<String>) -> String {
         ledgeline::token_init_script(origin.as_deref().unwrap_or(MOBILE_ORIGIN), &self.token)
+    }
+
+    /// Offer Ledgeline Invoicer on the Invoices page: `link` is its
+    /// `ledgeline-invoicer-app://open?books=<id>` for these books (the id in
+    /// the apps' shared list), handed over once the shell knows the Invoicer
+    /// is installed; `None` takes the offer back. The page follows the link,
+    /// and the web view opens it outside the app.
+    ///
+    /// # Errors
+    /// [`MobileError::InvalidRequest`] for anything but such a link.
+    pub fn set_invoicer_link(&self, link: Option<String>) -> Result<(), MobileError> {
+        self.state
+            .set_invoicer_link(link.as_deref())
+            .map_err(|message| MobileError::InvalidRequest { message })
     }
 
     /// Handle one request from the web view.

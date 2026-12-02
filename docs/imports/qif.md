@@ -72,7 +72,7 @@ Each QIF transaction becomes one hledger transaction:
     expenses:food:Snacks            $15.00
 ```
 
-If a transaction's split lines don't add up to its total, the difference goes to `Uncategorized` with a memo saying so, rather than the file being refused.
+If a transaction's split lines don't add up to its total, the difference goes to `Uncategorized` with a memo saying so, and Ledgeline imports the file instead of refusing it.
 
 ### Cleared status
 
@@ -82,7 +82,7 @@ If a transaction's split lines don't add up to its total, the difference goes to
 
 A transfer between two accounts that are both in the file appears in both registers; Banktivity always writes it that way. Ledgeline keeps one copy. A plain transfer is dropped when the other account's register has a transaction on the same date moving the same amount back to it: the other copy of the transfer, or a split line `S[Account]`. When both copies are plain transfers, the one earlier in the file is kept. Two identical transfers on the same day stay two, because each copy is matched once.
 
-A transfer whose two sides have different dates in the file is not recognised as one, and both are written.
+Ledgeline does not recognise a transfer whose two sides have different dates in the file, and writes both.
 
 ### Opening balances
 
@@ -113,7 +113,7 @@ An action ending in `X` (`BuyX`, `SellX`, `DivX` …) moves the cash through the
 
 The commodity is the security's ticker from the file's `!Type:Security` list (`ACME`), or the name the record uses when the file has no list (`"ACME Index Fund"`, quoted because it has spaces). When the price times the shares isn't exactly the value, the total is written instead (`40 ACME @@ $2003.10`).
 
-A trade with no security or no share count is written as the money it moves, with whatever the record says in the memo. A stock split, or an action Ledgeline doesn't know, is written as a zero-amount transaction with the action in its memo, so nothing in the file disappears unseen. Adjust holdings for a split by hand.
+A trade with no security or no share count is written as the money it moves, with whatever the record says in the memo. A stock split, or an action Ledgeline doesn't know, is written as a zero-amount transaction with the action in its memo, so every record in the file shows up in your journal. Adjust holdings for a split by hand.
 
 ## Importing again
 

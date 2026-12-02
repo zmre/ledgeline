@@ -11,13 +11,13 @@ Ledgeline can read the transaction exports of several accounting and budgeting a
 
 - Every account and category in the export appears in a mapping step, where you choose the journal account each one becomes. Ledgeline fills in a suggestion for each: GnuCash and hledger names as they are, tracked accounts under `assets:`, and categories under `income:` or `expenses:` depending on which way their money mostly moved. Xero accounts get a suggestion only when your journal already has an account with the same name. Ledgeline remembers your choices as `alias` lines.
 - Each transaction gets an `id:` tag. Importing a later, overlapping export skips the transactions that are already in your journal.
-- Nothing is written if any part of the file can't be read. The error names the row to look at.
+- If any part of the file can't be read, Ledgeline writes nothing. The error names the row to look at.
 
 Ledgeline recognises these exports from their column headings, whatever the file is called. A CSV that doesn't match one of them goes through the usual rules-file flow.
 
 There are two kinds of export:
 
-- **One row per posting** (Xero, GnuCash, hledger). A transaction with several accounts spans several rows that share a transaction number. Ledgeline groups those rows back into one transaction, so splits survive intact.
+- **One row per posting** (Xero, GnuCash, hledger). A transaction with several accounts spans several rows that share a transaction number. Ledgeline groups those rows back into one transaction, so each transaction keeps all of its splits.
 - **One row per transaction** (YNAB, Monarch, Copilot). Each row has an account and a category. Ledgeline writes a two-posting transaction: one posting to the account, one to the category. You map each category to an expense, income or other account. Transfers between your own accounts appear in both accounts' rows, and Ledgeline joins the two halves into one transaction.
 
 Every export must hold a single currency. If yours holds more than one, export each currency separately.
@@ -54,11 +54,11 @@ hledger can write a journal as one CSV row per posting:
 hledger -f main.journal print -O csv > book.csv
 ```
 
-Ledgeline reads that file back, including from hledger versions that put `debit` before `credit`. It keeps the date, status, code, description, accounts, amounts and posting comments. Virtual postings, written as `(account)` or `[account]`, are left out: they have no place in an imported transaction, and leaving them out keeps every transaction balanced.
+Ledgeline reads that file back, including from hledger versions that put `debit` before `credit`. It keeps the date, status, code, description, accounts, amounts and posting comments. Virtual postings, written as `(account)` or `[account]`, are left out. They have no place in an imported transaction, and leaving them out keeps every transaction balanced.
 
 A transaction that already has an `id:` tag keeps it, so re-importing a file made from your own journal skips everything that is already there. Other transactions get a generated `id:` built from the date, description, accounts and amounts. hledger's `txnidx` column only numbers rows within one report, so Ledgeline doesn't use it as an id.
 
-What is lost: secondary dates, transaction comments (apart from `id:`), per-posting status marks, and prices. A journal with more than one commodity is refused. Convert it to one with `print -B` or `print -X`, or export each commodity separately.
+What is lost: secondary dates, transaction comments (apart from `id:`), per-posting status marks, and prices. Ledgeline refuses a journal with more than one commodity. Convert it to one with `print -B` or `print -X`, or export each commodity separately.
 
 ## YNAB
 

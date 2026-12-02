@@ -1,6 +1,6 @@
 ---
 title: hledger config
-description: "Settings → hledger config: the hledger.conf file hledger reads for every command, and the two things Ledgeline takes from it — automatic postings (--auto) and each report's starting depth (--depth)."
+description: "Settings → hledger config: the hledger.conf file hledger reads for every command, and the two settings Ledgeline takes from it: automatic postings (--auto) and each report's starting depth (--depth)."
 order: 30
 tags: [reports]
 ---
@@ -12,7 +12,7 @@ hledger reads one config file for every command you run in a terminal. Settings 
 - **Apply automatic postings (`--auto`).** When this is on, the journal's `= QUERY` rules add postings to the transactions they match.
 - **Report depth (`--depth`).** This sets how deep each report starts. You can set one depth for all reports and override it per report or per account.
 
-The file is the setting. Ledgeline has no separate preference for either, so the terminal and the app cannot disagree.
+Ledgeline keeps both settings only in this file, with no separate preference, so the terminal and the app cannot disagree.
 
 ## Which file is in force
 
@@ -40,7 +40,7 @@ Saving does nothing in these cases, and the tab tells you why:
 - **The setting can't be written in a config file.** A config file has no quoting, so an account pattern can't contain a space; use `.` to match one. It also can't contain `#`, `=`, or a leading `-`, and it must be a valid regular expression.
 - **Ledgeline was started without a journal open for editing.**
 
-After a save, every report reloads with the new settings. Ledgeline also notices when you edit the file yourself.
+After a save, every report reloads with the new settings. Ledgeline also picks up changes you make to the file yourself.
 
 ## Automatic postings
 
@@ -78,4 +78,4 @@ With no depth configured, every group starts collapsed, as it always has. Collap
 
 ## What Ledgeline does not do with this file
 
-Ledgeline never hands the file to hledger. Every hledger command Ledgeline runs itself, such as an import, passes `--no-conf`. Ledgeline reads `--auto`, `--depth` and `--alias` from the file (see [Account aliases](account-aliases.md)) and leaves every other option to hledger in your terminal. The tab has no controls for options Ledgeline does not use.
+Ledgeline never lets hledger read the file. Every hledger command Ledgeline runs itself, such as an import, passes `--no-conf`. Ledgeline reads `--auto`, `--depth` and `--alias` from the file (see [Account aliases](account-aliases.md)) and leaves every other option to hledger in your terminal. The tab has no controls for options Ledgeline does not use.

@@ -12,8 +12,8 @@
       "name": "Checking ••4821",
       "conn_id": "CON-lakeside",
       "currency": "USD",
-      "balance": "32292.23",
-      "available-balance": "32292.23",
+      "balance": "31668.23",
+      "available-balance": "31668.23",
       "balance-date": 1784073600,
       "transactions": [
         {"id": "LCU-7001", "posted": 1783296000, "amount": "4200.00", "description": "ACME CORP PAYROLL PPD", "payee": "Acme Corp", "memo": "Direct deposit", "pending": false},
@@ -28,7 +28,7 @@
       "name": "Visa Signature ••3310",
       "conn_id": "CON-harbor",
       "currency": "USD",
-      "balance": "-603.24",
+      "balance": "-1619.01",
       "balance-date": 1784073600,
       "transactions": [
         {"id": "HCS-501", "posted": 1783209600, "amount": "-56.24", "description": "SAFEWAY #1234 SAN JOSE CA", "payee": "Safeway", "memo": "", "pending": false},

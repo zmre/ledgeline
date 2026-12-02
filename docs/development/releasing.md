@@ -9,9 +9,9 @@ tags: [development]
 
 Tagging `vX.Y.Z` builds, signs, notarizes and publishes the macOS DMGs, and
 builds the Windows MSIs.
-`.github/workflows/release.yml` is the whole pipeline; this document is the part
-that cannot live in a comment — the one-time Apple setup, and what to do when
-notarization says no.
+`.github/workflows/release.yml` is the whole pipeline. This document covers what
+cannot live in a comment there: the one-time Apple setup, and what to do when
+notarization fails.
 
 ## What ships
 
@@ -32,21 +32,21 @@ The release job fails unless all six, and their checksums, are there. See
 [Windows](#windows) for the MSIs.
 
 The DMGs are Apple Silicon only. Intel Macs were dropped in 0.4.0 (see
-[No Intel build](#no-intel-build)). Both apps are assembled by the same
-`mkMacApp` and signed with the same Developer ID certificate and notary key;
-nothing about signing is per-app. The release job fails unless both DMGs, and
+[No Intel build](#no-intel-build)). The same `mkMacApp` assembles both apps,
+and they are signed with the same Developer ID certificate and notary key.
+Nothing about signing is per-app. The release job fails unless both DMGs, and
 their checksums, are there.
 
 Each app is:
 
 - **Self-contained.** Every load command in both Mach-O files resolves against
   the base OS (`/usr/lib/*` and system frameworks). `flake.nix` asserts this at
-  build time rather than trusting it, so a bundle that would only launch on the
-  build machine fails the build instead of a user's Mac.
+  build time, so a bundle that would only launch on the build machine fails the
+  build instead of failing on a user's Mac.
 - **Complete for imports.** `hledger` 1.52.4 is bundled in
   `Contents/MacOS/hledger`, beside the app binary. Users install nothing else.
-- **Signed and notarized**, with the ticket stapled into *both* the app and the
-  DMG — so a downloaded copy opens normally, including offline.
+- **Signed and notarized.** The ticket is stapled into *both* the app and the
+  DMG, so a downloaded copy opens normally, including offline.
 
 ### The matrix
 
@@ -80,15 +80,15 @@ still `cargo install` either app.
 
 The `windows` job builds both apps per architecture on a native runner
 (`windows-2025` for x64, `windows-11-arm` for arm64), then packages each into
-an MSI with WiX. No Nix there, so it differs from the Mac legs in three ways:
+an MSI with WiX. Those runners have no Nix, so the leg differs from the Mac legs in three ways:
 
 - **The SPAs come from Linux.** The `spas` job builds `.#spaBuild` and
   `.#invoicerSpaBuild` with Nix and hands them over as an artifact, so the
-  MSIs embed the same bytes as the DMGs. The leg checks neither binary embeds
+  MSIs embed the same bytes as the DMGs. The leg checks that neither binary embeds
   build.rs's placeholder.
-- **rustup, not the flake's toolchain.** `rust-toolchain.toml` says `stable`,
+- **It uses rustup, not the flake's toolchain.** `rust-toolchain.toml` says `stable`,
   so a Windows build can be a newer stable than the flake's pinned one.
-- **hledger by version.** The leg downloads `hledger-windows-x64.zip` for
+- **It fetches hledger by version.** The leg downloads `hledger-windows-x64.zip` for
   `HLEDGER_VERSION` and checks it against `HLEDGER_WINDOWS_SHA256` (both in
   `release.yml` and `ci.yml`). `scripts/release.sh check` fails when
   `HLEDGER_VERSION` differs from `flake.nix`'s `bundledHledgerVersion`.
@@ -99,26 +99,26 @@ The installers (`assets/windows/*.wxs`) are per-user, into
 `%LOCALAPPDATA%\Programs\<App>`, so they need no administrator prompt. They
 add a Start menu shortcut, and Ledgeline adds "Open with" entries for
 `.journal`, `.hledger`, `.ledger` and `.j`. The `UpgradeCode` GUIDs in them
-must never change: they are what makes a new MSI replace the old install.
+must never change, because they make a new MSI replace the old install.
 
-**WiX 5.0.2, pinned.** WiX 6 and later ship their binaries under the Open
-Source Maintenance Fee EULA; 5 is plain MS-RL. Moving up is a licensing
+**WiX is pinned at 5.0.2.** WiX 6 and later ship their binaries under the Open
+Source Maintenance Fee EULA, while 5 is plain MS-RL. Moving up is a licensing
 decision, not a version bump.
 
-**Unsigned.** SmartScreen warns on first run ("Windows protected your PC",
-More info → Run anyway) until the MSIs are signed. Signing would go between
-`wix build` and the checksums: Azure Trusted Signing or an OV/EV certificate,
-with `signtool` on both the exes and the MSIs.
+**The MSIs are unsigned.** Until they are signed, SmartScreen warns on first run
+("Windows protected your PC", then More info → Run anyway). Signing would go
+between `wix build` and the checksums, using Azure Trusted Signing or an OV/EV
+certificate, with `signtool` on both the exes and the MSIs.
 
-A dry run builds the MSIs too, and they can be downloaded from the run's
-page and installed to test.
+A dry run builds the MSIs too. You can download them from the run's
+page and install them to test.
 
 ### Re-pinning `spaNodeModulesHashes` after a JS dependency bump
 
 `spaNodeModules` is a fixed-output derivation whose hash covers the resolved
 `node_modules`, including the native `esbuild` / `rollup` /
-`@tailwindcss/oxide` binaries. It is therefore per-platform, and **a hash can
-only be generated on the platform it describes**:
+`@tailwindcss/oxide` binaries. The hash is therefore per-platform, and **you can
+only generate a hash on the platform it describes**:
 
 ```nix
 spaNodeModulesHashes = {
@@ -128,19 +128,19 @@ spaNodeModulesHashes = {
 ```
 
 Any change to a workspace `package.json` or `bun.lock` invalidates **both at
-once**. `just repin-spa-hashes` re-pins every one this machine can build: on a
+once**. `just repin-spa-hashes` re-pins every one this machine can build. On a
 Mac that is aarch64-darwin natively, plus x86_64-linux on a remote Linux store.
 `just spa-hash-check` (part of pre-push) fails when `bun.lock` moved and the
 pins did not.
 
-Nothing catches a stale entry except building it, which is why the CI `build`
-job builds `linuxDist` and the release matrix builds the Mac. Every system
-with an entry above is built by something.
+Only a build catches a stale entry, so the CI `build` job builds `linuxDist`
+and the release matrix builds the Mac. Some job builds every system that has an
+entry above.
 
 ## Cutting a release
 
-`scripts/release.sh` owns the version. Use it rather than editing files by hand:
-the version lives in several places and most of them fail silently when they drift.
+`scripts/release.sh` sets the version. Use it rather than editing files by hand.
+The version lives in several places, and most of them fail silently when they drift.
 
 ```sh
 scripts/release.sh set 0.2.0            # rewrite every reference, verify, stop
@@ -150,21 +150,21 @@ scripts/release.sh set 0.2.0 --commit   # commit + tag (does NOT push)
 git push origin main v0.2.0             # pushing the tag starts the release
 ```
 
-The run takes roughly 15–25 minutes when the Cachix layer is warm, most of it
-waiting on Apple: there are two notarization round trips (the app, then the DMG).
+The run takes roughly 15–25 minutes when the Cachix layer is warm. Most of that
+is waiting on Apple for two notarization round trips (the app, then the DMG).
 
-### Where the version lives, and how each one betrays you
+### Where the version lives
 
 | Location                                                                                                              | Kept in step by            | What a stale value does                                                                                                                                                             |
 |-----------------------------------------------------------------------------------------------------------------------|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `Cargo.toml` `[workspace.package] version`                                                                            | **source of truth**        | —                                                                                                                                                                                   |
-| `Cargo.toml` `[workspace.dependencies] ledgeline-core.version`, `ledgeline-shell.version` and `invoicer-core.version` | `release.sh set`           | Nothing locally — `path` wins inside the workspace. Breaks `cargo publish`, at the end of a release                                                                                 |
+| `Cargo.toml` `[workspace.dependencies] ledgeline-core.version`, `ledgeline-shell.version` and `invoicer-core.version` | `release.sh set`           | Nothing locally, because `path` wins inside the workspace. Breaks `cargo publish`, at the end of a release                                                                          |
 | `Cargo.lock`                                                                                                          | `cargo update --workspace` | Fails `--locked` builds in CI                                                                                                                                                       |
 | `web/package.json`, `invoicer/web/package.json` and their `bun.lock` entries                                          | `release.sh set`           | Nothing at all. It had already drifted to `0.0.1` against a `0.1.0` workspace before this script existed                                                                            |
-| The git tag                                                                                                           | you                        | Publishes `Ledgeline-0.2.0.dmg` containing an app that reports `0.1.0` in About and in every crash report forever — `Info.plist` is substituted from `Cargo.toml`, not from the tag |
+| The git tag                                                                                                           | you                        | Publishes `Ledgeline-0.2.0.dmg` containing an app that reports `0.1.0` in About and in every crash report forever, because `Info.plist` comes from `Cargo.toml`, not from the tag |
 
-`scripts/release.sh check` asserts all of them agree, and takes an optional tag
-to check against. It runs in three places so drift cannot survive:
+`scripts/release.sh check` asserts that all of them agree, and takes an optional
+tag to check against. It runs in three places, so drift cannot reach a release:
 
 - the `versions` CI job, on every PR
 - the release workflow's `package` job, against the tag
@@ -182,20 +182,20 @@ Run the workflow manually from the Actions tab with **dry_run** checked. It
 builds and packages exactly as a real release does, then stops before signing,
 notarization and publishing, and uploads the unsigned DMG as a workflow artifact.
 
-Use it whenever the packaging changes. It is the only way to exercise the DMG
-layout without spending a tag.
+Use it whenever the packaging changes. It is the only way to test the DMG
+layout without using up a version tag.
 
 ## One-time Apple setup
 
-Five repository secrets. All are set under **Settings → Secrets and variables →
+The release needs five repository secrets, all set under **Settings → Secrets and variables →
 Actions**. You need an Apple Developer Program membership ($99/yr).
 
 ### The signing certificate
 
 `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD`
 
-You want a **Developer ID Application** certificate — *not* "Mac App
-Distribution", which only works for the App Store and will fail notarization for
+You need a **Developer ID Application** certificate, *not* "Mac App
+Distribution". That one only works for the App Store and fails notarization for
 a directly distributed app.
 
 1. In Xcode: **Settings → Accounts → your team → Manage Certificates → + →
@@ -203,10 +203,10 @@ a directly distributed app.
    <https://developer.apple.com/account/resources/certificates>.)
 2. In **Keychain Access**, find the certificate, expand it so both the cert and
    its private key are selected, right-click → **Export 2 items…**, save as
-   `.p12`, and set a strong password. Both halves matter: a `.p12` exported
+   `.p12`, and set a strong password. You need both halves. A `.p12` exported
    without the private key imports fine and then fails at `codesign` with "no
    identity found".
-3. Base64 it, and put the result in `MACOS_CERTIFICATE_P12`:
+3. Base64-encode it, and put the result in `MACOS_CERTIFICATE_P12`:
 
    ```sh
    base64 -i DeveloperID.p12 | pbcopy
@@ -221,21 +221,22 @@ there is no sixth secret to keep in sync.
 
 `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`
 
-An App Store Connect API key, rather than an Apple ID and app-specific password:
-it does not break when 2FA prompts, it is scoped, and it is revocable on its own.
+Notarization uses an App Store Connect API key rather than an Apple ID and
+app-specific password. The key does not break when 2FA prompts, it is scoped,
+and you can revoke it on its own.
 
 1. At <https://appstoreconnect.apple.com/access/integrations/api>, create a key
    with the **Developer** role (that is sufficient for notarization).
 2. Download `AuthKey_XXXXXXXXXX.p8`. **Apple lets you download it exactly once.**
-3. `APPLE_API_KEY_P8` — `base64 -i AuthKey_XXXXXXXXXX.p8 | pbcopy`
-4. `APPLE_API_KEY_ID` — the ten-character Key ID (the `XXXXXXXXXX` above).
-5. `APPLE_API_ISSUER_ID` — the UUID shown above the key list on that page. It is
+3. `APPLE_API_KEY_P8`: the output of `base64 -i AuthKey_XXXXXXXXXX.p8 | pbcopy`.
+4. `APPLE_API_KEY_ID`: the ten-character Key ID (the `XXXXXXXXXX` above).
+5. `APPLE_API_ISSUER_ID`: the UUID shown above the key list on that page. It is
    per-team, not per-key.
 
 ## Verifying by hand
 
-The workflow asserts all of this before publishing, but when something looks
-wrong on a downloaded DMG:
+The workflow asserts all of this before publishing. When something looks
+wrong on a downloaded DMG, check it by hand:
 
 ```sh
 # The ticket is stapled and valid offline.
@@ -253,18 +254,18 @@ otool -L /Applications/Ledgeline.app/Contents/MacOS/hledger
 ## When notarization fails
 
 `notarytool submit --wait` exits non-zero and the workflow then fetches and
-prints the full log, which names the offending file. The usual causes:
+prints the full log, which names the file at fault. The usual causes:
 
 | Symptom in the log | Cause | Fix |
 | --- | --- | --- |
 | `The signature does not include a secure timestamp` | `--timestamp` missing, or Apple's timestamp server was unreachable | Re-run; it is usually transient |
 | `The executable does not have the hardened runtime enabled` | A Mach-O got signed without `--options runtime` | Add it to the `sign()` helper's arguments |
-| `The binary is not signed` naming `Contents/MacOS/<something>` | A new nested binary was added to the bundle but not to the sign step | Add it — the sign step lists files explicitly, on purpose |
+| `The binary is not signed` naming `Contents/MacOS/<something>` | A new nested binary was added to the bundle but not to the sign step | Add it. The sign step lists files explicitly, on purpose |
 | `Team is not yet configured for notarization` | New membership, agreements not accepted | Accept the current agreements in App Store Connect |
 
-**Entitlements.** None are passed. The app is not sandboxed, and `wry` drives
-`WKWebView`, whose JIT lives in the out-of-process `com.apple.WebKit.WebContent`
-system service rather than in our address space — so `com.apple.security.cs.allow-jit`
+**Entitlements.** The workflow passes none. The app is not sandboxed, and `wry` drives
+`WKWebView`, whose JIT runs in the out-of-process `com.apple.WebKit.WebContent`
+system service rather than in our address space. So `com.apple.security.cs.allow-jit`
 and its relatives are not needed. If a future dependency does need one, that is
 where to look first, and the entitlements plist goes in `assets/`.
 
@@ -303,8 +304,8 @@ Package and directory names differ on purpose: cargo does not tie them
 together, and the package name is what a user types. `invoicer-core` is
 `ledgeline-invoicer-core` on the registry (still `invoicer_core` in code) so
 every name starts with `ledgeline`, which is what the CI token is scoped to.
-The libraries have to be published even though nobody installs them directly:
-`cargo publish` rejects a package whose dependency is not on the registry.
+The libraries have to be published even though nobody installs them directly,
+because `cargo publish` rejects a package whose dependency is not on the registry.
 
 `scripts/publish-crates.sh` stages both real SPAs (`.#spaBuild`,
 `.#invoicerSpaBuild`) into their crates, refuses build.rs's placeholder, and
@@ -317,23 +318,23 @@ rehearses the packaging locally.
 
 ### The one secret
 
-`CARGO_REGISTRY_TOKEN` — from <https://crates.io/settings/tokens>.
+`CARGO_REGISTRY_TOKEN`, from <https://crates.io/settings/tokens>.
 
 **Until that secret exists the publish step skips with a notice and the job still
-passes.** It runs *after* the DMGs on purpose: a crates.io release cannot be
+passes.** It runs *after* the DMGs on purpose. A crates.io release cannot be
 withdrawn, only yanked, so publishing before the DMGs are known good would
-permanently attach a version number to a release that never shipped.
+permanently use up a version number on a release that never shipped.
 
 The token is scoped to the crate pattern `ledgeline*`, with **`publish-new`**
-and **`publish-update`**. `publish-new` is what lets a release introduce a
-crate: without it, 0.3.0's publish uploaded `ledgeline-core` and then got a 403
-on the new `ledgeline-shell`, half-published. The pattern keeps it from
+and **`publish-update`**. `publish-new` lets a release introduce a
+new crate. Without it, 0.3.0's publish uploaded `ledgeline-core`, got a 403
+on the new `ledgeline-shell`, and stopped half-published. The pattern keeps it from
 claiming names outside the project. A new crate whose name does not start with
 `ledgeline` would hit the same 403, so name it to fit.
 
 ### Recovering a half-finished publish
 
-A rerun of the failed `publish` job can't finish it: the script publishes the
+Rerunning the failed `publish` job can't finish it. The script tries the
 crates that already went up first, and cargo stops at "already exists". Finish
 from a checkout of the tag instead: stage both SPAs exactly as
 `scripts/publish-crates.sh` does, then `cargo publish` only the crates still
@@ -351,11 +352,11 @@ cargo publish -p <missing> … --allow-dirty
 
 ### What makes the crate publishable
 
-Worth knowing, because it is easy to undo by accident:
+These details are easy to undo by accident:
 
 - **`lib.rs` embeds `$CARGO_MANIFEST_DIR/spa`, not `../../web/build`.**
   `cargo package` refuses to include files outside the package root, so the old
-  path made the crate unpublishable — it would have shipped with no UI.
+  path made the crate unpublishable. It would have shipped with no UI.
 - **`build.rs` has three cases** (workspace / published crate / neither). The
   published-crate case must never overwrite the shipped `spa/`, or every
   `cargo install` serves the placeholder.
@@ -363,9 +364,9 @@ Worth knowing, because it is easy to undo by accident:
   `ledgeline`'s `include` list, which overrides `.gitignore` at packaging
   time.
 - **The workflow asserts the staged SPA is not the placeholder** before
-  publishing. A placeholder packages exactly as happily as the real thing — same
-  filename, same manifest, no warning — and the result would be an unyankable
-  version whose entire UI is an error page.
+  publishing. A placeholder packages exactly like the real thing, with the same
+  filename, the same manifest, and no warning. The result would be a published
+  version, which yanking cannot remove, whose entire UI is an error page.
 - **`ledgeline-core` and `ledgeline-shell` carry a `version` in the workspace
   dependency table.** `cargo publish` rejects a path dependency without one.
 
@@ -386,7 +387,7 @@ nix store prefetch-file --hash-type sha256 \
 ```
 
 Update `bundledHledgerVersion` and the hash, then `nix build .#macApp`.
-Then the Windows pin: set `HLEDGER_VERSION` in `.github/workflows/release.yml`
+Then update the Windows pin. Set `HLEDGER_VERSION` in `.github/workflows/release.yml`
 and `ci.yml`, and `HLEDGER_WINDOWS_SHA256` to the sha256 of that release's
 `hledger-windows-x64.zip` (`shasum -a 256`). `scripts/release.sh check` fails
 until the versions agree. The
@@ -398,19 +399,19 @@ Keep it at or above `MIN_HLEDGER` in `crates/ledgeline-server/src/hledger.rs`
 
 ## How the app finds hledger
 
-Resolution order lives in `crates/ledgeline-server/src/hledger.rs`. For a
-downloaded release only one step matters, and it is worth understanding why:
+The resolution order is in `crates/ledgeline-server/src/hledger.rs`. For a
+downloaded release only step 4 matters, for the reason given below the list:
 
-1. `prefs.hledger_path` — the settings form.
+1. `prefs.hledger_path`, set in the settings form.
 2. `$LEDGELINE_HLEDGER`.
-3. The baked `LEDGELINE_HLEDGER_PATH` — a `/nix/store/…` path. Correct on the
-   build machine, **absent** on a user's Mac, where the stat check drops it.
+3. The baked `LEDGELINE_HLEDGER_PATH`, a `/nix/store/…` path. It is correct on the
+   build machine, and **absent** on a user's Mac, where the stat check drops it.
 4. **A sibling `hledger` (`hledger.exe` on Windows) next to our own
    executable.** This is the one the DMG and the MSI rely on.
 5. `hledger` on `$PATH`.
 
-Step 5 is not the safety net it looks like. A process launched from Finder or the
+Step 5 rarely helps a downloaded app. A process launched from Finder or the
 Dock inherits *launchd's* environment, not the one your shell exports from
-`.zshrc` — so a user with Homebrew hledger working perfectly in their terminal
-still gets "hledger was not found" from a double-clicked app. That is why the
-bundle ships its own copy, and why step 4 exists.
+`.zshrc`. A user whose Homebrew hledger works in their terminal still gets
+"hledger was not found" from a double-clicked app. That is why the bundle ships
+its own copy, and why step 4 exists.

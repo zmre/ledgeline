@@ -7,13 +7,13 @@ tags: [invoicer]
 
 # Files and formats
 
-Everything the invoicer knows is in plain files inside your books folder. This page describes them for anyone who edits them by hand or writes a script against them. You don't need it to use the app.
+The invoicer keeps all its data in plain files inside your books folder. This page describes them for anyone who edits them by hand or writes a script against them. You don't need it to use the app.
 
-The files are markdown notes with a frontmatter block at the top, the same kind of notes [mbr](https://github.com/zmre/mbr-markdown-browser) shows. The app reads every change you make by hand. It never rewrites a file behind your back, except for the paid status (see [Booking](booking.md)) and the totals of a draft (see [Recalculation](#recalculation)).
+The files are markdown notes with a frontmatter block at the top, the same kind of notes [mbr](https://github.com/zmre/mbr-markdown-browser) shows. The app reads every change you make by hand. It never rewrites a file on its own, except for the paid status (see [Booking](booking.md)) and the totals of a draft (see [Recalculation](#recalculation)).
 
 ## Where things live
 
-The invoicer finds files by what they say, not by where they are. Any note in the books folder with `type: invoice` is an invoice, wherever it sits. The folders below only decide where **new** files go, and each one is a [setting](settings.md#files-and-folders) under Files and folders on the Settings page.
+The invoicer finds files by their contents, not by their location. Any note in the books folder with `type: invoice` is an invoice, wherever it is. The folders below only decide where **new** files go, and each one is a [setting](settings.md#files-and-folders) under Files and folders on the Settings page.
 
 | What          | New files go in          | A file counts when it…                                                     |
 |---------------|--------------------------|----------------------------------------------------------------------------|
@@ -31,7 +31,7 @@ The app also keeps a folder of its own, `.ledgeline-invoicer/undo/`, in the book
 
 ## An invoice
 
-This is invoice 105 from the project's sample books:
+This is invoice 105 from the project's example books:
 
 ```markdown
 ---
@@ -119,7 +119,7 @@ The app keeps the "written" fields up to date. If you change `paid:` by hand, th
 
 A draft always uses your company note's details as they are now: its preview, its PDF and its page show them, whatever the draft's file says. Sending copies them into the file, and from then on the invoice keeps what was sent. Anything you type into a draft's `invoicer_` fields is replaced when you send it.
 
-When your company's details change after an invoice was sent, its page says so and offers **Update from company** (or press `u`). It replaces the invoice's copy of your details and re-books it; the PDF your customer has stays as it was, so export it again to send the new one. From the command line: `ledgeline-invoicer update-company 105`.
+When your company's details change after an invoice was sent, its page says so and offers **Update from company** (or press `u`). It replaces the invoice's copy of your details and re-books it. The PDF your customer already has doesn't change, so export it again to send the new one. From the command line, run `ledgeline-invoicer update-company 105`.
 
 The default file name is `{date} {customer} Invoice {invoice_num}.md`, and the title matches it. The `filename` [setting](settings.md) changes the pattern.
 
@@ -160,7 +160,7 @@ An amount with no sign and no quantity or rate, such as `Shipping | | | $12`, is
 
 ### The books column
 
-The last column, with its header in italics, says where each row books. Customers never see it: every template hides it.
+The last column, with its header in italics, says where each row books. Customers never see it, because every template hides it.
 
 A cell holds an account name, or a deferral:
 
@@ -189,7 +189,7 @@ An invoice is in one currency.
 
 ### Recalculation
 
-The Amount column is written into the file, so the invoice reads correctly in any markdown viewer. When you change a quantity or rate by hand in another editor, the written amounts go stale. What happens next depends on the invoice:
+The Amount column is written into the file, so the invoice reads correctly in any markdown viewer. When you change a quantity or rate by hand in another editor, the written amounts no longer match. What happens next depends on the invoice:
 
 - **A draft** is recalculated by the app once your edit settles, if the app is open. The `recalc-on-save` [setting](settings.md) turns this off.
 - **A sent invoice** is never rewritten on its own, because its amount is in the books. Its page says the totals don't match the rows and offers **Recalculate…**, which re-books it after you confirm.
@@ -198,7 +198,7 @@ From the command line, `ledgeline-invoicer recalc` does the same and `ledgeline-
 
 ## A customer
 
-A customer is a person or organization note with the tag `customer`. The contact fields are the ones mbr uses for any contact. Invoicing adds a few of its own.
+A customer is a person or organization note with the tag `customer`. The contact fields are the ones mbr uses for any contact. The invoicer adds a few fields of its own.
 
 ```yaml
 ---
@@ -258,7 +258,7 @@ The text below the frontmatter is your notes on the customer. The customer page 
 
 Closing a purchase order on the customer page removes it from `open_pos` and adds a line about it under a "Closed POs" heading at the end of the note, naming its attachment if it had one.
 
-**Files outside the books folder.** In the desktop app, **Choose a file…** takes a contract or PO attachment from anywhere. A file under your home folder is written as `~/Documents/Legal/NDA.pdf`; anywhere else as a `file:///` address, such as `file:///Volumes/Share/NDA%202026.pdf`. The customer page marks these "outside the books". They don't travel with the books folder, so `check` warns when one is missing, and the app opens one only when a customer note names it. In a browser (`--server`), the page shows the file's name and place but can't open it.
+**Files outside the books folder.** In the desktop app, **Choose a file…** takes a contract or PO attachment from anywhere. A file under your home folder is written as `~/Documents/Legal/NDA.pdf`; anywhere else as a `file:///` address, such as `file:///Volumes/Share/NDA%202026.pdf`. The customer page marks these "outside the books". They aren't copied or synced with the books folder, so `check` warns when one is missing, and the app opens one only when a customer note names it. In a browser (`--server`), the page shows the file's name and place but can't open it.
 
 ## Your company
 

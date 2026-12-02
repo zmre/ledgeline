@@ -371,10 +371,12 @@ fn insights_net_worth_matches_the_net_worth_report_at_the_period_end() {
     // this pins the figure the holdings boxes reconcile against. It moved to
     // $214,295.505 when `sample.journal` gained the WP-14 home and car:
     // +$468,000.00 home, +$20,500.00 car, −$336,000.00 mortgage = +$152,500.00
-    // on the old $61,795.505.
+    // on the old $61,795.505. Then to $212,671.225 when it gained its
+    // subscriptions: −$624.00 of gym from checking and $1,000.28 more owed on
+    // the Visa by 2026-06-30.
     //
     // `hledger bal expr:'type:A or type:L' -V --infer-market-prices -e 2026-07-01`
-    // reports `$213,925.5050, 5.0 GLD, -2.0 TSLA` — $370.00 less, and NOT a
+    // reports `$212,301.2250, 5.0 GLD, -2.0 TSLA` — $370.00 less, and NOT a
     // disagreement about arithmetic. hledger leaves those two as bare commodity
     // counts; we price both from inferred rates, GLD at $1,000.00 (inverting its
     // `@ 0.005 GLD` conversion leg) and TSLA at −$630.00 (its `@ $315.00` sale),
@@ -418,8 +420,8 @@ fn insights_net_worth_matches_the_net_worth_report_at_the_period_end() {
             .get(&usd())
             .expect("base present")
             .floating_point(),
-        214_295.505,
-        "hledger reports $213,925.5050 + 5.0 GLD + -2.0 TSLA for the same query; \
+        212_671.225,
+        "hledger reports $212,301.2250 + 5.0 GLD + -2.0 TSLA for the same query; \
          we price those two at +$1,000.00 and -$630.00 (see above)"
     );
 }

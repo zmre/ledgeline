@@ -8,7 +8,7 @@
   ],
   "cases": [
     {
-      "journal": "sample.journal",
+      "journal": "captured/sample-ts-capture.journal",
       "txnCount": 189,
       "dominantCommodity": "$",
       "reportStyles": {

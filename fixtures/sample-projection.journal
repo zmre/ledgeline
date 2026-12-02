@@ -1,0 +1,71 @@
+; Ledgeline projection
+; projection: Household plan
+; created: 2026-07-04
+; updated: 2026-07-05
+; cash: assets:bank:checking
+
+commodity $1,000.00
+
+account equity:unrealized gains  ; type: E
+
+;;;;;;;;;;;;;;;;;;;;;;
+;; Income
+
+; Pay after the last raise, tax withheld, with a 3% raise each year.
+~ monthly  salary
+    income:salary             $-5,660.00  ; growth: 3%/yr
+    expenses:taxes:federal     $1,150.00  ; growth: 3%/yr
+    expenses:taxes:state         $310.00  ; growth: 3%/yr
+    assets:bank:checking
+
+~ quarterly  AAPL dividend
+    income:dividends              $-25.00
+    assets:broker:taxable:cash
+
+;;;;;;;;;;;;;;;;;;;;;;
+;; Spending
+
+; The landlord has quoted $1,950 for the next lease.
+~ monthly to 2027-08-01  rent
+    expenses:housing:rent      $1,875.00  ; line: rent
+    assets:bank:checking
+
+~ monthly from 2027-08-01  rent
+    expenses:housing:rent      $1,950.00  ; line: rent, growth: 3%/yr
+    assets:bank:checking
+
+~ monthly  household spending
+    expenses:food:groceries      $210.00
+    expenses:food:restaurants     $75.00
+    expenses:utilities:electric  $115.00
+    expenses:transport:fuel       $35.00
+    expenses:subscriptions        $31.00
+    assets:bank:checking
+
+; Two weeks away next summer, booked as one bill.
+~ 2027-06-15  summer trip
+    expenses:travel:flights    $1,200.00
+    expenses:travel:lodging    $1,400.00
+    assets:bank:checking
+
+; Assumes the car lasts until the plan ends.
+
+;;;;;;;;;;;;;;;;;;;;;;
+;; Saving and investing
+
+~ quarterly  to savings
+    assets:bank:savings          $500.00
+    assets:bank:checking        $-500.00
+
+; Into the index fund every month; the home tracks the local market.
+~ monthly  investing
+    assets:broker:taxable:vti    $500.00  ; growth: 7%/yr
+    assets:property:home           $0.00  ; growth: 3%/yr
+    assets:bank:checking
+
+; Twice the contribution: the alternative, turned off. Turn it on and the
+; rule above off to compare the runway.
+; ~ monthly  investing, doubled
+;     assets:broker:taxable:vti  $1,000.00  ; growth: 7%/yr
+;     assets:property:home           $0.00  ; growth: 3%/yr
+;     assets:bank:checking

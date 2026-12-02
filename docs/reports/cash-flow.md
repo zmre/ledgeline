@@ -7,7 +7,7 @@ tags: [reports, account-tags]
 
 # The statement of cash flows, and the `cfsection:` / `cfgroup:` tags
 
-The Cash Flow tab is a statement of cash flows, laid out the way QuickBooks and an accountant's spreadsheet lay one out (the *indirect method*). It starts from net income and adjusts it by how much each non-cash balance-sheet account changed, sorted into three sections:
+The Cash Flow tab is a statement of cash flows, laid out the way QuickBooks and an accountant's spreadsheet lay one out (the *indirect method*). It starts from net income and adjusts it by how much each non-cash balance-sheet account changed. The adjustments are sorted into three sections:
 
 ```text
 Operating activities
@@ -33,15 +33,15 @@ Every line shows the account's **effect on cash**. An asset that grew used cash,
 
 ![The Cash Flow tab for January to June 2026: From and To boxed, Interval circled, and the Total column of the Operating section boxed](images/cash-flow.png)
 
-## It always reconciles
+## How it reconciles
 
-Every transaction balances, so net income plus every line adds up exactly to the change in your cash accounts, in every column and every currency. **Net change in cash** is computed that way, and **Ending cash** minus **Beginning cash** must equal it. If a column ever disagreed, a note at the bottom of the statement would say so rather than hide it. The one thing that can cause that is a posting date that puts one side of a transaction in a different period from the other; the Total column still agrees.
+Every transaction balances, so net income plus every line adds up exactly to the change in your cash accounts, in every column and every currency. **Net change in cash** is computed that way, and **Ending cash** minus **Beginning cash** must equal it. If a column ever disagrees, a note at the bottom of the statement says so. The only cause is a posting date that puts one side of a transaction in a different period from the other, and the Total column still agrees.
 
-Three rules keep it reconciling:
+Three rules keep the statement reconciled:
 
 - **Figures are at cost, never at market value.** Buying 10 shares for $1,500 moved $1,500 of cash, so the brokerage line reads −$1,500, not "10 AAPL".
 - **Cash stays in the currency you hold.** Changing $571 into 500 EUR moves both balances, and the difference between the two currencies shows on its own line, **Effect of exchange rates on cash**, as on a GAAP statement.
-- **Closing entries are left out.** A transaction whose postings are all to revenue, expense and equity accounts is a year-end close. It moves net income into retained earnings without touching cash, so counting it would show net income twice. It is recognised by account types, never by name, so `equity:retained-earnings` needs no tag.
+- **Closing entries are left out.** A transaction whose postings are all to revenue, expense and equity accounts is a year-end close. It moves net income into retained earnings without touching cash, so counting it would show net income twice. Ledgeline recognises it by account types, never by name, so `equity:retained-earnings` needs no tag.
 
 Unbalanced virtual postings (`(account)` in parentheses) are left out for the same reason: they don't balance with the rest of their transaction.
 
@@ -55,17 +55,17 @@ Unbalanced virtual postings (`(account)` in parentheses) are left out for the sa
 | **Account depth** | How deep an untagged account's line rolls up | 3 |
 
 The **Account depth** slider stops at the deepest account the statement
-actually lists, so every setting changes something. An `[cashflow] --depth`
+lists, so every setting changes something. An `[cashflow] --depth`
 line in `hledger.conf` sets the starting depth once; switching tabs and back
 leaves the depth you picked alone.
 
-With an interval, there is one column per period and then **Total**. For the flows (net income, every line, the section totals, net change) the Total is the sum of the periods. For **Beginning cash** it is the first period's beginning balance, and for **Ending cash** the last period's ending balance, because adding up month-end balances means nothing. With Interval set to **Total** there is one column, headed **Amount**.
+With an interval, there is one column per period and then **Total**. For the flows (net income, every line, the section totals, net change) the Total is the sum of the periods. For **Beginning cash** it is the first period's beginning balance, and for **Ending cash** the last period's ending balance, because a sum of month-end balances is not a meaningful figure. With Interval set to **Total** there is one column, headed **Amount**.
 
 A saved link from before Cash Flow had From and To (`?tab=cf&end=2026-06-30&count=6&interval=monthly`) still opens the same columns, and the address bar switches to the From/To form.
 
 ## Which section an account lands in
 
-Revenue and expense accounts are never lines of their own: they are net income. Every other account is placed by these rules, first match wins:
+Revenue and expense accounts are never lines of their own, because they make up net income. These rules place every other account, and the first match wins:
 
 1. A `cfsection:` tag on the account, or on its nearest declared parent.
 2. Type Cash (`type: C`): the account is cash, shown under Beginning and Ending cash.
@@ -95,17 +95,17 @@ account assets:treasury-bills                   ; type: A, cfsection: cash
 
 `cash` lets an account count as cash or a cash equivalent without changing its hledger `type:`, which other hledger tools read.
 
-There is no value that leaves an account out. Leaving out a balance-sheet account would make the statement stop adding up to your cash without saying so.
+There is no value that leaves an account out. Leaving out a balance-sheet account would stop the statement adding up to your cash, with no warning.
 
 A misspelt value is ignored, the account falls back to the rules above, and [Problems](../journal/problems.md#unknown-account-tag-value) names it. A `cfsection:` or `cfgroup:` on a revenue or expense account is also ignored and reported, because those accounts count only through net income.
 
 ### `cfgroup:` names the line
 
-Without a tag, each account is its own line, rolled up to the **Account depth**, which matches QuickBooks' one-line-per-account layout. At depth 2, `assets:prepaid:insurance` and `assets:prepaid:rent` become one **Prepaid** line; at depth 3 they are two. A line is labelled by its account's `name:` tag or last segment, never its full path; hover the label for the path.
+Without a tag, each account is its own line, rolled up to the **Account depth**, which matches QuickBooks' one-line-per-account layout. At depth 2, `assets:prepaid:insurance` and `assets:prepaid:rent` become one **Prepaid** line; at depth 3 they are two. A line is labelled by its account's `name:` tag or last segment, never its full path. Hover the label for the path.
 
 A line that stands for more than one account has an arrow that opens it to the accounts behind it, laid out [as on the P&L](income-statement.md#how-accounts-inside-a-line-are-laid-out): each level once, headings only where two or more accounts share a parent.
 
-`cfgroup:` collapses accounts into one named line, even from different parts of the tree, for the "∆ in AR" style of a hand-built spreadsheet:
+`cfgroup:` collapses accounts into one named line, even from different parts of the tree. This gives the "∆ in AR" style of a hand-built spreadsheet:
 
 ```journal
 account assets:receivable           ; type: A, cfgroup: ∆ in AR
@@ -117,7 +117,7 @@ The tag inherits to sub-accounts. It works on cash accounts too: tag several ban
 
 ## The cash balances
 
-**Beginning cash** and **Ending cash** list every cash account with a balance or a movement in the range, by line, and start open so the per-account detail is on screen. Two banks with a checking and a savings account each read as two bank headings with Checking and Savings under each; a `name:` tag on the bank account (`account assets:bank:fcb ; name: First Community Bank`) names the heading. Opening or closing a line under one opens or closes it under the other, so the two lists always line up.
+**Beginning cash** and **Ending cash** list every cash account with a balance or a movement in the range, by line, and start open so the per-account detail is on screen. Two banks with a checking and a savings account each read as two bank headings with Checking and Savings under each. A `name:` tag on the bank account (`account assets:bank:fcb ; name: First Community Bank`) names the heading. Opening or closing a line under one opens or closes it under the other, so the two lists always line up.
 
 ## Keyboard
 
@@ -125,13 +125,13 @@ The tag inherits to sub-accounts. It works on cash accounts too: tag several ban
 
 ## The chart
 
-Above the statement, one stacked bar per period for each section: **Operating**, **Investing**, **Financing**, and **Exchange rates** when there is any. Cash in is above zero and cash out below it, and the **Net change in cash** is the line across the bars. Every bar segment is a section total in the statement below. Each section's bars are the colour of its heading in the statement, so Operating, Investing and Financing match from chart to table whatever their sizes. Exchange rates is grey.
+Above the statement, one stacked bar per period for each section: **Operating**, **Investing**, **Financing**, and **Exchange rates** when there is any. Cash in is above zero and cash out below it, and the **Net change in cash** is the line across the bars. Every bar segment is a section total in the statement below. Each section's bars use the colour of its heading in the statement, so the chart and the table use the same colour for Operating, Investing and Financing whatever their sizes. Exchange rates is grey.
 
 The chart draws one currency. Anything else is named under it ("Charted in $ only; EUR not shown"), and the statement still shows it. With Interval set to Total there is one column, so the chart asks for a wider range instead of drawing a single bar.
 
 ## Export
 
-**Export .xlsx** writes the statement as on screen, at the screen's **Account depth**, with every line opened and each label's full account path as a cell note: a column per period and Total (or one Amount column), amounts in your main currency as real numbers, and anything in another currency in an **Other commodities** column. The file is `cash-flow-<from>-to-<to>-<interval>.xlsx`.
+**Export .xlsx** writes the statement as on screen, at the screen's **Account depth**, with every line opened and each label's full account path as a cell note. The workbook has a column per period and Total (or one Amount column). Amounts in your main currency are real numbers, and anything in another currency goes in an **Other commodities** column. The file is `cash-flow-<from>-to-<to>-<interval>.xlsx`.
 
 ## API
 
@@ -146,7 +146,7 @@ GET /api/reports/cashflow
 
 Each line carries `label` and `account` (`null` for a `cfgroup:` line), and its
 rows are outline rows `{kind, label, level, account, …}` with `kind` one of
-`heading`, `account` or `other`. A heading's figures are its subtree's total;
-the app doesn't print them. `maxDepth` is the deepest account behind any line.
+`heading`, `account` or `other`. A heading's figures are its subtree's total,
+and the app doesn't print them. `maxDepth` is the deepest account behind any line.
 
 Without `from`, the older `end`, `count` and `interval` parameters name the same columns as before and are converted to the range they cover.

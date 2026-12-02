@@ -7,7 +7,7 @@ tags: [invoicer, accrual]
 
 # Booking
 
-An invoice file says what you billed. The journal says what happened to the money. This page explains how the two connect: what the invoicer writes into your journal, when, and how it reads payments back.
+An invoice file records what you billed, and the journal records what happened to the money. This page explains how the two connect: what the invoicer writes into your journal, when, and how it reads payments back.
 
 The invoicer writes only ordinary hledger transactions, through the same code Ledgeline uses to edit your journal. If Ledgeline has the books open and saves at the same moment, neither app overwrites the other's change.
 
@@ -15,10 +15,10 @@ The invoicer writes only ordinary hledger transactions, through the same code Le
 
 What gets booked depends on whether your books are kept on an accrual or a cash basis. The invoicer treats your books as accrual books exactly when Ledgeline shows its [recognition helpers](../journal/accrual-recognition.md#when-the-helpers-appear) for them:
 
-- `basis = "cash"` or `basis = "accrual"` under `[books]` in your [`ledgeline.toml`](../settings/settings-files.md#books) settles it;
+- `basis = "cash"` or `basis = "accrual"` under `[books]` in your [`ledgeline.toml`](../settings/settings-files.md#books) decides it;
 - without that setting, books with a receivable, payable, deferred revenue or prepaid account are accrual books, and others are cash books.
 
-Both work fully. Keep whichever basis your books already use; the invoicer follows it.
+The invoicer fully supports both. Keep whichever basis your books already use, and the invoicer follows it.
 
 ## What happens when
 
@@ -32,7 +32,7 @@ Both work fully. Keep whichever basis your books already use; the invoicer follo
 
 ### Drafts never touch the books
 
-A draft is only a file. You can write, change and delete drafts as you like, and your reports never see them. The dashboard still counts them, so you can see what you are about to bill.
+A draft is only a file. You can write, change and delete drafts as you like, and they never appear in your reports. The dashboard still counts them, so you can see what you are about to bill.
 
 ## Sending
 
@@ -81,7 +81,7 @@ The invoicer never writes the payment itself. That would duplicate the transacti
 
 ### Cash books
 
-In cash books nothing was booked at send, so the payment is where the revenue lands. After the deposit is in your journal, apply it to the invoice:
+In cash books the invoicer books nothing at send, so the revenue is booked with the payment. After the deposit is in your journal, apply it to the invoice:
 
 ```sh
 ledgeline-invoicer apply-payment 207              # list the deposits that might pay it
@@ -129,7 +129,7 @@ The app refreshes this when it opens your books and whenever the journal or an i
     revenue:consulting          $800.00  ; customer: Tailspin, item: Site visit
 ```
 
-The reversal is linked to the original, so Ledgeline treats the receivable as settled. The file keeps its rows, is marked void with the date, and loses its `paid:` line. Voiding a draft only marks the file, unless a send stopped partway and the draft is already booked; then it is reversed like a sent invoice.
+The reversal is linked to the original, so Ledgeline treats the receivable as settled. The file keeps its rows, is marked void with the date, and loses its `paid:` line. Voiding a draft only marks the file, unless a send stopped partway and the draft is already booked. In that case the invoicer reverses it like a sent invoice.
 
 In cash books, an invoice with a payment applied can't be voided until you undo the payment.
 
@@ -137,13 +137,13 @@ In cash books, an invoice with a payment applied can't be voided until you undo 
 
 You can edit a sent invoice. Saving it asks to re-book: the invoicer replaces the original transaction with one that matches the file. If a payment was already linked, the link stays and the paid status is worked out again.
 
-Rarely, the file saves but the books can't be written. Another program might change the journal at the same moment, for example. The editor then says the invoice was saved but its books weren't updated. Fix the cause and use **Re-book…**, or run `ledgeline-invoicer rebook N`.
+Rarely, the file saves but the invoicer can't write the books, for example because another program changed the journal at the same moment. The editor then says the invoice was saved but its books weren't updated. Fix the cause and use **Re-book…**, or run `ledgeline-invoicer rebook N`.
 
-Two cases work differently:
+Three cases work differently:
 
-- **The invoice is in a closed period.** If its date, or its booking's date, is on or before your closed-through date, re-booking is refused. Void it and write a new invoice instead.
-- **The edit can't be booked.** Before anything is saved, the invoicer works out what the edited file would book. If that re-booking would be refused, the file stays as it was and the message says why. That happens if you remove a deferred row whose schedule is running, or give a row no account. Recalculate checks the same way.
-- **The file changed outside the app.** If you edit a sent invoice in another editor, the invoicer doesn't re-book it silently. The Books panel in its editor says the books are out of date and shows what re-booking would write, and **Re-book…** does it. `ledgeline-invoicer rebook` does the same, and `ledgeline-invoicer check` lists every invoice in that state.
+- **The invoice is in a closed period.** If its date, or its booking's date, is on or before your closed-through date, the invoicer refuses to re-book it. Void it and write a new invoice instead.
+- **The edit can't be booked.** Before it saves anything, the invoicer works out what the edited file would book. If it would refuse that re-booking, the file stays as it was and the message says why. That happens if you remove a deferred row whose schedule is running, or give a row no account. Recalculate checks the same way.
+- **The file changed outside the app.** If you edit a sent invoice in another editor, the invoicer doesn't re-book it without telling you. The Books panel in its editor says the books are out of date and shows what re-booking would write, and **Re-book…** does it. `ledgeline-invoicer rebook` does the same, and `ledgeline-invoicer check` lists every invoice in that state.
 
 ## Deposits
 
@@ -167,13 +167,13 @@ By default a deposit is income the day it arrives. Applying its payment books it
 
 If you prefer to hold deposits as a liability until the work is billed, choose **Hold a deposit as owed until its final invoice** for Deposit payments in [Settings](settings.md#payments) (`cash-deposits = "liability-until-final"` in the file). The deposit's payment then goes to the deposit account, and the final invoice's payment clears it.
 
-The app won't save that change, in either direction, while a deposit you have received is still waiting for its final invoice: the deposit would count as income twice, or leave the deposit account below zero. The Settings page lists the deposits that are waiting. See [Deposit payments while a deposit is waiting](settings.md#deposit-payments-while-a-deposit-is-waiting).
+The app won't save that change, in either direction, while a deposit you have received is still waiting for its final invoice. Otherwise the deposit would count as income twice, or leave the deposit account below zero. The Settings page lists the deposits that are waiting. See [Deposit payments while a deposit is waiting](settings.md#deposit-payments-while-a-deposit-is-waiting).
 
 Voiding a final invoice gives its deposit back, so a reissued invoice can apply it again.
 
 ## Changing a booking setting
 
-The accounts, Deposit payments and Splitting a payment over rows settings change how new bookings are made. A change applies from then on only: invoices you send and payments you apply after saving it book the new way, and everything already in your books keeps how it was booked. The Settings page lists what each change will do and asks before it saves. To move a sent invoice onto a new account, re-book it. See [Changes that affect new bookings](settings.md#changes-that-affect-new-bookings).
+The accounts, Deposit payments and Splitting a payment over rows settings change how new bookings are made. A change applies from then on only. Invoices you send and payments you apply after saving it book the new way, and everything already in your books keeps how it was booked. The Settings page lists what each change will do and asks before it saves. To move a sent invoice onto a new account, re-book it. See [Changes that affect new bookings](settings.md#changes-that-affect-new-bookings).
 
 ## Checking that the books and the files agree
 
@@ -192,4 +192,4 @@ The accounts, Deposit payments and Splitting a payment over rows settings change
 | A row whose account can't be worked out              | error   | Fix the row.                                            |
 | The paid status disagrees with the books             | warning | `reconcile`.                                            |
 
-Every write to the journal is checked first and tried once more if the journal changed between reading and writing, as it can when Ledgeline saves at the same time.
+The invoicer checks every write to the journal first. If the journal changed between reading and writing, as it can when Ledgeline saves at the same time, it tries once more.

@@ -84,7 +84,9 @@
       # `crates/ledgeline-core/src/sample.journal` is `include_str!`ed for the
       # File → New wizard and the invoicer's sample books (a copy of the
       # fixture, so the published crates hold it); it is not a Cargo source,
-      # so it needs its own clause.
+      # so it needs its own clause. So do `sample-projection.journal` beside it
+      # and `sample_books/`, the shared sample books both apps write
+      # (`just sample-books`; markdown, HTML, timedot and TOML).
       # `assets/Info.plist.in` is READ by a macOS unit test (the server's gui.rs)
       # that keeps the file types the app claims in step with the ones its
       # "Make Default" menu command sets; `assets/` itself stays out.
@@ -109,6 +111,8 @@
           (craneLib.filterCargoSources path type)
           || (builtins.match ".*/fixtures(/.*)?" path != null)
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample.journal" path)
+          || (lib.hasSuffix "/crates/ledgeline-core/src/sample-projection.journal" path)
+          || (builtins.match ".*/crates/ledgeline-core/src/sample_books(/.*)?" path != null)
           || (lib.hasSuffix "/crates/ledgeline-core/src/feeds/mcc.tsv" path)
           || (builtins.match ".*/crates/ledgeline-shell/testdata(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/snapshots(/.*)?" path != null)

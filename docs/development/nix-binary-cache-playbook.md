@@ -5,40 +5,40 @@ order: 70
 tags: [development]
 ---
 
-# Playbook: making a Nix binary cache actually useful to other people
+# Making a Nix binary cache useful to other people
 
-Project-agnostic. Copy this into any flake repo that wants
+This playbook is not specific to Ledgeline. Copy it into any flake repo that wants
 `nix run github:you/project` to download rather than compile. Substitute your
 own cache name for `<CACHE>` and project name for `<PROJ>`.
 
 Written 2026-08-04 against Cachix + GitHub Actions. Pricing and free-tier terms
-move; re-check anything with a number in it.
+change, so re-check anything with a number in it.
 
 ---
 
-## The two jobs a cache does, and why conflating them breaks it
+## The two jobs a cache does
 
-A binary cache is serving two audiences with opposite characteristics:
+A binary cache serves two audiences with opposite characteristics:
 
 | | CI dependency layer | Consumer release artifacts |
 | --- | --- | --- |
 | Size | large (often GBs) | small (tens of MB) |
 | Churn | every lockfile/toolchain bump | only on release |
-| Downloads | every CI run — always warm | rare — often cold for weeks |
-| Value if lost | a slow CI run | **your install instructions are a lie** |
+| Downloads | every CI run, so always warm | rare, often cold for weeks |
+| Value if lost | a slow CI run | **your install instructions stop working** |
 
 Cachix's free tier garbage-collects **least-recently-used**. Under LRU the
-frequently-touched dependency layer survives and the rarely-downloaded release
-artifact is evicted first — the exact inverse of what you want. If you take one
-thing from this document: **LRU will delete precisely the thing you care about,
-and it will look like your CI push is broken when it isn't.**
+frequently used dependency layer survives and the rarely downloaded release
+artifact is evicted first, which is the opposite of what you want. **LRU deletes
+the release artifacts first, and the missing paths make a working CI push look
+broken.**
 
 ---
 
-## Step 1 — Work out what consumers actually resolve to
+## Step 1: work out what consumers resolve to
 
-This is the step everyone gets wrong. `nix build .#<PROJ>` in CI often builds
-something *no user ever installs*. Enumerate it explicitly:
+`nix build .#<PROJ>` in CI often builds something *no user ever installs*. List
+what each user command resolves to:
 
 | User command | Flake attribute |
 | --- | --- |
@@ -47,9 +47,9 @@ something *no user ever installs*. Enumerate it explicitly:
 | `nix run github:you/proj` | `apps.<system>.default` (**often a different derivation**) |
 | `nix develop` | `devShells.<system>.default` |
 
-Check per-system — a flake that overrides `default` on darwin (an `.app`
-bundle, say) has a completely different graph there than on Linux. Print the
-truth rather than trusting the flake source:
+Check each system separately. A flake that overrides `default` on darwin (with an `.app`
+bundle, for example) has a different graph there than on Linux. Print the
+evaluated paths rather than reading them off the flake source:
 
 ```sh
 for s in x86_64-linux aarch64-darwin; do
@@ -58,12 +58,12 @@ for s in x86_64-linux aarch64-darwin; do
 done
 ```
 
-### Gotcha: a closure is not "everything reachable from the attribute"
+### A closure is not everything reachable from the attribute
 
 Nix computes runtime references by **scanning build outputs for store-path
 strings**. If a wrapper `cp`s a binary into place rather than symlinking it,
 the original derivation's store path is *not* a reference, and pushing the
-wrapper does **not** push the binary. Verify, don't assume:
+wrapper does **not** push the binary. Check it:
 
 ```sh
 outer=$(nix eval --raw .#someWrapper.outPath)
@@ -73,14 +73,13 @@ nix path-info -r "$outer" | grep -qF "$inner" \
   || echo "NOT in closure — must push it separately"
 ```
 
-Anything that fails that check needs to be named in its own right when you push
-and pin.
+Name anything that fails that check explicitly when you push and pin.
 
 ---
 
-## Step 2 — Build the consumer artifacts in CI
+## Step 2: build the consumer artifacts in CI
 
-You cannot cache what you never built. If `packages.default` differs by
+CI can only push what it built. If `packages.default` differs by
 platform, add a platform-guarded build step:
 
 ```yaml
@@ -94,7 +93,7 @@ steps expect it.
 
 ---
 
-## Step 3 — Push, filtering out what you don't need
+## Step 3: push, filtering out what you don't need
 
 ```yaml
       - uses: cachix/cachix-action@v17
@@ -104,19 +103,19 @@ steps expect it.
           pushFilter: '-(source|vendor)$'
 ```
 
-The action's post-job daemon uploads everything the job built, so this belongs
-on **every** job, not just the build one.
+The action's post-job daemon uploads everything the job built, so put this on
+**every** job, not only the build job.
 
 - `pushFilter` is a regex over store-path names. Source trees and vendor dirs
-  are pure quota waste: consumers substituting a finished output never need
+  waste quota, because consumers substituting a finished output never need
   them. Caveat from the docs: a filtered path is still uploaded if it is part
   of another path's closure.
 - **You do not need to filter nixpkgs.** Cachix has skipped paths available
   from `cache.nixos.org` by default since 2020 (configurable upstream list
-  since Dec 2025). If your cache is full, it is full of *your* build products.
+  since Dec 2025). If your cache is full, *your* build products filled it.
 
-An explicit push step is worth keeping alongside the daemon so intent is
-reviewable, and so it can be scoped to `push` events only:
+Keep an explicit push step alongside the daemon so reviewers can see what gets
+pushed, and so you can limit it to `push` events:
 
 ```yaml
       - name: Push to Cachix
@@ -137,14 +136,14 @@ reviewable, and so it can be scoped to `push` events only:
             | cachix push <CACHE>
 ```
 
-Always guard on the token being non-empty. Secrets are absent on fork PRs, and
-without the guard every outside contributor's PR goes red. Note the `if`
+Always check that the token is non-empty. Fork PRs have no secrets, and
+without the check every outside contributor's PR fails. Use an `if`
 block rather than `[ ... ] && attrs+=(...)`: under `bash -e` a trailing `&&`
 whose test fails makes the whole step exit non-zero.
 
 ---
 
-## Step 4 — Pin the consumer artifacts (the actual fix)
+## Step 4: pin the consumer artifacts
 
 ```yaml
       - name: Pin release artifacts (exempt from GC)
@@ -165,21 +164,22 @@ whose test fails makes the whole step exit non-zero.
 cachix pin CACHE-NAME PIN-NAME STORE-PATH [--keep-days N | --keep-revisions N | --keep-forever]
 ```
 
-- **Pinned paths are exempt from garbage collection.** This is the whole trick.
-- A pin name is the *stable identity* of "current release artifact for this
-  system"; Cachix retains `--keep-revisions` of each, so re-pinning the same
-  name on every push keeps a short history rather than accumulating forever.
+- **Pinned paths are exempt from garbage collection.** Pinning is what fixes the eviction problem.
+- A pin name identifies the current release artifact for one system. Cachix
+  keeps `--keep-revisions` revisions of each name, so re-pinning the same
+  name on every push keeps a short history instead of growing forever.
 - Prefix pin names with the project if the cache is shared across repos.
-- Derive `$sys` instead of hardcoding — runner architectures change.
-- **Do not pin the dependency layer.** It is the biggest thing you push, it
-  churns constantly, CI keeps it warm by itself, and losing it costs one slow
-  build. Let LRU have it. Pinning it defeats the point.
+- Derive `$sys` instead of hardcoding it, because runner architectures change.
+- **Do not pin the dependency layer.** It is the biggest thing you push and it
+  changes constantly. CI keeps it warm by itself, and losing it costs one slow
+  build, so let LRU evict it. Pinning it would use up the quota the pins are
+  meant to protect.
 
 ---
 
-## Step 5 — Tell consumers how to opt in
+## Step 5: tell consumers how to opt in
 
-Pushing is only half of it. Nix **ignores substituters declared in a flake's
+Pushing alone is not enough. Nix **ignores substituters declared in a flake's
 `nixConfig` unless the flake is trusted**, so a stranger running your install
 command builds from source and never knows why.
 
@@ -196,23 +196,23 @@ extra-substituters = https://<CACHE>.cachix.org
 extra-trusted-public-keys = <CACHE>.cachix.org-1:AAAA...
 ```
 
-**The caveat that has to be in the README:** `substituters` is a *trusted*
+Put this caveat in the README too. `substituters` is a *trusted*
 setting. On a multi-user install, a user not in `trusted-users` gets
 `ignoring untrusted flake configuration setting 'extra-substituters'` and
 builds from source regardless of which method they used.
 
-A cache is plain signed HTTP — **the Nix implementation is irrelevant**.
-Determinate Nix, upstream Nix, Lix and nix-darwin all consume it identically.
-There is no reason to push to multiple caches "to support different machines".
-(The lone exception is FlakeHub Cache, which requires `determinate-nixd login`
-— which is also why it's a poor choice for public distribution.)
+A cache is plain signed HTTP, so **the Nix implementation does not matter**.
+Determinate Nix, upstream Nix, Lix and nix-darwin all read it the same way.
+You do not need to push to several caches to support different machines.
+The one exception is FlakeHub Cache, which requires `determinate-nixd login`.
+That requirement also makes it a poor choice for public distribution.
 
 ---
 
-## Step 6 — Verify from outside, without building
+## Step 6: verify from outside, without building
 
 Store paths are content-addressed, so evaluating a revision on *any* machine
-reproduces exactly what CI built. That makes coverage checkable in seconds:
+gives the same paths CI built. You can check coverage in seconds:
 
 ```sh
 REV=github:you/project/<commit-sha>
@@ -224,9 +224,9 @@ for s in x86_64-linux aarch64-darwin; do
 done
 ```
 
-`200` = a consumer gets a download. `404` = they compile.
+`200` means a consumer gets a download. `404` means they compile.
 
-To sweep an entire dependency graph (catches an unpushed dep layer):
+To check an entire dependency graph, which catches an unpushed dependency layer:
 
 ```sh
 nix derivation show -r "$REV#packages.x86_64-linux.default" > /tmp/drvs.json
@@ -244,23 +244,23 @@ Before touching the workflow, confirm push is working by grepping a CI log for
 `copying path '...' from 'https://<CACHE>.cachix.org'` (a pull proves the
 round-trip) and for `Nothing to push - all store paths are already on Cachix`
 (proves auth). If both appear, the workflow is fine and the problem is
-retention — check the cache's usage/GC page.
+retention. Check the cache's usage and GC page.
 
 ---
 
 ## When to move off the free tier
 
-Try pins + `pushFilter` first; for a small project that is usually the end of
-it. If you still run out:
+Try pins and `pushFilter` first. For a small project that is usually enough.
+If you still run out of space, these are the options:
 
 | Option | Free tier | Public consumers? | Notes |
 | --- | --- | --- | --- |
-| Second Cachix cache for CI churn, public cache as its *upstream* | — | ✅ | Avoids double storage. Confirm with Cachix whether 5 GB is per-cache or per-account — **unverified**. |
-| Garnix | $0, 1,500 CI min/mo, no published cap, ~3mo retention | ✅ no auth for public repos | CI + cache in one. Darwin is **opt-in** — default build set is Linux-only. |
-| Cloudflare R2 | 10 GB, $0 egress | ✅ | ~$0/mo at small scale. Needs a custom domain (`r2.dev` rate-limits), and you must upload `nix-cache-info` yourself — `nix copy` writes only `StoreDir`. You own GC. |
-| Attic (self-hosted) | free software | ✅ | Still `0.1.0`, no releases ever, patchy maintenance. Real ops burden. |
+| Second Cachix cache for CI churn, public cache as its *upstream* | — | ✅ | Avoids double storage. Whether the 5 GB limit is per cache or per account is **unverified**, so confirm with Cachix. |
+| Garnix | $0, 1,500 CI min/mo, no published cap, ~3mo retention | ✅ no auth for public repos | CI + cache in one. Darwin is **opt-in**. The default build set is Linux-only. |
+| Cloudflare R2 | 10 GB, $0 egress | ✅ | ~$0/mo at small scale. Needs a custom domain (`r2.dev` rate-limits), and you must upload `nix-cache-info` yourself, because `nix copy` writes only `StoreDir`. You own GC. |
+| Attic (self-hosted) | free software | ✅ | Still `0.1.0` with no releases, and maintenance is patchy. You run and maintain the server. |
 | FlakeHub Cache | none | ⚠️ requires login | Breaks anonymous `nix run`. |
-| `cache-nix-action` / `magic-nix-cache` | GHA cache, 10 GB/repo | ❌ **impossible** | Needs a per-job token; no anonymous endpoint. CI-only by construction. GitHub Free cannot buy past 10 GB. |
+| `cache-nix-action` / `magic-nix-cache` | GHA cache, 10 GB/repo | ❌ **impossible** | Needs a per-job token and has no anonymous endpoint, so it only works inside CI. GitHub Free cannot buy more than 10 GB. |
 
 ---
 

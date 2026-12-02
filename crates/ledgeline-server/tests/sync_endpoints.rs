@@ -369,7 +369,7 @@ async fn connecting_keeps_the_key_in_the_keychain_and_lists_suggestions() {
     assert_eq!(accounts.len(), 3);
     let checking = &accounts[0];
     assert_eq!(checking["label"], "Lakeside Credit Union · Checking ••4821");
-    assert_eq!(checking["balance"], "32292.23");
+    assert_eq!(checking["balance"], "31668.23");
     assert_eq!(checking["currency"], "USD");
     assert_eq!(
         checking["suggestion"]["journalAccount"],
@@ -824,10 +824,10 @@ async fn linking_writes_rules_config_and_the_first_sync_exactly() {
     let checking = account_in(&status, "ACT-lakeside-checking");
     assert_eq!(
         checking["bankBalance"],
-        json!({"amount": "32292.23", "date": "2026-07-15"})
+        json!({"amount": "31668.23", "date": "2026-07-15"})
     );
     assert_eq!(checking["balanceDiff"], Value::Null, "{checking}");
-    assert_eq!(checking["ledgerBalance"], "$32,292.23");
+    assert_eq!(checking["ledgerBalance"], "$31,668.23");
     assert_eq!(checking["history"][0]["outcome"], "added");
     assert_eq!(checking["dataThrough"], "2026-07-14");
     let visa = account_in(&status, "ACT-harbor-visa");

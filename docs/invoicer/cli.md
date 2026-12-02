@@ -68,7 +68,7 @@ A command that works on one invoice takes its number (`105`) or its file. A file
 
 ### new
 
-Create a draft. The books aren't touched.
+Create a draft. It doesn't change the books.
 
 ```sh
 ledgeline-invoicer new --customer Contoso \
@@ -123,11 +123,11 @@ Open and overdue come from the books, so they are right even before the paid sta
 ledgeline-invoicer show 105
 ```
 
-The invoice's fields, its bill table as the app computes it (with any amount that disagrees), the text around the table, and every problem found with it, the books included.
+Prints the invoice's fields, its bill table as the app computes it (with any amount that disagrees), the text around the table, and every problem found with it, the books included.
 
 ### set
 
-Set or remove fields, one key at a time. Everything else in the file stays exactly as it was, comments and all.
+Set or remove fields, one key at a time. Everything else in the file, comments included, stays as it was.
 
 ```sh
 ledgeline-invoicer set 108 reference="PO #PY75334" support_tier=gold
@@ -154,7 +154,7 @@ ledgeline-invoicer recalc --dry-run
 ledgeline-invoicer recalc 105
 ```
 
-With no invoices named, rewrites every draft whose amounts don't match its rows, and reports sent and void invoices that don't match without touching them. Name a sent invoice to rewrite it, then `rebook` it. `--dry-run` reports without writing.
+With no invoices named, rewrites every draft whose amounts don't match its rows, and reports sent and void invoices that don't match without changing them. Name a sent invoice to rewrite it, then `rebook` it. `--dry-run` reports without writing.
 
 ### check
 
@@ -175,7 +175,7 @@ Prints the number the next invoice gets: one more than the highest in your files
 
 ### config
 
-Prints the books' `[books]` settings and every `[invoicer]` setting as the app uses them, defaults included, in the same form as `ledgeline.toml`: `default-terms` and `default-template` too, once set. Under them, as comments, it prints the two payment-matching settings in use, `settlementLookbackDays` and `settlementLeadDays`. Those are shared with Ledgeline, so they come from `ui-prefs.toml`, or from `[ui]` in these books' `ledgeline.toml` when the books keep their own. See [In the settings file](settings.md#in-the-settings-file).
+Prints the books' `[books]` settings and every `[invoicer]` setting as the app uses them, defaults included, in the same form as `ledgeline.toml`. It includes `default-terms` and `default-template` once they are set. Under them, as comments, it prints the two payment-matching settings in use, `settlementLookbackDays` and `settlementLeadDays`. Those are shared with Ledgeline, so they come from `ui-prefs.toml`, or from `[ui]` in these books' `ledgeline.toml` when the books keep their own. See [In the settings file](settings.md#in-the-settings-file).
 
 ```sh
 ledgeline-invoicer config
@@ -194,7 +194,7 @@ ledgeline-invoicer customers show "Customer X"
 
 #### Adding customers
 
-`customers new` and `customers import-csv` create customer notes in your customers folder, exactly as **Add customer** in the app does: the same details make the same file.
+`customers new` and `customers import-csv` create customer notes in your customers folder, the same way **Add customer** in the app does, so the same details make the same file.
 
 ```sh
 ledgeline-invoicer customers new "Northwind Traders" --email ap@northwind.example --terms 30
@@ -213,7 +213,7 @@ ledgeline-invoicer customers new "Northwind Traders" --email ap@northwind.exampl
 | `--contract LINK\|PATH`                                                                                                           | A contract: a note link, a path in the books, or a file outside them (`~/…`, `file:///…`); repeat for more |
 | `--portal-name`, `--portal-url`, `--portal-login`, `--portal-supplier-id`, `--portal-requires-reference`, `--portal-instructions` | The billing portal. The login is a username, never a password                      |
 
-A name any note already has is refused, whatever its case, and an existing file is never overwritten. `--dry-run` prints the note without writing it.
+The command refuses a name that any note already has, whatever its case, and never overwrites an existing file. `--dry-run` prints the note without writing it.
 
 ```sh
 ledgeline-invoicer customers import-csv customers.csv --dry-run
@@ -233,7 +233,7 @@ The columns are `name` (required), `kind`, `email`, `phone`, `address`, `company
 
 Save the file from your spreadsheet as CSV UTF-8. Quoted cells may hold commas and line breaks. Files are limited to 4 MiB and 10,000 rows.
 
-**All or nothing.** Every row is checked before anything is written. If a row doesn't read, repeats another row's customer, or names a customer that already exists, nothing is written and every such row is listed with its line number. To add only the new customers from a list you imported before, use `--skip-existing`: rows naming an existing customer are skipped and reported. `--dry-run` checks every row and lists what would be created.
+**All or nothing.** The command checks every row before it writes anything. If a row doesn't read, repeats another row's customer, or names a customer that already exists, nothing is written and every such row is listed with its line number. To add only the new customers from a list you imported before, use `--skip-existing`: rows naming an existing customer are skipped and reported. `--dry-run` checks every row and lists what would be created.
 
 ### send
 
@@ -247,7 +247,7 @@ ledgeline-invoicer send 108 --via email
 | `--via HOW` | Record how it was delivered: `email`, `portal`, `mail`, or your own word. |
 | `--dry-run` | Show what would be booked, and write nothing.                             |
 
-In accrual books, books the invoice, then marks the file sent. In cash books, only marks the file sent. See [Booking](booking.md#sending).
+In accrual books, `send` books the invoice, then marks the file sent. In cash books, it only marks the file sent. See [Booking](booking.md#sending).
 
 ### void
 
@@ -266,7 +266,7 @@ ledgeline-invoicer rebook 105 --dry-run
 ledgeline-invoicer rebook 105
 ```
 
-Replaces a sent invoice's booking with one that matches the file. Does nothing when they already agree. `--dry-run` shows what is booked and what would be. Refused for an invoice in a closed period.
+Replaces a sent invoice's booking with one that matches the file. Does nothing when they already agree. `--dry-run` shows what is booked and what would be. It refuses an invoice in a closed period.
 
 ### update-company
 
@@ -274,7 +274,7 @@ Replaces a sent invoice's booking with one that matches the file. Does nothing w
 ledgeline-invoicer update-company 105
 ```
 
-Replaces the invoice's copy of your company's details (name, email, phone, address, logo) with the company note's, keeping everything else in the file as it was, then re-books a sent invoice. Drafts don't need it: they always use the company's current details. `show` says when a sent invoice's details are out of date. Refused for a void invoice, for an invoice in a closed period, and when no company is set.
+Replaces the invoice's copy of your company's details (name, email, phone, address, logo) with the company note's, keeping everything else in the file as it was, then re-books a sent invoice. Drafts don't need it: they always use the company's current details. `show` says when a sent invoice's details are out of date. It refuses a void invoice or an invoice in a closed period, and refuses any invoice when no company is set.
 
 ### apply-payment
 
@@ -380,6 +380,6 @@ The codes are `not-found`, `ambiguous`, `invalid`, `booking`, `status`, `setup`,
 | 1    | `check` or `reconcile` found errors (with `check --strict`, warnings too).                                             |
 | 2    | The command couldn't run: a bad option, books that don't open, an invoice that isn't there, a refused or failed write. |
 
-## When the books change underneath
+## When the books change during a command
 
-Every write to the journal checks that the journal and the file are still what it read. If Ledgeline or an editor changed them in between, nothing is written; the command reads them again and tries once more, and says so on the error output.
+Before every write to the journal, the command checks that the journal and the file are still what it read. If Ledgeline or an editor changed them in between, it writes nothing, reads them again and tries once more, and puts an explanation in the error output.

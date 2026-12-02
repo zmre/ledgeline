@@ -27,18 +27,20 @@
 //       income:salary $33,960.00   income:dividends     $50.00   → $34,010.00
 //       expenses:depreciation $3,500.00
 //       expenses:food  $1,654.38   expenses:housing $13,125.00
+//       expenses:subscriptions $198.31
 //       expenses:taxes $8,760.00   expenses:transport  $186.54
 //       expenses:travel  $656.40   expenses:unknown     $75.00
-//       expenses:utilities $669.16                              → $28,626.48
-//       Net                                                     →  $5,383.52
+//       expenses:utilities $669.16                              → $28,824.79
+//       Net                                                     →  $5,185.21
 //
 //   hledger is -V -b 2025-06-26 -e 2026-01-01 --depth 2     (the prior window)
 //       income:salary $39,360.00   income:dividends     $37.50   → $39,397.50
 //       expenses:depreciation $4,000.00
 //       expenses:food  $1,546.35   expenses:housing $11,175.00
+//       expenses:subscriptions $477.82
 //       expenses:taxes $10,110.00  expenses:transport  $182.15
-//       expenses:travel  $749.10   expenses:utilities  $754.11   → $28,516.71
-//       Net                                                     → $10,880.79
+//       expenses:travel  $749.10   expenses:utilities  $754.11   → $28,994.53
+//       Net                                                     → $10,402.97
 //
 // `expenses:depreciation` is the vehicle write-down plans/14 added to the
 // journal: $4,000 on 2025-06-30 (inside the prior window, which opens 2025-06-26)
@@ -172,6 +174,13 @@ export const GROUPED_INCOME_STATEMENT: unknown = {
                     rows: [leaf("Rent", "expenses:housing:rent", both("1312500", "1117500"))],
                 },
                 {
+                    // Another leaf at depth 2, like Depreciation.
+                    name: "Subscriptions",
+                    source: "segment",
+                    total: both("19831", "47782"),
+                    rows: [leaf("Subscriptions", "expenses:subscriptions", both("19831", "47782"))],
+                },
+                {
                     name: "Taxes",
                     source: "segment",
                     total: both("876000", "1011000"),
@@ -214,11 +223,11 @@ export const GROUPED_INCOME_STATEMENT: unknown = {
                     rows: [leaf("Electric", "expenses:utilities:electric", both("66916", "75411"))],
                 },
             ],
-            total: both("2862648", "2851671"),
+            total: both("2882479", "2899453"),
             trailing: [],
         },
     ],
-    netIncome: both("538352", "1088079"),
+    netIncome: both("518521", "1040297"),
     meta: {unpriced: []},
 };
 

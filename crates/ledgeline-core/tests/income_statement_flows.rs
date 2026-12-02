@@ -106,14 +106,14 @@ fn side(graph: &FlowGraph, want: FlowSide) -> Vec<&str> {
 // ---------------------------------------------------------------------------
 
 /// `hledger is -V -b 2026-01-01 -e 2026-07-09` over `fixtures/sample.journal`:
-/// Revenues `$34,010.00`, Expenses `$28,626.48`.
+/// Revenues `$34,010.00`, Expenses `$28,824.79`.
 #[test]
 fn every_link_together_is_the_box_total_and_nothing_is_left_over() {
     let journal = journal_fixture("sample.journal");
     let report = flows(&journal, "2026-01-01", "2026-07-08");
 
     assert_eq!(report.inflows.section_total, usd(3_401_000));
-    assert_eq!(report.outflows.section_total, usd(2_862_648));
+    assert_eq!(report.outflows.section_total, usd(2_882_479));
     // The claim that makes the diagram worth reading: what it draws IS the box.
     // A gap here would mean a statement posting with no counterparty, or a line
     // refunded past zero, and the UI has to say so rather than quietly shrink.

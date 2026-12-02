@@ -10,7 +10,7 @@ test.use({settings: {insightsOpen: false}});
 
 test.beforeEach(async ({page}) => {
     await page.goto("/");
-    await expect(page.locator("footer")).toContainText("28 transactions");
+    await expect(page.locator("footer")).toContainText("37 transactions");
     await expect(page.locator("tbody tr").first()).toBeVisible();
 });
 

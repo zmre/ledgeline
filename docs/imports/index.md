@@ -15,7 +15,7 @@ Imports has three tabs. Press <kbd>1</kbd>–<kbd>3</kbd> to switch between them
 - [New Transactions](new-transactions.md) is where you drop a statement file, choose the rules file that reads it, preview the proposed transactions and write them.
 - [Edit Rules](rules-editor.md) lists the `*.rules` files beside your journal and lets you edit their settings, column mapping, default accounts and `if` rules.
 
-Account aliases used to be a third tab here. They now live under [Settings → Account Aliases](../settings/account-aliases.md), and an old bookmark to the Imports tab is forwarded there.
+Account aliases used to be a third tab here. They now live under [Settings → Account Aliases](../settings/account-aliases.md), and Ledgeline forwards an old bookmark to the Imports tab there.
 
 ## What you need first
 
@@ -36,11 +36,11 @@ Ledgeline converts whatever you drop into one CSV, then hands that CSV to hledge
 | QIF and QMTF | `.qif`, `.qmtf` | A whole set of books from Banktivity, Quicken, Moneydance or GnuCash, handled by the same panel as QuickBooks. See [Importing a QIF file](qif.md). |
 | Xero, GnuCash, hledger CSV, YNAB, Monarch, Copilot | `.csv` | Recognised from the column headings and handled by the same panel as QuickBooks. Ordinary bank CSVs still go to the rules screen. See [Importing from other apps](other-apps.md). |
 
-PDF statements are refused. The numbers in a PDF aren't reliably where they appear to be, so Ledgeline asks you to download CSV, OFX/QFX or a spreadsheet from your bank instead. The research behind that decision is in [PDF extraction](../development/pdf-extraction.md).
+Ledgeline refuses PDF statements. The numbers in a PDF aren't reliably where they appear to be, so Ledgeline asks you to download CSV, OFX/QFX or a spreadsheet from your bank instead. The research behind that decision is in [PDF extraction](../development/pdf-extraction.md).
 
 ## What Ledgeline will not do
 
-There is no raw text editor for rules files or journals. The Edit Rules tab covers the settings, the column mapping, the two default accounts and an ordered list of `if` rules. Anything it can't model safely is shown read-only and saved byte for byte. For everything else, open the file in your editor.
+There is no raw text editor for rules files or journals. The Edit Rules tab covers the settings, the column mapping, the two default accounts and an ordered list of `if` rules. The tab shows anything it can't model safely as read-only and saves it byte for byte. For everything else, open the file in your editor.
 
 Ledgeline also never runs a rules file's `source ... | COMMAND` line, because that would let a file run arbitrary programs. [Security](../development/imports-internals.md#security) in the developer notes explains the full set of guards.
 

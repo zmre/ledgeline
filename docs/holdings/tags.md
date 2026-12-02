@@ -11,7 +11,7 @@ These two account tags change how the [Holdings](index.md) tab reads your accoun
 
 ## The holdings tag
 
-Tag an account declaration to override the mechanical rule:
+Tag an account declaration to override the default rule:
 
 ```journal
 account assets:property:home     ; type: A, holdings: other
@@ -23,14 +23,14 @@ account assets:receivable:petty  ; type: A, holdings: none
 |----------|--------------------------------------------------------------------------|
 | `other`  | Other tab, whatever it holds. Removed from Stocks.                        |
 | `stocks` | Stocks tab only. Never Other, even if it holds nothing but currency.      |
-| `none`   | Neither tab. Still on the balance sheet — this hides clutter, not money.  |
+| `none`   | Neither tab. Still on the balance sheet. The tag hides clutter, not money. |
 
-The tag **inherits to sub-accounts**, exactly like `type:` and `bsgroup:`, so
+The tag **inherits to sub-accounts**, like `type:` and `bsgroup:`, so
 tagging `assets:property` covers `assets:property:home:land` without restating it.
 
 Unlike `bsgroup:`, this is a **closed vocabulary**: those three words and nothing
 else. A misspelling is refused with a message naming the alternatives, rather
-than being ignored — see [below](#a-misspelt-value-is-an-error).
+than ignored. See [below](#a-misspelt-value-is-an-error).
 
 > **Two spaces before the `;`.** A comment on an `account` directive needs at
 > least two spaces in front of it, or hledger reads the whole line as the account
@@ -39,8 +39,8 @@ than being ignored — see [below](#a-misspelt-value-is-an-error).
 
 ### When you need `holdings: other`
 
-Mostly for **an asset booked as its own commodity**, which is the only way a
-dollar journal makes something revalue:
+You need it mostly for **an asset booked as its own commodity**, which is the
+only way to make something revalue in a dollar journal:
 
 ```journal
 account assets:property:home  ; type: A, holdings: other, bsgroup: Property
@@ -55,15 +55,14 @@ P 2026-06-30 HOME $468,000.00
     equity:opening
 ```
 
-`HOME` is not a currency, so without the tag the house would file itself under
-Stocks and sit between your index funds. The `bsgroup:` tag beside it is a
-separate concern — it fixes the same account's line on the balance sheet, which
-otherwise groups it under Investments for the same "holds a non-base commodity"
-reason.
+`HOME` is not a currency, so without the tag the house would appear on Stocks
+between your index funds. The `bsgroup:` tag beside it does a separate job. It
+sets the same account's line on the balance sheet, which otherwise groups it
+under Investments for the same reason: it holds a non-base commodity.
 
 ## One asset, several accounts
 
-A very common way to carry an asset's cost/market split is in the account tree
+A common way to carry an asset's cost/market split is in the account tree
 rather than in commodity costs:
 
 ```journal
@@ -76,17 +75,17 @@ Those three accounts are **one house**, and the Other tab reports them as one
 row. Two rules decide where a row begins:
 
 1. **An explicit `holdings:` tag wins.** The nearest tagged ancestor owns the
-   row. Tag the umbrella when the shape below it is unusual.
+   row. Tag the parent account when the shape below it is unusual.
 2. **Otherwise a purely-container parent is rolled up**: one with no postings of
    its own, whose posting-bearing descendants that could themselves be rows on
-   this tab are *all* direct children — and there are at least two of them.
+   this tab are *all* direct children, with at least two of them.
    A descendant that can never be an Other-tab row (a cash account, a
    `holdings: none`/`holdings: stocks` subtree, anything rule 1 already claimed)
    does not count, so a lone qualifying child beside an excluded sibling keeps
    its own name and value.
 
-Rule 2 is deliberately shallow — applied once, never repeated — which is what
-keeps two funds apart:
+Rule 2 is deliberately shallow. It applies once and never repeats, which keeps
+two funds apart:
 
 ```
 assets:partnerships                 <- its child is not a leaf, so NOT a row
@@ -98,7 +97,7 @@ assets:partnerships                 <- its child is not a leaf, so NOT a row
     :unrealized
 ```
 
-Two consequences worth knowing:
+Two consequences follow:
 
 - **The row's name comes from the root.** Put `name:` on `assets:home`, not on
   `assets:home:cost`.
@@ -113,31 +112,31 @@ Within a holding, `valuation:` says what an account CONTRIBUTES:
 
 | Value          | Meaning                                                       |
 |----------------|---------------------------------------------------------------|
-| `cost`         | Money actually put in. The default — you rarely write it.      |
+| `cost`         | Money actually put in. The default, so you rarely write it.    |
 | `unrealized`   | A mark-to-market or NAV adjustment.                            |
-| `depreciation` | Accumulated depreciation. Same behaviour, honest name.         |
+| `depreciation` | Accumulated depreciation. Same behaviour as `unrealized`.      |
 | `adjustment`   | Anything else that moves value without moving basis.           |
 
-The last three are one role under three names. They behave identically —
-counted in Value, excluded from Cost — and exist separately because a car's
+The last three are one role under three names. They behave identically: each is
+counted in Value and excluded from Cost. They exist separately because a car's
 accumulated depreciation is not "unrealized" and a house's mark is not
-"depreciation"; forcing one word on both would make one of them read as a
-mistake in the journal that declares it.
+"depreciation". With a single word, one of them would read as a mistake in the
+journal that declares it.
 
 It inherits down the tree like every other tag here, and it is a closed
 vocabulary: an unrecognised value is refused by name rather than ignored.
 
-This is a **separate tag from `holdings:` on purpose**, and it is the same split
-the rest of the app makes twice over: `type:` decides which statement section an
-account is in and `bsgroup:` decides its line within that section; `issection:`
-decides the box and `isgroup:` the line inside it. Membership and role are never
-the same tag. `holdings:` says which *tab*; `valuation:` says what an account
+This is a **separate tag from `holdings:` on purpose**. The rest of the app
+makes the same split twice. `type:` decides which statement section an account
+is in and `bsgroup:` decides its line within that section. `issection:` decides
+the box and `isgroup:` the line inside it. Membership and role never share a
+tag. `holdings:` says which *tab*; `valuation:` says what an account
 *means* once it is on one.
 
-Without the tag, a mark is just another dollar balance — it lands in Cost as
+Without the tag, a mark is just another dollar balance. It lands in Cost as
 well as in Value, so the holding reports a change of exactly `$0.00`. That is
-the honest answer for a journal that never declared the account to be an
-adjustment, and it is precisely the situation the tag exists to fix:
+correct for a journal that never declared the account to be an adjustment, and
+it is the situation the tag fixes:
 
 ```
                     Value        Cost       Change   Change %
@@ -146,8 +145,9 @@ tagged         620,000.00  500,000.00  120,000.00     +24.0%
 ```
 
 A holding whose accounts are *all* marks has no cost side at all. Its Cost and
-Change read as em-dashes — unknown, rather than a zero basis and an infinite
-gain — and it drops out of those two totals while still counting in Value.
+Change read as em-dashes, meaning unknown, rather than as a zero basis and an
+infinite gain. The holding drops out of those two totals and still counts in
+Value.
 
 ## Two things that are easy to get wrong
 
@@ -163,8 +163,8 @@ and leave the loan as an ordinary liability:
     assets:bank:checking      $-150,000.00
 ```
 
-It is tempting to book only the cash you put in, since that is what left your
-pocket. Don't: everything the lender funded then has nowhere to live but the
+Do not book only the cash you put in, even though that is what left your
+pocket. If you do, everything the lender funded can only show up in the
 adjustment account, so Change stops meaning appreciation and starts meaning
 "appreciation plus the mortgage". On the house above, marked to $750,000:
 
@@ -173,17 +173,18 @@ booked at the price:        cost $700,000  change  +$50,000   +7.1%   <- appreci
 booked at the down payment: cost $150,000  change +$600,000  +400%   <- leverage
 ```
 
-The balance sheet is unaffected either way — the mortgage is a liability in both
-— so the error is invisible everywhere except here.
+The balance sheet is the same either way, because the mortgage is a liability in
+both. This tab is the only place the error shows.
 
-Note the Other tab reports **gross value**, not your equity in it. A house worth
+The Other tab reports **gross value**, not your equity in it. A house worth
 $750,000 with $530,000 still owed reads $750,000, and the debt against it appears
 under Liabilities as usual.
 
 ### Depreciating assets need a contra-asset account
 
 Posting depreciation straight at the asset moves cost and value together, so the
-loss reads as `$0.00`. Split it, which is textbook bookkeeping anyway:
+loss reads as `$0.00`. Split it into a contra-asset account, which is standard
+bookkeeping:
 
 ```journal
 account assets:vehicles:car               ; type: A, name: Honda CR-V
@@ -197,7 +198,7 @@ account assets:vehicles:car:depreciation  ; type: A, valuation: depreciation
 
 The two roll into one row (they are a container parent's only children), so you
 get `Honda CR-V — value $20,500.00, cost $28,000.00, change -$7,500.00, -26.8%`
-instead of a $20,500.00 asset that has apparently never lost a penny.
+instead of a $20,500.00 asset that shows no loss.
 
 ## Three ways a non-stock asset changes value
 
@@ -210,7 +211,8 @@ All three work, and the Other tab shows each of them:
    adjustment `valuation: unrealized`, as above. This is the approach that needs
    no commodity, and the one most funds and property holdings use.
 3. **The balance moves.** Book it in your own currency and write entries that
-   adjust it — depreciation, improvements, a partner's capital contribution:
+   adjust it, such as depreciation, improvements, or a partner's capital
+   contribution:
 
 ```journal
 2026-06-30 * annual vehicle depreciation
@@ -219,8 +221,8 @@ All three work, and the Other tab shows each of them:
 ```
 
 A dollar-booked asset's cost and value are the same number by construction, so
-its **all-time** change is exactly `$0.00`. That is the honest answer, not a
-missing feature — nothing has revalued it, the balance simply went down. Switch
+its **all-time** change is exactly `$0.00`. This is correct, not a missing
+feature. Nothing has revalued the asset, and its balance went down. Switch
 the period to any bounded window (year to date, 12 months, …) and the
 depreciation shows up as the loss it is.
 
@@ -232,9 +234,9 @@ stocks, other, none
 ```
 
 The Holdings tab shows that sentence and a Retry button; fix the journal and
-retry. This follows `issection:` rather than `type:`, and for the same reason: a
-tag that decides *membership* must fail loudly, because the alternative is that
-the account quietly returns to the tab you were trying to move it off, with
-nothing on screen to say why. `type:` is lenient because journals are expected to
-have types whether or not anyone declared them; `holdings:` exists only to change
-something, so a `holdings:` that changes nothing is worth telling you about.
+retry. This follows `issection:` rather than `type:`. A tag that decides
+*membership* must report an error. Otherwise the account would return to the tab
+you were trying to move it off, with nothing on screen to say why. `type:` is
+lenient because every account has a type whether or not anyone declared it.
+`holdings:` exists only to change something, so Ledgeline tells you when a
+`holdings:` value changes nothing.

@@ -11,7 +11,7 @@ General educational material, not professional advice. See [Not professional adv
 
 ## Cash basis vs accrual basis (when income and expenses count)
 
-The two bases answer one question differently: in which period does a sale or an expense count?
+The two bases differ in which period a sale or an expense counts in.
 
 - **Cash basis** counts income when the money arrives and expenses when the money leaves. Your books follow your bank account.
 - **Accrual basis** counts income when you earn it and expenses when you incur them, whether or not cash has moved yet. Your books follow the work.
@@ -20,7 +20,7 @@ Take a design job finished in December and paid in January. On a cash basis it i
 
 ## Cash basis example
 
-On a cash basis you record nothing when you send the invoice. You record the sale when the payment lands.
+On a cash basis you record nothing when you send the invoice. You record the sale when the payment arrives.
 
 ```journal
 2027-01-12 Fourth Coffee pays invoice 1042
@@ -28,7 +28,7 @@ On a cash basis you record nothing when you send the invoice. You record the sal
     revenue:design             $-3,000.00
 ```
 
-This is simple, and it matches what most people already do with a bank export. The cost is that your income statement can be lumpy: a month of hard work can show no income, and a month of collections can show a lot.
+This is simple, and it matches what most people already do with a bank export. The drawback is that income can swing from month to month. A month of hard work can show no income, and a month of collections can show a lot.
 
 ## Accrual basis example
 
@@ -44,7 +44,7 @@ On an accrual basis you record the sale when you finish the work, and the paymen
     assets:receivable:fourth coffee    $-3,000.00
 ```
 
-December's income statement shows the $3,000 of revenue. January's shows none, because no revenue happened in January; cash just arrived. [Invoice matching](../journal/invoice-matching.md) pairs payments with the invoices they settle, and [Ledgeline Invoicer](../invoicer/index.md) can write the invoice entries for you.
+December's income statement shows the $3,000 of revenue. January's shows none, because you earned no revenue in January. Only the cash arrived. [Invoice matching](../journal/invoice-matching.md) pairs payments with the invoices they settle, and [Ledgeline Invoicer](../invoicer/index.md) can write the invoice entries for you.
 
 ## Revenue recognition (when a sale counts as earned)
 
@@ -52,7 +52,7 @@ December's income statement shows the $3,000 of revenue. January's shows none, b
 
 Money received before you have earned it isn't revenue yet. It is a liability called **deferred revenue** (or unearned revenue), because you owe the customer the work. See [Deferred revenue](accruals-and-deferrals.md).
 
-The formal standards (ASC 606 under US GAAP, IFRS 15 internationally) break this into detailed steps for contracts with several parts. For a small business the plain version usually works: count it when you deliver it.
+The formal standards (ASC 606 under US GAAP, IFRS 15 internationally) break this into detailed steps for contracts with several parts. For a small business the simple version usually works, which is to count revenue when you deliver.
 
 ## The matching principle (expenses in the same period as the revenue they produce)
 
@@ -64,17 +64,17 @@ Examples:
 - A $1,800 computer used for three years is spread over those years as depreciation. See [Depreciation](fixed-assets.md).
 - Goods you bought for resale become an expense (cost of goods sold) when you sell them, not when you buy them. See [Inventory](inventory.md).
 
-Matching makes monthly profit meaningful. Without it, the month you renew your insurance looks like a disaster and the other eleven look better than they were.
+Matching makes monthly profit comparable from month to month. Without it, the month you renew your insurance shows a large expense and the other eleven months show more profit than they earned.
 
 ## Which basis should I use?
 
 Some rough guidance, not a rule:
 
-- **Personal finances:** cash basis almost always. You care about what is in the bank and what you spent.
+- **Personal finances:** cash basis is almost always the right choice. You care about what is in the bank and what you spent.
 - **Freelancers and very small businesses:** cash basis is common and often allowed for tax. Many keep cash-basis books and add a receivables account only for unpaid invoices.
 - **Businesses with inventory, staff, loans, investors or annual contracts:** accrual basis gives a truer picture, and lenders and investors usually expect it. Larger businesses may be required to use it for tax or reporting.
 
-Tax rules on which basis you may use, and the thresholds, depend on your country and change over time. Ask an accountant before you switch. You can keep accrual books and still produce cash-basis figures: the [cash flow report](../reports/cash-flow.md) shows where cash actually came from and went.
+Tax rules on which basis you may use, and the thresholds, depend on your country and change over time. Ask an accountant before you switch. You can keep accrual books and still produce cash-basis figures. The [cash flow report](../reports/cash-flow.md) shows where cash actually came from and went.
 
 ## Accrual helpers in Ledgeline
 

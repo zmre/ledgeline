@@ -1094,6 +1094,18 @@ public protocol LedgelineAppProtocol: AnyObject, Sendable {
     func rootPath()  -> String
     
     /**
+     * Offer Ledgeline Invoicer on the Invoices page: `link` is its
+     * `ledgeline-invoicer-app://open?books=<id>` for these books (the id in
+     * the apps' shared list), handed over once the shell knows the Invoicer
+     * is installed; `None` takes the offer back. The page follows the link,
+     * and the web view opens it outside the app.
+     *
+     * # Errors
+     * [`MobileError::InvalidRequest`] for anything but such a link.
+     */
+    func setInvoicerLink(link: String?) throws 
+    
+    /**
      * The document-start script that hands the token to pages on `origin`
      * (default [`MOBILE_ORIGIN`]) and to no other — install it as a
      * `WKUserScript` (`.atDocumentStart`, main frame only).
@@ -1335,6 +1347,25 @@ open func rootPath() -> String  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Offer Ledgeline Invoicer on the Invoices page: `link` is its
+     * `ledgeline-invoicer-app://open?books=<id>` for these books (the id in
+     * the apps' shared list), handed over once the shell knows the Invoicer
+     * is installed; `None` takes the offer back. The page follows the link,
+     * and the web view opens it outside the app.
+     *
+     * # Errors
+     * [`MobileError::InvalidRequest`] for anything but such a link.
+     */
+open func setInvoicerLink(link: String?)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_ledgeline_ffi_fn_method_ledgelineapp_set_invoicer_link(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(link),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -2303,16 +2334,17 @@ public func setMaterializeDatalessFiles(materialize: Bool)  {try! rustCall() {
 }
 }
 /**
- * The sample journal with its dates moved by whole months so its newest
- * transaction falls in the month of `today_iso` (`YYYY-MM-DD`, the device's
- * local date). The app writes this over its sample copy every time the sample
- * ledger is opened, so the sample is always pristine and always current. An
- * unreadable `today_iso` returns the sample as authored.
+ * Ledgeline's sample ledger: [`write_sample_books_into`], which see. The
+ * app opens the folder at the journal it returns.
+ *
+ * # Errors
+ * As [`write_sample_books_into`].
  */
-public func sampleJournal(todayIso: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
+public func writeSampleBooks(folder: String, todayIso: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
         uniffiCallStatus in
-    uniffi_ledgeline_ffi_fn_func_sample_journal(
+    uniffi_ledgeline_ffi_fn_func_write_sample_books(
+        FfiConverterString.lower(folder),
         FfiConverterString.lower(todayIso),uniffiCallStatus
     )
 })
@@ -2339,7 +2371,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_ledgeline_ffi_checksum_func_set_materialize_dataless_files() != 14453) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ledgeline_ffi_checksum_func_sample_journal() != 30279) {
+    if (uniffi_ledgeline_ffi_checksum_func_write_sample_books() != 27590) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_ledgeline_ffi_checksum_method_filecoordinator_coordinated_replace() != 10997) {
@@ -2376,6 +2408,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_root_path() != 12956) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_set_invoicer_link() != 13920) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_ledgeline_ffi_checksum_method_ledgelineapp_token_init_script() != 29895) {

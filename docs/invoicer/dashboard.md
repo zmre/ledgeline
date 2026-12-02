@@ -13,7 +13,7 @@ What you are owed comes from your books, the same figures Ledgeline shows. In ac
 
 ## Getting paid
 
-The top row follows money through three steps:
+The top row has three cards, one for each step money goes through:
 
 | Card        | Shows                                                                 | Opens                                          |
 |-------------|-----------------------------------------------------------------------|------------------------------------------------|
@@ -52,7 +52,7 @@ With more than one currency, each gets its own panel.
 
 ## Recently updated
 
-Six cards for the invoices that changed most recently, newest first. Each card shows the number, the customer, what happened last and when ("Paid 2026-11-05"), the amount, and a coloured band with the status in words: paid, open, partly paid, overdue, draft or void. A void invoice's amount is struck through.
+This section shows six cards for the invoices that changed most recently, newest first. Each card shows the number, the customer, what happened last and when ("Paid 2026-11-05"), the amount, and a coloured band with the status in words: paid, open, partly paid, overdue, draft or void. A void invoice's amount is struck through.
 
 "What happened last" is the latest of: the invoice's date, the last time its file was saved, the day it was sent, the last payment, and the day it was voided. Nothing after today counts.
 
@@ -65,11 +65,13 @@ Six cards for the invoices that changed most recently, newest first. Each card s
 | Average days to pay | The average number of days from an invoice's date to the payment that completed it, over every invoice ever paid in full. Voids are left out.                                     |
 | Recognition due     | Shown when your books have a recognition schedule: how many scheduled revenue and expense entries are due through today, and how many more fall in a closed period.               |
 
+The recognition count is the one Ledgeline shows under **Journal → Recognition**: every entry dated on or before today that isn't posted yet and isn't in a closed period, for customers and vendors alike, so the two apps always agree. An entry falls due on its own date, the first day of the period it covers, not at the period's end.
+
 **Open in Ledgeline** on the recognition tile opens these books in Ledgeline, where **Journal → Recognition** posts the entries. The button needs Ledgeline installed and the desktop app. In a browser (`--server`) the tile tells you where to go instead. See [Revenue and expense recognition](../journal/accrual-recognition.md).
 
 ## Time
 
-If you [track time](../time/index.md), a row of three tiles sits under the receivables. It isn't there until time tracking is set up and some time is recorded, so books that don't track time never show it.
+If you [track time](../time/index.md), a row of three tiles appears under the receivables. It isn't there until time tracking is set up and some time is recorded, so books that don't track time never show it.
 
 | Tile               | Shows                                                                                                                                                                                                                  | Opens                                             |
 |--------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------|
@@ -79,7 +81,7 @@ If you [track time](../time/index.md), a row of three tiles sits under the recei
 
 **Bill…** on the Unbilled tile opens the page that bills it, customer by customer. See [Billing time](../time/billing.md). With nothing unbilled the tile says *Nothing to bill*.
 
-The row loads on its own, so the rest of the page never waits for it, and it updates when a time file changes.
+The row loads separately, so the rest of the page doesn't wait for it, and it updates when a time file changes.
 
 ## Settings
 

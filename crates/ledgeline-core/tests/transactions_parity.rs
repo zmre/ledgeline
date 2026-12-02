@@ -1,7 +1,7 @@
 //! Byte-semantic parity test against the real hledger-web 1.52 snapshot.
 //!
 //! Parses `fixtures/sample.journal` and asserts the serialized transactions are
-//! semantically equal to `fixtures/api/v1.52/transactions.json` across all 185
+//! semantically equal to `fixtures/api/v1.52/transactions.json` across all 280
 //! transactions. Two fields are ignored everywhere they occur:
 //!
 //! - `floatingPoint` — display-only and brittle under float equality; the exact
@@ -113,11 +113,11 @@ fn transactions_match_hledger_snapshot() {
     let expected = expected_transactions();
     let actual = parsed_transactions();
 
-    // Sanity: the snapshot is the full 185-transaction array.
+    // Sanity: the snapshot is the full 280-transaction array.
     assert_eq!(
         expected.as_array().map(Vec::len),
-        Some(189),
-        "snapshot should contain 189 transactions"
+        Some(280),
+        "snapshot should contain 280 transactions"
     );
 
     if let Err(message) = compare("$", &expected, &actual) {
@@ -135,10 +135,11 @@ fn opening_balances_inference_and_assertion() {
 
     assert_eq!(first["tindex"], serde_json::json!(1));
     assert_eq!(first["tstatus"], serde_json::json!("Cleared"));
-    // The WP-14 account/commodity/price declarations pushed the first
-    // transaction down the file: it now opens on line 110 and ends on 115.
-    assert_eq!(first["tsourcepos"][0]["sourceLine"], serde_json::json!(110));
-    assert_eq!(first["tsourcepos"][1]["sourceLine"], serde_json::json!(115));
+    // The WP-14 account/commodity/price declarations, the budget rules and the
+    // monthly EUR prices pushed the first transaction down the file: it now
+    // opens on line 158 and ends on 163 (hledger-web's `tsourcepos`).
+    assert_eq!(first["tsourcepos"][0]["sourceLine"], serde_json::json!(158));
+    assert_eq!(first["tsourcepos"][1]["sourceLine"], serde_json::json!(163));
 
     let postings = first["tpostings"].as_array().expect("postings");
 
@@ -155,7 +156,7 @@ fn opening_balances_inference_and_assertion() {
         serde_json::json!(2)
     );
 
-    // Balance assertion on the checking leg: line 89, column 42 (the `=`).
+    // Balance assertion on the checking leg: line 159, column 42 (the `=`).
     let checking = &postings[0];
     assert_eq!(
         checking["paccount"],
@@ -163,7 +164,7 @@ fn opening_balances_inference_and_assertion() {
     );
     assert_eq!(
         checking["pbalanceassertion"]["baposition"]["sourceLine"],
-        serde_json::json!(111)
+        serde_json::json!(159)
     );
     assert_eq!(
         checking["pbalanceassertion"]["baposition"]["sourceColumn"],

@@ -78,7 +78,7 @@ Per-customer figures need to know whose money each recurring posting is. Ledgeli
 1. A `customer-id:` tag on the posting. The name shown is its `customer:` tag, or the id when there isn't one. Use this when two customers share a name or a customer renames itself.
 2. A `customer:` tag on the posting.
 3. A `customer:` tag on the transaction.
-4. The payee, which is the description up to the `|`. This fallback is used only when the payee isn't empty, the transaction has exactly one recurring posting, has no deferred-revenue leg, and has a receivable or cash leg, and the posting isn't a billing-clearing invoice (see [Deferred-revenue books](#deferred-revenue-books)). That keeps a month-end "Revenue recognition" entry from becoming one huge customer. Customers found this way are marked with an asterisk and a footnote saying they were inferred from payees.
+4. The payee, which is the description up to the `|`. Ledgeline uses the payee only when it isn't empty and the transaction has exactly one recurring posting, no deferred-revenue leg, and a receivable or cash leg. The posting also must not be a billing-clearing invoice (see [Deferred-revenue books](#deferred-revenue-books)). These conditions stop a month-end "Revenue recognition" entry from counting as one huge customer. Customers found this way are marked with an asterisk and a footnote saying they were inferred from payees.
 
 Anything else is unattributed. Names are matched exactly after trimming spaces, so `Contoso Ltd` and `Contoso Ltd.` are two customers. Ledgeline doesn't merge them for you, but [Problems](../journal/problems.md#customer-name-variants) points them out.
 
@@ -181,7 +181,7 @@ account expenses:admin                    ; type: X, kpi: ga
     assets:bank:operating
 ```
 
-The details that matter:
+Points to note in this journal:
 
 - `kpi: recurring` sits on the parent `revenue:subscriptions`, and both leaves inherit it. Each leaf carries its own `segment:`.
 - The annual plan goes to deferred revenue when it's invoiced, and a monthly entry recognises one twelfth of it. The `customer:` tag is on the recognition line, because that is the revenue.
@@ -255,7 +255,7 @@ A **billing** is a credit to a `kpi: recurring` or `kpi: deferred-revenue` accou
 
 **More metrics** adds **ACV (from billings)**, billings over the last twelve months ÷ the customers billed in them, and **Logo churn (from billings)**, lapsed customers ÷ customers billed in the twelve months before the period.
 
-NRR, GRR, the MRR bridge, ARPA, the ordinary ACV and logo churn, the quick ratio, customer concentration, CAC and CAC payback stay hidden: each needs MRR per customer. Customers from billings is never shown when the customer tier itself is available.
+NRR, GRR, the MRR bridge, ARPA, the ordinary ACV and logo churn, the quick ratio, customer concentration, CAC and CAC payback stay hidden, because each needs MRR per customer. Customers from billings is never shown when the customer tier itself is available.
 
 Until the journal reaches back twelve months before the latest complete month, the count can only see part of a year of billings. A line under the section then says: "Counts may be low until there are 12 months of history."
 
@@ -305,7 +305,7 @@ When the books have a `kpi: deferred-revenue` account or a receivable, the burn 
 adjusted burn = net burn + change in deferred revenue − change in receivables
 ```
 
-With annual prepayments, cash burn mostly measures when customers happened to pay: a quarter in which several renewals were paid up front looks almost free, and the next one looks expensive, though nothing about the business changed. The adjusted burn counts revenue when it's earned and costs when they're incurred, apart from payables. Sacks's original definition uses cash burn, and that is what Ledgeline uses for books without either account. The small line says which: `net burn $44,070.00 (adjusted for prepayments)`, or `net burn $43,720.00` on cash.
+With annual prepayments, cash burn mostly reflects when customers paid. A quarter in which several renewals were paid up front shows almost no burn, and the next quarter shows a high burn, though nothing about the business changed. The adjusted burn counts revenue when it's earned and costs when they're incurred, apart from payables. Sacks's original definition uses cash burn, and that is what Ledgeline uses for books without either account. The small line says which: `net burn $44,070.00 (adjusted for prepayments)`, or `net burn $43,720.00` on cash.
 
 Some people use net loss from the income statement instead. That is close to the adjusted burn, but it spreads capital purchases out as depreciation and counts every cost when it's incurred, whereas the adjusted burn counts equipment when it's bought and costs when they're paid.
 
@@ -321,7 +321,7 @@ The small line is the change from the previous period, in percentage points. The
 
 Runway is on the [Insights](insights.md#runway) page, because it takes Net Worth's slot in the headline row. In short, **runway = cash at the end of the latest complete month ÷ average burn over the last three complete months**. Negative cash reads as 0 months.
 
-When the journal has a `kpi: deferred-revenue` account or a receivable, the burn is **adjusted for prepayments**: read as if every customer paid when they were served, so a big annual prepayment doesn't make one month look like a windfall.
+When the journal has a `kpi: deferred-revenue` account or a receivable, the burn is **adjusted for prepayments**. It is calculated as if every customer paid when they were served, so a big annual prepayment doesn't make one month's burn look low.
 
 ```text
 adjusted burn = net burn + change in deferred revenue − change in receivables
@@ -355,7 +355,7 @@ Under the boxes, **More metrics** opens a list of secondary figures. It starts c
 | ACV (from billings) | Billings over the last 12 months ÷ the customers billed in them | [Customers from billings](#customers-from-billings) |
 | Logo churn (from billings) | Customers who lapsed during the period ÷ customers billed in the 12 months before it | [Customers from billings](#customers-from-billings) |
 
-A few of these have their own disputes:
+Some of these have competing definitions:
 
 - **ACV** usually means the annual value of a signed contract. Ledgeline has no contracts, so it annualises each new customer's first month. A customer whose first month is prorated reads low. Total contract value (TCV), bookings and remaining performance obligations aren't shown, because your books don't hold them.
 - **CAC** here is blended: all sales and marketing spend divided by all new customers, with no lag between spend and signing. Spend that drives expansion is counted too.
@@ -415,7 +415,7 @@ Many books bill a customer through revenue and then move it to deferred revenue:
     revenue:sales                         $-2,000.00
 ```
 
-MRR is still right: `revenue:sales` nets to the recognised $2,000.00, and the invoice and the move cancel. But the `customer:` tag is on the invoice, so the only customer figures Ledgeline could build would be billings, not MRR. Globex would show $24,000.00 of MRR in January and churn in February.
+MRR is still correct. `revenue:sales` nets to the recognised $2,000.00, because the invoice and the move cancel. But the `customer:` tag is on the invoice, so the only customer figures Ledgeline could build would be billings, not MRR. Globex would show $24,000.00 of MRR in January and churn in February.
 
 Ledgeline spots this pattern, looking only at the span's complete months:
 
@@ -423,11 +423,11 @@ Ledgeline spots this pattern, looking only at the span's complete months:
 - A **clearing posting** is a credit to a clearing account, in one of those months, in a transaction with no deferred revenue leg (the invoice). Recognition lines always have a deferred revenue leg, so they never are.
 - Customer metrics hide when more than half of the recurring revenue attributed to customers in those months sits on clearing postings.
 
-So books that recognise revenue from deferred revenue with `customer:` on the recognition lines keep their customer figures, even with the odd correcting move to deferred. An untagged clearing invoice is also never attributed to its payee. This reason takes precedence over the coverage ones, because in these books coverage often looks complete. It hides the customer metrics with a line saying your `customer:` tags are on invoices rather than on the recognition lines, and [Problems](../journal/problems.md#recurring-revenue-moved-to-deferred) lists the account. The invoices still count as billings, so the Customers box comes back [counted from billings](#customers-from-billings). Pure moves like the second transaction above score nothing in Insights' [Top Transactions](insights.md#top-transactions), and drop out.
+So books that recognise revenue from deferred revenue with `customer:` on the recognition lines keep their customer figures, even with the odd correcting move to deferred. An untagged clearing invoice is also never attributed to its payee. This reason takes precedence over the coverage ones, because in these books coverage often looks complete. It hides the customer metrics with a line saying your `customer:` tags are on invoices rather than on the recognition lines, and [Problems](../journal/problems.md#recurring-revenue-moved-to-deferred) lists the account. The invoices still count as billings, so the Customers box comes back [counted from billings](#customers-from-billings). Pure moves like the second transaction above score zero in Insights' [Top Transactions](insights.md#top-transactions), so they don't appear there.
 
 To get customer figures from books like these:
 
-1. **Tag the recognition lines.** Split each month's recognition entry by customer, with `customer:` on each revenue posting. That is where recurring revenue really is, and it is what the [example](#a-journal-that-turns-everything-on) does.
+1. **Tag the recognition lines.** Split each month's recognition entry by customer, with `customer:` on each revenue posting. The recognition lines hold the recurring revenue, and the [example](#a-journal-that-turns-everything-on) tags them this way.
 2. **Invoice straight to deferred revenue.** Post the invoice to `liabilities:deferred-revenue` and leave out the move, so revenue only ever holds recognised amounts.
 3. **Use a leaf account per segment.** If revenue sits on the parent's own postings (`revenue:sales`) as well as on subaccounts, tag the leaves with `segment:` and stop posting to the parent.
 4. **Let Ledgeline post the recognition entries.** [Revenue and expense recognition](../journal/accrual-recognition.md) writes one entry per customer per month, with `customer:` on both lines, from a schedule on the deferred line. Books that recognise this way stop looking like billing-clearing books, and per-customer MRR comes back.

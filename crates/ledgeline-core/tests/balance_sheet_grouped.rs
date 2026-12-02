@@ -157,21 +157,21 @@ const DEPTHS: [Option<usize>; 8] = [
 /// ```text
 ///  assets:property:home        $468,000.00
 ///  assets:vehicles:car          $20,500.00
-///  Assets  $548,112.62, 5.0 GLD, -2.0 TSLA
+///  Assets  $547,488.62, 5.0 GLD, -2.0 TSLA
 ///  liabilities:mortgage        $336,000.00
-///  liabilities:cc:visa             $531.15
-///  Liabilities  $336,531.15
-///  Net:  $211,581.46, 5.0 GLD, -2.0 TSLA
+///  liabilities:cc:visa             $1,546.92
+///  Liabilities  $337,546.92
+///  Net:  $209,941.70, 5.0 GLD, -2.0 TSLA
 /// ```
-/// We keep the unrounded `$548,112.6150`, and it is hledger's own figure rather
+/// We keep the unrounded `$547,488.6150`, and it is hledger's own figure rather
 /// than an un-rounding of the line above: the same command with
-/// `-c '$1000.0000'` prints `$548112.6150` and `$211581.4650`.
+/// `-c '$1000.0000'` prints `$547488.6150` and `$209941.6950`.
 #[test]
 fn sample_at_market_matches_hledger_bs_v() {
     let journal = common::fixture_journal();
     let report = report(&journal, "2026-07-08", Some(3), Valuation::Market);
 
-    let mut assets = usd(5_481_126_150, 4);
+    let mut assets = usd(5_474_886_150, 4);
     assets
         .accumulate(&commodity("GLD"), Dec::new(5, 0))
         .unwrap();
@@ -179,9 +179,9 @@ fn sample_at_market_matches_hledger_bs_v() {
         .accumulate(&commodity("TSLA"), Dec::new(-2, 0))
         .unwrap();
     assert_eq!(report.sections[0].total, assets);
-    assert_eq!(report.sections[1].total, usd(33_653_115, 2));
+    assert_eq!(report.sections[1].total, usd(33_754_692, 2));
 
-    let mut net = usd(2_115_814_650, 4);
+    let mut net = usd(2_099_416_950, 4);
     net.accumulate(&commodity("GLD"), Dec::new(5, 0)).unwrap();
     net.accumulate(&commodity("TSLA"), Dec::new(-2, 0)).unwrap();
     assert_eq!(report.net_worth, net);
@@ -192,15 +192,15 @@ fn sample_at_market_matches_hledger_bs_v() {
 
 /// `hledger -f fixtures/sample.journal bal -V -e 2026-07-09 'type:C'`
 /// ```text
-///          $28,292.81  assets:bank:checking
+///          $27,668.81  assets:bank:checking
 ///          $13,500.00  assets:bank:savings
 ///             $657.43  assets:bank:wise:eur
 ///           $6,609.75  assets:broker:taxable:cash
 /// --------------------
-///          $49,059.99
+///          $48,435.99
 /// ```
 /// — all four are declared `type: C`, and the same query at `-c '$1000.0000'`
-/// prints the `$49059.9900` asserted below. The property and vehicle accounts
+/// prints the `$48435.9900` asserted below. The property and vehicle accounts
 /// added for `plans/14-other-holdings.md` are `type: A`, so this total is exactly
 /// the one it was before them.
 #[test]
@@ -209,7 +209,7 @@ fn sample_cash_group_matches_hledger_type_c_query() {
     let report = report(&journal, "2026-07-08", Some(3), Valuation::Market);
     let cash = group(&report, BsSectionKind::Assets, CASH_GROUP);
     assert_eq!(cash.source, GroupSource::Type);
-    assert_eq!(cash.total, usd(490_599_900, 4)); // $49,059.99
+    assert_eq!(cash.total, usd(484_359_900, 4)); // $48,435.99
 
     // The remaining assets show all three of the non-tag signals disagreeing
     // usefully, and one tag overriding one of them:
@@ -250,12 +250,12 @@ fn sample_cash_group_matches_hledger_type_c_query() {
 
 /// `hledger -f fixtures/sample.journal bse -B -e 2026-07-09`:
 /// ```text
-///  Assets  $498,580.06, -933,25 EUR, 5.0 GLD
-///  Liabilities  $336,531.15
+///  Assets  $497,956.06, -933,25 EUR, 5.0 GLD
+///  Liabilities  $337,546.92
 ///  Equity  $126,550.00, 5.0 GLD  (opening $126,550.00 + transfers 5.0 GLD)
-///  Net:  $35,498.91, -933,25 EUR
+///  Net:  $33,859.14, -933,25 EUR
 /// ```
-/// and `hledger … is -B` reports the SAME Net — `$35,498.91, -933,25 EUR` — which
+/// and `hledger … is -B` reports the SAME Net — `$33,859.14, -933,25 EUR` — which
 /// is the identity the retained-earnings line is built on. The house enters at
 /// its `1 HOME @ $420,000.00` COST here rather than at the 2026-06-30 price, and
 /// the two `expenses:depreciation` entries are the whole of the $7,500.00 by
@@ -265,7 +265,7 @@ fn sample_at_cost_matches_hledger_bse_b() {
     let journal = common::fixture_journal();
     let report = report(&journal, "2026-07-08", Some(4), Valuation::Cost);
 
-    let mut assets = usd(49_858_006, 2);
+    let mut assets = usd(49_795_606, 2);
     assets
         .accumulate(&commodity("EUR"), Dec::new(-93_325, 2))
         .unwrap();
@@ -273,10 +273,10 @@ fn sample_at_cost_matches_hledger_bse_b() {
         .accumulate(&commodity("GLD"), Dec::new(5, 0))
         .unwrap();
     assert_eq!(report.sections[0].total, assets);
-    assert_eq!(report.sections[1].total, usd(33_653_115, 2));
+    assert_eq!(report.sections[1].total, usd(33_754_692, 2));
 
     // `is -B` Net, per commodity.
-    let mut retained = usd(3_549_891, 2);
+    let mut retained = usd(3_385_914, 2);
     retained
         .accumulate(&commodity("EUR"), Dec::new(-93_325, 2))
         .unwrap();
@@ -303,7 +303,7 @@ fn sample_at_cost_matches_hledger_bse_b() {
     );
 
     // The identity, arithmetic and all, exactly as hledger reports it:
-    //   $498,580.06 − $336,531.15 − $126,550.00 = $35,498.91
+    //   $497,956.06 − $337,546.92 − $126,550.00 = $33,859.14
     //   EUR: −933,25 − 0 − 0 = −933,25       GLD: 5 − 0 − 5 = 0
     // The DECLARED equity here is $126,550.00 + 5 GLD — the at-cost figure, not
     // the $127,550.00 an unvalued `bal type:E` reports. Feeding the unvalued one
@@ -334,7 +334,7 @@ fn sample_at_cost_matches_hledger_bse_b() {
 
 /// `hledger -f fixtures/sample.journal bse -e 2026-07-09` (unvalued):
 /// ```text
-///  Assets  $68,902.56, 19.5000 AAPL, 566,75 EUR, 5.0 GLD, 1.0 HOME, -2.0 TSLA, 17.0 VTI
+///  Assets  $68,278.56, 19.5000 AAPL, 566,75 EUR, 5.0 GLD, 1.0 HOME, -2.0 TSLA, 17.0 VTI
 ///  Equity  $127,550.00
 /// ```
 /// Unvalued is where the two ways a non-stock asset moves come apart: the house
@@ -346,7 +346,7 @@ fn sample_unvalued_matches_hledger_bse() {
     let journal = common::fixture_journal();
     let report = report(&journal, "2026-07-08", Some(4), Valuation::None);
 
-    let mut assets = usd(6_890_256, 2);
+    let mut assets = usd(6_827_856, 2);
     for (symbol, mantissa, places) in [
         ("AAPL", 195, 1),
         ("EUR", 56_675, 2),
@@ -796,7 +796,7 @@ fn outline_rows_show_only_their_groups_money() {
         group(&report, BsSectionKind::Assets, CASH_GROUP)
             .total
             .get(&commodity("$")),
-        Some(Dec::new(490_599_900, 4)),
+        Some(Dec::new(484_359_900, 4)),
         "the group total is unchanged by which rows are shown"
     );
     // The securities share `assets:broker:taxable`, which spans the whole

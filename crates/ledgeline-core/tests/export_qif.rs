@@ -224,9 +224,9 @@ fn sample_investments_are_one_invst_register() {
     // Securities no longer get files of their own.
     let commodities: Vec<&str> = out.files.iter().map(|f| f.commodity.0.as_str()).collect();
     assert_eq!(commodities, ["$", "EUR"]);
-    // 14 P directives: 7 security prices, 4 EUR rates, 3 for the house.
+    // 26 P directives: 7 security prices, 16 EUR rates, 3 for the house.
     assert_eq!(loss.prices_written, 7);
-    assert_eq!(loss.exchange_rates, 4);
+    assert_eq!(loss.exchange_rates, 16);
     assert_eq!(loss.price_directives, 3);
 }
 

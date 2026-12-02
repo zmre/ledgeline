@@ -42,15 +42,15 @@ A rule has three parts:
 - **Then set.** One or more fields to assign, such as `account2`, `description`, `comment`, `amount`, `currency`, `date`, `status` or `code`.
 - **And with the row.** Import it as usual, skip this row, or stop reading here.
 
-Order matters. hledger applies every matching rule, and the last one to set a field wins. The list says "later matches win" for that reason, and "+ Add rule" puts the new rule at the end, where nothing below can override it.
+The order of the rules matters. hledger applies every matching rule, and the last one to set a field wins. The list says "later matches win" for that reason, and "+ Add rule" puts the new rule at the end, where nothing below can override it.
 
 Use the arrow buttons to move a rule. Moving a rule changes what gets imported whenever two rules match the same row.
 
 ## Lines the editor won't change
 
-Some parts of a rules file can't be edited safely from a form. Those show as dimmed cards with the original text and a reason. They are written back exactly as they were, byte for byte, and you can still move them up and down.
+Some parts of a rules file can't be edited safely from a form. Those show as dimmed cards with the original text and a reason. Ledgeline writes them back exactly as they were, byte for byte, and you can still move them up and down.
 
-A card marked "advanced, edit in terminal" holds a construct the editor deliberately leaves alone:
+A card marked "advanced, edit in terminal" holds a construct the editor does not edit:
 
 | What's in the file | Why it's read-only |
 | --- | --- |
@@ -69,7 +69,7 @@ The editor marks the file "unsaved" once you change something. Save writes only 
 
 If the file changed on disk after you opened it, perhaps because you edited it in vim, the save writes nothing. Ledgeline tells you the file changed and offers "Reload and discard my changes", so you can re-apply your edit to the new version.
 
-## Rules-file details that catch people out
+## Other rules-file details to know
 
 These come from hledger itself, checked against hledger 1.52:
 

@@ -215,9 +215,11 @@ test.describe("the journal cursor", () => {
 
         // 1. The scroller is really a scroller. The whole virtualization scheme
         //    rests on this and nothing else asserts it: an unbounded container
-        //    renders all 185 rows, never scrolls, and hides the failure.
+        //    renders every row it has loaded (the sample's 280 transactions
+        //    arrive in 200-row blocks), never scrolls, and hides the failure.
         expect(geometry.clientHeight, `scroller not height-bounded: ${JSON.stringify(geometry)}`).toBeLessThan(geometry.scrollHeight);
-        // 2. Only a bounded scroller virtualizes, so the row count stays small.
+        // 2. Only a bounded scroller virtualizes, so the row count stays small:
+        //    a screenful, far below even one 200-row block.
         expect(geometry.renderedRows, `virtualization off: ${JSON.stringify(geometry)}`).toBeLessThan(185);
         // 3. The reveal arithmetic actually moved it.
         expect(geometry.scrollTop, `reveal did not scroll: ${JSON.stringify(geometry)}`).toBeGreaterThan(0);

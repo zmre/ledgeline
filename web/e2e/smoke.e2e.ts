@@ -4,32 +4,35 @@
 //
 // Fixture facts, verified against hledger 1.52 CLI (see plans/09), and
 // re-verified after WP-14 added the home, the car, the mortgage and the
-// depreciation entries to sample.journal — every figure below INCLUDES them:
-//   - 189 transactions total; 28 fall in the last-90 window 2026-04-10..2026-07-08
+// depreciation entries to sample.journal, and again after the docs upgrade
+// added the `~` budget rules and the expenses:subscriptions charges (Netflix,
+// Spotify, iCloud+, Amazon Prime, Ironworks Gym) — every figure below INCLUDES
+// them:
+//   - 280 transactions total; 37 fall in the last-90 window 2026-04-10..2026-07-08
 //     at the pinned clock (journal spans 2024-07-01..2026-07-04)
-//   - `hledger bal expenses -b 2026-04-10 -e 2026-07-09` → $15,026.62 (+ 228,75 EUR);
-//     the footer shows the negated primary-commodity net, $-15,026.62 (the window
+//   - `hledger bal expenses -b 2026-04-10 -e 2026-07-09` → $15,118.03 (+ 228,75 EUR);
+//     the footer shows the negated primary-commodity net, $-15,118.03 (the window
 //     contains the 2026-06-30 $3,500.00 vehicle depreciation)
 //   - deepest account is 4 segments (assets:broker:taxable:vti) → depth-slider max 4
 //     (the slider is on cf/nw and on the Budget tab; BOTH statements dropped it
 //     and ask the engine for an unclamped report)
 //   - `hledger is -V -b 2026-01-01 -e 2027-01-01 --depth 2`: the P&L tab is
 //     GROUPED and market-valued since plans/13, and its default range is the
-//     calendar year — Revenue $34,010.00, Expenses $28,626.48, Net $5,383.52.
+//     calendar year — Revenue $34,010.00, Expenses $28,824.79, Net $5,185.21.
 //     Expenses INCLUDE depreciation: `expenses:depreciation` is a declared
 //     expense account, so the engine's P&L counts the write-down ($3,500.00 in
 //     2026, $4,000.00 in 2025). A figure $3,500/$4,000 lower is the stale
 //     pre-WP-14 number — do not "correct" the assertions to it. Its prior
 //     column is the previous equal-length window, which for a full calendar
-//     year is the previous calendar year: 2025 reads $66,428.75 / $48,450.54 /
-//     $17,978.21.
+//     year is the previous calendar year: 2025 reads $66,428.75 / $49,342.18 /
+//     $17,086.57.
 //   - `hledger bs -V -e 2026-07-09` (CLI -e is exclusive ≙ our asOf
 //     2026-07-08): the Balance Sheet tab is MARKET-valued since plans/12, so
-//     Total Assets $548,112.615 (+ 5 GLD − 2 TSLA, both unpriced), Liabilities
-//     $336,531.15, net worth $211,581.465 — the WP-14 home ($468,000.00), car
+//     Total Assets $547,488.615 (+ 5 GLD − 2 TSLA, both unpriced), Liabilities
+//     $337,546.92, net worth $209,941.695 — the WP-14 home ($468,000.00), car
 //     ($20,500.00 net of accumulated depreciation) and $336,000.00 mortgage
 //     all included. Unvalued (`hledger bs`) the dollar column alone reads
-//     $68,902.56, with the stocks, EUR and HOME left as raw commodity balances
+//     $68,278.56, with the stocks, EUR and HOME left as raw commodity balances
 //     — that is the OLD tab, and the numbers below are deliberately not those.
 //   - 6 deliberate problem records: pending txn, expenses:unknown, empty description,
 //     GLD missing basis, GLD unpriced, TSLA negative shares (WP-10)
@@ -60,13 +63,13 @@ test("journal: last-90 default preset filters, all-time shows the full journal",
     // clock that's 2026-04-10 … 2026-07-08. The table is virtualized (row count
     // is viewport-bound), so the TotalsFooter is the source of truth for counts.
     const footer = page.locator("footer");
-    await expect(footer).toContainText("28 transactions");
+    await expect(footer).toContainText("37 transactions");
     await expect(footer).toContainText("2026-04-10 – 2026-07-08");
     await expect(page.locator("tbody tr").first()).toBeVisible();
 
     await page.locator("summary").filter({hasText: "Last 90 days"}).click();
     await page.getByRole("button", {name: "All time"}).click();
-    await expect(footer).toContainText("189 transactions");
+    await expect(footer).toContainText("280 transactions");
     await expect(footer).toContainText("all dates");
 });
 
@@ -74,7 +77,7 @@ test("journal: selecting the expenses subtree nets the totals footer", async ({p
     await page.goto("/");
 
     const footer = page.locator("footer");
-    await expect(footer).toContainText("28 transactions"); // journal loaded, last-90 filter active
+    await expect(footer).toContainText("37 transactions"); // journal loaded, last-90 filter active
 
     await page.locator("summary").filter({hasText: "Accounts"}).click();
     await page.getByRole("checkbox", {name: "expenses", exact: true}).check();
@@ -82,9 +85,9 @@ test("journal: selecting the expenses subtree nets the totals footer", async ({p
     // Visible Journal Total = net of the selected expenses postings over the
     // last-90 window, shown negative (money spent). The footer reports the primary
     // (most-used) commodity only — $ here — verified vs
-    // `hledger bal expenses -b 2026-04-10 -e 2026-07-09` ($15,026.62 — it includes
+    // `hledger bal expenses -b 2026-04-10 -e 2026-07-09` ($15,118.03 — it includes
     // the 2026-06-30 vehicle depreciation).
-    await expect(footer).toContainText("$-15,026.62");
+    await expect(footer).toContainText("$-15,118.03");
 });
 
 test("journal: insights depth slider starts at the default, not browser-clamped (regression)", async ({page}) => {
@@ -108,28 +111,30 @@ test("reports: balance sheet shows known fixture numbers", async ({page}) => {
     // Default balance-sheet params with the pinned clock: asOf 2026-07-08, no
     // depth clamp, valued at MARKET (plans/12) — so these are `hledger bs -V`'s
     // numbers, not `hledger bs`'s. Verified against hledger 1.52:
-    //   bal assets -V -e 2026-07-09 → $548112.615, 5.0 GLD, -2.0 TSLA
-    //   liabilities                 → $336531.15
+    //   bal assets -V -e 2026-07-09 → $547488.615, 5.0 GLD, -2.0 TSLA
+    //   liabilities                 → $337546.92
     // The six figures are the WP-14 home ($468,000.00 at its 2026-06-30 price)
     // and car ($20,500.00), against the $336,000.00 mortgage that bought them.
     // Scoped to each box: "Total Assets" is deliberately repeated in the summary
     // and the tie-out below, so an unscoped locator is a strict-mode violation.
-    await expect(page.getByTestId("bs-section-assets").locator("tr", {has: page.locator('th:text-is("Total Assets")')})).toContainText("$548,112.62");
-    await expect(page.getByTestId("bs-section-liabilities").locator("tr", {has: page.locator('th:text-is("Total Liabilities")')})).toContainText("$336,531.15");
+    await expect(page.getByTestId("bs-section-assets").locator("tr", {has: page.locator('th:text-is("Total Assets")')})).toContainText("$547,488.62");
+    await expect(page.getByTestId("bs-section-liabilities").locator("tr", {has: page.locator('th:text-is("Total Liabilities")')})).toContainText("$337,546.92");
 
     // The tie-out: liabilities + equity must come back to total assets, and that
     // pair — not net worth — carries the verdict.
     const tieOut = page.getByTestId("bs-tie-out");
     await expect(page.getByTestId("bs-summary")).toContainText("Liabilities + Equity");
-    await expect(tieOut).toContainText("$548,112.62");
+    await expect(tieOut).toContainText("$547,488.62");
     await expect(tieOut).toContainText("Balanced");
 
-    // Total equity = assets − liabilities = $211,581.465 exactly. We show
-    // $211,581.47: `formatDec` rounds half AWAY FROM ZERO everywhere in this app,
-    // while hledger's CLI prints $211,581.46 because Haskell's `round` is
-    // half-to-even. The cent is a display convention, not a disagreement.
+    // Total equity = assets − liabilities = $209,941.695 exactly. We show
+    // $209,941.70: `formatDec` rounds half AWAY FROM ZERO everywhere in this app.
+    // hledger's CLI happens to print $209,941.70 too, but only because Haskell's
+    // half-to-even `round` lands on the even cent here; on a half-cent whose
+    // lower neighbour is even the two would differ by a cent, as a display
+    // convention, not a disagreement.
     // There is no separate net-worth line: it would repeat this figure.
-    await expect(page.getByTestId("bs-summary").getByRole("row", {name: /Total Equity/})).toContainText("$211,581.47");
+    await expect(page.getByTestId("bs-summary").getByRole("row", {name: /Total Equity/})).toContainText("$209,941.70");
     await expect(page.getByTestId("bs-net-worth")).toHaveCount(0);
 
     // GLD and TSLA have no `P` directive, so the valuation could not convert
@@ -163,7 +168,7 @@ test("reports: P&L shows grouped boxes with known fixture numbers", async ({page
     const revenue = page.getByTestId("is-section-revenue");
     const expenses = page.getByTestId("is-section-opex");
     await expect(revenue.locator("tfoot")).toContainText("$34,010.00");
-    await expect(expenses.locator("tfoot")).toContainText("$28,626.48");
+    await expect(expenses.locator("tfoot")).toContainText("$28,824.79");
 
     // The complaint this redesign fixes: $34,010.00 appeared as an `income`
     // roll-up row, then again under each account, then again as "Total
@@ -182,29 +187,29 @@ test("reports: P&L shows grouped boxes with known fixture numbers", async ({page
 
     // The prior column: the previous equal-length window, which for a full
     // calendar year is the previous calendar year (hledger `-b 2025-01-01
-    // -e 2026-01-01` → $66,428.75 / $48,450.54).
+    // -e 2026-01-01` → $66,428.75 / $49,342.18).
     await expect(revenue.locator("tfoot")).toContainText("$66,428.75");
-    await expect(expenses.locator("tfoot")).toContainText("$48,450.54");
+    await expect(expenses.locator("tfoot")).toContainText("$49,342.18");
 
     // % change against that prior year, from the exact Decs (plans/24 replaced
     // "% of revenue"): (34,010.00 − 66,428.75) / 66,428.75 = −48.80% → -48.8%,
-    // (28,626.48 − 48,450.54) / 48,450.54 = −40.92% → -40.9%.
+    // (28,824.79 − 49,342.18) / 49,342.18 = −41.58% → -41.6%.
     await expect(revenue.locator("thead")).toContainText("% change");
     await expect(page.getByTestId("income-statement")).not.toContainText("% of revenue");
     await expect(revenue.locator("tfoot")).toContainText("-48.8%");
-    await expect(expenses.locator("tfoot")).toContainText("-40.9%");
+    await expect(expenses.locator("tfoot")).toContainText("-41.6%");
 
     // The summary below the boxes is net income and NOTHING else. A condensed
     // "Total Revenue / Less: Expenses / …" table stood there and was removed:
     // every figure in it was already a box footer directly above, which is the
     // duplicate-total complaint this redesign exists to fix, one panel down.
     const net = page.getByTestId("is-net-income");
-    await expect(net).toContainText("$5,383.52");
-    await expect(net).toContainText("$17,978.21"); // the prior year's
-    await expect(net).toContainText("-70.1%"); // (5,383.52 − 17,978.21) / 17,978.21
+    await expect(net).toContainText("$5,185.21");
+    await expect(net).toContainText("$17,086.57"); // the prior year's
+    await expect(net).toContainText("-69.7%"); // (5,185.21 − 17,086.57) / 17,086.57
     await expect(page.getByTestId("is-summary")).toHaveCount(0);
     // So each section total is on the page exactly once, in its own footer.
-    await expect(page.getByTestId("income-statement").getByText("$28,626.48", {exact: true})).toHaveCount(1);
+    await expect(page.getByTestId("income-statement").getByText("$28,824.79", {exact: true})).toHaveCount(1);
 });
 
 test("reports: P&L interval mode is a column per month and a Total, with no comparison", async ({page}) => {
@@ -232,8 +237,8 @@ test("reports: P&L interval mode is a column per month and a Total, with no comp
     // The Total sums the months. Nothing on this journal is revalued between
     // month ends, so it is the Total statement's own figure.
     await expect(revenue.locator("tfoot [data-column='total']")).toHaveText("$34,010.00");
-    await expect(page.getByTestId("is-section-opex").locator("tfoot [data-column='total']")).toHaveText("$28,626.48");
-    await expect(page.getByTestId("is-net-income").locator("[data-column='total']")).toHaveText("$5,383.52");
+    await expect(page.getByTestId("is-section-opex").locator("tfoot [data-column='total']")).toHaveText("$28,824.79");
+    await expect(page.getByTestId("is-net-income").locator("[data-column='total']")).toHaveText("$5,185.21");
 
     // Back to Total: the comparative statement again.
     await interval.selectOption("total");
@@ -254,21 +259,21 @@ test("reports: cash flow takes From/To, adds a Total column, and Interval = Tota
 
     // Twelve months, then a Total summing everything to its left. The
     // statement (plans/27) reconciles to cash, so its Net change in cash is
-    // the same $17,703.07 the old per-account view's Net row printed —
+    // the same $17,586.07 the old per-account view's Net row printed —
     // `hledger bal type:C -b 2025-08-01 -e 2026-07-09`.
     const headers = page.getByTestId("cf-section-operating").locator("thead th:not(:first-child)");
     await expect(headers.first()).toHaveText("Aug 2025");
     await expect(headers.nth(11)).toHaveText("Jul 2026");
     await expect(headers.nth(12)).toHaveText("Total");
     const net = page.getByTestId("cf-net-change");
-    await expect(net.locator("td").last()).toContainText("$17,703.07");
+    await expect(net.locator("td").last()).toContainText("$17,586.07");
 
     // Interval = Total: ONE column, and the chart asks for a wider range
     // instead of drawing a single point.
     await page.getByLabel("Interval").selectOption("total");
     await expect(headers).toHaveText(["Amount"]);
     await expect(net.locator("td")).toHaveCount(1);
-    await expect(net.locator("td")).toContainText("$17,703.07");
+    await expect(net.locator("td")).toContainText("$17,586.07");
     await expect(page.getByTestId("cashflow-chart-empty")).toContainText("Only one period");
 
     // Net Worth keeps End + Periods and never offers Total.
@@ -333,7 +338,7 @@ test("reports: P&L flow panels print their total only while shut", async ({page}
     // that box's footer prints. Open, the panel must not repeat it: the node
     // labels carry the detail and the footer below carries the total. This is the
     // other half of the one-and-only-one count above.
-    const outTotal = moneyOut.getByText("$28,626.48", {exact: true});
+    const outTotal = moneyOut.getByText("$28,824.79", {exact: true});
     await expect(outTotal).toHaveCount(0);
 
     // Shut, the header figure is the only number the panel has left, and it is
@@ -342,8 +347,8 @@ test("reports: P&L flow panels print their total only while shut", async ({page}
     // both flags are false, and a shut panel with no report shows no figure.
     await moneyOut.getByRole("checkbox", {name: "Toggle Money out"}).uncheck();
     await expect(outTotal).toHaveCount(1);
-    await expect(moneyOut.locator(".collapse-title")).toContainText("$28,626.48");
-    await expect(page.getByTestId("income-statement").getByText("$28,626.48", {exact: true})).toHaveCount(2);
+    await expect(moneyOut.locator(".collapse-title")).toContainText("$28,824.79");
+    await expect(page.getByTestId("income-statement").getByText("$28,824.79", {exact: true})).toHaveCount(2);
     // The open panel's header carries a title and an arrow and no figure of any kind.
     await expect(moneyIn.locator(".collapse-title")).not.toContainText("$");
 });
@@ -474,7 +479,7 @@ test("reports: P&L depth folds a group's accounts into their ancestor row", asyn
     await expenses.getByRole("button", {name: "Food"}).click();
     await expect(page.locator('[data-account="expenses:food"]')).toContainText("$1,654.38");
     await expect(page.locator('[data-account="expenses:food:groceries"]')).toHaveCount(0);
-    await expect(expenses.locator("tfoot")).toContainText("$28,626.48");
+    await expect(expenses.locator("tfoot")).toContainText("$28,824.79");
     await expect(page.locator('input[aria-label="Account depth"]')).toHaveValue("2");
 });
 
@@ -491,24 +496,24 @@ test("reports: balance-sheet groups start collapsed and open to their accounts",
     // Collapsed by default: the group SUBTOTAL is the whole reading, and the
     // accounts behind it are not on the page at all.
     await expect(cash).toHaveAttribute("aria-expanded", "false");
-    await expect(assets).toContainText("$49,059.99");
-    await expect(assets).not.toContainText("$42,450.24"); // the assets:bank drill-down
+    await expect(assets).toContainText("$48,435.99");
+    await expect(assets).not.toContainText("$41,826.24"); // the assets:bank drill-down
     await expect(page.locator('[data-account="assets:bank"]')).toHaveCount(0);
     await expect(page.locator('[data-account="assets:bank:checking"]')).toHaveCount(0);
 
     // Expanded: the outline appears (plan 50), and its parts still add to the
-    // subtotal the collapsed row showed ($28,292.81 + $13,500.00 + $657.43,
-    // plus assets:broker:taxable:cash $6,609.75 = the group's $49,059.99). The
+    // subtotal the collapsed row showed ($27,668.81 + $13,500.00 + $657.43,
+    // plus assets:broker:taxable:cash $6,609.75 = the group's $48,435.99). The
     // three bank accounts sit under a `Bank` heading that carries no figure of
-    // its own (D4), so their $42,450.24 is printed nowhere.
+    // its own (D4), so their $41,826.24 is printed nowhere.
     await cash.click();
     await expect(cash).toHaveAttribute("aria-expanded", "true");
     const bank = page.locator('[data-account="assets:bank"]');
     await expect(bank).toHaveText("Bank");
     await expect(bank.locator("th span")).toHaveAttribute("title", "assets:bank");
-    await expect(assets).not.toContainText("$42,450.24");
+    await expect(assets).not.toContainText("$41,826.24");
     await expect(page.locator('[data-account="assets:bank:checking"]')).toContainText("Checking");
-    await expect(page.locator('[data-account="assets:bank:checking"]')).toContainText("$28,292.81");
+    await expect(page.locator('[data-account="assets:bank:checking"]')).toContainText("$27,668.81");
     await expect(page.locator('[data-account="assets:broker:taxable:cash"]')).toContainText("$6,609.75");
 
     // Full depth, so the Wise EUR account is reachable. It is FOUR segments
@@ -544,14 +549,14 @@ test("reports: the balance sheet switches between a single date and one column p
     await expect(assetsHead.last()).toHaveAttribute("title", "as of 2026-07-08");
     const total = page.getByTestId("bs-section-assets").locator("tfoot td");
     await expect(total).toHaveCount(5);
-    await expect(total.last()).toContainText("$548,112.62");
+    await expect(total.last()).toContainText("$547,488.62");
     await expect(page.getByTestId("bs-tie-out")).toContainText("Balanced");
 
     // Groups still open, across every column.
     const cash = page.getByTestId("bs-section-assets").getByRole("button", {name: "Cash and cash equivalents"});
     await cash.click();
     await expect(page.locator('[data-account="assets:bank:checking"] td')).toHaveCount(5);
-    await expect(page.locator('[data-account="assets:bank:checking"] td').last()).toContainText("$28,292.81");
+    await expect(page.locator('[data-account="assets:bank:checking"] td').last()).toContainText("$27,668.81");
 
     // A shared link reproduces the mode, and Single date goes back to the old sheet and URL.
     await page.reload();
@@ -560,7 +565,7 @@ test("reports: the balance sheet switches between a single date and one column p
     await interval.selectOption("total");
     await expect(page).toHaveURL(/tab=bs&asof=2026-07-08$/);
     await expect(total).toHaveCount(1);
-    await expect(total).toContainText("$548,112.62");
+    await expect(total).toContainText("$547,488.62");
 });
 
 // UNRUN in the sandbox this was written in — no browser could be launched — so
@@ -587,26 +592,26 @@ test("reports: balance sheet bands assets and liabilities into current and non-c
     // Each band closes on its own subtotal, labelled by the ENGINE — note
     // "assets" against "liabilities" below, which is why the label is a wire
     // field and not something composed on this side.
-    //   Current     = cash $49,059.99
+    //   Current     = cash $48,435.99
     //   Non-current = investments $10,552.625 + home $468,000 + car $20,500
     //               = $499,052.625 → $499,052.63 (half away from zero)
     await expect(page.getByTestId("bs-subtotal-assets-current")).toContainText("Total current assets");
-    await expect(page.getByTestId("bs-subtotal-assets-current")).toContainText("$49,059.99");
+    await expect(page.getByTestId("bs-subtotal-assets-current")).toContainText("$48,435.99");
     await expect(page.getByTestId("bs-subtotal-assets-noncurrent")).toContainText("Total non-current assets");
     await expect(page.getByTestId("bs-subtotal-assets-noncurrent")).toContainText("$499,052.63");
 
     // The bands are parts; the box footer is still the whole, and still the
     // figure the tie-out ties to.
-    await expect(assets.locator("tfoot")).toContainText("$548,112.62");
+    await expect(assets.locator("tfoot")).toContainText("$547,488.62");
 
     // A subheading is a heading, not a line: the band's total is on the row that
     // closes it, and printing it twice would invite a hunt for the difference.
     await expect(current).toHaveText("Current");
 
-    // Liabilities band on the same axis with their own prose: the $531.15 visa
+    // Liabilities band on the same axis with their own prose: the $1,546.92 visa
     // balance is current, the $336,000.00 mortgage is not.
     await expect(page.getByTestId("bs-subtotal-liabilities-current")).toContainText("Total current liabilities");
-    await expect(page.getByTestId("bs-subtotal-liabilities-current")).toContainText("$531.15");
+    await expect(page.getByTestId("bs-subtotal-liabilities-current")).toContainText("$1,546.92");
     await expect(page.getByTestId("bs-subtotal-liabilities-noncurrent")).toContainText("$336,000.00");
 
     // Equity is never banded, in any journal.

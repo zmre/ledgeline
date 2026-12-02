@@ -55,7 +55,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 6333430,
+                    mantissa: 6416435,
                     places: 2,
                 },
                 Commodity(
@@ -71,7 +71,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 3401804,
+                    mantissa: 3482776,
                     places: 2,
                 },
             },
@@ -81,7 +81,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2931626,
+                    mantissa: 2933659,
                     places: 2,
                 },
                 Commodity(
@@ -93,7 +93,7 @@ InsightsReport {
             },
         ),
         pct: Some(
-            86.17856878291636,
+            84.23335293455564,
         ),
     },
     net_worth: MetricDelta {
@@ -102,7 +102,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2119514650,
+                    mantissa: 2103116950,
                     places: 4,
                 },
             },
@@ -112,7 +112,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 14122446,
+                    mantissa: 14041474,
                     places: 2,
                 },
             },
@@ -122,13 +122,13 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 707270050,
+                    mantissa: 698969550,
                     places: 4,
                 },
             },
         ),
         pct: Some(
-            50.081271332175746,
+            49.7789299043676,
         ),
     },
     cost_of_living: CostOfLiving {
@@ -137,7 +137,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 6333430,
+                    mantissa: 6416435,
                     places: 2,
                 },
                 Commodity(
@@ -153,7 +153,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 3401804,
+                    mantissa: 3482776,
                     places: 2,
                 },
             },
@@ -191,7 +191,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 4840256,
+                    mantissa: 4777856,
                     places: 2,
                 },
                 Commodity(
@@ -207,7 +207,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2348209,
+                    mantissa: 2309209,
                     places: 2,
                 },
             },
@@ -217,7 +217,7 @@ InsightsReport {
                 Commodity(
                     "$",
                 ): Dec {
-                    mantissa: 2492047,
+                    mantissa: 2468647,
                     places: 2,
                 },
                 Commodity(
@@ -229,7 +229,7 @@ InsightsReport {
             },
         ),
         pct: Some(
-            106.12543432036925,
+            106.90444217045749,
         ),
     },
     expense_changes: [
@@ -415,7 +415,7 @@ InsightsReport {
     ],
     top_txns: [
         TopTxn {
-            index: 96,
+            index: 149,
             date: "2025-07-27",
             description: "Acme Corp | July salary (raise)",
             amount: Dec {
@@ -425,7 +425,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 104,
+            index: 162,
             date: "2025-08-27",
             description: "Acme Corp | August salary",
             amount: Dec {
@@ -435,7 +435,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 113,
+            index: 175,
             date: "2025-09-27",
             description: "Acme Corp | September salary",
             amount: Dec {
@@ -445,7 +445,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 122,
+            index: 188,
             date: "2025-10-27",
             description: "Acme Corp | October salary",
             amount: Dec {
@@ -455,7 +455,7 @@ InsightsReport {
             recognition: None,
         },
         TopTxn {
-            index: 130,
+            index: 199,
             date: "2025-11-27",
             description: "Acme Corp | November salary",
             amount: Dec {
@@ -579,8 +579,8 @@ InsightsReport {
         PayeeRow {
             payee: "Hotel Adlon",
             current: Dec {
-                mantissa: 699825000,
-                places: 6,
+                mantissa: 7159500,
+                places: 4,
             },
             previous: None,
             delta: None,
@@ -643,8 +643,8 @@ InsightsReport {
         PayeeRow {
             payee: "Hotel Laimer Hof",
             current: Dec {
-                mantissa: 239820000,
-                places: 6,
+                mantissa: 2415000,
+                places: 4,
             },
             previous: None,
             delta: None,

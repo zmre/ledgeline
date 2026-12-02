@@ -13,7 +13,8 @@
 //!     its worker threads while the (diverging) event loop owns the main thread.
 //!
 //! What is Ledgeline's here, and not the shell's: the journal, File → New (the
-//! plan 39 wizard), File → Export, the "Make Ledgeline the Default" command,
+//! plan 39 wizard), File → Export, opening Ledgeline Invoicer from the
+//! Invoices page, the "Make Ledgeline the Default" command,
 //! which outside pages may open in the system browser, and the event loop that
 //! ties them to the state.
 //!
@@ -117,6 +118,21 @@ impl DesktopHost for GuiHost {
     fn journal_opened(&self, main: &Path) {
         let proxy = self.proxy.lock().unwrap_or_else(PoisonError::into_inner);
         let _ = proxy.send_event(UserEvent::JournalAdopted(main.to_path_buf()));
+    }
+
+    // The Invoices page's "Open Ledgeline Invoicer": the desktops the shell
+    // knows how to start it on (Launch Services on macOS, its executable
+    // elsewhere).
+    fn can_open_invoicer(&self) -> bool {
+        cfg!(any(
+            target_os = "macos",
+            target_os = "windows",
+            target_os = "linux"
+        ))
+    }
+
+    fn open_invoicer(&self, journal: &Path) -> Result<(), String> {
+        shell::companion::open(&shell::companion::INVOICER, journal)
     }
 }
 

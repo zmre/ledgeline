@@ -13,7 +13,7 @@ General educational material, not professional advice. See [Not professional adv
 
 **Inventory** is goods you hold to sell: finished products, parts you build them from, or items you resell. Until you sell them, they are an asset. Their cost becomes an expense, **cost of goods sold** (COGS), when you sell them.
 
-This is the [matching principle](cash-and-accrual.md) at work. If you bought a year's stock in January and expensed it all then, January would show a huge loss and every other month would look too profitable.
+This follows the [matching principle](cash-and-accrual.md). If you bought a year's stock in January and expensed it all then, January would show a huge loss and every other month would look too profitable.
 
 Businesses that sell services rather than goods usually have no inventory.
 
@@ -41,15 +41,15 @@ If you sell through a register or a marketplace, it is often easier to post COGS
 
 ## Gross profit and gross margin
 
-**Gross profit** is revenue minus cost of goods sold: what you make on the products themselves, before rent, wages and other running costs. **Gross margin** is gross profit as a share of revenue.
+**Gross profit** is revenue minus cost of goods sold. It is what you make on the products themselves, before rent, wages and other running costs. **Gross margin** is gross profit as a share of revenue.
 
 For the mug sale: $540 − $240 = $300 gross profit, and $300 ÷ $540 ≈ 56 % gross margin.
 
-Keeping COGS in its own account, separate from other expenses, is what makes this figure possible. [Startup metrics](../reports/startup-metrics.md) can show gross margin when your accounts are tagged for it.
+You need COGS in its own account, separate from other expenses, to calculate this figure. [Startup metrics](../reports/startup-metrics.md) can show gross margin when your accounts are tagged for it.
 
 ## Periodic inventory counts and shrinkage
 
-Tracking the cost of every item sold is the **perpetual** method. The alternative, the **periodic** method, is to count what's on the shelf at the end of each period and work COGS out from the difference:
+Tracking the cost of every item sold is the **perpetual** method. The alternative, the **periodic** method, is to count your stock at the end of each period and work COGS out from the difference:
 
 > COGS = Opening inventory + Purchases − Closing inventory
 
@@ -65,7 +65,7 @@ Then post one adjusting entry to bring the inventory account to the counted valu
     assets:inventory:mugs            $-304.00 = $496.00
 ```
 
-62 mugs at $8 is $496 on hand, so $304 of stock left during February. The balance assertion records the count. A count lower than your records expect, from breakage, theft or errors, is **shrinkage**; some businesses post it to a separate `expenses:inventory shrinkage` account to keep an eye on it.
+62 mugs at $8 is $496 on hand, so $304 of stock left during February. The balance assertion records the count. A count lower than your records expect, from breakage, theft or errors, is **shrinkage**. Some businesses post it to a separate `expenses:inventory shrinkage` account to track it.
 
 ## Which cost when prices change (FIFO, average cost)
 

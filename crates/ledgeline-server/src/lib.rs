@@ -66,6 +66,7 @@ mod http_client;
 mod import_api;
 mod import_review;
 mod intraday;
+mod invoicer_api;
 mod journal_api;
 mod location;
 mod match_api;
@@ -119,7 +120,7 @@ use ledgeline_shell::{app_dirs, security, spa};
 
 pub use app_dirs::{AppDirs, CONFIG_DIR_ENV, HLEDGER_ENV, IGNORE_USER_CONF_ENV};
 pub use location::JournalLocation;
-pub use new_ledger_api::{DesktopHost, SAMPLE_JOURNAL, current_sample_journal};
+pub use new_ledger_api::{DesktopHost, SAMPLE_JOURNAL, SAMPLE_PROJECTION, SAMPLE_PROJECTION_FILE};
 // The switch the e2e and live-contract harnesses set so a headless server
 // leaves UI preferences to the browser (see `ui_prefs`).
 pub use security::{AccessToken, ProcessToken, Security, SecurityError};
@@ -550,6 +551,10 @@ pub struct AppState {
     /// headless server and in a browser, where the new-ledger routes that
     /// need it answer `501`. See [`new_ledger_api`].
     desktop: Option<Arc<new_ledger_api::Desktop>>,
+    /// The link the iOS shell follows to open Ledgeline Invoicer on these
+    /// books, set once it knows the Invoicer is installed
+    /// ([`AppState::set_invoicer_link`], [`invoicer_api`]). `None` elsewhere.
+    invoicer_link: Arc<Mutex<Option<String>>>,
     /// Bank sync (plan 43): the feed provider and secret store — the real
     /// SimpleFIN client and the OS keychain unless a test swaps them
     /// ([`AppState::with_feed_provider`], [`AppState::with_secret_store`]) —
@@ -631,6 +636,7 @@ impl AppState {
             app_dirs,
             ui_prefs: Arc::default(),
             desktop: None,
+            invoicer_link: Arc::default(),
             sync: Arc::default(),
             book_cache,
             recognize: Arc::default(),
@@ -694,6 +700,7 @@ impl AppState {
             app_dirs,
             ui_prefs: Arc::default(),
             desktop: None,
+            invoicer_link: Arc::default(),
             sync: Arc::default(),
             book_cache,
             recognize: Arc::default(),
@@ -1109,6 +1116,31 @@ impl AppState {
     pub fn with_desktop(mut self, host: Arc<dyn DesktopHost>) -> Self {
         self.desktop = Some(Arc::new(new_ledger_api::Desktop::new(host)));
         self
+    }
+
+    /// Hand over the link that opens Ledgeline Invoicer on these books (the
+    /// iOS shell, once it knows the Invoicer is installed), or take it back
+    /// with `None`. The Invoices page then offers the Invoicer and follows the
+    /// link. Shared by every clone, so it survives a reload.
+    ///
+    /// # Errors
+    /// A link that isn't `ledgeline-invoicer-app://open?books=<id>`; the one
+    /// held before is kept.
+    pub fn set_invoicer_link(&self, link: Option<&str>) -> Result<(), String> {
+        let checked = link.map(invoicer_api::checked_link).transpose()?;
+        *self
+            .invoicer_link
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = checked;
+        Ok(())
+    }
+
+    /// The link [`Self::set_invoicer_link`] handed over.
+    pub(crate) fn invoicer_link(&self) -> Option<String> {
+        self.invoicer_link
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub(crate) fn price_source(&self) -> &Arc<dyn yahoo::PriceFeed> {
@@ -1995,6 +2027,11 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/new-ledger/template", get(new_ledger_api::template))
         .route("/api/new-ledger/folder", post(new_ledger_api::pick_folder))
         .route("/api/new-ledger/sample", post(new_ledger_api::sample))
+        // The Invoices page's "Open Ledgeline Invoicer": whether this host can,
+        // and (the desktop) starting it on the open books. Token-gated like
+        // the rest: the POST starts a program.
+        .route("/api/invoicer", get(invoicer_api::status))
+        .route("/api/invoicer/open", post(invoicer_api::open))
         // Plan 43 bank sync: every `/api/sync/*` route, token-gated with the
         // rest (they read and write credentials and the journal).
         .merge(sync::routes())

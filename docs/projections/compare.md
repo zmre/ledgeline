@@ -30,8 +30,8 @@ The projection is anchored once. It starts from your real balances on the
 first actual day, which this page calls **F**, and runs forward over all the
 Actuals periods with the scenario as it is on screen, unsaved edits included. It
 is not re-anchored each period, so a difference in the first month carries
-into the balances of the later ones. That is how a forecast made on F would
-actually have behaved.
+into the balances of the later ones. A forecast made on F would have behaved
+the same way.
 
 The box applies to every reading at once, because the window, the anchor and
 the run are shared. It needs at least one actual period: at **Actuals** 0 it is
@@ -115,8 +115,8 @@ Then:
 A positive Δ means reality came in above the projection, in the row's own
 displayed sign. On the income statement, a revenue row with Δ > 0 earned more
 than projected; a cost row with Δ > 0 spent more than projected; Net income
-with Δ > 0 came in above the projection. Coming in above the projection is as
-worth reading as coming in below it, so the cells are not coloured either way.
+with Δ > 0 came in above the projection. Ledgeline does not colour the cells,
+because a result above the projection matters as much as one below it.
 
 The Accounts reading shows amounts as written, revenue negative. So there,
 earning **more** than projected reads Δ < 0: actual −$12,500 against projected
@@ -177,11 +177,11 @@ formatted as a percentage. The filename has `-compare` in it.
 
 While comparing, a grey note under the controls counts the rows that are
 still the seed's 12-month averages, for example "12 rows are 12-month averages
-that include the compared months." That is a fact about how those rows were
-made, not a problem: those averages were computed from history that includes
-the periods being compared, so they had a head start a projection really made
-on F would not have had. The comparison still runs every row exactly as
-written; edit or replace those rows if you want a test without that head start.
+that include the compared months." This is not an error. Those averages were
+computed from history that includes the periods being compared, so they had an
+advantage that a projection really made on F would not have had. The comparison
+still runs every row as written. Edit or replace those rows if you want a test
+without that advantage.
 
 The page's warnings box adds lines that start with "Comparison:":
 
