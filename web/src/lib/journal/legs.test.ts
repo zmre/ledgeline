@@ -183,6 +183,22 @@ describe("UNIT legs — signed posting lines (D1, D3, D5)", () => {
         expect(lines.map((line) => line.note)).toEqual(["customer:Fabrikam", "item:Discovery workshop", "Sales tax 8%"]);
     });
 
+    it("leaves out tags a posting inherits from its account or transaction (type:X from an account directive)", () => {
+        const inherited = txn("Safeway | weekly groceries", [
+            posting("expenses:food:groceries", [usd(5_624)], {tags: [["type", "X"]]}),
+            posting("liabilities:cc:visa", [usd(-5_624)], {
+                comment: "split: half",
+                tags: [
+                    ["type", "L"],
+                    ["trip", "none"],
+                    ["split", "half"],
+                ],
+            }),
+        ]);
+        const {lines} = transactionLegs(inherited, {amounts: "signed", styleOf});
+        expect(lines.map((line) => line.note)).toEqual(["", "split:half"]);
+    });
+
     it("orders the note assertion, cost, free text, tags, and keeps the whole of it in the tooltip", () => {
         const line = transactionLegs(
             txn("Order", [

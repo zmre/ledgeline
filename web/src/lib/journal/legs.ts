@@ -18,7 +18,7 @@
 // column width. `uniformAccountDepth` in lib/domain/accounts.ts picks the one
 // depth for a transaction's `lines.map((line) => line.account)`.
 
-import {commentFreeText, isCardTag} from "#lib/api/editMapping.js";
+import {commentFreeText, commentTagNames, isCardTag} from "#lib/api/editMapping.js";
 import {add, formatAmount, neg, type Dec} from "#lib/domain/money.js";
 import type {Amount, AmountStyle, BalanceAssertion, GeneratedBy, ISODate, Posting, PostingType, Transaction, TxnStatus} from "#lib/domain/types.js";
 import {DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
@@ -144,7 +144,10 @@ interface Note {
 /** D3's order: assertion, cost conversion, the comment's free text, then the posting's tags. */
 function postingNote(posting: Posting, style: JournalAmounts, styleOf: StyleOf): Note {
     const free = commentFreeText(posting.comment);
-    const tags = tagsText(posting.tags, (name) => isCardTag(name) && !UNSHOWN_POSTING_TAGS.has(name));
+    // Only tags written on the posting itself: `posting.tags` also carries the
+    // ones inherited from the transaction and the account (`type:X`).
+    const written = commentTagNames(posting.comment);
+    const tags = tagsText(posting.tags, (name) => written.has(name) && isCardTag(name) && !UNSHOWN_POSTING_TAGS.has(name));
     const parts = [
         posting.balanceAssertion === undefined ? "" : assertionText(posting.balanceAssertion),
         ...posting.amounts.map((amount) => costText(amount, style, styleOf) ?? ""),

@@ -217,7 +217,7 @@
     // D12: in auto and detail modes every other transaction's band is faintly
     // tinted, so a long entry reads as one block; the cursor and the pulse
     // paint the whole band. Compact mode (`band` null) is unchanged.
-    const bandClass = $derived(nested ? "bg-base-200/40" : band === true ? "bg-base-200/30" : "");
+    const bandClass = $derived(nested ? "bg-base-200/40" : band === true ? "bg-base-200/70" : "");
     const rowClass = $derived(pulse ? pulseClass : cursor ? cursorClass : `${bandClass} hover:bg-base-200/60`);
     const lineClass = $derived(pulse ? pulseClass : cursor ? cursorClass : bandClass);
     const cardClass = $derived(pulse ? pulseClass : cursor ? cursorCardClass : "");

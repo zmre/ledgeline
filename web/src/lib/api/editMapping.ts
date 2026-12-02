@@ -371,6 +371,23 @@ function isTagSegment(segment: string): boolean {
     return colon >= 0 && segment.slice(0, colon).trim() !== "";
 }
 
+/**
+ * The names of the tags WRITTEN in a comment, by the same segment reading.
+ * A posting's `tags` also holds what hledger inherits from its transaction
+ * and its account (`type:` from an `account` directive); this tells the two apart.
+ */
+export function commentTagNames(comment: string): ReadonlySet<string> {
+    const names = new Set<string>();
+    for (const line of comment.split("\n")) {
+        for (const segment of line.split(",")) {
+            if (!isTagSegment(segment)) continue;
+            const words = segment.slice(0, segment.indexOf(":")).trim().split(/\s+/);
+            names.add(words[words.length - 1]);
+        }
+    }
+    return names;
+}
+
 /** The free text of ONE comment line: its non-tag comma segments, trimmed, joined with `", "`. */
 function lineFreeText(line: string): string {
     return line

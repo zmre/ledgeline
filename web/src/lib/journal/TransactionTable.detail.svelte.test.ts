@@ -318,10 +318,10 @@ describe("COMPONENT TransactionTable rows modes (plan 52)", () => {
         await show();
         await mount();
 
-        expect(rowOf(COFFEE.index).className).toContain("bg-base-200/30");
-        expect(rowOf(PAYROLL.index).className).not.toContain("bg-base-200/30");
-        expect(linesUnder(RECOGNITION.index)[0].className).not.toContain("bg-base-200/30");
-        expect(linesUnder(GROCER.index)[0].className).toContain("bg-base-200/30");
+        expect(rowOf(COFFEE.index).className).toContain("bg-base-200/70");
+        expect(rowOf(PAYROLL.index).className).not.toContain("bg-base-200/70");
+        expect(linesUnder(RECOGNITION.index)[0].className).not.toContain("bg-base-200/70");
+        expect(linesUnder(GROCER.index)[0].className).toContain("bg-base-200/70");
     });
 
     it("compact rows keep their look: no band", async () => {
@@ -329,7 +329,7 @@ describe("COMPONENT TransactionTable rows modes (plan 52)", () => {
         await show();
         await mount();
 
-        expect(rowOf(COFFEE.index).className).not.toContain("bg-base-200/30");
+        expect(rowOf(COFFEE.index).className).not.toContain("bg-base-200/70");
     });
 
     it("clips to the engine's count with a +N more row when the client has more lines (D9)", async () => {
