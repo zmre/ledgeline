@@ -3,6 +3,8 @@ import {dec, type MixedAmount} from "#lib/domain/money.js";
 import type {Amount, AmountStyle, ISODate, Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
 import {
     accountFlow,
+    effectiveColumns,
+    requestedRowsMode,
     footerNoun,
     cardDate,
     centerOffset,
@@ -409,5 +411,21 @@ describe("footerNoun", () => {
     it("ignores recognition groups while a running balance is pinned (nothing is grouped then)", () => {
         expect(footerNoun({transfers: 0, recognitionGrouped: 10}, true)).toBe("transaction");
         expect(footerNoun({transfers: 1, recognitionGrouped: 10}, true)).toBe("row");
+    });
+});
+
+describe("UNIT rows modes (plan 52)", () => {
+    it("Debit and Credit, and the d toggle, show every posting; otherwise the Rows setting decides", () => {
+        expect(requestedRowsMode({journalRows: "auto", journalDetail: false, journalAmounts: "signed"})).toBe("auto");
+        expect(requestedRowsMode({journalRows: "compact", journalDetail: false, journalAmounts: "signed"})).toBe("compact");
+        expect(requestedRowsMode({journalRows: "compact", journalDetail: true, journalAmounts: "signed"})).toBe("detail");
+        expect(requestedRowsMode({journalRows: "compact", journalDetail: false, journalAmounts: "debitCredit"})).toBe("detail");
+    });
+
+    it("keeps Accounts and Amount on outside compact rows (D17), and the rest as the user set them", () => {
+        const columns = {date: true, status: false, description: true, accounts: false, amount: false};
+        expect(effectiveColumns(columns, "compact")).toBe(columns);
+        expect(effectiveColumns(columns, "auto")).toEqual({...columns, accounts: true, amount: true});
+        expect(effectiveColumns(columns, "detail").status).toBe(false);
     });
 });

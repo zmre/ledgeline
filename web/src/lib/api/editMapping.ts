@@ -357,7 +357,8 @@ export const PAYEE_KEY_TAG = "payee-key";
  */
 const MACHINE_TAGS: ReadonlySet<string> = new Set(["modified-transaction", "generated-transaction"]);
 
-function isCardTag(name: string): boolean {
+/** A tag a person wrote: not a hidden `_name` twin, not one `--auto` or the forecast stamps at read time. */
+export function isCardTag(name: string): boolean {
     return !name.startsWith("_") && !MACHINE_TAGS.has(name);
 }
 
@@ -368,6 +369,23 @@ function isCardTag(name: string): boolean {
 function isTagSegment(segment: string): boolean {
     const colon = segment.indexOf(":");
     return colon >= 0 && segment.slice(0, colon).trim() !== "";
+}
+
+/**
+ * The names of the tags WRITTEN in a comment, by the same segment reading.
+ * A posting's `tags` also holds what hledger inherits from its transaction
+ * and its account (`type:` from an `account` directive); this tells the two apart.
+ */
+export function commentTagNames(comment: string): ReadonlySet<string> {
+    const names = new Set<string>();
+    for (const line of comment.split("\n")) {
+        for (const segment of line.split(",")) {
+            if (!isTagSegment(segment)) continue;
+            const words = segment.slice(0, segment.indexOf(":")).trim().split(/\s+/);
+            names.add(words[words.length - 1]);
+        }
+    }
+    return names;
 }
 
 /** The free text of ONE comment line: its non-tag comma segments, trimmed, joined with `", "`. */

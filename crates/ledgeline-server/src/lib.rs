@@ -1652,6 +1652,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // Journal-view routes (plan 26 B3-B5): see `journal_api`.
         .route("/api/balances/cash", get(journal_api::cash_balances))
         .route("/api/journal/rows", get(journal_api::rows))
+        .route("/api/journal/layout", get(journal_api::layout_route))
         .route("/api/journal/summary", get(journal_api::summary_route))
         .route("/api/journal/chart", get(journal_api::chart_route))
         .route("/api/journal/position", get(journal_api::position_route))

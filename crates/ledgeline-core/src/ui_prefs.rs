@@ -2342,6 +2342,9 @@ mod tests {
                 "autoSortJournal": false,
                 "checkForUpdates": "ask",
                 "skippedUpdateVersion": null,
+                "journalRows": "auto",
+                "journalDetail": false,
+                "journalAmounts": "signed",
             })
         );
     }

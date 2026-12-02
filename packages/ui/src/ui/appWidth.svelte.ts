@@ -37,3 +37,17 @@ export function belowMd(): boolean {
     observe();
     return isBelowMd(width, rootPx());
 }
+
+/** The `lg` breakpoint, in rem (theme.css: `@custom-variant lg`). */
+export const LG_REM = 64;
+
+/** Whether a container `widthPx` wide is below `lg` at a root of `root` px. Null width = unknown = not narrow. */
+export function isBelowLg(widthPx: number | null, root: number): boolean {
+    return widthPx !== null && widthPx < LG_REM * root;
+}
+
+/** Whether the app is laid out below `lg` right now (reactive). False until measured. */
+export function belowLg(): boolean {
+    observe();
+    return isBelowLg(width, rootPx());
+}

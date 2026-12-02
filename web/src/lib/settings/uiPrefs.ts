@@ -89,6 +89,18 @@ export const MANUAL_REMIND_DAYS_DEFAULT = 35;
 export const RECOGNITION_ROWS = ["group", "hide", "show"] as const;
 export type RecognitionRows = (typeof RECOGNITION_ROWS)[number];
 export const RECOGNITION_ROWS_DEFAULT: RecognitionRows = "group";
+/**
+ * How the journal lays out a transaction when detail is off (plan 52):
+ * `compact` is one line each, `auto` gives every transaction that is not a
+ * simple flow a header line plus a line per posting.
+ */
+export const JOURNAL_ROWS = ["compact", "auto"] as const;
+export type JournalRows = (typeof JOURNAL_ROWS)[number];
+export const JOURNAL_ROWS_DEFAULT: JournalRows = "auto";
+/** Signed amounts, or Debit and Credit columns (plan 52 D6). */
+export const JOURNAL_AMOUNTS = ["signed", "debitCredit"] as const;
+export type JournalAmounts = (typeof JOURNAL_AMOUNTS)[number];
+export const JOURNAL_AMOUNTS_DEFAULT: JournalAmounts = "signed";
 /** How far back the invoice ↔ payment matcher looks, 0 (no limit)–3650 days. Default 180. */
 export const SETTLEMENT_LOOKBACK_RANGE = [0, 3650] as const;
 export const SETTLEMENT_LOOKBACK_DEFAULT = 180;
@@ -127,6 +139,8 @@ export const PINNABLE_UI_PREF_KEYS = [
     "settlementLeadDays",
     "returnIncomeAccounts",
     "autoSortJournal",
+    "journalRows",
+    "journalAmounts",
 ] as const;
 
 export type PinnableUiPrefKey = (typeof PINNABLE_UI_PREF_KEYS)[number];
@@ -239,6 +253,12 @@ export interface UiPrefs {
     checkForUpdates: CheckPref;
     /** Plan 53 U8: the release "Skip this version" was pressed on; it and older never prompt. Null when none. */
     skippedUpdateVersion: string | null;
+    /** Plan 52: compact rows, or posting lines for transactions that are not a simple flow. */
+    journalRows: JournalRows;
+    /** Plan 52: the `d` toggle, every transaction with its postings. Not pinnable: a reading mode. */
+    journalDetail: boolean;
+    /** Plan 52 D6: signed amounts, or Debit and Credit columns. */
+    journalAmounts: JournalAmounts;
 }
 
 export type UiPrefKey = keyof UiPrefs;
@@ -281,6 +301,9 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "autoSortJournal",
     "checkForUpdates",
     "skippedUpdateVersion",
+    "journalRows",
+    "journalDetail",
+    "journalAmounts",
 ];
 
 /** A partial update, as `PATCH /api/ui-prefs` takes it: `columns` may name only some members. */
@@ -409,6 +432,9 @@ export const defaultUiPrefs = (): UiPrefs => ({
     autoSortJournal: false,
     checkForUpdates: CHECK_PREF_DEFAULT,
     skippedUpdateVersion: null,
+    journalRows: JOURNAL_ROWS_DEFAULT,
+    journalDetail: false,
+    journalAmounts: JOURNAL_AMOUNTS_DEFAULT,
 });
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
@@ -473,6 +499,9 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         checkForUpdates: isCheckPref(parsed.checkForUpdates) ? parsed.checkForUpdates : base.checkForUpdates,
         // Checked by the engine, which compares it as a version; "" is none.
         skippedUpdateVersion: typeof parsed.skippedUpdateVersion === "string" && parsed.skippedUpdateVersion !== "" ? parsed.skippedUpdateVersion : null,
+        journalRows: JOURNAL_ROWS.includes(parsed.journalRows as JournalRows) ? (parsed.journalRows as JournalRows) : base.journalRows,
+        journalDetail: flag(parsed.journalDetail, base.journalDetail),
+        journalAmounts: JOURNAL_AMOUNTS.includes(parsed.journalAmounts as JournalAmounts) ? (parsed.journalAmounts as JournalAmounts) : base.journalAmounts,
     };
 }
 

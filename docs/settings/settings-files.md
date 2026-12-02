@@ -61,7 +61,7 @@ The theme, the interface scale, the automatic price updates and the invoice matc
 - From then on, changing that setting while this ledger is open saves it in `ledgeline.toml`. Other ledgers keep using `ui-prefs.toml`.
 - Untick the box to go back to the shared value. Ledgeline removes the key from `[ui]`, along with any comment lines directly above it. The rest of the file stays, and Ledgeline never deletes the file, even if nothing is left in it.
 
-Only `theme`, `uiScale`, `autoPrices`, `autoPricesWeeks`, the five sync keys, `autoRecognize`, the three invoice matching keys and `autoSortJournal` can be kept this way from the app. The Prices tab keeps its two keys together, and the Sync tab keeps `autoSync`, `autoSyncEveryHours`, `syncSourceDir`, `syncKeepSourceDays` and `manualRemindDays` together. The Books tab keeps `autoRecognize`, and each of `settlementLookbackDays`, `settlementLeadDays` and `settlementToleranceBps` on its own, with a box under each. For any other key, add it to `ledgeline.toml` by hand.
+Only `theme`, `uiScale`, `autoPrices`, `autoPricesWeeks`, the five sync keys, `autoRecognize`, the three invoice matching keys, `autoSortJournal`, `journalRows` and `journalAmounts` can be kept this way from the app. The Prices tab keeps its two keys together, and the Sync tab keeps `autoSync`, `autoSyncEveryHours`, `syncSourceDir`, `syncKeepSourceDays` and `manualRemindDays` together. The Books tab keeps `autoRecognize`, and each of `settlementLookbackDays`, `settlementLeadDays` and `settlementToleranceBps` on its own, with a box under each. The Journal tab has a box for each of `journalRows`, `journalAmounts` and `autoSortJournal`. For any other key, add it to `ledgeline.toml` by hand.
 
 Ledgeline Invoicer offers the same box, labelled "Use for these books only", for the theme, the text size and the same three matching keys. The two apps share this choice, so a key kept for a ledger in either app is kept for it in both.
 
@@ -300,6 +300,9 @@ Ledgeline treats the file as untrusted, since anything could have edited it. Bef
 | `autoSortJournal` | `false` | Re-sort a journal file by date after an import, a bank sync, an assistant change or a date edit writes to it. See [Re-sorting by date](../imports/new-transactions.md#re-sorting-by-date) |
 | `checkForUpdates` | `"ask"` | `"ask"`, `"on"` or `"off"`: whether Ledgeline and Ledgeline Invoicer check for a newer version when they start. `"ask"` means you haven't answered yet. `ui-prefs.toml` only. See [Checking for updates](updates.md) |
 | `skippedUpdateVersion` | none | The version you chose **Skip this version** for, such as `"0.5.0"`. That version and older aren't offered. `ui-prefs.toml` only |
+| `journalRows` | `"auto"` | How the journal lays out a transaction: `"compact"` is one line each; `"auto"` draws every transaction that is not a simple flow from one account to another as a header line plus a line per posting. See [Compact rows and posting lines](../journal/index.md#compact-rows-and-posting-lines) |
+| `journalDetail` | `false` | Show every posting of every transaction, whatever `journalRows` says. The journal's <kbd>d</kbd> key switches it. See [Showing every posting](../journal/index.md#showing-every-posting) |
+| `journalAmounts` | `"signed"` | `"signed"` shows one Amount column; `"debitCredit"` shows Debit and Credit columns and expands every transaction. Debits are positive amounts, credits negative ones shown without the sign, and an amount with a price is shown at its cost. See [Debit and credit](../journal/index.md#debit-and-credit) |
 
 ## Keeping view settings in the browser
 

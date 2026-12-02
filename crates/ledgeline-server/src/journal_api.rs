@@ -38,9 +38,10 @@ use ledgeline_core::view::checks::{
     Diagnostics, EngineChecks, WireFlag, diagnostics_body, engine_checks, local_findings,
 };
 use ledgeline_core::view::filter::{JournalFilter, display_order, filter_positions};
+use ledgeline_core::view::legs::{self, LegRow, Run, Shape};
 use ledgeline_core::view::rows::{
-    GroupedRows, RecognitionGroup, RecognitionMode, RowContext, RowSlot, TransferEnd, Transfers,
-    haystack,
+    GroupedRows, RecognitionGroup, RecognitionMode, RowContext, RowSlot, Transfer, TransferEnd,
+    Transfers, haystack,
 };
 use ledgeline_core::view::running::{
     AssertionMark, BalanceWindow, PostingRef, RunningBalance, WireBalanceSeries, WireMark,
@@ -93,6 +94,9 @@ pub(crate) struct ViewCache {
     transfers: OnceLock<Arc<Transfers>>,
     /// Every commodity's sign conventions over the whole journal.
     signs: OnceLock<Arc<SignTable>>,
+    /// Every transaction's posting lines and D8 flag, by position (plan 52
+    /// D9) — built when a layout is first asked for.
+    shapes: OnceLock<Arc<Vec<Shape>>>,
     /// Recent filter results, most recently used last ([`FILTER_CACHE`]).
     filters: Mutex<Vec<(JournalFilter, Arc<Filtered>)>>,
     /// Every posting in hledger's evaluation order (plan 36). Lazy, NOT
@@ -376,6 +380,19 @@ impl ViewCache {
         )
     }
 
+    /// Every transaction's [`Shape`] as an ordinary row, by position.
+    fn shapes(&self, journal: &Journal) -> Arc<Vec<Shape>> {
+        Arc::clone(self.shapes.get_or_init(|| {
+            Arc::new(
+                journal
+                    .transactions
+                    .iter()
+                    .map(|txn| Shape::of(LegRow::Txn(txn)))
+                    .collect(),
+            )
+        }))
+    }
+
     /// The positions `filter` keeps and the rows they show as, in display
     /// order — from the cache when a recent request asked the same question.
     fn filtered(&self, journal: &Journal, filter: &JournalFilter) -> Arc<Filtered> {
@@ -601,6 +618,10 @@ const MAX_ROWS: usize = 1000;
 const DEFAULT_ROWS: usize = 200;
 
 /// `?from&to&accounts&q&offset&limit&order&today&balance&balanceCommodity&collapse`.
+///
+/// `/api/journal/layout` reads the same query, so the two can never disagree
+/// on which rows a view shows; it ignores the window (`offset`, `limit`) and
+/// what only a row's content depends on (`today`, `balanceCommodity`).
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RowsQuery {
@@ -626,6 +647,90 @@ pub(crate) struct RowsQuery {
     /// Plan 45 D8: the months (`YYYY-MM`, comma-separated) whose group row
     /// lists its entries under it.
     expand: Option<String>,
+}
+
+/// Which rows a `/rows` or `/layout` request shows, and in what order.
+struct RowSelection {
+    filter: JournalFilter,
+    ascending: bool,
+    /// The pinned account, `None` when absent or empty.
+    pin: Option<String>,
+    collapse: bool,
+    mode: RecognitionMode,
+    expand: Option<String>,
+}
+
+impl RowSelection {
+    fn parse(query: &RowsQuery) -> Result<Self, AppError> {
+        Ok(Self {
+            filter: journal_filter(
+                query.from.clone(),
+                query.to.clone(),
+                query.accounts.as_deref(),
+                query.q.as_deref(),
+            )?,
+            ascending: ascending(query.order.as_deref())?,
+            pin: query.balance.clone().filter(|account| !account.is_empty()),
+            collapse: query.collapse.unwrap_or(true),
+            mode: recognition_mode(query.recognition.as_deref())?,
+            expand: query.expand.clone(),
+        })
+    }
+
+    /// The rows of `filtered` this selection shows, newest first (`ascending`
+    /// is the caller's to apply), and how many recognition entries
+    /// `recognition=hide` left out.
+    fn slots(
+        &self,
+        view: &ViewCache,
+        journal: &Journal,
+        filtered: &Filtered,
+    ) -> (Vec<RowSlot>, usize) {
+        let shown = if self.collapse {
+            &filtered.rows
+        } else {
+            &filtered.positions
+        };
+        // Plan 45 D8: never grouped with a pinned balance (every row needs
+        // its own), nor for a transaction-per-row export.
+        let grouped = (self.collapse && self.pin.is_none())
+            .then(|| {
+                recognition_rows(
+                    view,
+                    journal,
+                    &self.filter,
+                    shown,
+                    self.mode,
+                    self.expand.as_deref(),
+                )
+            })
+            .flatten();
+        match grouped {
+            Some(grouped) => (grouped.slots, grouped.hidden),
+            None => (shown.iter().copied().map(RowSlot::Txn).collect(), 0),
+        }
+    }
+
+    /// The collapsed transfer pair the row at `position` stands for.
+    fn transfer<'t>(&self, transfers: &'t Transfers, position: u32) -> Option<&'t Transfer> {
+        self.collapse.then(|| transfers.get(position)).flatten()
+    }
+
+    /// What `slot` is, for its height (plan 52 D9).
+    fn leg_row<'j>(
+        &self,
+        journal: &'j Journal,
+        transfers: &Transfers,
+        slot: &RowSlot,
+    ) -> LegRow<'j> {
+        match slot {
+            RowSlot::Group(_) => LegRow::RecognitionGroup,
+            RowSlot::Txn(position) if self.transfer(transfers, *position).is_some() => {
+                LegRow::Transfer
+            }
+            RowSlot::Txn(position) => LegRow::Txn(&journal.transactions[*position as usize]),
+        }
+    }
 }
 
 /// `{generation, total, offset, rows, recognitionHidden?}`.
@@ -744,6 +849,9 @@ fn recognition_rows(
 pub(crate) struct JournalRow<'a> {
     #[serde(flatten)]
     row: ReviewRow<'a>,
+    /// Plan 52 D8: whether the row stays one line in auto mode. A transfer
+    /// row and a recognition group row always do.
+    compact: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     linked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -761,9 +869,18 @@ pub(crate) struct JournalRow<'a> {
 #[serde(rename_all = "camelCase")]
 struct WireTransfer<'a> {
     match_id: &'a str,
-    halves: [ReviewRow<'a>; 2],
+    halves: [TransferHalf<'a>; 2],
     from: WireTransferEnd<'a>,
     to: WireTransferEnd<'a>,
+}
+
+/// One half of a transfer row: its transaction, and (plan 52 D8) whether it
+/// stays one line when the transfer is expanded into its halves.
+#[derive(Serialize)]
+struct TransferHalf<'a> {
+    #[serde(flatten)]
+    row: ReviewRow<'a>,
+    compact: bool,
 }
 
 /// `{index, account, label}`: one end of a transfer — its transaction's
@@ -891,27 +1008,18 @@ pub(crate) async fn rows(
     Query(query): Query<RowsQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    let filter = journal_filter(
-        query.from,
-        query.to,
-        query.accounts.as_deref(),
-        query.q.as_deref(),
-    )?;
-    let ascending = ascending(query.order.as_deref())?;
+    let selection = RowSelection::parse(&query)?;
     let today = parse_date("today", query.today, today_utc)?;
     let offset = query.offset.unwrap_or(0);
     let limit = query.limit.unwrap_or(DEFAULT_ROWS).min(MAX_ROWS);
-    let pin = query.balance.filter(|account| !account.is_empty());
     let pin_commodity = query.balance_commodity;
-    let collapse = query.collapse.unwrap_or(true);
-    let mode = recognition_mode(query.recognition.as_deref())?;
-    let expand = query.expand;
     let snapshot = state.snapshot();
     let etag = dated_etag(&snapshot, &today);
     conditional_tagged(snapshot, etag, &headers, move |snapshot| {
         let journal = &snapshot.journal;
         let view = &snapshot.view;
-        let running = pin
+        let running = selection
+            .pin
             .as_deref()
             .map(|root| view.running(journal, root))
             .transpose()?;
@@ -919,7 +1027,7 @@ pub(crate) async fn rows(
             .as_deref()
             .map(|running| Pin::new(running, pin_commodity.as_deref()))
             .transpose()?;
-        let filtered = view.filtered(journal, &filter);
+        let filtered = view.filtered(journal, &selection.filter);
         let entry = view.diagnostics(journal, &today);
         let declared = view.declared(journal);
         let review = view.review(journal);
@@ -933,21 +1041,12 @@ pub(crate) async fn rows(
                 context.row(&journal.transactions[at], flags_of(&entry.diagnostics, at)),
             )
         };
-        let shown = if collapse {
-            &filtered.rows
-        } else {
-            &filtered.positions
+        let (slots, hidden) = selection.slots(view, journal, &filtered);
+        let half = |position: u32| TransferHalf {
+            row: review_row(position),
+            compact: legs::compact(&journal.transactions[position as usize]),
         };
-        // Plan 45 D8: never grouped with a pinned balance (every row needs
-        // its own), nor for a transaction-per-row export.
-        let grouped = (collapse && pin.is_none())
-            .then(|| recognition_rows(view, journal, &filter, shown, mode, expand.as_deref()))
-            .flatten();
-        let slots: Vec<RowSlot> = match &grouped {
-            Some(grouped) => grouped.slots.clone(),
-            None => shown.iter().copied().map(RowSlot::Txn).collect(),
-        };
-        let window: Box<dyn Iterator<Item = &RowSlot>> = if ascending {
+        let window: Box<dyn Iterator<Item = &RowSlot>> = if selection.ascending {
             Box::new(slots.iter().rev().skip(offset).take(limit))
         } else {
             Box::new(slots.iter().skip(offset).take(limit))
@@ -961,16 +1060,16 @@ pub(crate) async fn rows(
                 Ok(JournalRow {
                     recognition_group: group,
                     row: review_row(position),
+                    compact: legs::row_compact(selection.leg_row(journal, &transfers, slot)),
                     linked: transfers.is_linked(position),
-                    transfer: collapse
-                        .then(|| transfers.get(position))
-                        .flatten()
-                        .map(|transfer| WireTransfer {
+                    transfer: selection.transfer(&transfers, position).map(|transfer| {
+                        WireTransfer {
                             match_id: &transfer.id,
-                            halves: transfer.halves.map(review_row),
+                            halves: transfer.halves.map(half),
                             from: WireTransferEnd::of(journal, &transfer.from),
                             to: WireTransferEnd::of(journal, &transfer.to),
-                        }),
+                        }
+                    }),
                     running: pin
                         .as_ref()
                         .map(|pin| pin.cell(journal, &context, position))
@@ -983,7 +1082,64 @@ pub(crate) async fn rows(
             total: slots.len(),
             offset,
             rows,
-            recognition_hidden: grouped.as_ref().map_or(0, |g| g.hidden),
+            recognition_hidden: hidden,
+        })
+    })
+    .await
+}
+
+/// `{generation, total, runs}`.
+#[derive(Serialize)]
+struct LayoutBody<'a> {
+    generation: &'a str,
+    total: usize,
+    runs: Vec<Run>,
+}
+
+/// `GET /api/journal/layout` (plan 52 D9) — every row's height before any of
+/// them loads: `{generation, total, runs: [[lines, compact, count], …]}`.
+///
+/// It reads `/api/journal/rows`'s query ([`RowsQuery`]) and shows the same
+/// rows in the same order, so `total` and `generation` mean what they mean
+/// there (and on `/summary`). Each run is `count` consecutive rows taking
+/// `lines` posting lines when expanded, with D8's `compact` flag; the counts
+/// sum to `total`. A collapsed transfer row is 2 compact lines, a
+/// recognition group row 0, and generated postings count under `--auto`.
+///
+/// A pin matters only for which rows show (it turns off recognition
+/// grouping), so no running balance is built and a pin `/rows` would refuse
+/// is not refused here. The body depends on nothing but the snapshot and the
+/// URL, so it carries the plain snapshot `ETag`.
+pub(crate) async fn layout_route(
+    State(state): State<AppState>,
+    Query(query): Query<RowsQuery>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let selection = RowSelection::parse(&query)?;
+    conditional(state.snapshot(), &headers, move |snapshot| {
+        let journal = &snapshot.journal;
+        let view = &snapshot.view;
+        let filtered = view.filtered(journal, &selection.filter);
+        let (slots, _) = selection.slots(view, journal, &filtered);
+        let transfers = view.transfers(journal);
+        let shapes = view.shapes(journal);
+        // An ordinary row's shape is cached per snapshot; a transfer or a
+        // group row's is a constant.
+        let shape = |slot: &RowSlot| match slot {
+            RowSlot::Txn(position) if selection.transfer(&transfers, *position).is_none() => {
+                shapes[*position as usize]
+            }
+            _ => Shape::of(selection.leg_row(journal, &transfers, slot)),
+        };
+        let runs = if selection.ascending {
+            legs::runs(slots.iter().rev().map(shape))
+        } else {
+            legs::runs(slots.iter().map(shape))
+        };
+        to_bytes(&LayoutBody {
+            generation: generation_of(&snapshot.etag),
+            total: slots.len(),
+            runs,
         })
     })
     .await

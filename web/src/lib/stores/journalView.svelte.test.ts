@@ -254,4 +254,126 @@ describe("UNIT journalView", () => {
             expect(calls).toHaveLength(settled);
         });
     });
+
+    // Plan 52 D9: the layout is fetched only while a caller wants it, held per
+    // view key like the summary, and dropped with the list.
+    describe("the layout", () => {
+        /** `serve`, plus a layout route answering one run of `count` rows tagged by the request's query. */
+        function serveWithLayout(count: number): {calls: URL[]; generation: {value: string}} {
+            const served = serve(count);
+            const rest = globalThis.fetch;
+            vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+                const url = new URL(String(input));
+                if (!url.pathname.endsWith("/api/journal/layout")) return rest(input);
+                served.calls.push(url);
+                // `lines` tells the tests which question was answered: 3 for a search, 2 otherwise.
+                const lines = url.searchParams.get("q") === null ? 2 : 3;
+                const body = {generation: served.generation.value, total: count, runs: [[lines, false, count]]};
+                return Promise.resolve(new Response(JSON.stringify(body)));
+            });
+            return served;
+        }
+        const layoutCalls = (calls: URL[]): URL[] => calls.filter((url) => url.pathname.endsWith("/layout"));
+
+        it("is never fetched while nobody wants it", async () => {
+            const {calls} = serveWithLayout(500);
+            journalView.sync(FAKE_ENGINE, "g1", ALL);
+            await vi.waitFor(() => expect(journalView.rowAt(0)).not.toBeNull());
+            journalView.sync(FAKE_ENGINE, "g2", ALL);
+            journalView.sync(FAKE_ENGINE, "g2", {...ALL, query: "rent"});
+            await vi.waitFor(() => expect(journalView.summary?.generation).toBe("g1"));
+            expect(layoutCalls(calls)).toEqual([]);
+            expect(journalView.wantLayout).toBe(false);
+            expect(journalView.layout).toBeNull();
+        });
+
+        it("is fetched for the current view as soon as it is wanted, and with every sync after", async () => {
+            const {calls, generation} = serveWithLayout(500);
+            journalView.sync(FAKE_ENGINE, "g1", ALL);
+            journalView.setWantLayout(true);
+            await vi.waitFor(() => expect(journalView.layout).not.toBeNull());
+            expect(journalView.layout).toEqual({generation: "g1", total: 500, runs: [[2, false, 500]]});
+            expect(layoutCalls(calls)).toHaveLength(1);
+
+            // A generation change re-reads it; the old one stays until the new one lands.
+            generation.value = "g2";
+            journalView.sync(FAKE_ENGINE, "g2", ALL);
+            expect(journalView.layout?.generation).toBe("g1");
+            await vi.waitFor(() => expect(journalView.layout?.generation).toBe("g2"));
+            expect(layoutCalls(calls)).toHaveLength(2);
+        });
+
+        it("is dropped on a filter, pin or recognition change and re-read for the new list", async () => {
+            const {calls} = serveWithLayout(500);
+            journalView.setWantLayout(true);
+            journalView.sync(FAKE_ENGINE, "g1", ALL);
+            await vi.waitFor(() => expect(journalView.layout).not.toBeNull());
+
+            journalView.sync(FAKE_ENGINE, "g1", {...ALL, query: "rent"});
+            expect(journalView.layout).toBeNull();
+            await vi.waitFor(() => expect(journalView.layout?.runs[0]?.[0]).toBe(3));
+            expect(layoutCalls(calls).at(-1)?.searchParams.get("q")).toBe("rent");
+
+            journalView.sync(FAKE_ENGINE, "g1", ALL, {account: "assets:checking", commodity: "EUR"});
+            expect(journalView.layout).toBeNull();
+            await vi.waitFor(() => expect(journalView.layout).not.toBeNull());
+            const pinned = layoutCalls(calls).at(-1);
+            expect(pinned?.searchParams.get("balance")).toBe("assets:checking");
+            expect(pinned?.searchParams.has("balanceCommodity")).toBe(false);
+
+            journalView.sync(FAKE_ENGINE, "g1", ALL, null, {mode: "show", expand: []});
+            expect(journalView.layout).toBeNull();
+            await vi.waitFor(() => expect(journalView.layout).not.toBeNull());
+            expect(layoutCalls(calls).at(-1)?.searchParams.get("recognition")).toBe("show");
+        });
+
+        it("ignores an answer for a list the view has left", async () => {
+            const {calls} = serveWithLayout(500);
+            // Hold back the first (unfiltered) answer until after the second has landed.
+            let release: () => void = () => undefined;
+            const held = new Promise<void>((resolve) => (release = resolve));
+            const rest = globalThis.fetch;
+            vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+                const url = new URL(String(input));
+                if (url.pathname.endsWith("/api/journal/layout") && url.searchParams.get("q") === null) await held;
+                return rest(input);
+            });
+            journalView.setWantLayout(true);
+            journalView.sync(FAKE_ENGINE, "g1", ALL);
+            journalView.sync(FAKE_ENGINE, "g1", {...ALL, query: "rent"});
+            await vi.waitFor(() => expect(journalView.layout?.runs[0]?.[0]).toBe(3));
+            release();
+            await vi.waitFor(() => expect(layoutCalls(calls)).toHaveLength(2));
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            expect(journalView.layout?.runs[0]?.[0]).toBe(3);
+        });
+
+        it("is dropped, and no longer fetched, once unwanted", async () => {
+            const {calls} = serveWithLayout(500);
+            journalView.setWantLayout(true);
+            journalView.sync(FAKE_ENGINE, "g1", ALL);
+            await vi.waitFor(() => expect(journalView.layout).not.toBeNull());
+            journalView.setWantLayout(false);
+            expect(journalView.layout).toBeNull();
+            journalView.sync(FAKE_ENGINE, "g2", ALL);
+            await vi.waitFor(() => expect(journalView.summary).not.toBeNull());
+            expect(layoutCalls(calls)).toHaveLength(1);
+        });
+
+        it("reports a malformed layout as the view's error", async () => {
+            serve(500);
+            const rest = globalThis.fetch;
+            vi.stubGlobal("fetch", (input: RequestInfo | URL) =>
+                new URL(String(input)).pathname.endsWith("/api/journal/layout")
+                    ? Promise.resolve(new Response(JSON.stringify({generation: "g1", total: 500, runs: [[2, false, 499]]})))
+                    : rest(input)
+            );
+            journalView.sync(FAKE_ENGINE, "g1", ALL);
+            await vi.waitFor(() => expect(journalView.summary).not.toBeNull());
+            await vi.waitFor(() => expect(journalView.rowAt(0)).not.toBeNull());
+            journalView.setWantLayout(true);
+            await vi.waitFor(() => expect(journalView.error).toMatch(/runs count 499 rows, total is 500/));
+            expect(journalView.layout).toBeNull();
+        });
+    });
 });

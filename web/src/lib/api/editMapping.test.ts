@@ -2,6 +2,7 @@ import {describe, expect, it} from "vitest";
 import type {Amount, AmountStyle, BalanceAssertion, Posting, PostingType, Transaction, TxnStatus} from "#lib/domain/types.js";
 import {
     assertionLabel,
+    commentTagNames,
     accountPatch,
     blankForm,
     decToInput,
@@ -482,5 +483,15 @@ describe("UNIT editMapping — elided legs (D35)", () => {
         const body = formToBody(txnToForm(t), "$");
         expect(body.comment).toBe("\nid:7");
         expect(body.postings[0].comment).toBe("\nown line");
+    });
+});
+
+describe("UNIT commentTagNames", () => {
+    it("names the tags written in a comment, by the engine's segment reading", () => {
+        expect([...commentTagNames("item: Discovery workshop")]).toEqual(["item"]);
+        expect([...commentTagNames("rebalance, lot: A\nsecond line, due: 2026-10-15")]).toEqual(["lot", "due"]);
+        expect([...commentTagNames("note words tag: v")]).toEqual(["tag"]);
+        expect(commentTagNames("plain text, no tags").size).toBe(0);
+        expect(commentTagNames("").size).toBe(0);
     });
 });

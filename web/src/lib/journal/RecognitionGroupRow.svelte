@@ -26,6 +26,7 @@
         pinned = null,
         at,
         onToggle,
+        debitCredit = false,
     }: {
         group: RecognitionGroup;
         /** The month's latest entry: the row's date and its accounts. */
@@ -37,6 +38,8 @@
         pinned?: string | null;
         at?: number;
         onToggle?: () => void;
+        /** The table has Debit and Credit columns (plan 52 D6): the month's total spans both. */
+        debitCredit?: boolean;
     } = $props();
 
     const label = $derived(`Recognition · ${monthShort(group.month)} · ${group.count} ${group.count === 1 ? "entry" : "entries"}`);
@@ -88,7 +91,7 @@
             <td class="max-w-0 py-1 opacity-70"><AccountsCell {txn} /></td>
         {/if}
         {#if columns.amount}
-            <td class="py-1 text-right font-mono text-sm tabular-nums" data-testid="recognition-group-total">
+            <td class="py-1 text-right font-mono text-sm tabular-nums" colspan={debitCredit ? 2 : 1} data-testid="recognition-group-total">
                 {#each totals as total (total)}
                     <span class="block whitespace-nowrap">{total}</span>
                 {/each}

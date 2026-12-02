@@ -40,6 +40,11 @@ const PIE_DIMENSIONS: &[&str] = &[
 ///
 /// `autoSortJournal` is here because date order is a house rule of one set of
 /// books (a pre-commit `hledger check ordereddates`), not of every ledger.
+///
+/// `journalRows` and `journalAmounts` (plan 52) are here because business
+/// books want posting lines and debit/credit columns where a household ledger
+/// does not. `journalDetail` is not: it is a reading mode, not a property of
+/// the books.
 pub const PINNABLE: &[&str] = &[
     "theme",
     "uiScale",
@@ -56,6 +61,8 @@ pub const PINNABLE: &[&str] = &[
     "settlementLeadDays",
     "returnIncomeAccounts",
     "autoSortJournal",
+    "journalRows",
+    "journalAmounts",
 ];
 
 /// The automatic price keys, whose change wakes the price updater.
@@ -182,6 +189,28 @@ const SPECS: &[Spec] = &[
     // only — never read from ledgeline.toml.
     CHECK_FOR_UPDATES,
     SKIPPED_UPDATE_VERSION,
+    // Plan 52: how the journal lays out a transaction. `compact` is one line
+    // each; `auto` expands every transaction that is not a simple flow into a
+    // header line plus a line per posting.
+    Spec {
+        key: "journalRows",
+        kind: Kind::Choice {
+            allowed: &["compact", "auto"],
+            default: "auto",
+        },
+    },
+    // The `d` toggle: every transaction shows its postings. Saved so it
+    // survives a restart.
+    flag("journalDetail", false),
+    // Signed amounts, or Debit and Credit columns (which expand every
+    // transaction).
+    Spec {
+        key: "journalAmounts",
+        kind: Kind::Choice {
+            allowed: &["signed", "debitCredit"],
+            default: "signed",
+        },
+    },
 ];
 
 /// The keys [`super::GLOBAL_FILE`] keeps per ledger
