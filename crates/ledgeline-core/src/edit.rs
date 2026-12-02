@@ -1209,6 +1209,127 @@ impl JournalEditor {
         self.apply(&key, candidate, expected)
     }
 
+    /// Put each of `paths` back in date order with [`crate::sort`], in memory
+    /// like every edit ([`save`](Self::save) writes it). For a caller that
+    /// keeps the journal sorted as it changes it (the `autoSortJournal`
+    /// preference): the assistant sorts the files its proposal touched.
+    ///
+    /// A file that is already in order, that the editor holds no buffer for,
+    /// or whose dates the sort will not read (a yearless one,
+    /// [`SortError::UnreadableDate`](crate::sort::SortError::UnreadableDate))
+    /// is left as it is: keeping order is best effort, never a reason to
+    /// refuse the edit it follows.
+    ///
+    /// Verified like every edit, adapted to a reorder: the journal must
+    /// re-parse with exactly the same transactions — the same source text, in
+    /// the same file, only their order changed — and no new imbalance.
+    ///
+    /// Returns how many transactions moved.
+    ///
+    /// # Errors
+    /// [`EditError::Internal`] when the sort refuses for any other reason or
+    /// the result does not hold the same transactions;
+    /// [`EditError::ParseInvalidAfterEdit`] when it would not parse. On any
+    /// error `self` is unchanged.
+    pub fn sort_sources(&mut self, paths: &[VaultPath]) -> Result<usize, EditError> {
+        self.sort_sources_following(paths, &[])
+            .map(|(moved, _)| moved)
+    }
+
+    /// [`sort_sources`](Self::sort_sources), also saying where each of
+    /// `follow` ended up. A sort renumbers every transaction after the first
+    /// one it moves, so a caller that reports an edited transaction back by
+    /// its [`Tindex`] (the edit popup, a review batch) asks here for its new
+    /// one. Same order as `follow`; a [`Tindex`] the journal doesn't hold is
+    /// returned as it was.
+    ///
+    /// Followed by its file and exact text, and the sort is stable, so of
+    /// several byte-identical transactions in one file, the n-th before is
+    /// the n-th after.
+    ///
+    /// # Errors
+    /// As [`sort_sources`](Self::sort_sources).
+    pub fn sort_sources_following(
+        &mut self,
+        paths: &[VaultPath],
+        follow: &[Tindex],
+    ) -> Result<(usize, Vec<Tindex>), EditError> {
+        let planned: Vec<(PathBuf, String, usize)> = paths
+            .iter()
+            .filter_map(|path| self.files.iter().find(|(_, file)| file.path == *path))
+            .map(|(key, file)| {
+                let text = file.rope.to_string();
+                let refused =
+                    |error: crate::sort::SortError| EditError::Internal(error.to_string());
+                match crate::sort::plan(&text) {
+                    Ok(plan) if !plan.unchanged => crate::sort::apply(&text, &plan)
+                        .map(|sorted| Some((key.clone(), sorted, plan.moves.len())))
+                        .map_err(refused),
+                    Ok(_) | Err(crate::sort::SortError::UnreadableDate { .. }) => Ok(None),
+                    Err(error) => Err(refused(error)),
+                }
+            })
+            .filter_map(Result::transpose)
+            .collect::<Result<_, _>>()?;
+        if planned.is_empty() {
+            return Ok((0, follow.to_vec()));
+        }
+
+        let mut texts = self.rope_texts();
+        let mut replaced = HashMap::new();
+        for (key, sorted, _) in &planned {
+            let path = self.vault_path_of(key)?;
+            if let Some(old) = texts.insert(path.clone(), sorted.clone()) {
+                replaced.insert(path, old);
+            }
+        }
+        let before = transaction_sources(&self.journal, &self.text_before(&texts, &replaced))?;
+        let reparsed = self.reparse(&texts)?;
+        let after = transaction_sources(&reparsed, &self.text_of(&texts))?;
+        if same_set(&before) != same_set(&after) {
+            return Err(EditError::Internal(
+                "the date sort did not keep exactly the same transactions; nothing was changed"
+                    .to_string(),
+            ));
+        }
+        check_no_new_imbalance(&self.journal, &before, &reparsed, &after)?;
+        let followed: Vec<Tindex> = follow
+            .iter()
+            .map(|&index| {
+                self.journal
+                    .transactions
+                    .iter()
+                    .position(|t| t.index == index)
+                    .and_then(|at| {
+                        let key = same_text(&before[at]);
+                        let nth = before[..at].iter().filter(|s| same_text(s) == key).count();
+                        after
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, s)| same_text(s) == key)
+                            .nth(nth)
+                            .and_then(|(at, _)| reparsed.transactions.get(at))
+                            .map(|t| t.index)
+                    })
+                    .unwrap_or(index)
+            })
+            .collect();
+
+        let moved = planned.iter().map(|(_, _, moves)| moves).sum();
+        for (key, sorted, _) in planned {
+            let file = self.files.get_mut(&key).ok_or_else(|| {
+                EditError::Internal(format!(
+                    "no loaded buffer for source file {}",
+                    key.display()
+                ))
+            })?;
+            file.rope = Rope::from_str(&sorted);
+            file.dirty = true;
+        }
+        self.journal = Arc::new(reparsed);
+        Ok((moved, followed))
+    }
+
     /// The place in [`Self::vault`] of the source file the parse recorded as
     /// `key` ([`Transaction::source_file`], an account declaration's
     /// `source_file`), when it is one of this journal's files.
@@ -5537,6 +5658,20 @@ fn transaction_sources<'a>(
             (txn.source_file.as_path(), &text[starts[from]..starts[to]])
         })
         .collect())
+}
+
+/// A transaction's file and text, line terminator aside: what a reorder keeps.
+fn same_text<'a>((file, text): &TxnSource<'a>) -> (&'a Path, &'a str) {
+    (*file, strip_terminator(text))
+}
+
+/// `sources` as an order-free set (each transaction's file and text, line
+/// terminator aside), for [`JournalEditor::sort_sources`]'s "only the order
+/// changed" check.
+fn same_set<'a>(sources: &[TxnSource<'a>]) -> Vec<(&'a Path, &'a str)> {
+    let mut set: Vec<_> = sources.iter().map(same_text).collect();
+    set.sort_unstable();
+    set
 }
 
 /// Require that AT MOST ONE transaction differs between the before and after

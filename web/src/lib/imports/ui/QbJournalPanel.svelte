@@ -269,6 +269,12 @@
                                         <p class="text-sm text-warning">{qbIdMatchesSummary(result.idMatches, result.updated)}</p>
                                     {/if}
 
+                                    {#if result.ordering.sorted > 0}
+                                        <p class="text-sm text-success" data-testid="qb-auto-sorted">
+                                            Kept in date order: {result.ordering.sorted} transaction{result.ordering.sorted === 1 ? "" : "s"} moved.
+                                        </p>
+                                    {/if}
+
                                     {#each filesNeedingSort(result.ordering) as file (file.journalId)}
                                         {#if qbJournalStore.sortMovedFor(file.journalId) === null}
                                             <div

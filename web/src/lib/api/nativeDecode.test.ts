@@ -2190,7 +2190,13 @@ describe("UNIT nativeDecode — QuickBooks Journal commit result", () => {
     };
 
     it("decodes what was written and the per-file ordering", () => {
-        expect(decodeQbCommitResult(COMMIT)).toEqual({...COMMIT, overrides: 0, journalEdited: 0});
+        expect(decodeQbCommitResult(COMMIT)).toEqual({...COMMIT, ordering: {...COMMIT.ordering, sorted: 0}, overrides: 0, journalEdited: 0});
+    });
+
+    it("decodes how many transactions the automatic sort moved, 0 from an engine that does not say", () => {
+        const sorted = {...COMMIT, ordering: {inOrder: true, files: [], sorted: 3}};
+        expect(decodeQbCommitResult(sorted).ordering.sorted).toBe(3);
+        expect(decodeQbCommitResult(COMMIT).ordering.sorted).toBe(0);
     });
 
     it("idMatches is REQUIRED here, unlike the preview's nullable copy — an absent value is a broken contract", () => {

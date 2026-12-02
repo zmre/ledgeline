@@ -185,7 +185,8 @@ pub(crate) fn approve(
         })?;
         return Ok(Approved::Restaged(again));
     }
-    if let Err(message) = proposal::apply_edits(editor, &edits) {
+    let keep_sorted = crate::ui_prefs::auto_sort_journal(state);
+    if let Err(message) = proposal::apply_and_sort(editor, &edits, keep_sorted) {
         crate::edit_api::resync_from_disk(state, &mut guard)?;
         return Err(AppError::Conflict(message));
     }

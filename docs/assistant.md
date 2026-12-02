@@ -377,6 +377,8 @@ A proposal can also carry a **note**, which is advice rather than a check and ne
 
 Below the checks the card shows the diff for each file that would change.
 
+New transactions go next to others with the same date. With **Settings → Journal → Keep in date order** on, Ledgeline also re-sorts each file the proposal changes, so a transaction whose date the proposal changes moves to the right place too. The diff shows that reordering before you approve, and **Undo** reverses it along with the rest of the change.
+
 ### Approving
 
 If every check passes, the card offers **Approve**, **Send back…** and **Discard**.

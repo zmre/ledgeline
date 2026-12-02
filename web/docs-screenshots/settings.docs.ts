@@ -1,4 +1,4 @@
-// docs/settings/ — the account list editor and Account Aliases. The aliases
+// docs/settings/ — the account list editor, Account Aliases and the Journal tab. The aliases
 // shown are the three stage.ts appends to the staged copy of sample.journal.
 import {expect, shot, test} from "./harness";
 
@@ -20,4 +20,11 @@ test("account aliases", async ({page}) => {
     await expect(aliases).toBeVisible();
     await expect(aliases.getByRole("textbox", {name: "What the bank calls it"}).first()).toHaveValue("Chase Checking 1234");
     await shot(page, SECTION, "account-aliases");
+});
+
+test("journal", async ({page}) => {
+    await page.goto("/settings?tab=journal");
+    const panel = page.getByTestId("settings-journal");
+    await expect(panel.getByTestId("journal-auto-sort")).not.toBeChecked();
+    await shot(page, SECTION, "journal", {clip: panel, padding: 12});
 });

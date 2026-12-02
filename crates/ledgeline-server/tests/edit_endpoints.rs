@@ -393,6 +393,56 @@ async fn patch_posting_account_changes_only_the_account_on_disk() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// With `autoSortJournal` on, a new date in the edit popup moves the
+/// transaction into date order, and the reply names it at its new index.
+/// Its own folder, so its `ledgeline.toml` reaches no other test.
+#[tokio::test]
+async fn with_auto_sort_a_put_with_a_new_date_moves_the_transaction_into_place() {
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir()
+        .join("ledgeline-edit-endpoint-sort-tests")
+        .join(format!("{}-{seq}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let path = dir.join("main.journal");
+    std::fs::write(&path, THREE_TXNS).expect("write journal");
+    std::fs::write(dir.join("ledgeline.toml"), "[ui]\nautoSortJournal = true\n")
+        .expect("turn the preference on");
+    let state = AppState::from_journal_path(&path).expect("editor opens");
+
+    let body = json!({
+        "date": "2024-01-05",
+        "status": "cleared",
+        "description": "A",
+        "postings": [
+            { "account": "expenses:a",
+              "amount": { "commodity": "$", "quantity": { "mantissa": "100", "places": 2 } } },
+            { "account": "assets:bank" }
+        ]
+    });
+    let (status, response) = request(&state, "PUT", "/api/transactions/1", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response["index"], 3, "A is last now: {response}");
+    assert_eq!(response["transaction"]["description"], "A");
+
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("read"),
+        "\
+2024-01-02 * B
+    expenses:b  $2.00
+    assets:bank
+
+2024-01-03 * C
+    expenses:c  $3.00
+    assets:bank
+
+2024-01-05 * A
+    expenses:a  $1.00
+    assets:bank
+"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn put_replaces_transaction_in_place_and_round_trips_comments() {
     let (state, path) = state_for(WITH_COMMENTS);

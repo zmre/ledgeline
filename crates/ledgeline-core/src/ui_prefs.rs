@@ -2297,6 +2297,7 @@ mod tests {
                 "settlementToleranceBps": 300,
                 "settlementLeadDays": 4,
                 "returnIncomeAccounts": ["dividend", "staking"],
+                "autoSortJournal": false,
             })
         );
     }

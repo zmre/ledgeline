@@ -594,11 +594,19 @@ fn replace_transaction_locked(
     let editor = bound(&mut guard)?;
 
     let transaction = build_transaction(editor.journal(), request)?;
+    let redated = find_transaction(editor, index).is_some_and(|old| old.date != transaction.date);
     editor.replace_transaction(Tindex(index), &transaction)?;
+    // An in-place replace adds/removes no transactions and reorders none, so the
+    // target keeps its `tindex` — unless a new date puts it back in order.
+    let index = if redated {
+        keep_sorted(state, editor, &[Tindex(index)])
+            .first()
+            .map_or(index, |moved| moved.0)
+    } else {
+        index
+    };
     save_and_publish(state, &mut guard)?;
 
-    // An in-place replace adds/removes no transactions and reorders none, so the
-    // target keeps its `tindex`.
     let updated = find_transaction(bound(&mut guard)?, index).ok_or_else(|| {
         AppError::Internal("could not locate the replaced transaction after saving".to_string())
     })?;
@@ -961,6 +969,33 @@ fn labeled(error: EditError, context: String) -> AppError {
 }
 
 /// The transaction with `tindex` `index` in the editor's current journal.
+/// With `autoSortJournal` on, put the files `editor` has changed back in date
+/// order before they are saved, and return where each of `indices` is now (a
+/// sort renumbers the transactions after the first one it moves). With it
+/// off, `indices` as they were.
+///
+/// For an edit that changed a date: the edit popup and a review batch's
+/// `setDate`. Best effort, like an import's sort: should the sort refuse, the
+/// editor is left as the edit made it, the refusal is logged, and the edit
+/// is saved unsorted.
+pub(crate) fn keep_sorted(
+    state: &AppState,
+    editor: &mut JournalEditor,
+    indices: &[Tindex],
+) -> Vec<Tindex> {
+    if !crate::ui_prefs::auto_sort_journal(state) {
+        return indices.to_vec();
+    }
+    let changed = editor.dirty_sources();
+    editor
+        .sort_sources_following(&changed, indices)
+        .map(|(_, followed)| followed)
+        .unwrap_or_else(|error| {
+            eprintln!("ledgeline: the journal could not be re-sorted after an edit: {error}");
+            indices.to_vec()
+        })
+}
+
 fn find_transaction(editor: &JournalEditor, index: u32) -> Option<&Transaction> {
     editor
         .journal()

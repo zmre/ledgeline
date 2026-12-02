@@ -2449,6 +2449,59 @@ async fn a_back_dated_import_is_detected_and_can_be_re_sorted() {
     assert_eq!(response["moved"], json!(0));
 }
 
+/// With `autoSortJournal` on, the same back-dated import lands in date order
+/// on its own, says how many rows the sort moved, and offers no re-sort.
+#[tokio::test]
+async fn with_auto_sort_a_back_dated_import_lands_in_date_order() {
+    require_hledger!();
+    let tree = Tree::with_rules();
+    std::fs::write(
+        tree.path("main.journal"),
+        "2026-06-01 later than the statement\n    \
+         assets:bank:checking   $1000.00\n    equity:opening\n",
+    )
+    .expect("rewrite the journal");
+    std::fs::write(
+        tree.path("ledgeline.toml"),
+        "[ui]\nautoSortJournal = true\n",
+    )
+    .expect("turn the preference on");
+    let tree = Tree {
+        state: AppState::from_journal_path(tree.path("main.journal")).expect("reopens"),
+        dir: tree.dir,
+    };
+
+    let (_, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let mut body = dry_run_body(id, "import/bank.csv.rules");
+    body["writeAssertion"] = json!(false);
+    let (status, response) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response["ordering"]["inOrder"], json!(true), "{response}");
+    assert_eq!(response["ordering"]["moves"], json!([]), "{response}");
+    let sorted = response["ordering"]["sorted"].as_u64().expect("a count");
+    assert!(sorted > 0, "{response}");
+
+    let journal = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    assert!(journal.starts_with("2026-01-15 ACME PAYROLL"), "{journal}");
+    assert!(
+        journal
+            .trim_end()
+            .lines()
+            .rev()
+            .find(|line| !line.starts_with(' '))
+            .is_some_and(|header| header.starts_with("2026-06-01 later")),
+        "the June entry is last now: {journal}"
+    );
+    let (_, response) = post(
+        &tree,
+        "/api/import/sort",
+        json!({"journalId": "main.journal"}),
+    )
+    .await;
+    assert_eq!(response["moved"], json!(0), "already in order");
+}
+
 /// A commit writes exactly the three files an import produces — the CSV, the
 /// journal and hledger's dedup marker — and nothing else: a bystander file is
 /// left byte-identical. Neither the dry-run nor the commit reports anything

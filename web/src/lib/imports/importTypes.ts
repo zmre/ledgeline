@@ -489,6 +489,8 @@ export interface SortMove {
 export interface OrderingReport {
     readonly inOrder: boolean;
     readonly moves: readonly SortMove[];
+    /** Transactions the `autoSortJournal` preference's re-sort already moved; 0 when it is off or nothing was out of order. */
+    readonly sorted: number;
 }
 
 /**
@@ -606,6 +608,8 @@ export interface QbFileOrdering {
 export interface QbOrdering {
     readonly inOrder: boolean;
     readonly files: readonly QbFileOrdering[];
+    /** Transactions the `autoSortJournal` preference's re-sort already moved, across every touched file. */
+    readonly sorted: number;
 }
 
 /** `POST /api/import/qb-journal/commit` — what was written. */

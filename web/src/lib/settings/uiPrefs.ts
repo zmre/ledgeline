@@ -125,6 +125,7 @@ export const PINNABLE_UI_PREF_KEYS = [
     "settlementToleranceBps",
     "settlementLeadDays",
     "returnIncomeAccounts",
+    "autoSortJournal",
 ] as const;
 
 export type PinnableUiPrefKey = (typeof PINNABLE_UI_PREF_KEYS)[number];
@@ -224,6 +225,12 @@ export interface UiPrefs {
      * RSU vest) is new money in. Default `dividend`, `staking`.
      */
     returnIncomeAccounts: string[];
+    /**
+     * Keep journal files in date order: re-sort the file an import, a bank
+     * sync, an assistant proposal or a date edit writes to. Off by default: it moves
+     * transactions in the user's files.
+     */
+    autoSortJournal: boolean;
 }
 
 export type UiPrefKey = keyof UiPrefs;
@@ -263,6 +270,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "settlementToleranceBps",
     "settlementLeadDays",
     "returnIncomeAccounts",
+    "autoSortJournal",
 ];
 
 /** A partial update, as `PATCH /api/ui-prefs` takes it: `columns` may name only some members. */
@@ -388,6 +396,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
     settlementToleranceBps: SETTLEMENT_TOLERANCE_DEFAULT,
     settlementLeadDays: SETTLEMENT_LEAD_DEFAULT,
     returnIncomeAccounts: [...RETURN_INCOME_DEFAULT],
+    autoSortJournal: false,
 });
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
@@ -448,6 +457,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         settlementToleranceBps: wholeIn(parsed.settlementToleranceBps, SETTLEMENT_TOLERANCE_RANGE, SETTLEMENT_TOLERANCE_DEFAULT),
         settlementLeadDays: wholeIn(parsed.settlementLeadDays, SETTLEMENT_LEAD_RANGE, SETTLEMENT_LEAD_DEFAULT),
         returnIncomeAccounts: Array.isArray(parsed.returnIncomeAccounts) ? cleanFilters(parsed.returnIncomeAccounts) : [...base.returnIncomeAccounts],
+        autoSortJournal: flag(parsed.autoSortJournal, base.autoSortJournal),
     };
 }
 

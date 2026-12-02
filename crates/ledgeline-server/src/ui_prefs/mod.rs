@@ -164,6 +164,16 @@ pub(crate) fn auto_recognize(state: &AppState) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether `autoSortJournal` is on for `state`'s journal: re-sort a file by
+/// date after an import or an assistant proposal adds to it.
+pub(crate) fn auto_sort_journal(state: &AppState) -> bool {
+    current(state)
+        .prefs()
+        .get("autoSortJournal")
+        .and_then(Json::as_bool)
+        .unwrap_or(false)
+}
+
 /// See [`SyncSettings`].
 pub(crate) fn sync_settings(state: &AppState) -> SyncSettings {
     let wire = current(state);

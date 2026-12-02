@@ -714,6 +714,17 @@ export const settings = {
         state.autoRecognize = on;
         save({autoRecognize: on}, true);
     },
+    /**
+     * Keep journal files in date order after imports, bank syncs and
+     * assistant proposals. Saved at once: the next import reads it.
+     */
+    get autoSortJournal(): boolean {
+        return state.autoSortJournal;
+    },
+    set autoSortJournal(on: boolean) {
+        state.autoSortJournal = on;
+        save({autoSortJournal: on}, true);
+    },
     /** How the journal shows posted recognition entries (plan 45 D8): the chip. */
     get recognitionRows(): RecognitionRows {
         return state.recognitionRows;

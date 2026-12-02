@@ -486,7 +486,17 @@ describe("UNIT import wire decoders", () => {
         const commit = decodeCommitResult({csvWritten: "import/2026/bank.csv", journalWritten: null});
         expect(commit.journalWritten).toBeNull();
         expect(commit.imported).toBe(0);
-        expect(commit.ordering).toEqual({inOrder: true, moves: []});
+        expect(commit.ordering).toEqual({inOrder: true, moves: [], sorted: 0});
+    });
+
+    it("decodes how many transactions the automatic sort moved", () => {
+        const commit = decodeCommitResult({
+            csvWritten: "import/2026/bank.csv",
+            journalWritten: "main.journal",
+            imported: 2,
+            ordering: {inOrder: true, moves: [], sorted: 2},
+        });
+        expect(commit.ordering.sorted).toBe(2);
     });
 
     it("decodes the sort result", () => {

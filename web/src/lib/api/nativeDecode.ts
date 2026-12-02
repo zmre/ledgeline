@@ -1472,6 +1472,7 @@ interface RawSortMove {
 interface RawOrdering {
     inOrder?: boolean;
     moves?: RawSortMove[];
+    sorted?: number;
 }
 
 interface RawCommitResult {
@@ -1543,6 +1544,7 @@ interface RawQbFileOrdering {
 interface RawQbOrdering {
     inOrder?: boolean;
     files?: RawQbFileOrdering[];
+    sorted?: number;
 }
 
 interface RawQbCommitResult {
@@ -4890,10 +4892,12 @@ function decodeSortMove(raw: RawSortMove | undefined, context: string): SortMove
 
 /** Absent ordering = nothing was imported (the Save-CSV-only path), which is vacuously in order. */
 function decodeOrdering(raw: RawOrdering | null | undefined, context: string): OrderingReport {
-    if (raw === undefined || raw === null) return Object.freeze({inOrder: true, moves: frozen([])});
+    if (raw === undefined || raw === null) return Object.freeze({inOrder: true, moves: frozen([]), sorted: 0});
     return Object.freeze({
         inOrder: raw.inOrder === true,
         moves: frozen((raw.moves ?? []).map((move, i) => decodeSortMove(move, `${context} moves[${i}]`))),
+        // Absent from an engine older than `autoSortJournal`: nothing was sorted.
+        sorted: optNum(raw.sorted, `${context} sorted`) ?? 0,
     });
 }
 
@@ -4996,6 +5000,7 @@ function decodeQbOrdering(raw: RawQbOrdering | undefined, context: string): QbOr
     return Object.freeze({
         inOrder: raw.inOrder === true,
         files: frozen((raw.files ?? []).map((file, i) => decodeQbFileOrdering(file, `${context} files[${i}]`))),
+        sorted: optNum(raw.sorted, `${context} sorted`) ?? 0,
     });
 }
 
@@ -5197,6 +5202,8 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
                       if (!Array.isArray(prefs.returnIncomeAccounts)) throw new ApiShapeError("ui-prefs returnIncomeAccounts: expected an array");
                       return decodeStrings(prefs.returnIncomeAccounts, "ui-prefs returnIncomeAccounts");
                   })(),
+        // Defaulted when absent, like the keys above.
+        autoSortJournal: prefs.autoSortJournal === undefined ? false : bool("autoSortJournal"),
     };
     if (!Array.isArray(body.issues)) throw new ApiShapeError("ui-prefs issues: expected an array");
     const issues = body.issues.map((rawIssue, i): UiPrefsIssue => {

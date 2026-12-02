@@ -47,9 +47,9 @@ describe("COMPONENT SettingsTabs", () => {
         expect(selected()).toBe("Sync");
     });
 
-    it("always shows Assistant, last", () => {
+    it("always shows Assistant, then Journal last", () => {
         render(SettingsTabs, {tab: "accounts"});
-        expect(visible().at(-1)).toBe("Assistant");
+        expect(visible().slice(-2)).toEqual(["Assistant", "Journal"]);
     });
 
     it("numbers the visible tabs: with Books hidden, 9 is Assistant", async () => {
@@ -64,7 +64,7 @@ describe("COMPONENT SettingsTabs", () => {
     it("with Books shown (accrual helpers on), 9 is Books and Assistant has no digit", async () => {
         gate.enabled = true;
         render(SettingsTabs, {tab: "accounts"});
-        expect(visible().slice(-2)).toEqual(["Books", "Assistant"]);
+        expect(visible().slice(-3)).toEqual(["Books", "Assistant", "Journal"]);
         await press("9");
         expect(selected()).toBe("Books");
     });

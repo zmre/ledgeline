@@ -286,6 +286,10 @@ pub(crate) struct WireQbCommit {
 pub(crate) struct WireQbOrdering {
     pub(crate) in_order: bool,
     pub(crate) files: Vec<WireQbFileOrdering>,
+    /// Transactions the `autoSortJournal` preference's re-sort already moved,
+    /// across every touched file (0 when it is off or nothing was out of
+    /// order).
+    pub(crate) sorted: usize,
 }
 
 #[derive(Serialize)]
@@ -1137,7 +1141,7 @@ pub(crate) fn commit_journal(
             imported: 0,
             updated: 0,
             id_matches,
-            ordering: qb_ordering(&snapshot, &[]),
+            ordering: qb_ordering(&snapshot, &[], 0),
             overrides: 0,
             journal_edited: 0,
         });
@@ -1154,9 +1158,15 @@ pub(crate) fn commit_journal(
 
     let imported = new_transactions.len();
 
+    let sorted = if crate::ui_prefs::auto_sort_journal(state) {
+        auto_sort(state, &touched)
+    } else {
+        0
+    };
+
     // `edit_api::add_and_replace_transactions` already republished the snapshot; read it
     // fresh here so the ordering check sees the bytes it just wrote.
-    let ordering = qb_ordering(&state.snapshot(), &touched);
+    let ordering = qb_ordering(&state.snapshot(), &touched, sorted);
 
     Ok(WireQbCommit {
         imported,
@@ -1347,10 +1357,42 @@ pub(crate) fn journal_handle(journal: &Journal, path: &Path) -> String {
     })
 }
 
+/// With `autoSortJournal` on: re-sort every file the import touched, the
+/// same sort `POST /api/import/sort` makes, and return how many transactions
+/// moved. The rows are placed date-ordered already, but only a file that was
+/// in order before stays in order that way. Best effort, like the CSV path's:
+/// a file the sort refuses is logged and left for the ordering report to
+/// offer the manual sort, which says why.
+fn auto_sort(state: &AppState, touched: &[PathBuf]) -> usize {
+    let snapshot = state.snapshot();
+    let Some(location) = snapshot.storage() else {
+        return 0;
+    };
+    let moved: usize = touched
+        .iter()
+        .filter_map(|path| {
+            let file = location.path_of(path)?;
+            let id = journal_handle(&snapshot.journal, path);
+            crate::import_api::sort_in_place(&**location.vault(), &file, &id)
+                .map_err(|error| {
+                    eprintln!("ledgeline: {id} could not be re-sorted after an import: {error}");
+                })
+                .ok()
+        })
+        .sum();
+    if moved > 0
+        && let Some(Err(error)) = state.reopen_editor()
+    {
+        eprintln!("ledgeline: the journal could not be re-read after a sort: {error}");
+    }
+    moved
+}
+
 /// Whether each file the import touched is still in date order, read back
 /// through the journal's vault (`snapshot`'s storage). A file that cannot be
 /// read back is left out rather than failing an import that already landed.
-fn qb_ordering(snapshot: &crate::Snapshot, touched: &[PathBuf]) -> WireQbOrdering {
+/// `sorted` is how many transactions [`auto_sort`] already moved.
+fn qb_ordering(snapshot: &crate::Snapshot, touched: &[PathBuf], sorted: usize) -> WireQbOrdering {
     let journal = &snapshot.journal;
     let storage = snapshot.storage();
     let mut files = Vec::new();
@@ -1379,7 +1421,11 @@ fn qb_ordering(snapshot: &crate::Snapshot, touched: &[PathBuf]) -> WireQbOrderin
             moves,
         });
     }
-    WireQbOrdering { in_order, files }
+    WireQbOrdering {
+        in_order,
+        files,
+        sorted,
+    }
 }
 
 #[cfg(test)]

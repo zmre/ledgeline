@@ -1159,6 +1159,29 @@ fn in_transaction(
     }
 }
 
+/// [`apply_edits`], then, when `keep_sorted` (the `autoSortJournal`
+/// preference), every file the edits changed put back in date order. Staging
+/// and approving both come through here, so the reorder is in the diff the
+/// user reviews and in the bytes approval checks against it.
+///
+/// Additions are placed date-ordered already; this is what also moves a
+/// transaction whose date an edit changed, and what keeps a file that was out
+/// of order before the proposal from staying that way.
+pub(crate) fn apply_and_sort(
+    editor: &mut JournalEditor,
+    edits: &[&EditInput],
+    keep_sorted: bool,
+) -> Result<Plan, String> {
+    let plan = apply_edits(editor, edits)?;
+    if keep_sorted {
+        let changed = editor.dirty_sources();
+        editor
+            .sort_sources(&changed)
+            .map_err(|error| format!("putting the changed files back in date order: {error}"))?;
+    }
+    Ok(plan)
+}
+
 /// Apply `edits` to `editor` (a clone when staging, the real one when
 /// approving): directives, then edits, then deletions from the last index
 /// down, then additions in date order. On error the editor may hold some of
@@ -1988,7 +2011,12 @@ pub(crate) fn stage(
     let edits: Vec<&EditInput> = selection.iter().map(|&i| &input.edits[i]).collect();
     let mut base = current_editor(state)?;
     let mut staged = base.clone();
-    let plan = apply_edits(&mut staged, &edits).map_err(StageError::Edits)?;
+    let plan = apply_and_sort(
+        &mut staged,
+        &edits,
+        crate::ui_prefs::auto_sort_journal(state),
+    )
+    .map_err(StageError::Edits)?;
 
     let location = state.snapshot().storage();
     let root = location.as_ref().map(|l| l.root_dir());
@@ -2265,6 +2293,51 @@ mod tests {
             }],
         };
         assert!(apply_edits(&mut editor, &[&bad]).is_err());
+    }
+
+    /// Two transactions, in order, and an edit moving the first one's date
+    /// past the second's.
+    fn redated() -> (JournalEditor, EditInput) {
+        let text = "2026-03-01 First\n    expenses:a  $1.00\n    assets:bank\n\n\
+                    2026-03-10 Second\n    expenses:b  $2.00\n    assets:bank\n";
+        let editor = JournalEditor::from_text("/tmp/x.journal", text).expect("editor");
+        let edit = EditInput::EditTransaction {
+            index: 1,
+            date: "2026-03-01".into(),
+            description: "First".into(),
+            ops: vec![OpInput::SetDate {
+                value: "2026-03-20".into(),
+            }],
+        };
+        (editor, edit)
+    }
+
+    fn descriptions(editor: &JournalEditor) -> Vec<String> {
+        editor
+            .journal()
+            .transactions
+            .iter()
+            .map(|t| t.description.clone())
+            .collect()
+    }
+
+    #[test]
+    fn with_keep_sorted_a_redated_transaction_moves_into_date_order() {
+        let (mut editor, edit) = redated();
+        apply_and_sort(&mut editor, &[&edit], true).expect("applies");
+        assert_eq!(descriptions(&editor), ["Second", "First"]);
+        assert!(
+            editor.text().starts_with("2026-03-10 Second\n"),
+            "{}",
+            editor.text()
+        );
+    }
+
+    #[test]
+    fn without_keep_sorted_a_redated_transaction_stays_where_it_was() {
+        let (mut editor, edit) = redated();
+        apply_and_sort(&mut editor, &[&edit], false).expect("applies");
+        assert_eq!(descriptions(&editor), ["First", "Second"]);
     }
 
     /// An opening balance with many postings and an inferred equity leg, as

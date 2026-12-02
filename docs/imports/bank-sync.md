@@ -160,6 +160,8 @@ Each sync, whether you clicked or it ran on its own, follows the same steps for 
 4. Save the rest as a CSV and import it through the account's rules file, exactly as New transactions would.
 5. Compare the bank's balance with your ledger's.
 
+Step 4 appends like any import, so a late-posting row can leave the journal out of date order. Turn on **Settings → Journal → Keep in date order** to have every sync re-sort the file it wrote to. See [Re-sorting by date](new-transactions.md#re-sorting-by-date).
+
 New transactions are written without a `reviewed:` tag, so they show up in **Review Recents**, and the uncategorized ones in **Review Unknowns**. After **Sync now**, a message such as "Synced 3 accounts · 9 new transactions" appears with a **Review** button.
 
 ### Dates and pending transactions
