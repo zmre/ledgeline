@@ -372,6 +372,19 @@ mod platform {
         Some(Box::leak(Box::new(wry::WebContext::new(Some(dir)))))
     }
 
+    /// Portable mode's `data` folder cannot be written
+    /// ([`AppDirs::portable_problem`]): explained in a dialog, as
+    /// [`report_webview_failure`] does, because there is no console.
+    /// Blocks on purpose (the app exits as soon as this returns).
+    pub(in crate::gui) fn report_portable_problem(app: &AppIdentity, problem: &str) {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title(app.name)
+            .set_description(problem)
+            .set_buttons(rfd::MessageButtons::Ok)
+            .show();
+    }
+
     /// Microsoft's page for the WebView2 runtime (the Evergreen installer).
     const WEBVIEW2_DOWNLOAD: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 

@@ -8,28 +8,30 @@ tags: [development]
 # Releasing Ledgeline
 
 Tagging `vX.Y.Z` builds, signs, notarizes and publishes the macOS DMGs, and
-builds the Windows MSIs.
+builds the Windows MSIs and portable zips.
 `.github/workflows/release.yml` is the whole pipeline. This document covers what
 cannot live in a comment there: the one-time Apple setup, and what to do when
 notarization fails.
 
 ## What ships
 
-Two DMGs and four MSIs, attached to one GitHub Release with one
-`SHA256SUMS.txt` covering all six, plus five crates on crates.io (see
+Two DMGs, four MSIs and two portable zips, attached to one GitHub Release with
+one `SHA256SUMS.txt` covering all eight, plus five crates on crates.io (see
 [Publishing to crates.io](#publishing-to-cratesio)):
 
-| Installer                                   | App                      | Built by                                                     |
-|---------------------------------------------|--------------------------|--------------------------------------------------------------|
-| `Ledgeline-X.Y.Z-arm64.dmg`                 | `Ledgeline.app`          | `package` leg, `flake.nix` `macApp`                          |
-| `LedgelineInvoicer-X.Y.Z-arm64.dmg`         | `Ledgeline Invoicer.app` | `package` leg, `flake.nix` `invoicerMacApp`                  |
-| `Ledgeline-X.Y.Z-windows-x64.msi`           | `ledgeline.exe`          | `windows` leg (x64), `assets/windows/ledgeline.wxs`          |
-| `Ledgeline-X.Y.Z-windows-arm64.msi`         | `ledgeline.exe`          | `windows` leg (arm64), the same                              |
-| `LedgelineInvoicer-X.Y.Z-windows-x64.msi`   | `ledgeline-invoicer.exe` | `windows` leg (x64), `assets/windows/ledgeline-invoicer.wxs` |
-| `LedgelineInvoicer-X.Y.Z-windows-arm64.msi` | `ledgeline-invoicer.exe` | `windows` leg (arm64), the same                              |
+| Installer                                    | App                      | Built by                                                     |
+|----------------------------------------------|--------------------------|--------------------------------------------------------------|
+| `Ledgeline-X.Y.Z-arm64.dmg`                  | `Ledgeline.app`          | `package` leg, `flake.nix` `macApp`                          |
+| `LedgelineInvoicer-X.Y.Z-arm64.dmg`          | `Ledgeline Invoicer.app` | `package` leg, `flake.nix` `invoicerMacApp`                  |
+| `Ledgeline-X.Y.Z-windows-x64.msi`            | `ledgeline.exe`          | `windows` leg (x64), `assets/windows/ledgeline.wxs`          |
+| `Ledgeline-X.Y.Z-windows-arm64.msi`          | `ledgeline.exe`          | `windows` leg (arm64), the same                              |
+| `LedgelineInvoicer-X.Y.Z-windows-x64.msi`    | `ledgeline-invoicer.exe` | `windows` leg (x64), `assets/windows/ledgeline-invoicer.wxs` |
+| `LedgelineInvoicer-X.Y.Z-windows-arm64.msi`  | `ledgeline-invoicer.exe` | `windows` leg (arm64), the same                              |
+| `Ledgeline-X.Y.Z-windows-x64-portable.zip`   | both `.exe`s + `hledger` | `windows` leg (x64), `assets/windows/portable/`              |
+| `Ledgeline-X.Y.Z-windows-arm64-portable.zip` | both `.exe`s + `hledger` | `windows` leg (arm64), the same                              |
 
-The release job fails unless all six, and their checksums, are there. See
-[Windows](#windows) for the MSIs.
+The release job fails unless all eight, and their checksums, are there. See
+[Windows](#windows) for the MSIs and [Portable zip](#portable-zip).
 
 The DMGs are Apple Silicon only. Intel Macs were dropped in 0.4.0 (see
 [No Intel build](#no-intel-build)). The same `mkMacApp` assembles both apps,
@@ -110,8 +112,48 @@ decision, not a version bump.
 between `wix build` and the checksums, using Azure Trusted Signing or an OV/EV
 certificate, with `signtool` on both the exes and the MSIs.
 
-A dry run builds the MSIs too. You can download them from the run's
-page and install them to test.
+A dry run builds the MSIs and portable zips too. You can download them from
+the run's page and install them to test.
+
+#### Portable zip
+
+The same leg zips the same two binaries, the same `hledger.exe`, and the two
+READMEs in `assets/windows/portable/` into one `Ledgeline` folder with an
+empty-but-for-a-README `data` subfolder. That folder is the whole switch:
+`AppDirs::from_env` (`crates/ledgeline-shell/src/app_dirs.rs`) sees a `data`
+directory beside the executable and keeps config in `data\config` and caches
+(the WebView2 profile, the sample books) in `data\cache`. The leg unzips the
+result and fails unless every file, `data\README.txt` included, is where
+portable mode looks for it.
+
+What portable mode deliberately does not move:
+
+- **Credentials.** Bank-sync and AI keys stay in Windows Credential Manager.
+  There is no plaintext fallback, so a portable copy on a new PC needs them
+  entered again. The README and the user docs say so.
+- **`hledger.conf`.** Still read from the user's profile, as hledger does.
+- **The temp folder.** Nothing in it outlives a session.
+
+Recent files on the portable folder's drive are stored without the drive
+letter (`recents.rs`), so a USB stick that changes letters keeps its list. A
+`data` folder that can't be written (unzipped under Program Files, or
+read-only media) stops the app with a dialog saying why
+(`AppDirs::portable_problem`), rather than running without saving anything.
+
+**Signing the zip.** The zip itself can't be signed; its exes can. When there
+is a certificate, sign `ledgeline.exe` and `ledgeline-invoicer.exe` once, after
+`cargo build` and before both `wix build` and the zip step, so the MSIs and
+the zip carry the same signed binaries (then sign the MSIs too).
+`hledger.exe` is upstream's, unsigned, and Ledgeline starts it with
+`CreateProcess`, which SmartScreen doesn't check. Until then a downloaded
+zip is marked as from the internet, and every exe unzipped from it inherits
+the mark, so SmartScreen asks about each app on its first run. Users can
+avoid that with Properties → Unblock on the zip before unzipping, which the
+release notes and README.txt explain. Signing doesn't remove the prompt
+outright either: an OV certificate still builds SmartScreen reputation per
+certificate, and Azure Trusted Signing does too. Windows 11's Smart App Control, where it
+is on, blocks unsigned apps outright, MSI or zip, so signing is the only fix
+there.
 
 ### Re-pinning `spaNodeModulesHashes` after a JS dependency bump
 

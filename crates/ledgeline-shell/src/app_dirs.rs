@@ -19,6 +19,19 @@
 //!   ([`AppDirs::under`], or the fields directly) and hands it to the app's
 //!   state (Ledgeline's `AppState::with_app_dirs`).
 //!
+//! # Portable mode (Windows)
+//!
+//! A `data` folder beside the executable ([`PORTABLE_DIR`]) makes the desktop
+//! keep its config and cache in `data\config` and `data\cache` instead of
+//! `%APPDATA%` and `%LOCALAPPDATA%`: that is the whole switch, and the portable
+//! zip ships with the folder already in it. The temp dir stays the OS one
+//! (nothing there outlives a session), and `hledger.conf` is still looked up in
+//! the user's home and `%APPDATA%`, because that file is the user's hledger
+//! setup, not ours. Bank and AI credentials stay in Windows Credential Manager
+//! (there is no plaintext fallback, by design), so they do not travel with the
+//! folder. Windows only: a `data` folder beside a binary elsewhere (a Nix
+//! profile, `~/.cargo/bin`, an `.app` bundle) means nothing to us.
+//!
 //! Every app on the shell shares ONE config directory (`ledgeline/`): the
 //! global `ui-prefs.toml` and `recent.json` are deliberately common, so a
 //! theme or a recently opened ledger follows the user from one app to the
@@ -39,6 +52,8 @@ pub const HLEDGER_ENV: &str = "LEDGELINE_HLEDGER";
 pub const IGNORE_USER_CONF_ENV: &str = "LEDGELINE_IGNORE_USER_HLEDGER_CONF";
 /// Application subdirectory under the OS config and cache dirs.
 const APP_DIR: &str = "ledgeline";
+/// The folder beside the executable whose presence turns on portable mode.
+pub const PORTABLE_DIR: &str = "data";
 /// The sample books' folder under the cache directory
 /// ([`AppDirs::sample_books_dir`]).
 pub const SAMPLE_DIR: &str = "sample";
@@ -70,6 +85,10 @@ pub struct AppDirs {
     /// no user-level config is read — anywhere but the desktop binary, which
     /// is the only place those directories are the user's.
     pub hledger_conf: UserConfDirs,
+    /// Portable mode's `data` folder (see the module docs), which then holds
+    /// `config_dir` and `cache_dir`. `None` for an installed app and for every
+    /// non-desktop host.
+    pub portable: Option<PathBuf>,
 }
 
 impl AppDirs {
@@ -83,9 +102,26 @@ impl AppDirs {
     /// * `hledger_bin`: `$LEDGELINE_HLEDGER`, if set and non-empty;
     /// * `hledger_conf`: `dirs::home_dir()`, `$XDG_CONFIG_HOME` (if set to an
     ///   absolute path) and, on Windows, `%APPDATA%` as the XDG default —
-    ///   unless `$LEDGELINE_IGNORE_USER_HLEDGER_CONF` is set.
+    ///   unless `$LEDGELINE_IGNORE_USER_HLEDGER_CONF` is set;
+    /// * `portable`: on Windows, the [`PORTABLE_DIR`] beside the executable if
+    ///   it is a directory, which moves `config_dir` (unless
+    ///   `$LEDGELINE_CONFIG_DIR` names one) and `cache_dir` into it.
     #[must_use]
     pub fn from_env() -> Self {
+        let installed = Self::installed_from_env();
+        let portable = if cfg!(windows) {
+            portable_root(std::env::current_exe().ok().as_deref())
+        } else {
+            None
+        };
+        match portable {
+            Some(root) => installed.with_portable(root, non_empty_env(CONFIG_DIR_ENV).is_some()),
+            None => installed,
+        }
+    }
+
+    /// [`from_env`](Self::from_env) for an installed app: the OS directories.
+    fn installed_from_env() -> Self {
         Self {
             config_dir: non_empty_env(CONFIG_DIR_ENV)
                 .or_else(|| dirs::config_dir().map(|base| base.join(APP_DIR))),
@@ -112,7 +148,60 @@ impl AppDirs {
                     },
                 }
             },
+            portable: None,
         }
+    }
+
+    /// These directories in portable mode under `root` (the `data` folder):
+    /// config and cache beneath it, everything else as it was. A config
+    /// directory named by `$LEDGELINE_CONFIG_DIR` (`config_overridden`) is
+    /// kept, as it is everywhere else.
+    #[must_use]
+    fn with_portable(self, root: PathBuf, config_overridden: bool) -> Self {
+        Self {
+            config_dir: if config_overridden {
+                self.config_dir
+            } else {
+                Some(root.join("config"))
+            },
+            cache_dir: Some(root.join("cache")),
+            portable: Some(root),
+            ..self
+        }
+    }
+
+    /// In portable mode, why the app cannot keep its files: the `data` folder
+    /// (or a folder the app makes in it) cannot be written, as when the
+    /// folder was unzipped under Program Files or sits on read-only media.
+    /// `None` when it can, and always for an installed app.
+    ///
+    /// Probes by creating the config and cache folders and writing (then
+    /// removing) a file in each, since a folder's attributes say little about
+    /// what Windows will actually allow.
+    #[must_use]
+    pub fn portable_problem(&self) -> Option<String> {
+        let root = self.portable.as_ref()?;
+        let probe = |dir: &PathBuf| -> std::io::Result<()> {
+            std::fs::create_dir_all(dir)?;
+            let file = dir.join(".ledgeline-write-test");
+            std::fs::write(&file, b"")?;
+            std::fs::remove_file(&file)
+        };
+        self.config_dir
+            .iter()
+            .chain(self.cache_dir.iter())
+            .find_map(|dir| probe(dir).err().map(|error| (dir, error)))
+            .map(|(dir, error)| {
+                format!(
+                    "This copy runs in portable mode, keeping its settings in {}, \
+                     but it cannot write to {}: {error}.\n\nMove the whole folder \
+                     somewhere you can write to (not Program Files, and not a \
+                     read-only drive), or delete its \"{PORTABLE_DIR}\" folder to \
+                     keep settings in your Windows profile instead.",
+                    root.display(),
+                    dir.display()
+                )
+            })
     }
 
     /// Everything under one directory a sandboxed host owns: `config/`,
@@ -127,6 +216,7 @@ impl AppDirs {
             temp_dir: root.join("tmp"),
             hledger_bin: None,
             hledger_conf: UserConfDirs::default(),
+            portable: None,
         }
     }
 
@@ -164,6 +254,14 @@ impl AppDirs {
     pub fn config_file(&self, name: &str) -> Option<PathBuf> {
         self.config_dir.as_ref().map(|dir| dir.join(name))
     }
+}
+
+/// Portable mode's `data` folder for an executable at `exe`: the
+/// [`PORTABLE_DIR`] beside it, if that is a directory.
+fn portable_root(exe: Option<&Path>) -> Option<PathBuf> {
+    exe?.parent()
+        .map(|dir| dir.join(PORTABLE_DIR))
+        .filter(|root| root.is_dir())
 }
 
 /// `var` as a path when it is set and non-empty. An empty override is treated
@@ -226,6 +324,87 @@ mod tests {
             ..dirs
         };
         assert_eq!(no_cache.sample_books_dir(), Path::new("/x/tmp/sample"));
+    }
+
+    #[test]
+    fn a_data_folder_beside_the_executable_is_the_portable_root() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let exe = dir.path().join("ledgeline.exe");
+        assert_eq!(portable_root(Some(&exe)), None);
+        std::fs::write(dir.path().join(PORTABLE_DIR), b"").expect("file");
+        assert_eq!(portable_root(Some(&exe)), None, "a file is not the folder");
+        std::fs::remove_file(dir.path().join(PORTABLE_DIR)).expect("rm");
+        std::fs::create_dir(dir.path().join(PORTABLE_DIR)).expect("mkdir");
+        assert_eq!(
+            portable_root(Some(&exe)),
+            Some(dir.path().join(PORTABLE_DIR))
+        );
+        assert_eq!(portable_root(None), None);
+    }
+
+    #[test]
+    fn portable_mode_moves_config_and_cache_and_keeps_the_rest() {
+        let installed = AppDirs {
+            hledger_bin: Some(PathBuf::from("/bin/hledger")),
+            hledger_conf: UserConfDirs {
+                home: Some(PathBuf::from("/home/me")),
+                ..UserConfDirs::default()
+            },
+            ..AppDirs::under("/os")
+        };
+        let portable = installed
+            .clone()
+            .with_portable(PathBuf::from("/usb/data"), false);
+        assert_eq!(
+            portable.config_dir.as_deref(),
+            Some(Path::new("/usb/data/config"))
+        );
+        assert_eq!(
+            portable.cache_dir.as_deref(),
+            Some(Path::new("/usb/data/cache"))
+        );
+        assert_eq!(portable.portable.as_deref(), Some(Path::new("/usb/data")));
+        assert_eq!(portable.temp_dir, installed.temp_dir);
+        assert_eq!(portable.hledger_bin, installed.hledger_bin);
+        assert_eq!(
+            portable.hledger_conf, installed.hledger_conf,
+            "hledger.conf is still read"
+        );
+    }
+
+    #[test]
+    fn an_explicit_config_dir_outranks_portable_mode() {
+        let dirs = AppDirs::under("/os").with_portable(PathBuf::from("/usb/data"), true);
+        assert_eq!(dirs.config_dir.as_deref(), Some(Path::new("/os/config")));
+        assert_eq!(
+            dirs.cache_dir.as_deref(),
+            Some(Path::new("/usb/data/cache"))
+        );
+    }
+
+    #[test]
+    fn a_writable_portable_folder_has_no_problem_and_an_installed_app_never_does() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let root = dir.path().join(PORTABLE_DIR);
+        std::fs::create_dir(&root).expect("mkdir");
+        let dirs = AppDirs::under(dir.path().join("os")).with_portable(root, false);
+        assert_eq!(dirs.portable_problem(), None);
+        assert!(dirs.config_dir.as_deref().is_some_and(Path::is_dir));
+        assert_eq!(AppDirs::under("/nowhere").portable_problem(), None);
+    }
+
+    #[test]
+    fn an_unwritable_portable_folder_is_explained() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let root = dir.path().join(PORTABLE_DIR);
+        // A FILE where the config folder must go: creating it fails on every
+        // platform, as a read-only folder would.
+        std::fs::create_dir(&root).expect("mkdir");
+        std::fs::write(root.join("config"), b"").expect("file");
+        let dirs = AppDirs::under(dir.path().join("os")).with_portable(root, false);
+        let problem = dirs.portable_problem().expect("a problem");
+        assert!(problem.contains("portable mode"), "{problem}");
+        assert!(problem.contains("Program Files"), "{problem}");
     }
 
     /// `from_env` reads this process's real environment, which the test
