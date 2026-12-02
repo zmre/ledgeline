@@ -10,7 +10,9 @@
 
 import {add, formatAmount, isZero, neg, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {Amount, AmountStyle, ISODate, Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
-import {buildLineLayout, lineGeometry, type DisplaySlot, type LineGeometry, type RowWindow} from "./lineGeometry";
+import type {JournalAmounts, JournalRows} from "#lib/settings/uiPrefs.js";
+import type {ColumnConfig} from "#lib/stores/settings.svelte.js";
+import {buildLineLayout, lineGeometry, type DisplaySlot, type LineGeometry, type RowsMode, type RowWindow} from "./lineGeometry";
 
 export type {DisplaySlot, RowWindow};
 
@@ -319,6 +321,30 @@ export function slotOf(position: number, expanded: readonly number[]): number {
 export function halfPageRows(viewportHeight: number, pitch: number): number {
     if (pitch <= 0) return 1;
     return fixedPitch(0, pitch).halfPageSlots(0, 1, viewportHeight);
+}
+
+// ---------------------------------------------------------------------------
+// Rows modes (plan 52)
+// ---------------------------------------------------------------------------
+
+/** The journal settings that decide the rows mode. */
+export interface RowsPrefs {
+    journalRows: JournalRows;
+    journalDetail: boolean;
+    journalAmounts: JournalAmounts;
+}
+
+/**
+ * The rows mode the settings ask for: Debit and Credit (D6) and the `d`
+ * toggle (D14) show every posting; otherwise the Rows setting decides.
+ */
+export function requestedRowsMode(prefs: RowsPrefs): RowsMode {
+    return prefs.journalAmounts === "debitCredit" || prefs.journalDetail ? "detail" : prefs.journalRows;
+}
+
+/** D17: posting lines need the Accounts and Amount columns, so auto and detail keep them on whatever the View menu says. */
+export function effectiveColumns(columns: ColumnConfig, mode: RowsMode): ColumnConfig {
+    return mode === "compact" || (columns.accounts && columns.amount) ? columns : {...columns, accounts: true, amount: true};
 }
 
 /** The next status in the inline cycle: unmarked → pending → cleared → unmarked. */

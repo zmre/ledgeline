@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {buildLineLayout, lineGeometry, modeLines, type LayoutRun, type PositionOverride, type RowsMode} from "./lineGeometry";
+import {buildLineLayout, lineGeometry, modeLines, runLinesAt, type LayoutRun, type PositionOverride, type RowsMode} from "./lineGeometry";
 import {listGeometry, TRANSFER_HALVES, transferOverrides} from "./rowModel";
 
 // ---------------------------------------------------------------------------
@@ -297,5 +297,35 @@ describe("UNIT lineGeometry: reveal and half pages with tall bands", () => {
         expect(geo.halfPageSlots(3, -1, 300)).toBe(1);
         expect(geo.halfPageSlots(10, 1, 400)).toBe(5);
         expect(geo.halfPageSlots(52, 1, 400)).toBe(1);
+    });
+});
+
+describe("UNIT runLinesAt: a position's lines before any l or L", () => {
+    const runs: LayoutRun[] = [
+        [3, false, 2],
+        [2, true, 1],
+        [0, true, 1],
+    ];
+
+    it("reads the run the position falls in, by mode", () => {
+        expect(runLinesAt(runs, 0, "auto")).toBe(3);
+        expect(runLinesAt(runs, 1, "detail")).toBe(3);
+        expect(runLinesAt(runs, 2, "auto")).toBe(0);
+        expect(runLinesAt(runs, 2, "detail")).toBe(2);
+        expect(runLinesAt(runs, 3, "detail")).toBe(0);
+    });
+
+    it("is 0 in compact mode, with no runs, and outside the list", () => {
+        expect(runLinesAt(runs, 0, "compact")).toBe(0);
+        expect(runLinesAt(null, 0, "detail")).toBe(0);
+        expect(runLinesAt(runs, 4, "detail")).toBe(0);
+        expect(runLinesAt(runs, -1, "detail")).toBe(0);
+    });
+
+    it("agrees with the built layout at every position", () => {
+        for (const mode of ["compact", "auto", "detail"] as RowsMode[]) {
+            const layout = buildLineLayout({total: 4, runs, mode});
+            for (let position = 0; position < 4; position += 1) expect(runLinesAt(runs, position, mode)).toBe(layout.linesOf(position));
+        }
     });
 });

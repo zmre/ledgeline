@@ -73,6 +73,22 @@ export function modeLines(lines: number, compact: boolean, mode: RowsMode): numb
     return wholeLines(lines);
 }
 
+/**
+ * The posting lines the engine's runs give `position` in `mode`, before any
+ * override: what a position shows when nobody has pressed `l` or `L` on it.
+ * O(runs); for the few positions a user has toggled, not for windowing.
+ */
+export function runLinesAt(runs: readonly LayoutRun[] | null, position: number, mode: RowsMode): number {
+    if (runs === null || mode === "compact" || position < 0) return 0;
+    let start = 0;
+    for (const [lines, compact, count] of runs) {
+        const size = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+        if (position < start + size) return modeLines(lines, compact, mode);
+        start += size;
+    }
+    return 0;
+}
+
 /** A non-negative integer line count; anything else (NaN, negative, fractional) is clipped, never trusted. */
 function wholeLines(lines: number | undefined): number {
     return lines === undefined || !(lines > 0) ? 0 : Math.min(Math.floor(lines), 0xffff);

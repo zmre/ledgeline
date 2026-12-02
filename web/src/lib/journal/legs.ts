@@ -330,3 +330,63 @@ export function transactionLegs(txn: Transaction, options: LegOptions): Transact
 export function legRowCount(lines: readonly PostingLine[]): number {
     return lines.reduce((total, line) => total + Math.max(1, line.amounts.length), 0);
 }
+
+/** One drawn posting-line row: a posting line's first amount row (or its only row), or a further amount of the same line (D5). */
+export interface LegRow {
+    line: PostingLine;
+    /** This row's amounts, or null for a posting with none. */
+    amount: AmountRow | null;
+    /** The line's first row: it carries the status, date, note and account; the rest carry only an amount. */
+    first: boolean;
+}
+
+/** What a band draws under its header when the engine gave it `budget` rows (D9). */
+export interface ClippedLegRows {
+    rows: LegRow[];
+    /** Rows left out to stay inside the budget; when > 0 a `+N more` row takes the last slot. */
+    more: number;
+    /** Empty rows that make up a budget the lines do not fill, so the geometry holds. */
+    filler: number;
+}
+
+/** The lines as drawn rows, one per amount (at least one per line). */
+export function legRows(lines: readonly PostingLine[]): LegRow[] {
+    return lines.flatMap((line): LegRow[] =>
+        line.amounts.length === 0 ? [{line, amount: null, first: true}] : line.amounts.map((amount, i) => ({line, amount, first: i === 0}))
+    );
+}
+
+/**
+ * Fit the lines to the engine's row count (D9): the SPA trusts the engine's
+ * number, so more rows than it allowed end in a `+N more` row (taking the last
+ * slot), and fewer are padded with empty rows. The band is then exactly the
+ * height the window was laid out for.
+ */
+export function clipLegRows(lines: readonly PostingLine[], budget: number): ClippedLegRows {
+    const rows = legRows(lines);
+    const room = Math.max(0, Math.floor(budget));
+    if (rows.length > room) {
+        const kept = Math.max(0, room - 1);
+        return {rows: rows.slice(0, kept), more: room === 0 ? 0 : rows.length - kept, filler: 0};
+    }
+    return {rows, more: 0, filler: room - rows.length};
+}
+
+/** A collapsed transfer's end: the half that holds it and its real account. */
+interface TransferLegEnd {
+    txn: Transaction;
+    account: string | null;
+}
+
+/**
+ * A collapsed transfer row's two real legs (D13), source first: each end's
+ * own posting on its real account, read from the half that holds it. An end
+ * whose half or account cannot be found is left out.
+ */
+export function transferLegLines(ends: readonly TransferLegEnd[], options: LegOptions): PostingLine[] {
+    return ends.flatMap(({txn, account}) => {
+        if (account === null) return [];
+        const line = transactionLegs(txn, {...options, grouped: false}).lines.find((candidate) => candidate.account === account);
+        return line === undefined ? [] : [line];
+    });
+}

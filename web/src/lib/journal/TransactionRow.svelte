@@ -17,7 +17,25 @@
     // render under it as ordinary, tinted rows (`nested`). A row whose postings carry a `nomatch` rejection (D12)
     // shows a small ≠ that offers Forget rejection. A row with an unlinked
     // clearing posting offers Find match (Amendment A2) among its hover actions.
+    //
+    // Posting lines (plan 52): when the table's geometry gives this slot
+    // `lines` > 0, the row is drawn EXPANDED: a header row (date, status, the
+    // code before the description, `=date2` and tags muted under Accounts, no
+    // amount, D2) and then one PostingLine row per posting amount (D1, D5),
+    // sibling `<tr>`s in the same `<tbody>` as a transfer's halves are. The
+    // count is the engine's (D9): more rows end in `+N more`, fewer are
+    // padded, so the band is exactly the height the window was laid out
+    // with. `lines` = 0 draws today's one-line row unchanged.
     import {descriptionPatch} from "#lib/api/editMapping.js";
+    import {textMeasurer} from "#lib/components/textWidth.js";
+    import {uniformAccountLabels} from "#lib/domain/accounts.js";
+    import {styleOf} from "#lib/format/amounts.js";
+    import type {JournalAmounts} from "#lib/settings/uiPrefs.js";
+    import {journal} from "#lib/stores/journal.svelte.js";
+    import {rootPx} from "#ui/theme/scale.js";
+    import {accountColumn} from "./accountColumn.svelte";
+    import {canGroup, clipLegRows, legHeader, transactionLegs, transferLegLines, type LegOptions, type PostingLine as Leg} from "./legs";
+    import PostingLine from "./PostingLine.svelte";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {maxSeverity, type Problem} from "#lib/checks/engine.js";
     import type {Transaction} from "#lib/domain/types.js";
@@ -62,6 +80,11 @@
         onFindMatch,
         swipe = null,
         onDetail,
+        lines = 0,
+        amountsStyle = "signed",
+        grouped = false,
+        band = null,
+        onGroup,
     }: {
         txn: Transaction;
         columns: ColumnConfig;
@@ -95,7 +118,68 @@
         swipe?: {leading: SwipeAction | null; trailing: SwipeAction[]; onLongPress: () => void} | null;
         /** A card's tap (plan 42): open the read-only detail sheet. Without it a tap edits. */
         onDetail?: () => void;
+        /** Plan 52: posting-line rows the table's geometry gives this slot; 0 draws the one-line row. Row mode only. */
+        lines?: number;
+        /** Signed amounts, or Debit and Credit columns (D6): the table then has two amount columns. */
+        amountsStyle?: JournalAmounts;
+        /** One posting line per account (D16, `L`). */
+        grouped?: boolean;
+        /** D12, auto and detail modes: true for the alternate band's faint background, false for the other; null (compact mode) for no banding. */
+        band?: boolean | null;
+        /** Toggle group by account (D16): the header's hover button, offered when an account repeats. */
+        onGroup?: () => void;
     } = $props();
+
+    /** The posting lines' text size (`text-xs`), for measuring account names against the column (D4). */
+    const LINE_TEXT_REM = 0.75;
+    /** A posting line's indent (`pl-4`, D1). */
+    const INDENT_REM = 1;
+    /** The `auto` badge beside a generated posting's account, with its gap. */
+    const AUTO_BADGE_REM = 2.5;
+
+    const expandedRow = $derived(mode === "row" && lines > 0);
+    const debitCredit = $derived(amountsStyle === "debitCredit");
+    /** The columns this row spans: the shown ones, Debit and Credit as two, and a pinned balance's Change and Balance. */
+    const colCount = $derived(Object.values(columns).filter(Boolean).length + (debitCredit && columns.amount ? 1 : 0) + (pinned === null ? 0 : 2));
+    const legHead = $derived(expandedRow ? legHeader(txn) : null);
+    const legLines = $derived.by((): readonly Leg[] => {
+        if (!expandedRow) return [];
+        const styles = journal.reportStyles;
+        const options: LegOptions = {amounts: amountsStyle, grouped, styleOf: (commodity) => styleOf(styles, commodity)};
+        const pair = transfer;
+        if (pair === undefined) return transactionLegs(txn, options).lines;
+        // D13: a collapsed transfer shows its two real legs, each from the half that holds it.
+        const halfTxn = (index: number): Transaction | undefined => pair.halves.find((half) => half.txn.index === index)?.txn;
+        const ends = [pair.from, pair.to].flatMap((end) => {
+            const holder = halfTxn(end.index);
+            return holder === undefined ? [] : [{txn: holder, account: end.account}];
+        });
+        return transferLegLines(ends, options);
+    });
+    const clipped = $derived(clipLegRows(legLines, lines));
+    /**
+     * D4: every posting line of the transaction at ONE abbreviation depth, the
+     * one its longest name needs in the measured Accounts column, less the
+     * indent and whatever is drawn beside a name. Full names when nothing has
+     * measured the column (the first frame, jsdom): CSS clips them from the left.
+     */
+    const accountLabels = $derived.by((): ReadonlyMap<string, string> => {
+        const names = [...new Set(legLines.map((line) => line.account))];
+        const root = rootPx();
+        const measure = textMeasurer(LINE_TEXT_REM * root);
+        if (measure === null || accountColumn.width <= 0) return new Map(names.map((name) => [name, name]));
+        let room = accountColumn.width - INDENT_REM * root;
+        if (legLines.some((line) => line.virtual !== "regular")) room -= measure("()");
+        if (legLines.some((line) => line.generated !== null)) room -= AUTO_BADGE_REM * root;
+        if (pinned !== null) room -= measure("▸ ");
+        const labels = uniformAccountLabels(names, Math.max(0, room), measure);
+        return new Map(names.map((name, i) => [name, labels[i]]));
+    });
+    const groupable = $derived(expandedRow && transfer === undefined && onGroup !== undefined && canGroup(txn));
+    /** The band's last drawn row keeps the table's hairline under it; everything above it in the band drops its own. */
+    /** Keys for the empty rows that pad a band to the engine's count. */
+    const fillerRows = $derived(Array.from({length: clipped.filler}, (_, i) => i));
+    const bandRows = $derived(clipped.rows.length + (clipped.more > 0 ? 1 : 0) + clipped.filler);
 
     /** The other half of a transfer row, for "→ Jan 2". */
     const partner = $derived(transfer?.halves.find((half) => half.txn.index !== txn.index)?.txn ?? null);
@@ -130,7 +214,12 @@
     // Mutually exclusive, and in this order. `hover:` carries a pseudo-class, so
     // it beats a plain background utility regardless of source order — hovering
     // the cursored row would otherwise make it look un-cursored.
-    const rowClass = $derived(pulse ? pulseClass : cursor ? cursorClass : nested ? "bg-base-200/40 hover:bg-base-200/60" : "hover:bg-base-200/60");
+    // D12: in auto and detail modes every other transaction's band is faintly
+    // tinted, so a long entry reads as one block; the cursor and the pulse
+    // paint the whole band. Compact mode (`band` null) is unchanged.
+    const bandClass = $derived(nested ? "bg-base-200/40" : band === true ? "bg-base-200/30" : "");
+    const rowClass = $derived(pulse ? pulseClass : cursor ? cursorClass : `${bandClass} hover:bg-base-200/60`);
+    const lineClass = $derived(pulse ? pulseClass : cursor ? cursorClass : bandClass);
     const cardClass = $derived(pulse ? pulseClass : cursor ? cursorCardClass : "");
     const canEdit = $derived(editing.canEdit);
 
@@ -223,6 +312,10 @@
                 <span class="block h-2 w-2 rounded-full {dotClass}" role="img" aria-label={flagTip}></span>
             </span>
         {/if}
+        {#if legHead !== null && legHead.code !== ""}
+            <!-- D2: the code before the description, muted. -->
+            <span class="shrink-0 text-muted" data-testid="txn-code">({legHead.code})</span>
+        {/if}
         {#if editingDesc}
             <input
                 type="text"
@@ -291,6 +384,20 @@
             {@render partnerDate()}
             <CommentIndicator {txn} />
         {/if}
+        {#if groupable}
+            <!-- D16: one line per account, on a long entry where an account repeats. -->
+            <button
+                type="button"
+                class={["btn btn-square shrink-0 btn-ghost btn-xs", grouped ? "btn-active" : hoverOnly]}
+                title={hint(grouped ? "Show every posting" : "Group by account", "⇧L")}
+                aria-label={grouped ? "Show every posting" : "Group by account"}
+                aria-pressed={grouped}
+                onclick={() => onGroup?.()}
+                data-testid="group-toggle"
+            >
+                ≡
+            </button>
+        {/if}
     </div>
 {/snippet}
 
@@ -336,7 +443,82 @@
     {/if}
 {/snippet}
 
-{#if mode === "row"}
+{#if expandedRow && legHead !== null}
+    <!-- Plan 52: the header row, then the posting lines. Only the header
+         carries `data-txn` and `aria-current`: it stands for the transaction.
+         Its cells drop the table's hairline, so the band reads as one block
+         under the hairline the previous band ends with (D12). -->
+    <tr
+        class="h-10 {rowClass} [&>td]:border-b-0 [&>td:first-child]:[box-shadow:var(--row-shadow)]"
+        style:--row-shadow={shadow}
+        aria-current={cursor ? "true" : undefined}
+        data-txn={txn.index}
+        data-slot={at}
+        data-transfer={transfer?.matchId}
+        data-review-marker={marker ?? undefined}
+        data-expanded=""
+    >
+        {#if columns.date}
+            <td class="py-1 font-mono text-xs whitespace-nowrap text-base-content/80">{txn.date}</td>
+        {/if}
+        {#if columns.status}
+            <td class="py-1"><StatusCell {txn} /></td>
+        {/if}
+        {#if columns.description}
+            <td class="max-w-0 py-1">{@render descriptionContent()}</td>
+        {/if}
+        {#if columns.accounts}
+            <td class="max-w-0 py-1">
+                {#if legHead.factsText !== ""}
+                    <div class="truncate text-xs text-muted" title={legHead.factsText} data-testid="header-facts">{legHead.factsText}</div>
+                {/if}
+            </td>
+        {/if}
+        {#if columns.amount}
+            <!-- D2: no amount on an expanded transaction; its lines carry them. -->
+            <td class="py-1" colspan={debitCredit ? 2 : 1}></td>
+        {/if}
+        {#if pinned !== null}
+            <RunningCells cell={running} {pinned} txnIndex={txn.index} txnDate={txn.date} />
+        {/if}
+    </tr>
+    {#each clipped.rows as legRow, i (i)}
+        <PostingLine
+            row={legRow}
+            label={accountLabels.get(legRow.line.account) ?? legRow.line.account}
+            {columns}
+            {debitCredit}
+            {pinned}
+            {at}
+            {lineClass}
+            {shadow}
+            last={i === bandRows - 1}
+        />
+    {/each}
+    {#if clipped.more > 0}
+        <!-- D9: the engine counted fewer rows than the lines need (a layout
+             from before an edit): the band keeps its height and says so. -->
+        <tr
+            class={["h-7 [&>td]:py-0 [&>td:first-child]:[box-shadow:var(--row-shadow)]", clipped.filler > 0 && "[&>td]:border-b-0", lineClass]}
+            style:--row-shadow={shadow}
+            data-slot={at}
+            data-testid="posting-more"
+        >
+            <td colspan={colCount} class="pl-7 text-xs text-muted" title="Open the transaction (Enter) to see every posting">+{clipped.more} more</td>
+        </tr>
+    {/if}
+    {#each fillerRows as i (i)}
+        <tr
+            class={["h-7 [&>td]:py-0 [&>td:first-child]:[box-shadow:var(--row-shadow)]", i < clipped.filler - 1 && "[&>td]:border-b-0", lineClass]}
+            style:--row-shadow={shadow}
+            aria-hidden="true"
+            data-slot={at}
+            data-posting-filler=""
+        >
+            <td colspan={colCount}></td>
+        </tr>
+    {/each}
+{:else if mode === "row"}
     <!-- `aria-current` rather than `aria-selected`: it is a GLOBAL aria
          attribute, so no role constraints apply, and it already has house
          precedent in RulesFileList. `aria-selected` would only be meaningful
@@ -364,7 +546,7 @@
             <td class="max-w-0 py-1">{@render accountsContent()}</td>
         {/if}
         {#if columns.amount}
-            <td class="py-1"><AmountCell {amounts} /></td>
+            <td class="py-1" colspan={debitCredit ? 2 : 1}><AmountCell {amounts} /></td>
         {/if}
         {#if pinned !== null}
             <RunningCells cell={running} {pinned} txnIndex={txn.index} txnDate={txn.date} />

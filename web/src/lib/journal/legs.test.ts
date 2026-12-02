@@ -5,7 +5,7 @@
 import {describe, expect, it} from "vitest";
 import {dec, type Dec} from "#lib/domain/money.js";
 import type {Amount, AmountStyle, Posting, Transaction} from "#lib/domain/types.js";
-import {canGroup, legHeader, legRowCount, transactionLegs, type AmountRow, type PostingLine} from "./legs";
+import {canGroup, clipLegRows, legHeader, legRowCount, legRows, transactionLegs, transferLegLines, type AmountRow, type PostingLine} from "./legs";
 
 const DOLLARS: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
 const SHARES: AmountStyle = {side: "R", spaced: true, precision: 0, decimalPoint: ".", digitGroups: null};
@@ -349,5 +349,58 @@ describe("UNIT legs — group by account (D16)", () => {
             {amounts: "signed", grouped: true, styleOf}
         );
         expect(lines[0].amounts.map(signedTexts)).toEqual(["5 AAPL", "$-50.00"]);
+    });
+});
+
+describe("UNIT legRows and clipLegRows (D5, D9)", () => {
+    const twoCommodities = txn("Swap", [
+        posting("assets:broker", [shares("VTI", dec(10, 0)), usd(-50_000)]),
+        posting("assets:cash", [usd(50_000)]),
+        posting("equity:note", []),
+    ]);
+    const lines = transactionLegs(twoCommodities, {amounts: "signed", styleOf}).lines;
+
+    it("draws a row per amount, and one for a posting with none", () => {
+        const rows = legRows(lines);
+        expect(rows).toHaveLength(legRowCount(lines));
+        expect(rows.map((row) => [row.line.account, row.first, row.amount === null])).toEqual([
+            ["assets:broker", true, false],
+            ["assets:broker", false, false],
+            ["assets:cash", true, false],
+            ["equity:note", true, true],
+        ]);
+    });
+
+    it("fits the engine's count exactly: as is, padded, or clipped with +N more in the last slot", () => {
+        expect(clipLegRows(lines, 4)).toMatchObject({more: 0, filler: 0});
+        expect(clipLegRows(lines, 6)).toMatchObject({more: 0, filler: 2});
+        const clipped = clipLegRows(lines, 3);
+        expect(clipped.rows).toHaveLength(2);
+        expect(clipped.more).toBe(2);
+        for (let budget = 0; budget <= 6; budget += 1) {
+            const fit = clipLegRows(lines, budget);
+            expect(fit.rows.length + (fit.more > 0 ? 1 : 0) + fit.filler).toBe(budget);
+        }
+    });
+});
+
+describe("UNIT transferLegLines (D13)", () => {
+    const out = txn("ACH AMEX EPAYMENT", [posting("assets:checking", [usd(-50_000)]), posting("assets:transfers", [usd(50_000)])], {index: 10});
+    const inbound = txn("PAYMENT THANK YOU", [posting("liabilities:amex", [usd(50_000)]), posting("assets:transfers", [usd(-50_000)])], {index: 11});
+
+    it("is each end's real leg, from the half that holds it, source first", () => {
+        const lines = transferLegLines(
+            [
+                {txn: out, account: "assets:checking"},
+                {txn: inbound, account: "liabilities:amex"},
+            ],
+            {amounts: "signed", styleOf}
+        );
+        expect(lines.map((line) => line.account)).toEqual(["assets:checking", "liabilities:amex"]);
+        expect(lines.map((line) => (line.amounts[0] as Extract<AmountRow, {kind: "signed"}>).cell.text)).toEqual(["$-500.00", "$500.00"]);
+    });
+
+    it("leaves out an end with no real account", () => {
+        expect(transferLegLines([{txn: out, account: null}], {amounts: "signed"})).toEqual([]);
     });
 });

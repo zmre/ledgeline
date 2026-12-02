@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {isBelowMd, MD_REM} from "./appWidth.svelte";
+import {isBelowLg, isBelowMd, LG_REM, MD_REM} from "./appWidth.svelte";
 
 describe("isBelowMd", () => {
     it("matches app.css's md breakpoint (48rem)", () => {
@@ -17,5 +17,15 @@ describe("isBelowMd", () => {
 
     it("treats an unmeasured width as the desktop layout", () => {
         expect(isBelowMd(null, 16)).toBe(false);
+    });
+});
+
+describe("isBelowLg", () => {
+    it("matches theme.css's lg breakpoint (64rem) and the interface scale", () => {
+        expect(LG_REM).toBe(64);
+        expect(isBelowLg(1023, 16)).toBe(true);
+        expect(isBelowLg(1024, 16)).toBe(false);
+        expect(isBelowLg(1280, 32)).toBe(true);
+        expect(isBelowLg(null, 16)).toBe(false);
     });
 });

@@ -1,6 +1,9 @@
 <script lang="ts">
-    // Column config dropdown (WP-03): gear icon toggling journal table columns,
-    // persisted via settings.columns (localStorage).
+    // The journal's View menu (WP-03; plan 52 D17): the column checkboxes
+    // (`columns.*` ui-prefs), "Show every posting" (the `d` key) and the
+    // amounts style (Signed, or Debit and credit). In auto and detail rows the
+    // Accounts and Amount checkboxes are disabled: posting lines draw their
+    // accounts and amounts there, so the table keeps both on.
     //
     // # Why `<details>` and not daisyUI's default dropdown
     //
@@ -19,6 +22,8 @@
     // pseudo-class, which is what lets ColumnMenu.svelte.test.ts assert that the
     // menu opens — jsdom has no CSS engine and could never have caught this.
     import {settings, type ColumnConfig} from "#lib/stores/settings.svelte.js";
+    import type {JournalAmounts} from "#lib/settings/uiPrefs.js";
+    import {requestedRowsMode} from "./rowModel";
 
     const defs: {key: keyof ColumnConfig; label: string}[] = [
         {key: "date", label: "Date"},
@@ -27,6 +32,15 @@
         {key: "accounts", label: "Accounts"},
         {key: "amount", label: "Amount"},
     ];
+
+    /** Columns posting lines draw in: on, and not switchable, outside compact rows. */
+    const POSTING_COLUMNS: ReadonlySet<keyof ColumnConfig> = new Set(["accounts", "amount"]);
+    const AMOUNTS: {value: JournalAmounts; label: string}[] = [
+        {value: "signed", label: "Signed"},
+        {value: "debitCredit", label: "Debit and credit"},
+    ];
+    const postingLines = $derived(requestedRowsMode(settings) !== "compact");
+    const lockedTitle = "Posting lines show accounts and amounts here. Choose compact rows in Settings › Journal to hide it.";
 
     let open = $state(false);
     let root = $state<HTMLDetailsElement | null>(null);
@@ -55,7 +69,7 @@
 </script>
 
 <details bind:this={root} bind:open class="dropdown dropdown-end">
-    <summary class="btn btn-ghost btn-xs" aria-label="Configure columns" title="Configure columns">
+    <summary class="btn btn-ghost btn-xs" aria-label="View options" title="View options" data-testid="view-menu">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" class="h-4 w-4" aria-hidden="true">
             <path
                 fill-rule="evenodd"
@@ -63,14 +77,50 @@
                 clip-rule="evenodd"
             />
         </svg>
-        Columns
+        View
     </summary>
-    <ul class="dropdown-content menu z-20 w-44 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg">
+    <ul class="dropdown-content menu z-20 w-56 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg">
+        <li class="menu-title px-1 py-1 text-xs">Columns</li>
         {#each defs as def (def.key)}
+            {@const locked = postingLines && POSTING_COLUMNS.has(def.key)}
+            <li class={[locked && "menu-disabled"]}>
+                <label class={["label justify-start gap-2 py-1", locked ? "cursor-not-allowed" : "cursor-pointer"]} title={locked ? lockedTitle : undefined}>
+                    <input
+                        type="checkbox"
+                        class="checkbox checkbox-xs"
+                        checked={locked || settings.columns[def.key]}
+                        disabled={locked}
+                        onchange={() => toggle(def.key)}
+                    />
+                    <span class="label-text text-sm">{def.label}</span>
+                </label>
+            </li>
+        {/each}
+        <li class="mt-1 border-t border-base-content/10 pt-1">
+            <label class="label cursor-pointer justify-start gap-2 py-1">
+                <input
+                    type="checkbox"
+                    class="checkbox checkbox-xs"
+                    checked={settings.journalDetail}
+                    onchange={() => (settings.journalDetail = !settings.journalDetail)}
+                />
+                <span class="label-text grow text-sm">Show every posting</span>
+                <kbd class="kbd kbd-xs">d</kbd>
+            </label>
+        </li>
+        <li class="menu-title px-1 pt-2 pb-1 text-xs" id="view-menu-amounts">Amounts</li>
+        {#each AMOUNTS as choice (choice.value)}
             <li>
                 <label class="label cursor-pointer justify-start gap-2 py-1">
-                    <input type="checkbox" class="checkbox checkbox-xs" checked={settings.columns[def.key]} onchange={() => toggle(def.key)} />
-                    <span class="label-text text-sm">{def.label}</span>
+                    <input
+                        type="radio"
+                        class="radio radio-xs"
+                        name="view-menu-amounts"
+                        aria-describedby="view-menu-amounts"
+                        checked={settings.journalAmounts === choice.value}
+                        onchange={() => (settings.journalAmounts = choice.value)}
+                    />
+                    <span class="label-text text-sm">{choice.label}</span>
                 </label>
             </li>
         {/each}
