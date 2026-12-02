@@ -494,6 +494,15 @@ pub enum PeriodicError {
         /// The account it already budgets.
         account: String,
     },
+    /// A move named a goal that is a real posting. See [`GoalRequest::Move`].
+    #[error(
+        "budget line number {index} is part of its rule's balancing postings, so its period \
+         cannot be changed here; edit this rule in your journal instead"
+    )]
+    Unmovable {
+        /// Which line.
+        index: usize,
+    },
     /// A client-supplied value is not something this module will write into a
     /// journal.
     #[error("{0}")]
@@ -1103,6 +1112,23 @@ pub enum GoalRequest {
         /// The amount, fully specified.
         amount: Amount,
     },
+    /// Move one existing goal to a rule of a different recurrence, at
+    /// `quantity` in the commodity it is already written in: out of its own
+    /// rule, and into the rule of `period` with the same description (or a new
+    /// one at EOF). One plan, so the file is written once or not at all.
+    ///
+    /// Only an unbalanced-virtual `(account)` goal moves. A real posting is
+    /// part of its rule's balance group, and moving it would silently shrink
+    /// the counter-leg it leaves behind and turn a real posting into a virtual
+    /// one ([`PeriodicError::Unmovable`]).
+    Move {
+        /// Which line, by [`GoalLine::index`].
+        index: usize,
+        /// The recurrence to move it to. Must differ from its rule's.
+        period: PeriodExpr,
+        /// The quantity to write, in the line's own commodity.
+        quantity: Dec,
+    },
 }
 
 /// Turn one [`GoalRequest`] into a plan that leaves every rule balanced.
@@ -1129,6 +1155,11 @@ pub fn plan(
     request: &GoalRequest,
 ) -> Result<PeriodicPlan, PeriodicError> {
     let (block_index, primary, delta) = match request {
+        GoalRequest::Move {
+            index,
+            period,
+            quantity,
+        } => return plan_move(doc, rules, *index, *period, *quantity),
         GoalRequest::Set { index, quantity } => {
             let line = doc.line(*index)?;
             let rule = aligned_rule(doc, rules, line.block)?;
@@ -1260,6 +1291,66 @@ pub fn plan(
                 amount,
             },
         ],
+    })
+}
+
+/// [`GoalRequest::Move`]: a [`GoalRequest::Remove`] and a
+/// [`GoalRequest::AddBlock`], each planned against the same unedited document
+/// and merged.
+///
+/// Merging is sound because the two can never name the same span: the removal
+/// touches the goal's own block (and nothing else, since a virtual goal moves no
+/// counter-leg), and the addition lands in a block of a different period or at
+/// EOF. `apply` re-checks that no two splices overlap all the same.
+fn plan_move(
+    doc: &PeriodicDoc,
+    rules: &[PeriodicTransaction],
+    index: usize,
+    period: PeriodExpr,
+    quantity: Dec,
+) -> Result<PeriodicPlan, PeriodicError> {
+    let line = doc.line(index)?;
+    if line.ptype != PostingType::Virtual {
+        return Err(PeriodicError::Unmovable { index });
+    }
+    let block = doc.block_of(line);
+    if let Some(lock) = block.lock {
+        return Err(PeriodicError::LockedBlock {
+            index: block.index,
+            why: lock.message(),
+        });
+    }
+    if block.period == Some(period) {
+        return Err(PeriodicError::Invalid(format!(
+            "budget line number {index} is already {}",
+            period_word(period)
+        )));
+    }
+    let rule = aligned_rule(doc, rules, line.block)?;
+    let current =
+        rule.postings
+            .get(line.at)
+            .and_then(single_amount)
+            .ok_or(PeriodicError::LockedLine {
+                index,
+                why: GoalLock::Multiple.message(),
+            })?;
+    let removal = plan(doc, rules, &GoalRequest::Remove { index })?;
+    let addition = plan(
+        doc,
+        rules,
+        &GoalRequest::AddBlock {
+            period,
+            description: block.description.clone(),
+            account: line.account.clone(),
+            amount: Amount {
+                quantity,
+                ..current.clone()
+            },
+        },
+    )?;
+    Ok(PeriodicPlan {
+        edits: removal.edits.into_iter().chain(addition.edits).collect(),
     })
 }
 
@@ -2052,6 +2143,113 @@ mod tests {
         .unwrap();
         assert!(out.contains("    assets:checking  $-420\n"), "{out}");
         assert!(out.contains("    expenses:bus"), "{out}");
+    }
+
+    /// Plan 54: a goal entered as monthly that was meant to be yearly. It
+    /// leaves its rule (which keeps its other goal) and opens a yearly rule of
+    /// the same name at EOF, in one plan.
+    #[test]
+    fn a_goal_moves_to_a_new_rule_of_another_period() {
+        let out = edited(
+            VIRTUAL,
+            &GoalRequest::Move {
+                index: 1,
+                period: PeriodExpr::Yearly,
+                quantity: Dec::new(240, 0),
+            },
+        )
+        .unwrap();
+        assert!(!out.contains("(expenses:bus)        $20"), "{out}");
+        assert!(out.contains("    (expenses:food)      $400\n"), "{out}");
+        assert!(
+            out.ends_with("\n~ yearly  household budget\n    (expenses:bus)  $240\n"),
+            "{out}"
+        );
+    }
+
+    /// Moving a rule's only goal takes the rule with it, and the goal joins the
+    /// rule of the new period that already has its name.
+    #[test]
+    fn moving_the_only_goal_drops_its_rule_and_joins_the_existing_one() {
+        let text = concat!(
+            "~ yearly  budget\n",
+            "    (expenses:tax)   $500\n",
+            "\n",
+            "~ monthly  budget\n",
+            "    (expenses:gym)    $50\n",
+        );
+        let out = edited(
+            text,
+            &GoalRequest::Move {
+                index: 1,
+                period: PeriodExpr::Yearly,
+                quantity: Dec::new(600, 0),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            concat!(
+                "~ yearly  budget\n",
+                "    (expenses:tax)   $500\n",
+                "    (expenses:gym)   $600\n",
+                "\n",
+            )
+        );
+    }
+
+    /// A real posting is part of its rule's balance group: refused, not moved.
+    #[test]
+    fn a_real_posting_does_not_move() {
+        let text = concat!(
+            "~ monthly  budget\n",
+            "    expenses:food     $400\n",
+            "    assets:checking  $-400\n",
+        );
+        let request = GoalRequest::Move {
+            index: 0,
+            period: PeriodExpr::Yearly,
+            quantity: Dec::new(400, 0),
+        };
+        assert_eq!(
+            edited(text, &request),
+            Err(PeriodicError::Unmovable { index: 0 })
+        );
+    }
+
+    /// A "move" to the period it already has is a client bug, not a no-op.
+    #[test]
+    fn a_move_to_the_same_period_is_refused() {
+        let request = GoalRequest::Move {
+            index: 0,
+            period: PeriodExpr::Monthly,
+            quantity: Dec::new(400, 0),
+        };
+        assert!(matches!(
+            edited(VIRTUAL, &request),
+            Err(PeriodicError::Invalid(_))
+        ));
+    }
+
+    /// The target rule already budgets the account, so nothing is written.
+    #[test]
+    fn a_move_onto_an_existing_goal_is_refused() {
+        let text = concat!(
+            "~ monthly  budget\n",
+            "    (expenses:food)  $400\n",
+            "\n",
+            "~ yearly  budget\n",
+            "    (expenses:food)  $100\n",
+        );
+        let request = GoalRequest::Move {
+            index: 0,
+            period: PeriodExpr::Yearly,
+            quantity: Dec::new(4800, 0),
+        };
+        assert!(matches!(
+            edited(text, &request),
+            Err(PeriodicError::DuplicateGoal { index: 1, .. })
+        ));
     }
 
     /// A brand-new block goes at EOF, in the `(account)` idiom, after a blank

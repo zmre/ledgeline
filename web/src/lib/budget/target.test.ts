@@ -9,7 +9,7 @@
 // case, and it is the half of the fix the engine cannot make on its own.
 
 import {describe, expect, test} from "vitest";
-import {alreadyBudgeted, defaultRuleName, goalChange, joinableRule} from "#lib/budget/target.js";
+import {alreadyBudgeted, canChangePeriod, defaultRuleName, goalChange, goalDestination, joinableRule} from "#lib/budget/target.js";
 import type {BudgetFile, BudgetGoal, BudgetListing, BudgetPeriod, BudgetRule, GoalDraft, GoalSubmission} from "#lib/budget/types.js";
 
 function goal(index: number, account: string): BudgetGoal {
@@ -179,6 +179,73 @@ describe("alreadyBudgeted", () => {
 
     test("is false when there is no rule to join, because nothing is being appended to", () => {
         expect(alreadyBudgeted(null, adding("monthly"), "monthly", "expenses:food")).toBe(false);
+    });
+});
+
+/** A modal opened on an existing goal of `from`, as `openEdit` builds it. */
+function editing(from: BudgetRule, edited: BudgetGoal = from.goals[0], journalId = "main.journal"): GoalDraft {
+    return {goal: edited, rule: from, journalId, period: from.period.simple ?? "monthly", account: edited.account, amount: "20"};
+}
+
+describe("changing an existing goal's period (plan 54)", () => {
+    const monthly = rule(0, "monthly", "household budget");
+
+    test("a changed period is a move, in the goal's own file", () => {
+        const held = listing([file("main.journal", [monthly])]);
+        const {journalId, change} = goalChange(held, editing(monthly), submitted("yearly", "expenses:food"));
+        expect(change).toEqual({kind: "move", index: 0, period: "yearly", value: {mantissa: "2000", places: 2}});
+        expect(journalId).toBe("main.journal");
+    });
+
+    test("the same period is still a set", () => {
+        const held = listing([file("main.journal", [monthly])]);
+        expect(goalChange(held, editing(monthly), submitted("monthly", "expenses:food")).change.kind).toBe("set");
+    });
+
+    test("only an unlocked (account) goal in an offered period may move", () => {
+        expect(canChangePeriod(editing(monthly))).toBe(true);
+        expect(canChangePeriod(editing(monthly, {...goal(0, "expenses:food"), unbalanced: false}))).toBe(false);
+        expect(canChangePeriod(editing(monthly, {...goal(0, "expenses:food"), locked: "no"}))).toBe(false);
+        expect(canChangePeriod(editing(unofferedRule(0, "every 2 weeks", "x")))).toBe(false);
+        expect(canChangePeriod(adding("monthly"))).toBe(false);
+    });
+
+    test("a balancing posting is never sent as a move", () => {
+        const real = {...goal(0, "expenses:food"), unbalanced: false};
+        const {change} = goalChange(null, editing(monthly, real), submitted("yearly", "expenses:food"));
+        expect(change.kind).toBe("set");
+    });
+
+    test("a duplicate is flagged only against the same-named rule of the new period", () => {
+        const sameName = listing([file("main.journal", [monthly, rule(1, "yearly", "household  budget")])]);
+        expect(alreadyBudgeted(sameName, editing(monthly), "yearly", "expenses:food")).toBe(true);
+        const otherName = listing([file("main.journal", [monthly, rule(1, "yearly", "annual budget")])]);
+        expect(alreadyBudgeted(otherName, editing(monthly), "yearly", "expenses:food")).toBe(false);
+        // Its own rule never counts against it.
+        expect(alreadyBudgeted(sameName, editing(monthly), "monthly", "expenses:food")).toBe(false);
+    });
+});
+
+describe("goalDestination: the modal says which file a save touches", () => {
+    const monthly = rule(0, "monthly", "household budget");
+    const held = listing([file("2026/budget.journal", [monthly, rule(1, "yearly", "household budget")])]);
+
+    test("an unchanged goal names its path, line and rule", () => {
+        const draft = editing(monthly, monthly.goals[0], "2026/budget.journal");
+        expect(goalDestination(held, draft, "monthly")).toBe("Saved in 2026/budget.journal · line 2 · “household budget”");
+    });
+
+    test("a move names the rule it joins, or the rule it opens", () => {
+        const draft = editing(monthly, monthly.goals[0], "2026/budget.journal");
+        expect(goalDestination(held, draft, "yearly")).toBe("Moves to “household budget” in 2026/budget.journal");
+        expect(goalDestination(held, draft, "weekly")).toBe("Moves to a new ~ weekly rule “household budget” at the end of 2026/budget.journal");
+    });
+
+    test("a new goal names the rule it joins, by path", () => {
+        expect(goalDestination(held, adding("yearly", "2026/budget.journal"), "yearly")).toBe("Joins “household budget” in 2026/budget.journal");
+        expect(goalDestination(held, adding("weekly", "2026/budget.journal"), "weekly")).toBe(
+            "Starts a new ~ weekly rule “weekly budget” at the end of 2026/budget.journal"
+        );
     });
 });
 

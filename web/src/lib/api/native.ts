@@ -719,6 +719,7 @@ export interface SaveAccountsBody {
 export type BudgetChange =
     | {kind: "set"; index: number; value: WireDec}
     | {kind: "remove"; index: number}
+    | {kind: "move"; index: number; period: BudgetPeriod; value: WireDec}
     | {kind: "add"; block: number; account: string; value: WireDec; commodity?: string}
     | {kind: "addRule"; period: BudgetPeriod; description: string; account: string; value: WireDec; commodity?: string};
 

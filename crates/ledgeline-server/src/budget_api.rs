@@ -322,6 +322,16 @@ pub(crate) enum WireChange {
         /// Which line, by [`WireBudgetLine::index`].
         index: usize,
     },
+    /// Move one existing `(account)` goal to a rule of another period, at a new
+    /// magnitude. One write: see `periodic::GoalRequest::Move`.
+    Move {
+        /// Which line, by [`WireBudgetLine::index`].
+        index: usize,
+        /// `daily`|`weekly`|`monthly`|`quarterly`|`yearly`.
+        period: String,
+        /// The magnitude, in the line's own commodity.
+        value: WireDecIn,
+    },
     /// Add a goal to an existing rule.
     Add {
         /// Which rule, by [`WireBudgetRule::block`].
@@ -925,7 +935,7 @@ fn save_budget(
                 quoted(id)
             ))
         })?;
-        confirm_written_goal(&reparsed, &path, &goal, &new_text, id)?;
+        confirm_written_goal(&reparsed, &path, &doc, &goal, &new_text, id)?;
     }
 
     if new_text == text {
@@ -990,12 +1000,13 @@ fn save_budget(
 fn confirm_written_goal(
     reparsed: &Journal,
     path: &FsPath,
+    before: &PeriodicDoc,
     goal: &GoalRequest,
     new_text: &str,
     id: &str,
 ) -> Result<(), AppError> {
     let wanted = match goal {
-        GoalRequest::Set { quantity, .. } => *quantity,
+        GoalRequest::Set { quantity, .. } | GoalRequest::Move { quantity, .. } => *quantity,
         GoalRequest::Add { amount, .. } | GoalRequest::AddBlock { amount, .. } => amount.quantity,
         // A removal has no amount to confirm; that it is gone is what the line
         // count in `verify` already established.
@@ -1010,10 +1021,23 @@ fn confirm_written_goal(
             .map(|line| line.account.clone())
             .ok_or_else(|| stale(id))?,
         GoalRequest::Add { account, .. } | GoalRequest::AddBlock { account, .. } => account.clone(),
+        // The line index names the file as it was BEFORE the move.
+        GoalRequest::Move { index, .. } => before
+            .lines()
+            .get(*index)
+            .map(|line| line.account.clone())
+            .ok_or_else(|| stale(id))?,
         GoalRequest::Remove { .. } => unreachable!("returned above"),
+    };
+    // A moved goal must read back under a rule of its NEW period; any other
+    // request is satisfied by any rule in the file, as before.
+    let period = match goal {
+        GoalRequest::Move { period, .. } => Some(*period),
+        _ => None,
     };
     let found = rules
         .iter()
+        .filter(|rule| period.is_none() || rule.period.interval() == period)
         .flat_map(|rule| &rule.postings)
         .filter(|posting| posting.account.0 == account)
         .any(|posting| {
@@ -1079,6 +1103,21 @@ fn goal_request(
             })
         }
         WireChange::Remove { index } => Ok(GoalRequest::Remove { index: *index }),
+        WireChange::Move {
+            index,
+            period,
+            value,
+        } => {
+            let line = doc
+                .lines()
+                .get(*index)
+                .ok_or_else(|| AppError::BadRequest(format!("there is no budget line {index}")))?;
+            Ok(GoalRequest::Move {
+                index: *index,
+                period: parse_period(period)?,
+                quantity: signed(journal, &line.account, dec_from_wire(value)?)?,
+            })
+        }
         WireChange::Add {
             block,
             account,

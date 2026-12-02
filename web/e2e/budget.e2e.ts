@@ -160,3 +160,29 @@ test("budget: a journal with no goals offers to start one, and says exactly what
     // The bars render alongside, and say the same thing in their own words.
     await expect(page.getByTestId("budget-empty")).toBeVisible();
 });
+
+test("budget: a single goal's dialog offers Remove and a period picker (plan 54)", async ({page}) => {
+    // The case that had no way out: a row backed by ONE goal opens the goal
+    // dialog straight away, and that dialog used to offer neither. Nothing is
+    // saved here (see the header); `budget_endpoints.rs` covers the writes.
+    await page.goto("/budget");
+    await page.getByRole("button", {name: "Edit budget for expenses:travel"}).click();
+
+    const modal = page.getByTestId("goal-modal");
+    await expect(modal).toBeVisible();
+    const period = modal.getByLabel("How often");
+    await expect(period).toHaveValue("yearly");
+    const destination = modal.getByTestId("goal-destination");
+    await expect(destination).toHaveText(/^Saved in sample\.journal · line \d+ · “travel fund”$/);
+    await period.selectOption("monthly");
+    await expect(destination).toHaveText("Moves to a new ~ monthly rule “travel fund” at the end of sample.journal");
+    await expect(modal.getByTestId("goal-duplicate")).toHaveCount(0);
+
+    await modal.getByTestId("goal-remove").click();
+    await expect(modal.getByTestId("goal-confirm-remove")).toBeVisible();
+    await modal.getByRole("button", {name: "Keep"}).click();
+    await expect(modal.getByTestId("goal-confirm-remove")).toHaveCount(0);
+
+    await modal.getByRole("button", {name: "Cancel"}).click();
+    await expect(modal).toHaveCount(0);
+});
