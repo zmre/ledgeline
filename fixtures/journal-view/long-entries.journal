@@ -1,0 +1,32 @@
+; Plan 52 (journal detail mode): invented long business entries, the shapes
+; the auto rule expands to one line per posting. Used by view/legs.rs and the
+; /api/journal/layout endpoint tests.
+
+2026-01-31 Month-end: revenue recognition  ; ref: JE-0412
+    liabilities:unearned-revenue   $12,400.00  ; Northwind annual plan
+    revenue:subscriptions         $-12,400.00  ; Northwind annual plan
+    liabilities:unearned-revenue    $6,250.00  ; Contoso support
+    revenue:support                $-6,250.00  ; Contoso support
+    liabilities:unearned-revenue    $3,100.00  ; Tailspin onboarding
+    revenue:services               $-3,100.00  ; Tailspin onboarding
+    liabilities:unearned-revenue      $875.50  ; Litware add-on
+    revenue:subscriptions            $-875.50  ; Litware add-on
+    liabilities:unearned-revenue  $-30,000.00  ; New annual billings
+    assets:accounts-receivable
+
+2026-02-27 Payroll run  ; ref: PR-0204
+    expenses:payroll:salaries          $42,500.00  ; Gross wages
+    expenses:payroll:employer-taxes     $3,251.25  ; Employer FICA
+    expenses:payroll:benefits           $4,180.00  ; Health and dental
+    expenses:payroll:processing-fees      $215.00
+    liabilities:payroll:withholding    $-9,862.40  ; Employee taxes withheld
+    liabilities:payroll:benefits       $-1,045.00  ; Employee benefit share
+    assets:bank:operating
+
+2026-02-28 Prepaid amortization  ; ref: JE-0419
+    expenses:insurance:general-liability   $412.50  ; Liability policy
+    expenses:insurance:cyber               $288.00  ; Cyber policy
+    expenses:software:accounting           $145.00  ; Bookkeeping app
+    expenses:software:design                $96.00  ; Design suite
+    expenses:rent:storage                  $180.00  ; Storage unit
+    assets:prepaid-expenses             $-1,121.50  ; Monthly amortization
