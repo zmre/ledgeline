@@ -138,7 +138,8 @@ struct NativeMenuItem: Identifiable {
 
 /// The words that differ between the apps ("Ledgers" vs "Books").
 struct ShellWording {
-    /// The home screen's title, and the privacy cover's way back to it.
+    /// The home screen list's heading (the bar shows the app's name and
+    /// icon), and the privacy cover's way back to the list.
     var listTitle: String
     /// One entry, capitalized: "Rename Ledger", "Add Ledger", "Switch Ledger".
     var itemName: String
@@ -181,7 +182,8 @@ struct SampleBooks: Sendable {
 
 /// Everything about one app the shared shell needs (V4).
 struct ShellConfig {
-    /// "Ledgeline": the privacy cover, prompts, error text.
+    /// "Ledgeline": the home screen's title, the privacy cover, prompts,
+    /// error text.
     let displayName: String
     /// The web view's custom scheme (`ledgeline`, `ledgeline-invoicer`) and
     /// host: the only origin the page may load from and the bridge listens to.
@@ -189,7 +191,8 @@ struct ShellConfig {
     let host: String
     /// Where the SPA starts, under the origin ("/" or "/app/").
     let startPath: String
-    /// The privacy cover's image, a PNG resource (the .icon has no UIImage form).
+    /// The app's icon as a PNG resource (the .icon has no UIImage form): the
+    /// privacy cover's image and the home screen title's icon.
     let coverImage: String
     let wording: ShellWording
     /// The menu icon for a reported section id (`NativeSections.symbol(for:)`).
