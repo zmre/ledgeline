@@ -117,6 +117,25 @@ const OPENING: &str = "2026-01-01 opening balances\n\
                        \x20   assets:bank:checking   $1000.00\n\
                        \x20   equity:opening\n";
 
+/// Open `path` the way the desktop does, minus the developer's own settings:
+/// the global config folder is `$LEDGELINE_CONFIG_DIR` (the child tests' scratch
+/// one) or none at all, never the OS default, so a preference set in the real
+/// `ui-prefs.toml` (say `autoSortJournal`) cannot change what these tests see.
+/// `hledger` still resolves from the environment, as
+/// `AppState::from_journal_path` does.
+fn open_journal(path: impl AsRef<Path>) -> Result<AppState, impl std::fmt::Debug> {
+    let config_dir = std::env::var_os("LEDGELINE_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from);
+    AppState::from_journal_path(path).map(|state| {
+        state.with_app_dirs(ledgeline::AppDirs {
+            config_dir,
+            hledger_conf: ledgeline_core::hledger_conf::UserConfDirs::default(),
+            ..ledgeline::AppDirs::from_env()
+        })
+    })
+}
+
 impl Tree {
     /// A journal, an `import/` directory, and nothing else. No rules file, so
     /// candidate scoring has nothing to score and every response below is the
@@ -125,8 +144,8 @@ impl Tree {
         let dir = TempDir::new().expect("temp dir");
         std::fs::write(dir.path().join("main.journal"), OPENING).expect("write journal");
         std::fs::create_dir(dir.path().join("import")).expect("import dir");
-        let state = AppState::from_journal_path(dir.path().join("main.journal"))
-            .expect("the scratch journal opens");
+        let state =
+            open_journal(dir.path().join("main.journal")).expect("the scratch journal opens");
         Self { dir, state }
     }
 
@@ -169,8 +188,8 @@ impl Tree {
             dir.path().join("import/bank.csv.rules"),
         )
         .expect("copy the rules fixture");
-        let state = AppState::from_journal_path(dir.path().join("main.journal"))
-            .expect("the scratch journal opens");
+        let state =
+            open_journal(dir.path().join("main.journal")).expect("the scratch journal opens");
         Self { dir, state }
     }
 
@@ -1778,8 +1797,7 @@ fn alias_tree() -> Tree {
         tree.path("import/bank.csv.rules"),
     )
     .expect("copy the rules fixture");
-    let state =
-        AppState::from_journal_path(tree.path("main.journal")).expect("the scratch journal opens");
+    let state = open_journal(tree.path("main.journal")).expect("the scratch journal opens");
     Tree {
         dir: tree.dir,
         state,
@@ -1921,7 +1939,7 @@ async fn a_scoped_alias_is_not_forwarded_to_the_import() {
     )
     .expect("write journal");
     let tree = Tree {
-        state: AppState::from_journal_path(tree.path("main.journal")).expect("journal opens"),
+        state: open_journal(tree.path("main.journal")).expect("journal opens"),
         dir: tree.dir,
     };
 
@@ -2155,7 +2173,7 @@ fn the_two_balances_this_layout_produces_really_do_differ() {
     // line: without it hledger refuses to compute anything for this file.
     let fragment = hledger
         .invoke([
-            "-I".as_ref(),
+            "--ignore-assertions".as_ref(),
             "-f".as_ref(),
             tree.path("2026/2026.journal").as_os_str(),
         ])
@@ -2403,7 +2421,7 @@ async fn a_back_dated_import_is_detected_and_can_be_re_sorted() {
     )
     .expect("rewrite the journal");
     let tree = Tree {
-        state: AppState::from_journal_path(tree.path("main.journal")).expect("reopens"),
+        state: open_journal(tree.path("main.journal")).expect("reopens"),
         dir: tree.dir,
     };
 
@@ -2467,7 +2485,7 @@ async fn with_auto_sort_a_back_dated_import_lands_in_date_order() {
     )
     .expect("turn the preference on");
     let tree = Tree {
-        state: AppState::from_journal_path(tree.path("main.journal")).expect("reopens"),
+        state: open_journal(tree.path("main.journal")).expect("reopens"),
         dir: tree.dir,
     };
 
@@ -2519,7 +2537,7 @@ async fn a_successful_import_writes_only_what_it_should() {
     .expect("edit the journal");
     std::fs::write(tree.path("notes.txt"), "work in progress\n").expect("a bystander");
     let tree = Tree {
-        state: AppState::from_journal_path(tree.path("main.journal")).expect("reopens"),
+        state: open_journal(tree.path("main.journal")).expect("reopens"),
         dir: tree.dir,
     };
 
@@ -2597,8 +2615,7 @@ fn split_year() -> Tree {
         dir.path().join("import/bank.csv.rules"),
     )
     .expect("copy the rules fixture");
-    let state =
-        AppState::from_journal_path(dir.path().join("main.journal")).expect("the journal opens");
+    let state = open_journal(dir.path().join("main.journal")).expect("the journal opens");
     Tree { dir, state }
 }
 
@@ -2799,11 +2816,14 @@ async fn the_appended_bytes_are_hledgers_own_append() {
     let hledger = resolve_hledger();
     let output = hledger
         .invoke([
-            "-I".as_ref(),
+            "--ignore-assertions".as_ref(),
             "-f".as_ref(),
             oracle.path().join("main.journal").as_os_str(),
         ])
         .arg("import")
+        // The layout our import asks for: hledger 2's own default aligns
+        // amounts at column 53, and we keep 1.x's (plan 55 D5).
+        .args(hledger.hledger1_layout())
         .arg("--rules")
         .arg(oracle.path().join("bank.csv.rules"))
         .arg(oracle.path().join("bank.csv"))
@@ -3349,8 +3369,7 @@ fn conf_tree(journal: &str) -> Tree {
         tree.path("import/bank.csv.rules"),
     )
     .expect("copy the rules fixture");
-    let state =
-        AppState::from_journal_path(tree.path("main.journal")).expect("the scratch journal opens");
+    let state = open_journal(tree.path("main.journal")).expect("the scratch journal opens");
     Tree {
         dir: tree.dir,
         state,
@@ -3483,7 +3502,7 @@ async fn a_config_above_the_journal_directory_is_read_and_reported_relatively() 
     )
     .expect("write hledger.conf");
 
-    let state = AppState::from_journal_path(books.join("main.journal")).expect("opens");
+    let state = open_journal(books.join("main.journal")).expect("opens");
     let tree = Tree { dir: outer, state };
 
     let preview = alias_preview(&tree).await;
@@ -3575,7 +3594,7 @@ async fn a_parent_config_does_not_shrink_what_the_fix_offers() {
         format!("--alias={CONF_ALIAS}\n"),
     )
     .expect("write the parent hledger.conf");
-    let state = AppState::from_journal_path(books.join("main.journal")).expect("opens");
+    let state = open_journal(books.join("main.journal")).expect("opens");
     let tree = Tree { dir: outer, state };
 
     let preview = alias_preview(&tree).await;
@@ -4315,8 +4334,7 @@ async fn a_status_sync_outside_the_target_is_reported_and_not_written() {
     )
     .expect("write the root journal");
     let tree = Tree {
-        state: AppState::from_journal_path(tree.path("main.journal"))
-            .expect("the scratch journal opens"),
+        state: open_journal(tree.path("main.journal")).expect("the scratch journal opens"),
         dir: tree.dir,
     };
     let sibling = std::fs::read(tree.path("extra.journal")).expect("read the included file");

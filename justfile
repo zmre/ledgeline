@@ -201,7 +201,23 @@ match-golden:
 # The hledger-backed checks, all opt-in so `cargo test` stays hermetic. These
 # are the only things that prove our output is syntax hledger actually accepts,
 # rather than syntax we did not damage. See docs/development/imports-internals.md.
-hledger-checks:
+#
+# Core tests run `hledger` off PATH and server tests read LEDGELINE_HLEDGER, so
+# the chosen binary is shimmed in as `hledger` for both (plan 55 WP0).
+# The opt-in hledger-backed checks; `just hledger-checks hledger2` uses hledger 2
+hledger-checks bin="hledger":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    hl=$(command -v {{bin}})
+    shim=$(mktemp -d)
+    config=$(mktemp -d)
+    trap 'rm -r "$shim" "$config"' EXIT
+    ln -s "$hl" "$shim/hledger"
+    export PATH="$shim:$PATH" LEDGELINE_HLEDGER="$hl"
+    # Never the developer's own settings: a preference in their ui-prefs.toml
+    # (autoSortJournal, say) or their ~/.hledger.conf changes what imports do.
+    export LEDGELINE_CONFIG_DIR="$config" LEDGELINE_IGNORE_USER_HLEDGER_CONF=1
+    hledger --version
     LEDGELINE_HLEDGER_RENDER_CHECK=1 cargo test -p ledgeline-core --test rules_hledger_render
     LEDGELINE_HLEDGER_CONVERT_CHECK=1 cargo test -p ledgeline-core --test convert_tabular
     LEDGELINE_HLEDGER_MATCH_CHECK=1 cargo test -p ledgeline-core --test matching

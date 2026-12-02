@@ -57,7 +57,7 @@ A card marked "advanced, edit in terminal" holds a construct the editor does not
 | An `if` table | hledger reads each row against the header by position, so editing one part could change every row. |
 | A `!` negation, or a leading `&` with nothing above it | Ledgeline doesn't edit these combinations. |
 | A capture group in a pattern | Later values can refer back to it. |
-| A matcher line starting with `#` or `;` | hledger reads it as a pattern, not a comment. |
+| A matcher line starting with `#` or `;` | hledger 1 reads it as a pattern, hledger 2 as a comment. |
 | `skip N`, `end N`, or more than one `skip`/`end` in a block | These change how many records are read, not just this row. |
 | Something Ledgeline doesn't recognize | It stays as written rather than risk a wrong guess. |
 
@@ -74,7 +74,7 @@ If the file changed on disk after you opened it, perhaps because you edited it i
 These come from hledger itself, checked against hledger 1.52:
 
 - A matcher line must start in the first column. Body lines (the assignments) must be indented.
-- A `#` or `;` line between matchers is a regex to hledger, not a comment.
+- A `#` or `;` line between matchers is a regex to hledger 1.52, but a comment to hledger 2.
 - An assignment's value runs to the end of the line. `account2 x ; note` assigns the literal text `x ; note`.
 - The `&` that starts an AND line can be written `&B`, `& B` or `&  B`. Inside a pattern, as in `%description &COFFEE`, `&` is an ordinary character.
 - A same-line `&&` is always an AND, with no way to escape it. `A&B && C` means "A&B" and "C".

@@ -164,7 +164,9 @@ fn paginate(text: &str, max: usize) -> Vec<String> {
 
 pub(crate) struct HledgerUsage;
 
-/// hledger's built-in commands (1.52), the only words `hledger_usage` runs.
+/// hledger's built-in commands, the only words `hledger_usage` runs: those
+/// of 1.52 that hledger 2 still has (2.0 removed `demo`, and `test` became the
+/// `--test` flag; neither was ever useful to the assistant).
 const COMMANDS: &[&str] = &[
     "accounts",
     "activity",
@@ -178,7 +180,6 @@ const COMMANDS: &[&str] = &[
     "close",
     "codes",
     "commodities",
-    "demo",
     "descriptions",
     "diff",
     "files",
@@ -194,7 +195,6 @@ const COMMANDS: &[&str] = &[
     "roi",
     "stats",
     "tags",
-    "test",
 ];
 
 #[derive(Deserialize)]

@@ -21,6 +21,8 @@ Account aliases used to be a third tab here. They now live under [Settings → A
 
 Imports runs hledger, so Ledgeline needs hledger 1.40 or newer. If it can't find one, or finds one that is too old, the New Transactions tab shows a banner where you can type the path to the binary. The rest of the tab stays hidden until hledger works.
 
+hledger 2 works for imports too. Ledgeline asks it to write new entries in the same layout hledger 1 used, so your journal's look doesn't change when you upgrade hledger. Books that use hledger 2's new journal syntax, such as dated lots or amount expressions, don't open in Ledgeline yet.
+
 Ledgeline also needs a journal file it can write to. If it was started without one, New Transactions explains that there is nowhere for an import to go, and Edit Rules still works read-only.
 
 ## Supported formats

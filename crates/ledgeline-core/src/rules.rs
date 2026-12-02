@@ -136,9 +136,10 @@
 //!    ([`OpaqueReason::MatchGroup`]). No group means no `\N` backreference can
 //!    be meaningful, so no assignment value can silently depend on a matcher.
 //! 4. No matcher pattern begins with `;`, `#` or `*`
-//!    ([`OpaqueReason::CommentLikeMatcher`]). hledger reads such a line as a
-//!    **regex, not a comment**; making it editable would cement a misreading the
-//!    author almost certainly did not intend.
+//!    ([`OpaqueReason::CommentLikeMatcher`]). hledger 1 reads such a line as a
+//!    **regex, not a comment**; hledger 2 reads a `;` or `#` one as a comment.
+//!    The same bytes mean different blocks in the two, so making it editable
+//!    would cement one reading the author may not have intended.
 //! 5. Every body line is whitespace-only or a well-formed indented assignment
 //!    ([`OpaqueReason::UnparsedBlockBody`]). An indented `; comment` lands here:
 //!    hledger 1.52 rejects the whole file for one, verified against the binary.
@@ -879,8 +880,9 @@ pub enum OpaqueReason {
     /// so an assignment value may hold a `\N` backreference into it. `\(` is
     /// escaped and does **not** land here.
     MatchGroup,
-    /// A matcher pattern starts with `;`, `#` or `*` — which hledger reads as a
-    /// regex, not a comment. Treating it as editable would cement a misreading.
+    /// A matcher pattern starts with `;`, `#` or `*` — which hledger 1 reads as
+    /// a regex and hledger 2 (for `;` and `#`) as a comment. Treating it as
+    /// editable would cement one of two readings.
     CommentLikeMatcher,
     /// A conditional block's body carries a control word this module does not
     /// model: `skip N`/`end N` with an argument, or two of them in one block.
@@ -3918,8 +3920,8 @@ fn check_matcher(spec: &MatcherSpec) -> Result<(), RulesError> {
         }
         Some(';' | '#' | '*') => {
             return refuse(
-                "may not start with `;`, `#` or `*`: hledger reads such a line as a regex rather \
-                 than a comment",
+                "may not start with `;`, `#` or `*`: hledger 1 reads such a line as a regex, \
+                 while hledger 2 reads a `;` or `#` line as a comment",
             );
         }
         Some(_) => {}
@@ -7282,7 +7284,7 @@ mod tests {
                 vec![assign(account(2), "x")],
             ));
             assert!(
-                invalid_message(&error).contains("rather than a comment"),
+                invalid_message(&error).contains("reads such a line as a regex"),
                 "{pattern:?}"
             );
         }

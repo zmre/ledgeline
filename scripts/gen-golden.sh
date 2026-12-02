@@ -20,10 +20,13 @@ hledger -f "$JOURNAL" bal -O json --value=end,'$' --infer-market-prices --depth 
 hledger --version > "$OUT/HLEDGER_VERSION"
 
 # Running-balance parity (plan 36): `hledger reg -H` over a pinned subtree, one
-# commodity at a time. -I because the fixture deliberately holds a failing
-# assertion. Read by crates/ledgeline-core/tests/running_balance.rs.
+# commodity at a time. --ignore-assertions (not -I, which hledger 2 also reads
+# as --ignore-lots) because the fixture deliberately holds a failing
+# assertion. -E keeps zero-amount postings, which hledger 2 hides by default
+# (1.x showed them; with -E both print the same bytes). Read by
+# crates/ledgeline-core/tests/running_balance.rs.
 RUNNING=fixtures/journal-view/errors/running
-hledger --no-conf -f "$RUNNING/main.journal" reg -I -H -O csv 'assets:bank' 'cur:\$' > "$RUNNING/reg-usd.csv"
-hledger --no-conf -f "$RUNNING/main.journal" reg -I -H -O csv 'assets:bank' 'cur:EUR' > "$RUNNING/reg-eur.csv"
+hledger --no-conf -f "$RUNNING/main.journal" reg --ignore-assertions -E -H -O csv 'assets:bank' 'cur:\$' > "$RUNNING/reg-usd.csv"
+hledger --no-conf -f "$RUNNING/main.journal" reg --ignore-assertions -E -H -O csv 'assets:bank' 'cur:EUR' > "$RUNNING/reg-eur.csv"
 
 echo "regenerated $(ls "$OUT" | wc -l | tr -d ' ') files in $OUT ($(cat "$OUT/HLEDGER_VERSION"))"

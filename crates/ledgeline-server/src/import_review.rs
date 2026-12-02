@@ -530,9 +530,12 @@ impl<'a> TxnKey<'a> {
 ///
 /// `printed` is `hledger print -O json` over the same CSV with the same rules
 /// file and aliases — the WHOLE file, deduped by nothing. Each printed
-/// transaction's `tsourcepos` line is its 1-based position among the
-/// transactions the file produced, in FILE order (verified against hledger
-/// 1.52, a newest-first file included). That is record N exactly when no
+/// transaction's `tsourcepos` line rises with its record's position in FILE
+/// order (a newest-first file included). hledger 1.52 reports the 1-based
+/// position among the transactions the file produced, hledger 2 the record's
+/// physical line in the CSV (so the header is line 1, and a quoted multi-line
+/// field shifts later records), so the line's RANK among all the printed ones
+/// is what names the record (plan 55, WP1). That is record N exactly when no
 /// record was dropped on the way — no `if … skip`, no `end`, no header line a
 /// rules file without `skip` reads as data — which is what the count check
 /// says: as many printed transactions as data records, or no alignment at
@@ -573,22 +576,28 @@ pub(crate) fn align_records(
     if printed.len() != records.len() {
         return unaligned(header);
     }
-    let Some(keyed) = printed
+    let Some(lined) = printed
         .iter()
         .map(|txn| {
-            let line = txn
-                .get("tsourcepos")?
-                .get(0)?
-                .get("sourceLine")?
-                .as_u64()
-                .and_then(|line| usize::try_from(line).ok())
-                .filter(|line| (1..=records.len()).contains(line))?;
-            Some((TxnKey::of_json(txn)?, line - 1))
+            let line = txn.get("tsourcepos")?.get(0)?.get("sourceLine")?.as_u64()?;
+            Some((TxnKey::of_json(txn)?, line))
         })
         .collect::<Option<Vec<_>>>()
     else {
         return unaligned(header);
     };
+    // A transaction's record is the RANK of its line among all the printed
+    // ones, not the line itself: 1.52 numbers them 1..N, 2.0 by physical line.
+    let mut lines: Vec<u64> = lined.iter().map(|(_, line)| *line).collect();
+    lines.sort_unstable();
+    lines.dedup();
+    if lines.len() != lined.len() {
+        return unaligned(header);
+    }
+    let keyed: Vec<(TxnKey<'_>, usize)> = lined
+        .into_iter()
+        .filter_map(|(key, line)| Some((key, lines.binary_search(&line).ok()?)))
+        .collect();
     let mut cursor = 0;
     let mut rows = Vec::with_capacity(proposal.transactions.len());
     for txn in &proposal.transactions {
@@ -910,6 +919,44 @@ mod tests {
             records.header,
             Some(vec!["Date".to_string(), "Desc".to_string()])
         );
+    }
+
+    #[test]
+    fn hledger_2_physical_lines_name_the_same_records() {
+        // hledger 2 reports the CSV line, not the transaction's position: the
+        // header is line 1, and a quoted field spanning two lines pushes every
+        // later record down one more.
+        let canonical = "Date,Desc\n2026-01-03,C\n2026-01-02,\"B\nsecond line\"\n2026-01-01,A\n";
+        let json = printed(&[
+            (5, "2026-01-01", "A"),
+            (3, "2026-01-02", "B\nsecond line"),
+            (2, "2026-01-03", "C"),
+        ]);
+        let records = align_records(
+            Some(&json),
+            canonical,
+            1,
+            Some(&proposal(&[("2026-01-01", "A"), ("2026-01-03", "C")])),
+            None,
+            <[String]>::to_vec,
+        );
+        assert!(records.aligned);
+        assert_eq!(rows(&records), ["2026-01-01|A", "2026-01-03|C"]);
+    }
+
+    #[test]
+    fn two_transactions_on_one_source_line_are_no_alignment() {
+        let canonical = "Date,Desc\n2026-01-01,A\n2026-01-02,B\n";
+        let json = printed(&[(2, "2026-01-01", "A"), (2, "2026-01-02", "B")]);
+        let records = align_records(
+            Some(&json),
+            canonical,
+            1,
+            Some(&proposal(&[("2026-01-01", "A")])),
+            None,
+            <[String]>::to_vec,
+        );
+        assert!(!records.aligned);
     }
 
     #[test]

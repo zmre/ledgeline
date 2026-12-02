@@ -481,3 +481,23 @@ users with hledger 2 installed can hit now.
   later export formats, not compatibility work.
 - Unrealised-gain (`U`) account handling. hledger 2 declares the type but
   doesn't use it yet.
+
+## 11. Build log: the 0.4.x patch (WP0 + WP1), 2026-12-02
+
+Built on `2026-12-02-hledger2`. `just hledger-checks` passes 21 of 21 suites under 1.52.4 and under 2.0.
+
+**Deviations from §7:**
+- No `register_zero_postings` capability. No production code calls `register`, so the test and `gen-golden.sh` pass `-E` instead, which both versions accept.
+- The assistant's command list loses `demo` and `test` instead of gaining `holdings` and `tx`.
+- `gen-corpus.sh` still needs 1.52, because the underscore fixture is valid under 2.0.
+- D5 (imports keep the hledger 1 layout) and D8 (both readings of a comment-like matcher) are applied as recommended. D1–D4, D6 and D7 are still open.
+
+**The seven pre-existing hledger-checks failures** were stale tests, not hledger 2:
+- **Sync:** the MCC `category:` block was missing from the tests' expectations.
+- **Back-dated import:** the test read the developer's real `ui-prefs.toml`, which had `autoSortJournal` set. The import tests now open journals without the global config folder, and `hledger-checks` runs with a scratch `LEDGELINE_CONFIG_DIR`.
+- **Projection IS parity:** the test predated plan 50's outline rows. It now sums each account's subtree from the leaf rows.
+- **Export:** the test now skips fixtures that include time files, which are never exported by design.
+
+**New 2.0 fact.** In `print -O csv`, hledger 2.0 puts the header in `"debit","credit"` order, and the values move with their names. Ledgeline's export keeps the 1.52 order, and the grouped-CSV importer finds both columns by name.
+
+**Follow-up: the 10-place cap.** `MAX_PARSE_PLACES` (10) claims hledger reads at most ten fractional digits. That holds for market prices only: 1.52 and 2.0 keep all 18 decimals of a posting amount such as `1.123456789012345678 ETH`. Ledgeline rounds those amounts, so `crypto.journal` is listed as a `KNOWN_DIVERGENCES` entry in `tests/export_csv.rs`. Closing the gap means widening `Dec`'s scale, which carries `i128` overflow risk in `Dec::mul`. It needs its own work package, not a patch.

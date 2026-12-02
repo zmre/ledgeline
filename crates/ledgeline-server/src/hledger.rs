@@ -410,15 +410,54 @@ impl Hledger {
     #[cfg(test)]
     #[allow(dead_code)]
     pub(crate) fn for_tests(path: &Path) -> Self {
+        Self::for_tests_at(path, MIN_HLEDGER)
+    }
+
+    /// [`for_tests`](Self::for_tests) at a chosen version, for the flags that
+    /// differ between hledger 1 and 2.
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn for_tests_at(path: &Path, version: Version) -> Self {
         Self {
             path: path.to_path_buf(),
-            version: MIN_HLEDGER,
+            version,
         }
     }
 
     /// The version this binary reported at [`resolve`](Self::resolve) time.
     pub(crate) fn version(&self) -> Version {
         self.version
+    }
+
+    /// Whether this is hledger 2 or later, whose defaults differ from 1.x in
+    /// ways our calls notice (plan 55). Every version-dependent flag is decided
+    /// by one of the methods below, never by a caller comparing versions.
+    fn is_hledger2(&self) -> bool {
+        self.version.major >= 2
+    }
+
+    /// The `print`/`import` option that keeps hledger 1's posting layout.
+    /// hledger 2 aligns amounts on their decimal mark at column 53; 1.x
+    /// rejects the flag, and needs none. `None` on 1.x.
+    pub(crate) fn hledger1_layout(&self) -> Option<&'static str> {
+        self.is_hledger2().then_some("--layout=hledger1")
+    }
+
+    /// The `help` arguments that print the whole hledger manual as man-page
+    /// text. 1.x prints it for a bare `help`. hledger 2's bare `help` is a
+    /// one-screen quick reference; asking for a top-level `PART` topic prints
+    /// the whole manual, from NAME through every part, in the same layout
+    /// (verified on 2.0: 14.5k lines, against 1.52's 10.9k). The quick
+    /// reference has no `HLEDGER(1)` header, and the assistant's docs index
+    /// drops any output without one, so a future change here costs the manual,
+    /// not a docs index full of quick-reference fragments.
+    #[cfg_attr(any(test, not(feature = "ai")), allow(dead_code))]
+    fn manual_args(&self) -> &'static [&'static str] {
+        if self.is_hledger2() {
+            &["help", "manual", "PART 1", "--pager=n", "--color=n"]
+        } else {
+            &["help", "--pager=n", "--color=n"]
+        }
     }
 
     /// The resolved binary. Absolute unless it came from the `$PATH` fallback,
@@ -485,9 +524,12 @@ impl Hledger {
     pub(crate) fn manual(&self) -> Result<Output, HledgerError> {
         Invocation {
             program: self.path.clone(),
-            args: ["help", "--pager=n", "--color=n"]
+            args: self
+                .manual_args()
+                .iter()
+                .copied()
                 .map(OsString::from)
-                .to_vec(),
+                .collect(),
             timeout: DEFAULT_TIMEOUT,
             stdin: None,
             read_config: true,
@@ -996,6 +1038,63 @@ mod without_external_tools {
                 .contains("external-tools")
         );
         assert!(probe_answers_like_hledger(Path::new("/bin/sh")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod hledger2_tests {
+    use super::*;
+
+    fn at(major: u32, minor: u32) -> Hledger {
+        Hledger::for_tests_at(Path::new("/bin/hledger"), Version { major, minor })
+    }
+
+    /// The flag 1.x rejects is only ever passed to hledger 2.
+    #[test]
+    fn the_hledger1_layout_flag_goes_to_hledger_2_only() {
+        assert_eq!(at(1, 52).hledger1_layout(), None);
+        assert_eq!(at(2, 0).hledger1_layout(), Some("--layout=hledger1"));
+        assert_eq!(at(3, 1).hledger1_layout(), Some("--layout=hledger1"));
+    }
+
+    /// hledger 2 reads `-I` as `--ignore-assertions --ignore-lots`, which
+    /// silently changes what a lot-tracking journal adds up to (plan 55 §3.5).
+    /// The long form means the same in both versions, so production code never
+    /// spells it short. This scans the crate's own non-test source for the
+    /// literal, since the argv builders take arbitrary strings.
+    #[test]
+    fn no_production_invocation_passes_the_short_ignore_flag() {
+        fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).expect("src dir").flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    sources(&path, found);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        sources(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let offenders: Vec<String> = files
+            .iter()
+            .filter(|path| {
+                let text = std::fs::read_to_string(path).expect("readable source");
+                let production = text
+                    .split_once("#[cfg(test)]")
+                    .map_or(text.as_str(), |(before, _)| before);
+                production.contains("\"-I\"")
+            })
+            .map(|path| path.display().to_string())
+            .collect();
+        assert!(
+            offenders.is_empty(),
+            "use \"--ignore-assertions\", not \"-I\" (hledger 2 also reads it as \
+             --ignore-lots): {offenders:?}"
+        );
     }
 }
 

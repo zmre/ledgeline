@@ -466,7 +466,7 @@ impl Drop for Scratch {
 fn hledger_print(csv: &Path) -> Result<serde_json::Value, String> {
     let output = Command::new("hledger")
         .arg("--no-conf")
-        .arg("-I")
+        .arg("--ignore-assertions")
         .arg("-f")
         .arg(csv)
         .args(["print", "-O", "json"])

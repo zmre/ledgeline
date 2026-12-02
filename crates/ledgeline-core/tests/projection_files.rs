@@ -1214,6 +1214,9 @@ fn hledger_reads_an_asset_row_as_a_contribution_and_never_as_a_goal() {
         "-f",
         &file,
         "register",
+        // The `$0` contributions are the point; hledger 2 hides zero-amount
+        // postings in a register unless `-E` (1.x showed them either way).
+        "-E",
         "--forecast=2027-01-01..2027-02-01",
         "tag:growth",
     ])
@@ -2017,14 +2020,36 @@ impl Parity {
 fn is_table(report: &IncomeStatementReport<Columns>, skip: usize) -> Table {
     let columns = report.buckets.len() - skip;
     let mut table = Table::new();
-    for row in report
-        .sections
-        .iter()
-        .flat_map(|section| &section.groups)
-        .flat_map(|group| &group.rows)
-    {
-        for (column, figure) in row.amounts.values.iter().skip(skip).enumerate() {
-            put(&mut table, &row.account, figure, column, columns);
+    let rows = || {
+        report
+            .sections
+            .iter()
+            .flat_map(|section| &section.groups)
+            .flat_map(|group| &group.rows)
+    };
+    // hledger's rows ([`Parity::hledger_is_rows`]) are the accounts with
+    // postings of their own, each at its SUBTREE figure. The outline's leaf
+    // rows (plan 50) — `Account` rows and `(other)` rows, which carry a parent's
+    // own postings — partition the members, so each of those accounts' subtree
+    // is the sum of the leaves at or under it. Headings are not read: a
+    // parent whose subtree is its whole group gets no heading row of its own.
+    let leaves: Vec<_> = rows()
+        .filter(|row| matches!(row.kind, OutlineKind::Account | OutlineKind::Other))
+        .collect();
+    for row in &leaves {
+        let under = format!("{}:", row.account);
+        let subtree: Vec<_> = if row.kind == OutlineKind::Other {
+            leaves
+                .iter()
+                .filter(|leaf| leaf.account == row.account || leaf.account.starts_with(&under))
+                .collect()
+        } else {
+            vec![row]
+        };
+        for leaf in subtree {
+            for (column, figure) in leaf.amounts.values.iter().skip(skip).enumerate() {
+                put(&mut table, &row.account, figure, column, columns);
+            }
         }
     }
     table
