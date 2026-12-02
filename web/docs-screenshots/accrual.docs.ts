@@ -1,7 +1,8 @@
 // docs/journal/accrual-recognition.md and docs/journal/invoice-matching.md —
 // the Recognition button and overlay, a month's group row, the editor's
 // Accrual section, the Invoices page with a card's Details open, and
-// Settings → Books. Engine: the staged copy of fixtures/accrual/, read as of
+// Settings → Books. Also docs/journal/index.md's grouped entry (plan 52),
+// since sample.journal has no transaction that repeats an account. Engine: the staged copy of fixtures/accrual/, read as of
 // 2026-11-17 (its README lists the cases).
 //
 // Fixture facts at that date (crates/ledgeline-server/tests/accrual_endpoints.rs
@@ -15,7 +16,7 @@
 // Nothing here saves: the overlay and the editor are opened and closed, the
 // schedule form is filled but never saved, and Details only reads. Even a
 // stray save would land in target/docs-screenshots/accrual/, never in fixtures/.
-import {around, expect, finishMotion, shot, test} from "./harness";
+import {annotate, around, expect, finishMotion, shot, test} from "./harness";
 
 const SECTION = "journal";
 
@@ -54,6 +55,31 @@ test("group row", async ({page}) => {
     // October collapses to a handful of rows: clip to the first and last.
     const rows = page.locator("tbody tr");
     await shot(page, SECTION, "recognition-group-row", {clip: [rows.first(), rows.last()], padding: 8});
+});
+
+test("grouped entry", async ({page}) => {
+    // Plan 52 D16: the 2026-08-01 Contoso Payment has six postings, three of
+    // them to liabilities:deferred-revenue. Shift-L on it folds those three
+    // into one "3 postings" line: four lines under the header in all.
+    await page.goto("/?from=2026-08-01&to=2026-08-01");
+    const header = page.locator("tbody tr[data-expanded]").filter({hasText: "Contoso Payment"});
+    await expect(header).toBeVisible();
+    // Walk the cursor down to it: `L` acts on the cursor's transaction.
+    const current = page.locator("tbody tr[aria-current='true']");
+    for (let step = 0; step < 20 && !(await header.getAttribute("aria-current")); step += 1) {
+        await page.keyboard.press("j");
+        await expect(current).toHaveCount(1);
+    }
+    await expect(header).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("L");
+    const toggle = header.getByTestId("group-toggle");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("posting-note").filter({hasText: "3 postings"})).toBeVisible();
+    // Off the cursor, so the band shows its own colours; the grouping stays.
+    await page.keyboard.press("Escape");
+    await expect(current).toHaveCount(0);
+    const drawn = await annotate(page, [{kind: "circle", target: toggle, pad: 2}]);
+    await shot(page, SECTION, "grouped-entry", {clip: [header, header.locator("xpath=following-sibling::tr[4]"), drawn], padding: 8});
 });
 
 test("accrual section", async ({page}) => {

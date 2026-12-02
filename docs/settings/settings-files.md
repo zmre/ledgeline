@@ -298,9 +298,9 @@ Ledgeline treats the file as untrusted, since anything could have edited it. Bef
 | `settlementToleranceBps` | `300` | 0 to 10000: how far a payment may fall short of its invoice and still be proposed, in hundredths of a percent (300 is 3%) |
 | `settlementLeadDays` | `4` | 0 to 60: how many days a payment may come before its invoice and still be proposed |
 | `autoSortJournal` | `false` | Re-sort a journal file by date after an import, a bank sync, an assistant change or a date edit writes to it. See [Re-sorting by date](../imports/new-transactions.md#re-sorting-by-date) |
-| `journalRows` | `"auto"` | How the journal lays out a transaction: `"compact"` is one line each; `"auto"` draws every transaction that is not a simple flow from one account to another as a header line plus a line per posting |
-| `journalDetail` | `false` | Show every posting of every transaction, whatever `journalRows` says. The journal's <kbd>d</kbd> key switches it |
-| `journalAmounts` | `"signed"` | `"signed"` shows one Amount column; `"debitCredit"` shows Debit and Credit columns and expands every transaction. Debits are positive amounts, credits negative ones shown without the sign, and an amount with a price is shown at its cost |
+| `journalRows` | `"auto"` | How the journal lays out a transaction: `"compact"` is one line each; `"auto"` draws every transaction that is not a simple flow from one account to another as a header line plus a line per posting. See [Compact rows and posting lines](../journal/index.md#compact-rows-and-posting-lines) |
+| `journalDetail` | `false` | Show every posting of every transaction, whatever `journalRows` says. The journal's <kbd>d</kbd> key switches it. See [Showing every posting](../journal/index.md#showing-every-posting) |
+| `journalAmounts` | `"signed"` | `"signed"` shows one Amount column; `"debitCredit"` shows Debit and Credit columns and expands every transaction. Debits are positive amounts, credits negative ones shown without the sign, and an amount with a price is shown at its cost. See [Debit and credit](../journal/index.md#debit-and-credit) |
 
 ## Keeping view settings in the browser
 

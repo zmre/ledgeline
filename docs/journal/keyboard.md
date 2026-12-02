@@ -48,8 +48,8 @@ These need a cursor row. <kbd>j</kbd> or <kbd>k</kbd> puts one on the table, and
 | <kbd>G</kbd>                                         | Last transaction                             |
 | <kbd>Esc</kbd>                                       | Cancel a pending delete, or clear the cursor |
 | <kbd>Enter</kbd>                                     | Edit the whole transaction                   |
-| <kbd>e</kbd>                                         | Edit the description                         |
-| <kbd>c</kbd>                                         | Edit the category (account)                  |
+| <kbd>e</kbd>                                         | Edit the description, or open the editor on a transaction showing its postings |
+| <kbd>c</kbd>                                         | Edit the category (account), on a one-line row |
 | <kbd>s</kbd>                                         | Cycle status: unmarked, pending, cleared     |
 | <kbd>x</kbd>                                         | Delete. Press <kbd>x</kbd> again to confirm. |
 | <kbd>n</kbd>                                         | Add a transaction                            |
@@ -58,7 +58,9 @@ These need a cursor row. <kbd>j</kbd> or <kbd>k</kbd> puts one on the table, and
 | <kbd>m</kbd>                                         | Find Matches                                 |
 | <kbd>Shift</kbd>+<kbd>M</kbd>                        | Find match for the cursor's transaction      |
 | <kbd>a</kbd>                                         | Recognition, on accrual books                |
-| <kbd>l</kbd>                                         | Expand or collapse a transfer or recognition row |
+| <kbd>l</kbd>                                         | Show or hide a transaction's postings, or expand or collapse a transfer or recognition row |
+| <kbd>Shift</kbd>+<kbd>L</kbd>                        | Group a transaction's postings by account, or show them all again |
+| <kbd>d</kbd>                                         | Show every posting of every transaction, or go back |
 | <kbd>v</kbd>                                         | Switch between the list and the calendar     |
 
 The editing keys (<kbd>Enter</kbd>, <kbd>e</kbd>, <kbd>c</kbd>, <kbd>s</kbd>, <kbd>x</kbd>, <kbd>n</kbd>, <kbd>u</kbd>, <kbd>r</kbd>, <kbd>m</kbd>, <kbd>a</kbd>) only work when the journal can be edited. See [The journal](index.md#editing-transactions). <kbd>u</kbd>, <kbd>r</kbd>, <kbd>m</kbd> and <kbd>a</kbd> don't need a cursor row, and each is off when its button is disabled. On a recognition group row, <kbd>Enter</kbd> expands it rather than opening the editor.
@@ -66,6 +68,8 @@ The editing keys (<kbd>Enter</kbd>, <kbd>e</kbd>, <kbd>c</kbd>, <kbd>s</kbd>, <k
 <kbd>Shift</kbd>+<kbd>M</kbd> works on a row with a transfer half that isn't linked or ignored yet. See [Find match for one transaction](transfer-matching.md#find-match-for-one-transaction).
 
 <kbd>l</kbd> works on a linked transfer row, which shows both halves of a transfer as one row, and on either half once it is expanded. See [Transfer matching](transfer-matching.md#linked-transfers-in-the-journal).
+
+On any other transaction, <kbd>l</kbd> shows its posting lines or folds them back into one line, whatever the rows mode. <kbd>Shift</kbd>+<kbd>L</kbd> works when an account appears more than once in the transaction. <kbd>d</kbd> gives every transaction posting lines. On a transaction showing its posting lines, <kbd>e</kbd> opens the editor and <kbd>c</kbd> does nothing, since there is no one category to change. <kbd>j</kbd> and <kbd>k</kbd> move one transaction at a time, never one posting line. See [Compact rows and posting lines](index.md#compact-rows-and-posting-lines).
 
 In the [calendar](calendar.md), only <kbd>n</kbd>, <kbd>u</kbd>, <kbd>r</kbd>, <kbd>m</kbd> and <kbd>v</kbd> from this table apply. The calendar adds its own:
 
