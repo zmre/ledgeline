@@ -23,7 +23,7 @@ import {
 describe("UNIT uiPrefs", () => {
     it("names every view setting, and never the connection", () => {
         expect([...UI_PREF_KEYS].sort()).toEqual(Object.keys(defaultUiPrefs()).sort());
-        expect(UI_PREF_KEYS).toHaveLength(35);
+        expect(UI_PREF_KEYS).toHaveLength(38);
         expect(UI_PREF_KEYS).not.toContain("serverUrl");
         expect(UI_PREF_KEYS).not.toContain("serverToken");
     });
@@ -72,6 +72,8 @@ describe("UNIT uiPrefs", () => {
             "settlementLeadDays",
             "returnIncomeAccounts",
             "autoSortJournal",
+            "journalRows",
+            "journalAmounts",
         ]);
         expect(isThemeId("tokyo-night-day")).toBe(true);
         expect(isThemeId("Nord")).toBe(false);
@@ -101,6 +103,20 @@ describe("UNIT uiPrefs", () => {
         expect(cleanUiPrefs({autoRecognize: "yes", recognitionRows: "collapse"})).toMatchObject({autoRecognize: false, recognitionRows: "group"});
         expect(cleanUiPrefs({settlementLeadDays: 99}).settlementLeadDays).toBe(60);
         expect(cleanUiPrefs({settlementLeadDays: "x"}).settlementLeadDays).toBe(4);
+    });
+
+    it("defaults the journal to auto rows, detail off and signed amounts, and cleans hand edits", () => {
+        expect(defaultUiPrefs()).toMatchObject({journalRows: "auto", journalDetail: false, journalAmounts: "signed"});
+        expect(cleanUiPrefs({journalRows: "compact", journalDetail: true, journalAmounts: "debitCredit"})).toMatchObject({
+            journalRows: "compact",
+            journalDetail: true,
+            journalAmounts: "debitCredit",
+        });
+        expect(cleanUiPrefs({journalRows: "detail", journalDetail: "yes", journalAmounts: "drcr"})).toMatchObject({
+            journalRows: "auto",
+            journalDetail: false,
+            journalAmounts: "signed",
+        });
     });
 
     it("defaults bank sync off, every 6 hours, into imports/sync, kept forever, reminding after 35 days, and cleans hand edits", () => {

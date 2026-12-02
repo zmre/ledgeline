@@ -60,6 +60,10 @@ import {
     AUTO_SYNC_HOURS_DEFAULT,
     COLUMN_KEYS,
     INSIGHTS_TABS,
+    JOURNAL_AMOUNTS,
+    JOURNAL_AMOUNTS_DEFAULT,
+    JOURNAL_ROWS,
+    JOURNAL_ROWS_DEFAULT,
     MANUAL_REMIND_DAYS_DEFAULT,
     RECOGNITION_ROWS,
     RECOGNITION_ROWS_DEFAULT,
@@ -5204,6 +5208,14 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
                   })(),
         // Defaulted when absent, like the keys above.
         autoSortJournal: prefs.autoSortJournal === undefined ? false : bool("autoSortJournal"),
+        // Plan 52, defaulted when absent like the keys above.
+        journalRows:
+            prefs.journalRows === undefined ? JOURNAL_ROWS_DEFAULT : decodeEnum(JOURNAL_ROWS, prefs.journalRows as string | undefined, "ui-prefs journalRows"),
+        journalDetail: prefs.journalDetail === undefined ? false : bool("journalDetail"),
+        journalAmounts:
+            prefs.journalAmounts === undefined
+                ? JOURNAL_AMOUNTS_DEFAULT
+                : decodeEnum(JOURNAL_AMOUNTS, prefs.journalAmounts as string | undefined, "ui-prefs journalAmounts"),
     };
     if (!Array.isArray(body.issues)) throw new ApiShapeError("ui-prefs issues: expected an array");
     const issues = body.issues.map((rawIssue, i): UiPrefsIssue => {

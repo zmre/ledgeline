@@ -48,6 +48,16 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
         ]);
     });
 
+    it("decodes the journal layout keys, and defaults them from an engine older than plan 52", () => {
+        const body = golden("ui-prefs");
+        const prefs = body.prefs as Record<string, unknown>;
+        const set = decodeUiPrefsState({...body, prefs: {...prefs, journalRows: "compact", journalDetail: true, journalAmounts: "debitCredit"}}).prefs;
+        expect(set).toMatchObject({journalRows: "compact", journalDetail: true, journalAmounts: "debitCredit"});
+        const older = {...prefs};
+        for (const key of ["journalRows", "journalDetail", "journalAmounts"]) delete older[key];
+        expect(decodeUiPrefsState({...body, prefs: older}).prefs).toMatchObject({journalRows: "auto", journalDetail: false, journalAmounts: "signed"});
+    });
+
     describe("refuses a body it cannot trust", () => {
         const withPrefs = (prefs: Record<string, unknown>) => {
             const body = golden("ui-prefs");
@@ -68,6 +78,9 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
             ["an absent projection id", prefsWithout("lastProjectionId")],
             ["a non-array benchmark list", withPrefs({benchmarks: "SPY"})],
             ["an unknown theme", withPrefs({theme: "neon"})],
+            ["an unknown journal row mode", withPrefs({journalRows: "detail"})],
+            ["a mistyped journal detail flag", withPrefs({journalDetail: "yes"})],
+            ["an unknown amounts style", withPrefs({journalAmounts: "drcr"})],
             ["an absent theme", prefsWithout("theme")],
             ["a fractional scale", withPrefs({uiScale: 1.5})],
             ["a string scale", withPrefs({uiScale: "100"})],
