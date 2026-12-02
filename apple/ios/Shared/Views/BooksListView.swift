@@ -96,6 +96,45 @@ struct PrivacyCover: View {
     }
 }
 
+/// The home screen's title: the app's icon beside its name.
+struct AppTitle: View {
+    /// `ShellConfig.displayName` and `.coverImage`.
+    let name: String
+    let image: String
+    /// Follows Dynamic Type with the name, up to what fits in the bar.
+    @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 26
+
+    /// The cover PNGs are the Mac app's icons: the tile is 824 of their 1024
+    /// px, inside a transparent margin. Scaled by this, the tile itself fills
+    /// the icon's frame (the margin is transparent, so overflowing is fine).
+    private static let marginScale: CGFloat = 1024 / 824
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let icon = UIImage(named: self.image) {
+                let side = min(self.iconSize, 36)
+                Image(uiImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .scaleEffect(Self.marginScale)
+                    .frame(width: side, height: side)
+                    .accessibilityHidden(true)
+            }
+            Text(self.name)
+                .font(.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        // The bar caps how far the name grows: a long press shows it large.
+        .accessibilityShowsLargeContentViewer {
+            Text(self.name)
+        }
+    }
+}
+
 /// The home screen: saved entries, add / rename / remove, and "Allow
 /// access" for an entry this app has no grant of its own for (V3).
 struct BooksListView: View {
@@ -130,6 +169,8 @@ struct BooksListView: View {
                                 .tint(.teal)
                         }
                 }
+            } header: {
+                Text(self.wording.listTitle)
             } footer: {
                 Text(self.wording.listFooter)
             }
@@ -157,8 +198,15 @@ struct BooksListView: View {
                 }
             }
         }
-        .navigationTitle(self.wording.listTitle)
+        // Which app this is: the two apps share this screen, and the list
+        // (shared too) looks the same in both. The icon and name sit in the
+        // bar, inline, so the list starts higher than under a large title.
+        .navigationTitle(self.model.config.displayName)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                AppTitle(name: self.model.config.displayName, image: self.model.config.coverImage)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 self.addMenu
             }
