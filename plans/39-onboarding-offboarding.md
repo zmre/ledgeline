@@ -9,7 +9,7 @@ Patrick wants to try Banktivity: move his hledger books into it, then move them 
 - an export Banktivity can import;
 - an import of Banktivity's export that Ledgeline can use as a starting point.
 
-The same machinery should grow into the long-standing `TODO.md` "File → New" item, which says:
+The same machinery should grow into the long-standing "File → New" request, which says:
 
 > "- feat: File -> New
 >   - Here I'm assuming we're setting up a new set of journal files, chart of accounts, etc. Probably we prompt with some questions and use an empty folder as a starting point and then create a skeleton so someone can start using us to track things. We should have a default chart of accounts for individuals and another for businesses and then we should allow them to start with an empty set of accounts to add their own."
@@ -29,7 +29,7 @@ The new wizard adds a second path, "start from another app's export". The longer
 | Platforms          | Mac, iPhone, iPad; E2E-encrypted CloudKit sync                                            | Mac desktop (arm64/x86_64); files sync however you like (iCloud, git)                             |
 | Price              | Subscription $60 / $80 / $100 per year (Bronze / Silver / Gold), or $6.99–$10.99 monthly  | Free; published on crates.io                                                                      |
 | Data format        | Proprietary `.bank8` package (Core Data SQLite at `StoreContent/core.sql`)                | Plain-text hledger journals                                                                       |
-| Bank feeds         | Plaid by default (since 9.5); Yodlee; direct OFX (Mac)                                    | File import only (CSV/TSV/OFX/QFX/QBO/XLS/XLSX/ODS through rules); SimpleFIN is an open question (`TODO.md`) |
+| Bank feeds         | Plaid by default (since 9.5); Yodlee; direct OFX (Mac)                                    | File import only (CSV/TSV/OFX/QFX/QBO/XLS/XLSX/ODS through rules); SimpleFIN is an open question |
 | Accounting model   | Single-entry registers plus categories; splits; transfers                                 | Full double-entry: any number of postings, any accounts                                           |
 | Budgeting          | Envelope budgeting with refill targets                                                    | hledger periodic budgets and a budget report; no envelopes                                        |
 | Scheduled txns     | Yes, with rich recurrence rules                                                           | Periodic transactions, projections and scenarios (`hledger --forecast` compatible)                |

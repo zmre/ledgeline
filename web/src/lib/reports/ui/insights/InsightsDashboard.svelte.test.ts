@@ -227,7 +227,7 @@ describe("COMPONENT InsightsDashboard — (i) help", () => {
     });
 });
 
-// TODO.md "a slow insights refetch shows stale numbers": while a new period
+// The "slow insights refetch shows stale numbers" bug: while a new period
 // loads, the previous period's boxes stay (never blank) but must not pass for
 // the answer to the period the control now reads.
 describe("COMPONENT InsightsDashboard — refreshing", () => {

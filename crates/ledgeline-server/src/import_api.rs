@@ -3539,7 +3539,7 @@ fn cli_note(reviewed_edits: usize) -> Option<String> {
 /// `.latest` hides are precisely the ones an id match has something to say about.
 /// A hold that settled two weeks ago is behind the marker, so the ordinary
 /// proposal does not contain it and no amount of matching against that proposal
-/// could ever notice. That is `TODO.md`'s bug, restated as a data-flow fact.
+/// could ever notice. That is the pending/settled bug, restated as a data-flow fact.
 ///
 /// `None` when the destination carries no dedup state: there is then nothing
 /// `.latest` could be hiding, and the ordinary proposal already *is* this one.

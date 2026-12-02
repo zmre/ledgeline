@@ -542,7 +542,7 @@ same ratio reads ~1× either way, so v1 could not have told the two apart.
 
 ### 7.4 What v2 answers about the predictions
 
-[`TODO.md`](https://github.com/zmre/ledgeline/blob/main/TODO.md) predicted four slow paths. Here is what was
+The old backlog predicted four slow paths. Here is what was
 measured for each:
 
 1. **`latest_directive_price` holds up.** 123 ms per `compute_holdings` at

@@ -9,9 +9,9 @@
 //! workflow, where a row is downloaded *twice* — once while the charge is still
 //! an authorization hold, and again once it settles. The second copy sits before
 //! `.latest`, is never proposed, and the journal silently keeps the pending
-//! version forever. `TODO.md`'s "Import improvements" section names it, and adds
-//! the sharper half: the dry-run's "N rows skipped" count "cannot distinguish
-//! *already imported identically* from *already imported differently*".
+//! version forever. Worse, the dry-run's "N rows skipped" count cannot
+//! distinguish *already imported identically* from *already imported
+//! differently*.
 //!
 //! Distinguishing them is what this module does.
 //!

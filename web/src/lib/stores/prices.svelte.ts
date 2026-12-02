@@ -1,4 +1,4 @@
-// Stock price updates (TODO.md "Stocks"): the Holdings tab's "Update prices"
+// Stock price updates: the Holdings tab's "Update prices"
 // button — which currently-held symbols need a quote, whether a first
 // `prices.journal` needs creating, and fetching + appending quotes.
 //

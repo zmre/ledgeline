@@ -3955,7 +3955,7 @@ async fn preview_statement(tree: &Tree, name: &str) -> Value {
     response
 }
 
-/// **The regression test for `TODO.md`'s pending/settled bug**, end to end.
+/// **The regression test for the pending/settled bug**, end to end.
 ///
 /// > a row that was **pending when imported and later settled** with a different
 /// > date or amount sits before `.latest` and is never re-imported, so the
@@ -4193,8 +4193,8 @@ async fn a_status_sync_writes_only_the_import_s_own_target() {
 ///
 /// Without an id this is only true because `.latest` happens to cover it; with
 /// one it is true by identity, which is what makes it reportable. `unchanged`
-/// counting every row is the "already imported identically" answer `TODO.md`
-/// says the skipped count could not give.
+/// counting every row is the "already imported identically" answer the skipped
+/// count alone could not give.
 #[tokio::test]
 async fn re_importing_the_same_statement_reports_every_row_unchanged() {
     require_hledger!();

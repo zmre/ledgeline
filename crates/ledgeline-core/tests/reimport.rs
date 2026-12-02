@@ -156,7 +156,7 @@ fn the_redownload_splits_into_status_only_conflicting_and_new() {
 /// The row `.latest` hides is the row worth talking about — so an implementation
 /// that classified the ORDINARY proposal would report nothing at all.
 ///
-/// This is `TODO.md`'s bug stated as a test: with the two older rows filtered out
+/// This is the pending/settled bug stated as a test: with the two older rows filtered out
 /// by date, there is nothing left for a match to notice, and the settled hold
 /// stays pending forever.
 #[test]

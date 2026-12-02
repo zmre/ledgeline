@@ -103,9 +103,9 @@ const MAX_COLUMNS: usize = 64;
 
 /// The `account2` every draft carries.
 ///
-/// Deliberately dumb. Guessing a category from the payee is a **separate**,
-/// already-tracked piece of work (`TODO.md`, "intelligent category suggestions")
-/// and is explicitly out of scope here — see `plans/16-import-rules-enhancements-ii.md`.
+/// Deliberately dumb. Guessing a category from the payee is a **separate**
+/// piece of work (intelligent category suggestions) and is explicitly out of
+/// scope here — see `plans/16-import-rules-enhancements-ii.md`.
 /// An obvious fallback is also what makes the unrecognised rows easy to find
 /// afterwards, which is the whole reason this value is boring.
 pub const DEFAULT_ACCOUNT2: &str = "expenses:unknown";

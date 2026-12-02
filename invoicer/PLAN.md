@@ -70,8 +70,7 @@ So every accounting-policy choice has a default plus a setting or an
 advanced option: built where it was cheap, planned here otherwise. Settings
 are `ledgeline.toml [invoicer]` keys unless the row says otherwise. Every
 built setting is on the Settings page (settings plan, 2026-11-25); the
-planned choices it shows as "Coming later" are marked so below, and the
-rest are listed in TODO.md.
+planned choices it shows as "Coming later" are marked so below.
 
 | Policy                                                                | Setting                                                                                                                                                                               | Default                                                                                                                                                                                            | Alternatives                                                                                | State                                      |
 |-----------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------|--------------------------------------------|
