@@ -16,14 +16,20 @@
 // `target/` is gitignored and is not a discovery root for any e2e engine, so a
 // leftover copy cannot leak into the e2e suite the way a dir under `fixtures/`
 // would.
-import {appendFileSync, copyFileSync, mkdirSync, rmSync} from "node:fs";
+import {appendFileSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {dirname, join, resolve} from "node:path";
+import {DEMO_MARKER} from "../demo-video/marker";
 
 const REPO = resolve(import.meta.dirname, "../..");
 const FIXTURES = join(REPO, "fixtures");
 
 /** `[source under fixtures/, destination under the set's dir]` pairs. */
-type FixtureSet = Readonly<{files: ReadonlyArray<readonly [string, string]>; append?: Readonly<Record<string, string>>}>;
+type FixtureSet = Readonly<{
+    files: ReadonlyArray<readonly [string, string]>;
+    /** Literal text swaps in a copied file, applied before `append`. */
+    replace?: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>;
+    append?: Readonly<Record<string, string>>;
+}>;
 
 // Directives appended to the COPY only. They rename account names no posting
 // uses, so no balance, report or check in the copy differs from the fixture —
@@ -34,6 +40,46 @@ const DOCS_ALIASES = `
 alias Chase Checking 1234 = assets:bank:checking
 alias Chase Sapphire Visa = liabilities:cc:visa
 alias /^Vanguard Brokerage/ = assets:broker:taxable
+`;
+
+// The demo video's copy only (web/demo-video/). The sample's TSLA becomes
+// GOOGL (a demo shouldn't lean on a brand some viewers react to), and its
+// deliberate holdings problems (the GOOGL-née-TSLA sale with no buy, GLD and it
+// unpriced) are made good, along with two more holdings for the pie, so no
+// warning banner sits over the Balance Sheet or Holdings. demo.demo.ts shows
+// the file's tail only up to DEMO_MARKER.
+const DEMO_SWAPS = [
+    ["TSLA", "GOOGL"],
+    ["tsla", "googl"],
+    // TSLA's sale price, far above GOOGL's: it reads as a +350% gain.
+    ["-2 GOOGL @ $315.00", "-2 GOOGL @ $289.00"],
+] as const;
+const DEMO_CLEANUP = `
+${DEMO_MARKER}
+account assets:broker:taxable:brkb    ; type: A
+account assets:broker:taxable:cost    ; type: A
+commodity 1.0 BRKB
+commodity 1.0 COST
+
+2025-01-15 * Fidelity | buy GOOGL, BRKB and COST
+    assets:broker:taxable:googl      5 GOOGL @ $192.00
+    assets:broker:taxable:brkb       4 BRKB @ $455.00
+    assets:broker:taxable:cost       2 COST @ $880.00
+    assets:broker:taxable:cash
+
+P 2025-03-31 GOOGL $165.40
+P 2025-06-30 GOOGL $262.80
+P 2025-12-31 GOOGL $248.10
+P 2026-06-30 GOOGL $296.30
+P 2025-03-31 BRKB $512.80
+P 2025-06-30 BRKB $501.30
+P 2025-12-31 BRKB $488.60
+P 2026-06-30 BRKB $497.20
+P 2025-03-31 COST $978.50
+P 2025-06-30 COST $955.70
+P 2025-12-31 COST $931.20
+P 2026-06-30 COST $1,012.40
+P 2026-06-30 GLD $214.60
 `;
 
 const SYNC_BROKEN_TOML = `# Staged by web/docs-screenshots/stage.ts for the bank sync problem shot.
@@ -119,6 +165,16 @@ const SETS: Readonly<Record<string, FixtureSet>> = {
             ["accrual/ledgeline.toml", "ledgeline.toml"],
         ],
     },
+    // The demo video (web/demo-video/): its own copies, because the demo DOES
+    // write — it appends a transaction and saves review cards — and the docs
+    // shots over `sample`/`review` must not see that.
+    demo: {files: [["sample.journal", "sample.journal"]], replace: {"sample.journal": DEMO_SWAPS}, append: {"sample.journal": DEMO_CLEANUP}},
+    demoReview: {
+        files: [
+            ["review/review.journal", "review.journal"],
+            ["review/review-2025.journal", "review-2025.journal"],
+        ],
+    },
     matching: {
         files: [
             ["matching.journal", "matching.journal"],
@@ -139,6 +195,13 @@ const stage = (name: string): string => {
         const target = join(dest, to);
         mkdirSync(dirname(target), {recursive: true});
         copyFileSync(join(FIXTURES, from), target);
+    }
+    for (const [file, swaps] of Object.entries(set.replace ?? {})) {
+        const path = join(dest, file);
+        writeFileSync(
+            path,
+            swaps.reduce((text, [from, to]) => text.replaceAll(from, to), readFileSync(path, "utf8"))
+        );
     }
     for (const [file, text] of Object.entries(set.append ?? {})) appendFileSync(join(dest, file), text);
     return dest;

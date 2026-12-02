@@ -99,6 +99,18 @@ docs-screenshots:
     cargo build -p ledgeline --features test-fakes
     cd web && bunx playwright test -c playwright.docs.config.ts
 
+# The README / docs-home demo video (web/demo-video/, scripts/demo-video.sh):
+# drives the app over staged fixture copies, records each shot's frames, and
+# writes docs/images/demo.{webp,mp4,webm,gif} plus demo-poster.png. Same
+# SPA-before-binary order as `docs-screenshots`. Review the files before
+# committing them: they are binary and every regeneration changes them.
+# Record the demo video and rebuild docs/images/demo.*
+demo-video:
+    cd web && bun run build
+    cargo build -p ledgeline
+    cd web && bunx playwright test -c playwright.demo.config.ts
+    scripts/demo-video.sh
+
 # Typecheck + svelte-check (web/, packages/ui and invoicer/web: svelte-check
 # reports only on its own directory, so each is checked in its own right)
 check:

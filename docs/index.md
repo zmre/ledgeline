@@ -9,11 +9,17 @@ tags: []
 
 # Ledgeline
 
+**Local by design. Fast by nature. Free by choice.**
+
 Ledgeline is a desktop app for [hledger](https://hledger.org) plain-text accounting. It opens your journal file, shows it in a native window, and lets you browse, edit, import into and report on it. Everything runs on your own machine: one binary holds the engine and the UI, and your journal never leaves your disk.
 
 Ledgeline reads the journal itself and reproduces hledger's numbers exactly, with exact decimal arithmetic. It doesn't assume where your files live or how your accounts are named. When it writes, it writes ordinary hledger syntax that the `hledger` command reads the same way.
 
-![The Journal tab on the sample journal: filter bar, transaction table and totals footer](journal/images/overview.png)
+<video autoplay loop muted playsinline poster="images/demo-poster.png" width="1280" style="max-width:100%;height:auto" aria-label="A transaction typed into the plain-text journal appears in Ledgeline; then, from the keyboard only: search, reports, holdings, reviewing uncategorized transactions, and the budget">
+  <source src="images/demo.webm" type="video/webm">
+  <source src="images/demo.mp4" type="video/mp4">
+  <img src="images/demo.gif" alt="Ledgeline demo">
+</video>
 
 ## Install
 
