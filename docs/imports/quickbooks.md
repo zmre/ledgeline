@@ -109,7 +109,7 @@ A tag value ends at a comma in hledger, so commas in a class, customer or vendor
 
 Re-importing an export made before this version updates those journal entries once. Earlier versions combined same-account lines with the same memo into one posting, so an entry whose lines name different customers now has more postings than your journal's copy (for example 4 → 6). It is reported as changed, and ticking **Update transactions that changed in QuickBooks** (below) splits it into the per-customer lines. After that, re-imports find it unchanged. A Name that only adds a `customer:` tag to a line that wasn't combined is not a change, so those entries keep their old comments.
 
-The result panel says how many transactions were imported. If any journal file ended up out of date order, it offers to re-sort that file.
+The result panel says how many transactions were imported. If any journal file ended up out of date order, it offers to re-sort that file. With **Settings → Journal → Keep in date order** on, Ledgeline re-sorts every file the import wrote to, and the panel says how many transactions moved.
 
 ## Importing again
 

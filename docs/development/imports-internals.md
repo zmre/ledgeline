@@ -376,8 +376,7 @@ not only the ones declaring no commodity style.
 right for an append-only download and wrong for the YTD-redownload workflow, where the same row
 arrives twice: once as an authorization hold, and again once it settles. The second copy sits
 *behind* the marker, is never proposed, and the journal keeps the pending version forever.
-[`TODO.md`](https://github.com/zmre/ledgeline/blob/main/TODO.md) records this, and the worse part
-of it: the dry-run's "N rows skipped" count **cannot distinguish "already imported identically"
+Worse, the dry-run's "N rows skipped" count **cannot distinguish "already imported identically"
 from "already imported differently"**.
 
 ### The id is the bank's, and it needs no new grammar

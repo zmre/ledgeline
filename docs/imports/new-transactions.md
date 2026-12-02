@@ -135,6 +135,10 @@ The result panel lists every file it wrote.
 
 hledger appends at the end of the file. If that leaves the journal out of date order, the result panel lists the transactions that would move and offers to re-sort the file. Re-sorting moves only transactions. Directives, `include` lines and comments stay where they are.
 
+To re-sort after every import, turn on **Settings → Journal → Keep in date order** (`autoSortJournal`). Ledgeline then re-sorts the file as part of the import, and the result panel says how many transactions moved instead of offering the re-sort. This is useful when a pre-commit hook runs `hledger check ordereddates`. The setting also covers [bank sync](bank-sync.md), [assistant](../assistant.md) changes, and changing a transaction's date in the editor or in Review. Ledgeline leaves a file alone if any of its transactions has a date with no year, because sorting that depends on a `Y` directive.
+
+![Settings → Journal with Keep in date order switched off](../settings/images/journal.png)
+
 ## Re-downloading a statement
 
 hledger de-duplicates imports by date. It remembers the newest date it imported from a CSV and skips every row on or before it. That works for statements that only ever grow, but not when you download the same period twice. A card charge that first appeared as a pending hold and later settled would never be updated.

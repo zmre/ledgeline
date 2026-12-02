@@ -6,8 +6,8 @@
 //! A `~ PERIODEXPR  DESCRIPTION` block is hledger's *one* recurring-entry
 //! construct. `hledger balance --budget` reads those blocks as goals, and
 //! `hledger --forecast` reads the very same blocks as future transactions. The
-//! budget editor is the first consumer; the planning/forecast work in `TODO.md`
-//! is the second, and it will want this document rather than a second one that
+//! budget editor is the first consumer; the projections (forecast) work is the
+//! second, and it will want this document rather than a second one that
 //! has to agree with it. So the model here is "a periodic rule", and "a budget
 //! goal" is a reading of one.
 //!

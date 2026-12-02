@@ -1265,12 +1265,25 @@ fn batch_locked(state: &AppState, request: &BatchRequest) -> Result<Bytes, AppEr
     check_edits(edits)?;
 
     let mut guard = lock_editor(state)?;
-    let indices = apply_edits(bound(&mut guard)?, edits)?;
+    let editor = bound(&mut guard)?;
+    let indices = apply_edits(editor, edits)?;
+    // An edit in place adds, removes and reorders nothing, so every index
+    // still names its transaction — unless a new date puts it back in order
+    // (`autoSortJournal`), which says where each one went.
+    let redated = edits.iter().any(|edit| {
+        edit.ops
+            .iter()
+            .any(|op| matches!(op, EditOpIn::SetDate { .. }))
+    });
+    let indices = if redated {
+        crate::edit_api::keep_sorted(state, editor, &indices)
+    } else {
+        indices
+    };
     save_and_publish(state, &mut guard)?;
 
-    // An edit in place adds, removes and reorders nothing, so every index
-    // still names its transaction. Read back under the lock: the snapshot
-    // just published and the editor's text agree.
+    // Read back under the lock: the snapshot just published and the editor's
+    // text agree.
     let fingerprints: Vec<Option<String>> = bound(&mut guard)?
         .transaction_fingerprints(&indices)
         .iter()

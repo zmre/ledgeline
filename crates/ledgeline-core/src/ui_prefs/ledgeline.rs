@@ -37,6 +37,9 @@ const PIE_DIMENSIONS: &[&str] = &[
 /// how far back to look and how early a payment may come differ by books
 /// (settings plan D2): Ledgeline Invoicer pins them too, and reads them
 /// for its Apply payment.
+///
+/// `autoSortJournal` is here because date order is a house rule of one set of
+/// books (a pre-commit `hledger check ordereddates`), not of every ledger.
 pub const PINNABLE: &[&str] = &[
     "theme",
     "uiScale",
@@ -52,6 +55,7 @@ pub const PINNABLE: &[&str] = &[
     "settlementToleranceBps",
     "settlementLeadDays",
     "returnIncomeAccounts",
+    "autoSortJournal",
 ];
 
 /// The automatic price keys, whose change wakes the price updater.
@@ -169,6 +173,11 @@ const SPECS: &[Spec] = &[
     SETTLEMENT_LOOKBACK_DAYS,
     SETTLEMENT_TOLERANCE_BPS,
     SETTLEMENT_LEAD_DAYS,
+    // Keep every journal file Ledgeline adds transactions to in date order:
+    // re-sort the file an import, a bank sync, an assistant proposal or a
+    // date edit wrote, with the same format-preserving sort as Re-sort by date. Off
+    // until asked for — it moves transactions in the user's files.
+    flag("autoSortJournal", false),
 ];
 
 /// The keys [`super::GLOBAL_FILE`] keeps per ledger

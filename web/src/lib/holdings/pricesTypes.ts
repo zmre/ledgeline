@@ -1,4 +1,4 @@
-// Stock price updates (TODO.md "Stocks" — a Rust port of the user's own
+// Stock price updates (a Rust port of the user's own
 // `update-prices.sh`, generalized to any hledger journal): the Holdings tab's
 // "Update prices" button.
 //

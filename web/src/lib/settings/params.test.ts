@@ -18,7 +18,19 @@ describe("UNIT settings/params", () => {
 
     describe("TAB_ORDER", () => {
         it("puts Accounts first and labels every tab", () => {
-            expect(TAB_ORDER).toEqual(["accounts", "aliases", "hledgerConf", "auto", "projections", "appearance", "prices", "sync", "books", "assistant"]);
+            expect(TAB_ORDER).toEqual([
+                "accounts",
+                "aliases",
+                "hledgerConf",
+                "auto",
+                "projections",
+                "appearance",
+                "prices",
+                "sync",
+                "books",
+                "assistant",
+                "journal",
+            ]);
             expect(TAB_ORDER[0]).toBe(DFLT.tab);
             expect(TAB_ORDER.map((t) => TAB_LABELS[t])).toEqual([
                 "Accounts",
@@ -31,6 +43,7 @@ describe("UNIT settings/params", () => {
                 "Sync",
                 "Books",
                 "Assistant",
+                "Journal",
             ]);
         });
     });

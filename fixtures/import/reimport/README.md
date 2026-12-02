@@ -14,7 +14,7 @@ what the second import notices about the first one's results.
 
 ## `pending-then-cleared/`
 
-The YTD-redownload workflow, and the bug named in `TODO.md`'s "Import improvements" section:
+The YTD-redownload workflow, and the pending/settled bug:
 
 > a row that was **pending when imported and later settled** with a different date or amount sits
 > before `.latest` and is never re-imported, so the journal silently keeps the pending version …

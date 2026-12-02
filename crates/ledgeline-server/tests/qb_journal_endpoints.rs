@@ -775,6 +775,53 @@ async fn commit_reports_ordering_for_the_file_it_wrote_into() {
     let files = body["ordering"]["files"].as_array().expect("files array");
     assert_eq!(files.len(), 1, "only main.journal was touched");
     assert_eq!(files[0]["journalId"], "main.journal");
+    assert_eq!(body["ordering"]["sorted"], 0);
+}
+
+/// With `autoSortJournal` on, a file the import wrote into ends up in date
+/// order even when it was out of order before: the date-ordered placement
+/// alone cannot fix that.
+#[tokio::test]
+async fn with_auto_sort_the_touched_file_ends_up_in_date_order() {
+    common::use_built_workbook_worker();
+    let dir = TempDir::new().expect("temp dir");
+    std::fs::write(
+        dir.path().join("main.journal"),
+        format!(
+            "{OPENING}\n2026-12-31 year end\n    assets:bank:checking   $5.00\n    \
+             equity:opening\n\n2026-01-02 back-dated by hand\n    \
+             assets:bank:checking   $1.00\n    equity:opening\n"
+        ),
+    )
+    .expect("write journal");
+    std::fs::write(
+        dir.path().join("ledgeline.toml"),
+        "[ui]\nautoSortJournal = true\n",
+    )
+    .expect("turn the preference on");
+    let state = AppState::from_journal_path(dir.path().join("main.journal")).expect("opens");
+    let tree = Tree { dir, state };
+    let id = staged(&tree, "simple.xlsx").await;
+    map_every_unmapped_account(&tree, &id).await;
+
+    let (status, body) = post(
+        &tree,
+        "/api/import/qb-journal/commit",
+        json!({ "stageId": id }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["ordering"]["inOrder"], true, "{body}");
+    assert!(body["ordering"]["sorted"].as_u64() > Some(0), "{body}");
+    let text = tree.journal_text();
+    let headers: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("20"))
+        .map(|line| &line[..10])
+        .collect();
+    let mut in_order = headers.clone();
+    in_order.sort_unstable();
+    assert_eq!(headers, in_order, "{text}");
 }
 
 // ===========================================================================

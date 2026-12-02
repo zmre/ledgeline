@@ -829,6 +829,50 @@ async fn a_batch_needs_an_editor() {
 // suggestions for a description, and adding a reviewed transaction
 // ---------------------------------------------------------------------------
 
+/// With `autoSortJournal` on, a `setDate` that takes a transaction past its
+/// neighbours moves it into place, and the batch reports the transaction at
+/// its new index.
+#[tokio::test]
+async fn with_auto_sort_a_redated_card_moves_into_date_order() {
+    let dir = fixture_copy(None);
+    std::fs::write(dir.join("ledgeline.toml"), "[ui]\nautoSortJournal = true\n")
+        .expect("turn the preference on");
+    let state = state_in(&dir);
+    let before = queue(&state, "unknowns", "").await;
+    let card = item(&before["items"], "2026-10-12", "4412");
+    let (status, body, text) = batch(
+        &state,
+        json!([{"index": card["index"], "fingerprint": card["fingerprint"], "ops": [
+            {"op": "setDate", "date": "2026-10-19"},
+        ]}]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let edited = &body["edited"][0];
+    assert_eq!(edited["date"], "2026-10-19", "{edited}");
+    assert!(
+        edited["description"]
+            .as_str()
+            .is_some_and(|d| d.contains("4412")),
+        "the edited card, at its new index: {edited}"
+    );
+    assert_ne!(edited["index"], card["index"], "{edited}");
+
+    let main = read(&dir, "review.journal");
+    let at = |needle: &str| {
+        main.find(needle)
+            .unwrap_or_else(|| panic!("{needle}: {main}"))
+    };
+    assert!(
+        at("2026-10-18 * Safeway") < at("2026-10-19 SQ *BLUE BOTTLE 4412"),
+        "{main}"
+    );
+    assert!(
+        at("2026-10-19 SQ *BLUE BOTTLE 4412") < at("2026-10-20 Venmo"),
+        "{main}"
+    );
+}
+
 #[tokio::test]
 async fn a_batch_applies_every_surgical_header_and_posting_op() {
     let dir = fixture_copy(None);

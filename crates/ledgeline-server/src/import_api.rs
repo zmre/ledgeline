@@ -898,6 +898,10 @@ struct WireSavedCsv {
 struct WireOrdering {
     in_order: bool,
     moves: Vec<WireMove>,
+    /// Transactions the `autoSortJournal` preference's re-sort already moved
+    /// (0 when it is off or nothing was out of order). Non-zero means the
+    /// imported rows are no longer at the end of the file.
+    sorted: usize,
 }
 
 /// One transaction a re-sort would move.
@@ -3535,7 +3539,7 @@ fn cli_note(reviewed_edits: usize) -> Option<String> {
 /// `.latest` hides are precisely the ones an id match has something to say about.
 /// A hold that settled two weeks ago is behind the marker, so the ordinary
 /// proposal does not contain it and no amount of matching against that proposal
-/// could ever notice. That is `TODO.md`'s bug, restated as a data-flow fact.
+/// could ever notice. That is the pending/settled bug, restated as a data-flow fact.
 ///
 /// `None` when the destination carries no dedup state: there is then nothing
 /// `.latest` could be hiding, and the ordinary proposal already *is* this one.
@@ -4368,6 +4372,21 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
     // because it reads the file. See `apply_status_flips`.
     apply_status_flips(state, &plan, ids.as_ref())?;
 
+    // With `autoSortJournal` on, put the target back in date order now, so a
+    // back-dated row lands where it belongs instead of at the end. The import
+    // has landed either way: a sort that refuses is logged, and the check
+    // below then offers the manual re-sort, which says why.
+    let sorted = if crate::ui_prefs::auto_sort_journal(state) {
+        sort_in_place(&**vault, &plan.target_path, &request.plan.journal_id).unwrap_or_else(
+            |error| {
+                eprintln!("ledgeline: the journal could not be re-sorted after an import: {error}");
+                0
+            },
+        )
+    } else {
+        0
+    };
+
     // The ordering check reads the TARGET, and correctly so: date order is a
     // per-file property (`hledger check ordereddates` is per-file too, and a
     // sort that moved a transaction between files would be a different feature
@@ -4379,6 +4398,7 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
         Ok(plan) => WireOrdering {
             in_order: plan.unchanged,
             moves: plan.moves.iter().map(WireMove::from).collect(),
+            sorted,
         },
         // A journal this module will not sort (a yearless date) is still a
         // journal we just imported into. Report it as in order rather than
@@ -4386,6 +4406,7 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
         Err(_) => WireOrdering {
             in_order: true,
             moves: Vec::new(),
+            sorted,
         },
     };
 
@@ -5015,38 +5036,51 @@ pub(crate) async fn sort_journal(
 fn run_sort(state: &AppState, request: &WireSortRequest) -> Result<WireSorted, AppError> {
     let location = books(state, "journal", &request.journal_id)?;
     let (journal_path, _) = resolve_journal(state, &location, &request.journal_id)?;
-    let vault = location.vault();
+    let moved = sort_in_place(&**location.vault(), &journal_path, &request.journal_id)?;
+    if moved > 0
+        && let Some(Err(error)) = state.reopen_editor()
+    {
+        eprintln!("ledgeline: the journal could not be re-read after a sort: {error}");
+    }
+    Ok(WireSorted { moved })
+}
 
-    let (text, pin) = read_text_pinned(&**vault, &journal_path).map_err(journal_unreadable)?;
+/// Re-sort the journal file at `journal_path` in place ([`sort::plan`] then
+/// [`sort::apply`]) and return how many transactions moved; `0`, with
+/// nothing written, when it is already in order. `journal_id` names the file
+/// in errors. The caller re-opens the editor.
+///
+/// What [`run_sort`] does once confirmed, and what an import does on its own
+/// when `autoSortJournal` is on.
+pub(crate) fn sort_in_place(
+    vault: &dyn Vault,
+    journal_path: &VaultPath,
+    journal_id: &str,
+) -> Result<usize, AppError> {
+    let (text, pin) = read_text_pinned(vault, journal_path).map_err(journal_unreadable)?;
     let plan = sort::plan(&text).map_err(|error| AppError::BadRequest(error.to_string()))?;
     if plan.unchanged {
-        return Ok(WireSorted { moved: 0 });
+        return Ok(0);
     }
     let sorted =
         sort::apply(&text, &plan).map_err(|error| AppError::BadRequest(error.to_string()))?;
     // Pinned to the identity and bytes just planned from: never through a link
     // swapped in since, never over an edit saved since.
     vault
-        .replace(&journal_path, sorted.as_bytes(), &pin)
+        .replace(journal_path, sorted.as_bytes(), &pin)
         .map_err(|error| match error {
             VaultError::Changed { .. } => AppError::Conflict(format!(
                 "{} changed on disk while it was being re-sorted, so nothing was changed. Reload \
                  and try again.",
-                quoted(&request.journal_id),
+                quoted(journal_id),
             )),
             other => AppError::Internal(format!(
                 "{} could not be re-sorted: {}. Nothing was changed.",
-                quoted(&request.journal_id),
+                quoted(journal_id),
                 other.kind()
             )),
         })?;
-    if let Some(Err(error)) = state.reopen_editor() {
-        eprintln!("ledgeline: the journal could not be re-read after a sort: {error}");
-    }
-
-    Ok(WireSorted {
-        moved: plan.moves.len(),
-    })
+    Ok(plan.moves.len())
 }
 
 // ===========================================================================
@@ -5331,7 +5365,8 @@ pub struct CliImportWritten {
     pub imported: usize,
     /// The journal is in date order after the import.
     pub in_order: bool,
-    /// Transactions a `--sort` moved, or `None` when it was not asked for.
+    /// Transactions a `--sort` (or the `autoSortJournal` preference) moved,
+    /// or `None` when neither asked for one.
     pub sorted: Option<usize>,
 }
 
@@ -5424,8 +5459,9 @@ pub struct CliQbWritten {
     /// Every touched file is in date order after the import (and after a
     /// `--sort`, if one was asked for and needed).
     pub in_order: bool,
-    /// Transactions a `--sort` moved, summed across every file it touched,
-    /// or `None` when `--sort` was not asked for.
+    /// Transactions a `--sort` (or the `autoSortJournal` preference) moved,
+    /// summed across every file it touched, or `None` when neither asked for
+    /// one.
     pub sorted: Option<usize>,
 }
 
@@ -5759,7 +5795,9 @@ fn cli_import_csv(
     )?;
 
     // Only when it is both asked for and needed. `run_sort` is a no-op on a
-    // journal already in order, but saying so costs a whole-file read.
+    // journal already in order, but saying so costs a whole-file read. A sort
+    // the `autoSortJournal` preference already made is reported as one.
+    let auto = commit.ordering.sorted;
     let sorted = match (args.sort, commit.ordering.in_order) {
         (true, false) => Some(
             run_sort(
@@ -5770,8 +5808,8 @@ fn cli_import_csv(
             )?
             .moved,
         ),
-        (true, true) => Some(0),
-        (false, _) => None,
+        (true, true) => Some(auto),
+        (false, _) => (auto > 0).then_some(auto),
     };
 
     Ok(CliImportReport {
@@ -5919,8 +5957,10 @@ fn cli_import_qb_journal(
     // Only when it is both asked for and needed, exactly the CSV path's own
     // rule — but per FILE, since a multi-year import can touch more than
     // one (`qb_journal_api`'s own module docs).
+    // A sort the `autoSortJournal` preference already made is reported as one.
+    let auto = commit.ordering.sorted;
     let sorted = if args.sort {
-        let mut moved = 0usize;
+        let mut moved = auto;
         for file in &commit.ordering.files {
             if file.in_order {
                 continue;
@@ -5935,7 +5975,7 @@ fn cli_import_qb_journal(
         }
         Some(moved)
     } else {
-        None
+        (auto > 0).then_some(auto)
     };
 
     Ok(CliQbReport {

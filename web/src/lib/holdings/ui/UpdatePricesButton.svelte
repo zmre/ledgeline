@@ -1,4 +1,4 @@
-<!-- Holdings tab, Stocks sub-tab: "Update prices" (TODO.md "Stocks" — a Rust
+<!-- Holdings tab, Stocks sub-tab: "Update prices" (a Rust
      port of the user's own `update-prices.sh`, generalized to any hledger
      journal). `+page.svelte` loads `pricesStore.status` alongside the holdings
      report; this component only renders it and drives the two writes.

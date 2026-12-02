@@ -14,8 +14,12 @@
     // inline rather than replacing this panel with a spinner. The commit it sits
     // inside is the async surface.
     //
+    // With the `autoSortJournal` preference on, the engine has already
+    // re-sorted, and this only says how many rows it moved.
+    //
     // Find Matches (plan 35 D9 "Import") is offered here too, scoped to the
     // transactions the commit appended, when any of them has a proposed partner.
+    import {resolve} from "$app/paths";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import {importSince} from "#lib/matching/model.js";
     import ImportMatches from "#lib/matching/ui/ImportMatches.svelte";
@@ -59,7 +63,7 @@
             </ul>
 
             <ImportMatches
-                since={importSince(commit.journalWritten, commit.imported, (sortMoved ?? 0) > 0)}
+                since={importSince(commit.journalWritten, commit.imported, (sortMoved ?? 0) + commit.ordering.sorted > 0)}
                 imported={commit.journalWritten === null ? 0 : commit.imported}
             />
 
@@ -79,7 +83,19 @@
                         {#if sorting}<span class="loading loading-xs loading-spinner"></span>{/if}
                         Re-sort by date
                     </button>
+                    <span class="text-xs">
+                        To re-sort after every import, turn on <a class="link" href="{resolve('/settings')}?tab=journal" data-testid="imports-auto-sort-link">
+                            Settings → Journal → Keep in date order
+                        </a>.
+                    </span>
                 </div>
+            {/if}
+
+            {#if commit.ordering.sorted > 0}
+                <p class="text-sm text-success" data-testid="imports-auto-sorted">
+                    Kept in date order: {commit.ordering.sorted} transaction{commit.ordering.sorted === 1 ? "" : "s"} moved. Directives, includes and comments are
+                    untouched.
+                </p>
             {/if}
 
             {#if sortMoved !== null}

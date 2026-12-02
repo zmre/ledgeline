@@ -227,12 +227,13 @@ describe("UNIT qbJournalModel — per-file ordering after a commit", () => {
         const ordering: QbOrdering = {
             inOrder: false,
             files: [fileOrdering({journalId: "a", inOrder: true}), fileOrdering({journalId: "b", inOrder: false})],
+            sorted: 0,
         };
         expect(filesNeedingSort(ordering).map((f) => f.journalId)).toEqual(["b"]);
     });
 
     it("is empty when every touched file is already in order", () => {
-        const ordering: QbOrdering = {inOrder: true, files: [fileOrdering({journalId: "a", inOrder: true})]};
+        const ordering: QbOrdering = {inOrder: true, files: [fileOrdering({journalId: "a", inOrder: true})], sorted: 0};
         expect(filesNeedingSort(ordering)).toEqual([]);
     });
 });
