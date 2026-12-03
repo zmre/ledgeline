@@ -27,6 +27,10 @@ The list of recently opened journals stays in `recent.json`, in the same config 
 | --- | --- |
 | macOS | `~/Library/Application Support/ledgeline/` |
 | Linux | `~/.config/ledgeline/`, or `$XDG_CONFIG_HOME/ledgeline/` if you set that variable |
+| Windows | `%APPDATA%\ledgeline\` |
+| Windows, portable zip | `data\config\`, in the folder you unzipped |
+
+The portable zip uses its own folder because it ships with a `data` folder beside `ledgeline.exe`. Delete that folder and the portable copy uses `%APPDATA%` like the installed app. Ledgeline still reads your `hledger.conf` from your Windows profile in portable mode, because it belongs to hledger, not to Ledgeline.
 
 Set `LEDGELINE_CONFIG_DIR` to use a different folder. It moves all of these files at once.
 

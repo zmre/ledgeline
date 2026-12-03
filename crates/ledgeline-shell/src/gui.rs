@@ -963,7 +963,8 @@ pub fn webview_origin(url: &str) -> Result<String, GuiError> {
 /// own shortcuts (Ctrl+F find, Ctrl+P print, F5 reload, …) are off, so a key
 /// means only what the app or its menu says; the menu's shortcuts work while
 /// the page has focus; and a creation failure is explained in a dialog,
-/// since there is no console left to print it to (`gui/win32.rs`).
+/// since there is no console left to print it to (`gui/win32.rs`), as is a
+/// portable copy whose `data` folder cannot be written.
 ///
 /// # Errors
 /// A [`GuiError`] when `url` does not parse, when `start` is not under the
@@ -1006,6 +1007,13 @@ where
         }
         allowed
     });
+    // Portable mode on a folder it cannot write: say so and stop, rather
+    // than run without saving settings and fail on the web view's profile.
+    #[cfg(target_os = "windows")]
+    if let Some(problem) = app_dirs.portable_problem() {
+        win32::report_portable_problem(app, &problem);
+        return Err(GuiError(problem));
+    }
     #[cfg(target_os = "windows")]
     let mut builder = match win32::web_context(app, app_dirs) {
         Some(context) => WebViewBuilder::new_with_web_context(context),

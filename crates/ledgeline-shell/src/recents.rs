@@ -24,6 +24,14 @@
 //! intentionally forgiving: a missing file reads back as an empty list and a
 //! write failure is logged but never fatal, so nothing here can break startup.
 //!
+//! # Portable mode: entries without a drive letter
+//!
+//! In [portable mode](crate::app_dirs) the store travels on a USB stick that
+//! may be `E:` on one PC and `F:` on the next. A journal on the same drive as
+//! the portable folder is therefore stored drive-relative (`\Books\home.journal`)
+//! and read back on whatever drive the folder is on now ([`stored_token`],
+//! [`resolved_path`]). Journals on other drives keep their full path.
+//!
 //! # Why this file is security-relevant
 //! [`most_recent`] chooses the journal `ledgeline` opens — and then *writes* —
 //! when invoked with no arguments, so whatever can write `recent.json` chooses
@@ -119,7 +127,7 @@ pub fn locations(dirs: &AppDirs) -> Vec<RecentLocation> {
 /// canonicalize it so another spelling of the same file dedupes to one entry.
 pub fn record(dirs: &AppDirs, path: impl AsRef<Path>) {
     match RecentLocation::from_path(path.as_ref()) {
-        Some(location) => record_location(dirs, location),
+        Some(location) => record_location(dirs, stored_token(dirs, location)),
         None => eprintln!(
             "ledgeline: not remembering {} in recents: the path is not valid UTF-8",
             path.as_ref().display()
@@ -131,7 +139,7 @@ pub fn record(dirs: &AppDirs, path: impl AsRef<Path>) {
 #[must_use]
 pub fn list(dirs: &AppDirs) -> Vec<PathBuf> {
     dirs.config_file(RECENT_FILE)
-        .map(|file| list_in(&file))
+        .map(|file| list_in(&file, portable_drive(dirs)))
         .unwrap_or_default()
 }
 
@@ -144,7 +152,53 @@ pub fn list(dirs: &AppDirs) -> Vec<PathBuf> {
 #[must_use]
 pub fn most_recent(dirs: &AppDirs) -> Option<PathBuf> {
     dirs.config_file(RECENT_FILE)
-        .and_then(|file| usable_entries(&file).next())
+        .and_then(|file| usable_entries(&file, portable_drive(dirs)).next())
+}
+
+/// The drive letter of portable mode's `data` folder, uppercase; `None` for an
+/// installed app, or a portable folder on a share with no drive letter.
+fn portable_drive(dirs: &AppDirs) -> Option<char> {
+    dirs.portable
+        .as_ref()
+        .and_then(|root| root.to_str())
+        .and_then(drive_and_rest)
+        .map(|(drive, _)| drive)
+}
+
+/// `X:\rest` (optionally behind the `\\?\` prefix `canonicalize` adds on
+/// Windows) split into the uppercase drive letter and `\rest`. Works on the
+/// string, so it means the same on every platform the tests run on.
+fn drive_and_rest(path: &str) -> Option<(char, &str)> {
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    let mut chars = path.chars();
+    let drive = chars.next().filter(char::is_ascii_alphabetic)?;
+    let rest = chars.as_str().strip_prefix(':')?;
+    rest.starts_with('\\')
+        .then(|| (drive.to_ascii_uppercase(), rest))
+}
+
+/// The token to store for `location`: drive-relative when portable mode is on
+/// and the journal is on the portable folder's drive, else `location` as is.
+fn stored_token(dirs: &AppDirs, location: RecentLocation) -> RecentLocation {
+    portable_drive(dirs)
+        .and_then(|portable| {
+            drive_and_rest(location.as_str())
+                .filter(|(drive, _)| *drive == portable)
+                .map(|(_, rest)| RecentLocation::new(rest))
+        })
+        .unwrap_or(location)
+}
+
+/// The path a stored token names: a drive-relative one (`\Books\…`, never a
+/// `\\server` share) on the portable folder's current drive.
+fn resolved_path(location: &RecentLocation, drive: Option<char>) -> PathBuf {
+    let token = location.as_str();
+    match drive {
+        Some(drive) if token.starts_with('\\') && !token.starts_with(r"\\") => {
+            PathBuf::from(format!("{drive}:{token}"))
+        }
+        _ => location.to_path(),
+    }
 }
 
 /// A concise, human-readable label for a recent-journal menu entry: the path with
@@ -218,17 +272,18 @@ fn record_in(file: &Path, entry: RecentLocation) {
 }
 
 /// Read the store at `file`, keeping only entries that are usable journals.
-fn list_in(file: &Path) -> Vec<PathBuf> {
-    usable_entries(file).collect()
+fn list_in(file: &Path, drive: Option<char>) -> Vec<PathBuf> {
+    usable_entries(file, drive).collect()
 }
 
 /// The stored entries, read as paths, that are usable journals — filtered
 /// **lazily** so a caller that needs only the first ([`most_recent`]) does not
 /// stat the whole list.
-fn usable_entries(file: &Path) -> impl Iterator<Item = PathBuf> {
+/// `drive` resolves portable mode's drive-relative entries.
+fn usable_entries(file: &Path, drive: Option<char>) -> impl Iterator<Item = PathBuf> {
     read_raw(file)
         .into_iter()
-        .map(|location| location.to_path())
+        .map(move |location| resolved_path(&location, drive))
         .filter(|path| is_regular_file(path))
 }
 
@@ -453,7 +508,7 @@ mod tests {
             &[canonicalize(&present), missing, canonicalize(&present)],
         );
         // `list_in` keeps only entries that still exist on disk.
-        assert_eq!(list_in(&store), vec![canonicalize(&present); 2]);
+        assert_eq!(list_in(&store, None), vec![canonicalize(&present); 2]);
     }
 
     #[test]
@@ -482,12 +537,12 @@ mod tests {
 
         assert!(subdir.exists(), "the decoy really is present on disk");
         assert_eq!(
-            list_in(&store),
+            list_in(&store, None),
             vec![canonicalize(&journal)],
             "a directory must not be offered as a recent journal"
         );
         assert_eq!(
-            usable_entries(&store).next(),
+            usable_entries(&store, None).next(),
             Some(canonicalize(&journal)),
             "most_recent's lazy filter must skip past it too"
         );
@@ -584,7 +639,7 @@ mod tests {
         let legacy = serde_json::to_string_pretty(&vec![canonical.clone()]).expect("json");
         fs::write(&store, &legacy).expect("write legacy store");
 
-        assert_eq!(list_in(&store), vec![canonical.clone()]);
+        assert_eq!(list_in(&store, None), vec![canonical.clone()]);
 
         let other = touch(dir.path(), "new.journal");
         record_in(&store, loc(&other));
@@ -608,7 +663,10 @@ mod tests {
             read_raw(&store),
             vec![bookmark, RecentLocation::new("bookmark:other")]
         );
-        assert!(list_in(&store).is_empty(), "a bookmark id is not a file");
+        assert!(
+            list_in(&store, None).is_empty(),
+            "a bookmark id is not a file"
+        );
     }
 
     /// The public entry points read the injected config dir, not the
@@ -629,5 +687,73 @@ mod tests {
         };
         record(&no_config, &journal);
         assert!(list(&no_config).is_empty());
+    }
+
+    /// Portable mode with its `data` folder at `root`.
+    fn portable_on(root: &str) -> AppDirs {
+        AppDirs {
+            portable: Some(PathBuf::from(root)),
+            ..AppDirs::under("/x")
+        }
+    }
+
+    #[test]
+    fn drive_letters_are_read_with_or_without_the_verbatim_prefix() {
+        assert_eq!(
+            drive_and_rest(r"e:\Books\a.journal"),
+            Some(('E', r"\Books\a.journal"))
+        );
+        assert_eq!(
+            drive_and_rest(r"\\?\E:\Books\a.journal"),
+            Some(('E', r"\Books\a.journal"))
+        );
+        assert_eq!(drive_and_rest(r"\\server\share\a.journal"), None);
+        assert_eq!(drive_and_rest("/Users/me/a.journal"), None);
+        assert_eq!(drive_and_rest("E:relative"), None);
+    }
+
+    #[test]
+    fn portable_mode_stores_journals_on_its_own_drive_without_the_letter() {
+        let dirs = portable_on(r"E:\Ledgeline\data");
+        let same = RecentLocation::new(r"\\?\E:\Books\home.journal");
+        assert_eq!(stored_token(&dirs, same).as_str(), r"\Books\home.journal");
+        let other = RecentLocation::new(r"\\?\C:\Users\me\home.journal");
+        assert_eq!(stored_token(&dirs, other.clone()), other);
+    }
+
+    #[test]
+    fn an_installed_app_or_a_share_keeps_full_paths() {
+        let location = RecentLocation::new(r"E:\Books\home.journal");
+        assert_eq!(
+            stored_token(&AppDirs::under("/x"), location.clone()),
+            location
+        );
+        let on_share = portable_on(r"\\server\tools\Ledgeline\data");
+        assert_eq!(stored_token(&on_share, location.clone()), location);
+    }
+
+    #[test]
+    fn drive_relative_entries_resolve_on_the_current_drive() {
+        let entry = RecentLocation::new(r"\Books\home.journal");
+        assert_eq!(
+            resolved_path(&entry, Some('F')),
+            PathBuf::from(r"F:\Books\home.journal")
+        );
+        assert_eq!(
+            resolved_path(&entry, None),
+            PathBuf::from(r"\Books\home.journal")
+        );
+        let share = RecentLocation::new(r"\\server\share\a.journal");
+        assert_eq!(resolved_path(&share, Some('F')), share.to_path());
+        let full = RecentLocation::new(r"C:\Books\a.journal");
+        assert_eq!(resolved_path(&full, Some('F')), full.to_path());
+    }
+
+    #[test]
+    fn a_unix_path_is_never_rewritten() {
+        let dirs = portable_on(r"E:\Ledgeline\data");
+        let unix = RecentLocation::new("/Users/me/home.journal");
+        assert_eq!(stored_token(&dirs, unix.clone()), unix);
+        assert_eq!(resolved_path(&unix, Some('E')), unix.to_path());
     }
 }

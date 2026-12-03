@@ -145,7 +145,7 @@ Raising a hosted profile to Propose shows a second, stronger warning: a third pa
 
 ## API keys
 
-Hosted services need an API key, and a local server can take one too if you set it up that way. Enter it in the profile's **API key** field. Ledgeline keeps it in your operating system's keychain, the same place it keeps bank sync's access keys, and never writes it to a file or shows it again. A profile with a saved key says "key saved". **Remove key** deletes it, and deleting the profile deletes its key too.
+Hosted services need an API key, and a local server can take one too if you set it up that way. Enter it in the profile's **API key** field. Ledgeline keeps it in your operating system's keychain, the same place it keeps bank sync's access keys, and never writes it to a file or shows it again. On Windows that is Credential Manager, which belongs to the PC, so the portable zip's copy needs the key entered again on each PC. A profile with a saved key says "key saved". **Remove key** deletes it, and deleting the profile deletes its key too.
 
 On a system with no keychain Ledgeline can use, Settings says that API keys can't be stored on this computer, so services that need one won't work there. Local servers without a key still work.
 

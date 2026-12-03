@@ -42,7 +42,7 @@ If you don't want a third party involved, don't link your banks. Download statem
 - A SimpleFIN Bridge account with an active subscription, and your banks connected there.
 - hledger 1.40 or newer, the same as for any import. See [What you need first](index.md#what-you-need-first).
 - A journal Ledgeline can write to. A journal opened read-only shows its links but can't sync.
-- A secure place for the access key. On a Mac that is your login keychain. On Linux, Ledgeline needs a Secret Service such as GNOME Keyring or KWallet, and won't connect without one.
+- A secure place for the access key. On a Mac that is your login keychain. On Windows it is Credential Manager. On Linux, Ledgeline needs a Secret Service such as GNOME Keyring or KWallet, and won't connect without one. The access key belongs to the computer, not the journal: with the portable Windows zip on a USB stick, connect the bank again on each PC.
 
 ## Connect a bank
 

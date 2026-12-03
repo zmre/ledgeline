@@ -180,6 +180,7 @@ pub fn mobile_dirs(cache_dir: Option<&str>, config_dir: Option<&str>) -> ledgeli
         hledger_bin: None,
         // A phone has no home directory that is the user's: no `~/.hledger.conf`.
         hledger_conf: ledgeline_core::hledger_conf::UserConfDirs::default(),
+        portable: None,
     }
 }
 
