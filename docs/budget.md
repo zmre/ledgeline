@@ -110,6 +110,12 @@ The tab groups your goals by how often they recur, such as "my monthly budget"
 or "what I expect to earn this year". Each goal's tooltip shows which `~` block
 it is in and which file holds that block, but the tab does not group by them.
 
+The tab only sees `~` rules in your open journal and the files it `include`s.
+Above the goals list, **Goals from** names every file that holds them, by its
+path relative to your main journal. The goal dialog says where a save goes:
+the file and line it is in, or the rule it will join or start. If you keep a
+budget per year, that line tells you which year's file you are editing.
+
 Adding a goal puts it in the first writable rule of that period, in file order,
 **whatever the rule is called**. Ledgeline opens a new rule
 (`~ monthly  monthly budget`) only when that period has no rule at all. If your
@@ -314,9 +320,24 @@ rather than overwriting the other change.
 
 ## Removing a goal
 
-Removing a goal removes its line. Removing a rule's *last* goal removes the whole
-rule, header and all, because hledger does not accept a bare `~` header with no
-postings.
+The goal dialog has a **Remove** button at the bottom left, which asks for
+confirmation before it removes anything. Removing a goal removes its line.
+Removing a rule's *last* goal removes the whole rule, header and all, because
+hledger does not accept a bare `~` header with no postings.
+
+## Changing a goal's period
+
+If you entered a goal as monthly but meant yearly, open it and pick the new
+period under **How often**. The amount stays as you typed it, so change it too
+if it was a per-month figure. On save, Ledgeline moves the goal out of its rule
+and into the rule of the new period with the same name, or opens one at the
+end of the file. It does this in one write, so a failed save leaves the goal
+where it was.
+
+Only goals written in the `(account)` form can change period. A goal that is one
+of its rule's balancing postings (see [Rules that balance explicitly](#rules-that-balance-explicitly))
+keeps its period, because moving it would change the counter-posting it leaves
+behind. Edit that rule in your journal instead.
 
 ## Reading the bars
 

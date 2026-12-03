@@ -709,6 +709,105 @@ async fn removing_a_goal_removes_it() {
     assert!(after.contains("~ yearly  annual budget\n"), "{after}");
 }
 
+/// Plan 54: changing a goal's period moves it out of its rule and into one of
+/// the new period, with the same name, in one write.
+#[tokio::test]
+async fn moving_a_goal_changes_its_period_in_one_write() {
+    let tree = Tree::budgeted();
+    let revision = revision(&tree).await;
+    let (status, body) = send_json(
+        &tree,
+        "PUT",
+        "/api/budget/lines/main.journal",
+        json!({"revision": revision, "change": {"kind": "move", "index": 1, "period": "yearly",
+                                                "value": {"mantissa": "240", "places": 0}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let after = tree.read("main.journal");
+    assert!(!after.contains("(expenses:bus)        $20"), "{after}");
+    assert!(
+        after.ends_with("\n~ yearly  household budget\n    (expenses:bus)  $240\n"),
+        "{after}"
+    );
+    // The response describes the file as written, so the next save is not stale.
+    let periods: Vec<&str> = body["rules"]
+        .as_array()
+        .expect("rules")
+        .iter()
+        .filter_map(|rule| rule["period"]["simple"].as_str())
+        .collect();
+    assert_eq!(periods, ["monthly", "yearly", "yearly"], "{body}");
+}
+
+/// The magnitude crosses the boundary signed like any other income goal.
+#[tokio::test]
+async fn moving_an_income_goal_keeps_its_sign_convention() {
+    let tree = Tree::budgeted();
+    let revision = revision(&tree).await;
+    let (status, body) = send_json(
+        &tree,
+        "PUT",
+        "/api/budget/lines/main.journal",
+        json!({"revision": revision, "change": {"kind": "move", "index": 2, "period": "monthly",
+                                                "value": {"mantissa": "100", "places": 0}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let after = tree.read("main.journal");
+    assert!(
+        !after.contains("~ yearly"),
+        "the emptied rule goes: {after}"
+    );
+    assert!(
+        after.ends_with("\n~ monthly  annual budget\n    (income:interest)  $-100\n"),
+        "{after}"
+    );
+}
+
+/// A goal that is one of its rule's balancing postings keeps its period.
+#[tokio::test]
+async fn moving_a_balancing_posting_is_refused_and_writes_nothing() {
+    let tree = Tree::with(
+        "~ monthly  budget\n\
+         \x20   expenses:food     $400\n\
+         \x20   assets:checking  $-400\n",
+    );
+    let revision = revision(&tree).await;
+    let before = tree.snapshot();
+    let (status, body) = send_json(
+        &tree,
+        "PUT",
+        "/api/budget/lines/main.journal",
+        json!({"revision": revision, "change": {"kind": "move", "index": 0, "period": "yearly",
+                                                "value": {"mantissa": "4800", "places": 0}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body.to_string().contains("cannot be changed here"),
+        "{body}"
+    );
+    assert_eq!(tree.snapshot(), before, "nothing may be written");
+}
+
+/// A move quoting an old revision is a conflict, like every other change.
+#[tokio::test]
+async fn a_stale_move_is_a_conflict() {
+    let tree = Tree::budgeted();
+    let before = tree.snapshot();
+    let (status, body) = send_json(
+        &tree,
+        "PUT",
+        "/api/budget/lines/main.journal",
+        json!({"revision": "stale", "change": {"kind": "move", "index": 1, "period": "yearly",
+                                                "value": {"mantissa": "240", "places": 0}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(tree.snapshot(), before);
+}
+
 /// A period Ledgeline does not model is refused before anything is written,
 /// rather than producing a rule whose recurrence it cannot state.
 #[tokio::test]

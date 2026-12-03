@@ -34,7 +34,7 @@
     } from "#lib/budget/params.js";
     import {budgetStore, REFERENCE_PERIODS, sameBudgetQuery, type BudgetReportQuery} from "#lib/budget/budgetStore.svelte.js";
     import {BUDGET_SORT_KEYS, SORT_DIRS, type BudgetSortKey, type SortDir} from "#lib/budget/sort.js";
-    import {alreadyBudgeted, goalChange} from "#lib/budget/target.js";
+    import {alreadyBudgeted, goalDestination, goalChange} from "#lib/budget/target.js";
     import type {BudgetChange} from "#lib/api/native.js";
     import type {BudgetGoal, BudgetPeriod, BudgetRule, GoalDraft, GoalSubmission} from "#lib/budget/types.js";
     import BudgetEditor from "#lib/budget/ui/BudgetEditor.svelte";
@@ -268,6 +268,13 @@
         await apply(journalId, {kind: "remove", index: goal.index});
     }
 
+    /** The goal modal's own Remove (plan 54): closes the modal on success, else shows the refusal in it. */
+    async function removeEditedGoal(): Promise<void> {
+        const current = draft;
+        if (current?.goal == null) return;
+        if (await apply(current.journalId, {kind: "remove", index: current.goal.index})) draft = null;
+    }
+
     // --- The table's goals (plan 41 WP-B) -------------------------------------
 
     /**
@@ -494,8 +501,10 @@
             saving={budgetStore.saving}
             error={writeError}
             isBudgeted={(account, period) => alreadyBudgeted(listing.value, current, period, account)}
+            destination={(period) => goalDestination(listing.value, current, period)}
             onAccountChange={loadReference}
             onSubmit={(submission) => void submitGoal(submission)}
+            onRemove={() => void removeEditedGoal()}
             onCancel={() => {
                 draft = null;
                 writeError = null;

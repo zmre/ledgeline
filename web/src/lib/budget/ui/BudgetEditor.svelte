@@ -138,6 +138,13 @@
     /** The file a brand-new rule goes in: the engine's own default target. */
     const defaultFile = $derived(listing.files.find((file) => file.journalId === listing.defaultTarget) ?? null);
 
+    /**
+     * The files goals are read from, by path relative to the main journal —
+     * only the `include`d files that hold `~` rules. Said on the page so two
+     * budget files feeding one report are visible, not a surprise.
+     */
+    const sourceFiles = $derived(listing.files.filter((file) => file.rules.length > 0).map((file) => file.journalId));
+
     /** The magnitude to show: the entry when there is one, else the raw amount. */
     const shown = (goal: BudgetGoal): string => goalAmountText(goal, styles);
 
@@ -147,7 +154,7 @@
     /** Where this goal is written, for the tooltip — the promise plain text makes. */
     function whereabouts(row: Row): string {
         const named = row.rule.description === "" ? "" : ` — “${row.rule.description}”`;
-        return `${row.file.label} line ${row.goal.line}${named}`;
+        return `${row.file.journalId} line ${row.goal.line}${named}`;
     }
 </script>
 
@@ -160,6 +167,13 @@
             </button>
         {/if}
     </div>
+
+    {#if sourceFiles.length > 0}
+        <p class="-mt-2 text-xs break-words text-muted" data-testid="budget-files">
+            Goals from
+            {#each sourceFiles as file, at (file)}{#if at > 0},{/if} <code class="rounded bg-base-200 px-1">{file}</code>{/each}
+        </p>
+    {/if}
 
     {#if !listing.editable}
         <div class="alert py-2 text-sm alert-info" role="status" data-testid="budget-readonly">

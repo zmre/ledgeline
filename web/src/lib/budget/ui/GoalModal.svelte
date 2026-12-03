@@ -14,6 +14,7 @@
     import {untrack} from "svelte";
     import {registerNativeOverlay} from "#ui/native/bridge.svelte.js";
     import {parseAmountInput} from "#lib/api/editMapping.js";
+    import {canChangePeriod} from "#lib/budget/target.js";
     import {BUDGET_PERIODS, type AccountReference, type BudgetPeriod, type GoalDraft, type GoalSubmission} from "#lib/budget/types.js";
     import type {AmountStyle} from "#lib/domain/types.js";
     import AccountInput from "#ui/components/AccountInput.svelte";
@@ -29,8 +30,10 @@
         saving,
         error,
         isBudgeted,
+        destination,
         onAccountChange,
         onSubmit,
+        onRemove,
         onCancel,
     }: {
         draft: GoalDraft;
@@ -48,9 +51,13 @@
          * period is a field of THIS form — the parent cannot know it in advance.
          */
         isBudgeted: (account: string, period: BudgetPeriod) => boolean;
+        /** Where a save with this period writes, in words (`target.ts` `goalDestination`). */
+        destination: (period: BudgetPeriod) => string;
         /** Called whenever the account or period settles, so the strip can refetch. */
         onAccountChange: (account: string, period: BudgetPeriod) => void;
         onSubmit: (submission: GoalSubmission) => void;
+        /** Remove the goal being edited. Only called after the inline confirm. */
+        onRemove: () => void;
         onCancel: () => void;
     } = $props();
 
@@ -63,10 +70,13 @@
     );
 
     const editing = $derived(draft.goal !== null);
-    // The period of an existing goal is a property of the RULE it lives in, and
-    // moving a goal between rules is a different (and much larger) edit than
-    // changing its number. So it is shown and not offered.
-    const periodFixed = $derived(editing);
+    // The period of an existing goal is a property of the RULE it lives in, so
+    // changing it moves the goal to a rule of the new period (`move`, plan 54).
+    // Only an `(account)` goal can move; a balancing posting keeps its period
+    // and the badge says why.
+    const periodFixed = $derived(editing && !canChangePeriod(draft));
+    // Remove is an inline two-step, like the popover's: armed, then confirmed.
+    let confirmingRemove = $state(false);
 
     // Seeded ONCE from the draft, and then owned by the fields — typing into the
     // amount box must not be undone by the draft the parent is still holding.
@@ -83,7 +93,8 @@
     // A goal this rule already states. Not an error in the form — nothing typed
     // here is wrong — but a save the engine would refuse, so it is said here and
     // the button is held rather than letting the user find out afterwards.
-    const duplicate = $derived(!editing && accountValid && isBudgeted(account.trim(), period));
+    // For an edit this only fires once the period has changed (`alreadyBudgeted`).
+    const duplicate = $derived(accountValid && isBudgeted(account.trim(), period));
     const canSubmit = $derived(accountValid && parsed !== null && !saving && !duplicate);
 
     // The strip follows the two fields it is a function of. Debounce-free: the
@@ -134,7 +145,10 @@
                     <!-- Shown, not offered: see `periodFixed`. -->
                     <div class="flex items-center gap-2">
                         <span class="badge badge-neutral">{periodLabel}</span>
-                        <span class="text-xs text-muted">
+                        <span
+                            class="text-xs text-muted"
+                            title="This goal is one of its rule's balancing postings, so its period can only be changed in the journal."
+                        >
                             set by the rule this goal is in{draft.rule !== null && draft.rule.description !== "" ? ` — “${draft.rule.description}”` : ""}
                         </span>
                     </div>
@@ -144,7 +158,15 @@
                             <option value={option.id}>{option.label}</option>
                         {/each}
                     </select>
+                    {#if editing && duplicate}
+                        <span class="mt-1 text-xs text-warning" data-testid="goal-duplicate">
+                            This category already has a {periodLabel.toLowerCase()} goal. Close this and edit that goal instead — a rule states an account's goal
+                            once.
+                        </span>
+                    {/if}
                 {/if}
+                <!-- Which file a save touches: always said, never guessed at. -->
+                <span class="mt-1 block text-xs break-words text-muted" data-testid="goal-destination">{destination(period)}</span>
             </label>
 
             <label class="form-control">
@@ -207,6 +229,28 @@
             {/if}
 
             <div class="modal-action mt-0">
+                {#if editing}
+                    <!-- Bottom-left, away from Save. -->
+                    <span class="mr-auto flex items-center gap-1">
+                        {#if confirmingRemove}
+                            <span class="text-xs">Remove it?</span>
+                            <button type="button" class="btn btn-error btn-sm" disabled={saving} onclick={onRemove} data-testid="goal-confirm-remove">
+                                Remove
+                            </button>
+                            <button type="button" class="btn btn-ghost btn-sm" disabled={saving} onclick={() => (confirmingRemove = false)}>Keep</button>
+                        {:else}
+                            <button
+                                type="button"
+                                class="btn btn-ghost text-error-text btn-sm"
+                                disabled={saving}
+                                onclick={() => (confirmingRemove = true)}
+                                data-testid="goal-remove"
+                            >
+                                Remove
+                            </button>
+                        {/if}
+                    </span>
+                {/if}
                 <button type="button" class="btn btn-ghost btn-sm" onclick={onCancel} disabled={saving}>Cancel</button>
                 <button type="submit" class="btn btn-primary btn-sm" disabled={!canSubmit}>
                     {#if saving}<span class="loading loading-xs loading-spinner"></span>{/if}
