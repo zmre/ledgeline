@@ -1,7 +1,7 @@
 {
     "name": "invoicer-web",
     "private": true,
-    "version": "0.4.0",
+    "version": "0.4.1",
     "license": "AGPL-3.0-or-later",
     "type": "module",
     "description": "Ledgeline Invoicer's SPA, served under /app by the ledgeline-invoicer binary (invoicer/ARCHITECTURE.md §6.1).",
