@@ -549,8 +549,9 @@ These were verified against hledger 1.52's `RulesReader.hs` **and the binary**, 
 
 - A **matcher line must start at column 1** with a non-space character. A body line must be indented.
   An indented *blank* line is consumed by the block; a truly empty line ends it.
-- A `#` or `;` line **between matchers is a regex to hledger, not a comment.** We refuse to edit such
-  a block rather than lock in a reading the author almost certainly did not intend.
+- A `#` or `;` line **between matchers is a regex to hledger 1, but a comment to hledger 2.** We refuse
+  to edit such a block rather than lock in one of the two readings. (hledger 2 also rejects an `if`
+  whose only matcher lines are such comments.)
 - Field-assignment values run **verbatim to end of line**, with no comment stripping. `account2 x ; note`
   assigns the literal `x ; note`.
 - The `&` AND-prefix takes **optional** whitespace: `&B`, `& B` and `&\tB   ` are one matcher, and

@@ -804,7 +804,12 @@ async fn linking_writes_rules_config_and_the_first_sync_exactly() {
     // The rules files, the CSVs (no `.latest` beside them), the config.
     let rules = tree.read("checking.sync.csv.rules");
     assert!(rules.contains("currency $\n"), "{rules}");
-    assert!(rules.ends_with("if %id .\n  comment id:%id\n"), "{rules}");
+    assert!(
+        rules.ends_with(
+            "if %id .\n  comment id:%id\nif %mcc_name .\n  comment id:%id, category:%mcc_name\n"
+        ),
+        "{rules}"
+    );
     let csvs = files_under(&tree.path("imports/sync"));
     assert_eq!(csvs.len(), 2, "{csvs:?}");
     assert!(csvs.iter().all(|f| f.ends_with(".csv")), "{csvs:?}");
@@ -1314,11 +1319,16 @@ async fn linking_with_share_moves_the_categories_and_includes_them_from_both() {
     // The sync file went beside the manual one, borrowing its names.
     let sync = tree.read("imports/checking.sync.csv.rules");
     assert!(
-        sync.contains("fields date, amount, name, sfdescription, memo, id, transacted\n"),
+        sync.contains(
+            "fields date, amount, name, sfdescription, memo, id, transacted, mcc, mcc_name, extra\n"
+        ),
         "{sync}"
     );
     assert!(
-        sync.ends_with("include wells-ofx.categories.rules\nif %id .\n  comment id:%id\n"),
+        sync.ends_with(
+            "include wells-ofx.categories.rules\nif %id .\n  comment id:%id\n\
+             if %mcc_name .\n  comment id:%id, category:%mcc_name\n"
+        ),
         "{sync}"
     );
     let config = sync_config(&tree.read("ledgeline.toml"));

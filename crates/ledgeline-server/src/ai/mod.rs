@@ -173,7 +173,11 @@ impl AiSession {
             .ok()
             .and_then(|hledger| hledger.manual().ok())
             .filter(crate::hledger::Output::success)
-            .map(|output| docs::split_hledger_manual(&output.stdout_lossy()))
+            .map(|output| output.stdout_lossy())
+            // Only the man-page manual: a quick reference or topic list (what
+            // `help` prints when a version changes its arguments) is not docs.
+            .filter(|text| text.contains("HLEDGER(1)"))
+            .map(|text| docs::split_hledger_manual(&text))
             .unwrap_or_default();
         let index = Arc::new(docs::DocIndex::new(
             manual

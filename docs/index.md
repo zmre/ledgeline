@@ -44,7 +44,7 @@ cargo install ledgeline --no-default-features --features watcher,external-tools 
 
 The headless build prints a `http://127.0.0.1:PORT/#token=…` address. Open it in your browser.
 
-Imports need hledger 1.40 or newer. The macOS app bundles its own copy. Elsewhere, Ledgeline looks for `hledger` on your `PATH` and lets you point it at a binary if it can't find one. See [Imports](imports/index.md).
+Imports need hledger 1.40 or newer; hledger 2 works too. The macOS app bundles its own copy. Elsewhere, Ledgeline looks for `hledger` on your `PATH` and lets you point it at a binary if it can't find one. See [Imports](imports/index.md).
 
 ## Opening a journal
 

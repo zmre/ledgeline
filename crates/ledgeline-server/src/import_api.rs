@@ -1810,6 +1810,9 @@ fn import_invocation(
         .args(["-f".as_ref(), journal.as_os_str()])
         .arg("import")
         .arg(run.flag())
+        // hledger 2 re-aligns amounts at column 53; the appended entries keep
+        // the layout 1.x wrote, and the user's file its look (plan 55 D5).
+        .args(hledger.hledger1_layout())
         .arg("--rules")
         .arg(rules)
         .arg(csv)
@@ -7191,6 +7194,37 @@ mod tests {
             let import = argv.iter().position(|arg| arg == "import").expect("import");
             assert!(flag < import, "{argv:?}: it is a general option");
         }
+    }
+
+    /// hledger 2 aligns imported amounts at column 53 unless told otherwise;
+    /// the import asks it for 1.x's layout, so the bytes appended to a user's
+    /// file look as they always did (plan 55 D5). 1.x rejects the flag, so it
+    /// is passed to hledger 2 only.
+    #[test]
+    fn hledger_2_imports_keep_the_hledger_1_layout() {
+        let argv_at = |major| {
+            let hledger = Hledger::for_tests_at(
+                Path::new("/nonexistent/hledger"),
+                crate::hledger::Version { major, minor: 0 },
+            );
+            argv_of(&import_invocation(
+                &hledger,
+                Path::new("/j/main.journal"),
+                Path::new("/j/b.csv.rules"),
+                Path::new("/j/b.csv"),
+                &[],
+                ImportRun::Preview,
+            ))
+        };
+        let v1 = argv_at(1);
+        assert!(!v1.iter().any(|arg| arg.starts_with("--layout")), "{v1:?}");
+        let v2 = argv_at(2);
+        let layout = v2
+            .iter()
+            .position(|arg| arg == "--layout=hledger1")
+            .unwrap_or_else(|| panic!("{v2:?} must ask hledger 2 for the 1.x layout"));
+        let import = v2.iter().position(|arg| arg == "import").expect("import");
+        assert!(import < layout, "{v2:?}: it is an import option");
     }
 
     /// **Nothing that reads a journal for a balance disables assertions.**

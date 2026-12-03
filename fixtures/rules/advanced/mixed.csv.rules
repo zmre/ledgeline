@@ -31,12 +31,15 @@ if ! %description TRANSFER
 if %description (....-..)
 	comment2  period \1
 
-# A matcher that LOOKS like a comment. hledger reads this line as a regex, not
-# as a comment, so the block matches any record containing a ';'. Ledgeline
-# refuses to edit it rather than cement a reading the author probably did not
-# intend — see OpaqueReason::CommentLikeMatcher.
+# A matcher that LOOKS like a comment. hledger 1 reads this line as a regex,
+# so the block matches any record containing a ';' or ONLINE ORDER. hledger 2
+# reads it as a comment, so the block matches ONLINE ORDER only. Ledgeline
+# refuses to edit it rather than cement either reading — see
+# OpaqueReason::CommentLikeMatcher. (The second matcher keeps the file valid in
+# hledger 2, which rejects an `if` whose only "matcher" is a comment.)
 if
 ; not actually a comment
+ONLINE ORDER
 	account2  expenses:unknown
 
 if SKIP THIS ROW

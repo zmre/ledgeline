@@ -763,6 +763,44 @@
           done
         '';
 
+      # hledger 2, for the DEV SHELL only, as `hledger2` beside nixpkgs'
+      # `hledger` (1.52), so every hledger-backed check can run against both
+      # (plan 55 WP0): `just hledger-checks hledger2`. nixpkgs has no 2.0 yet,
+      # so this is hledger's own release binary, pinned by version and hash —
+      # static on Linux, system-libraries-only on macOS. Not bundled anywhere:
+      # the 2.0 mac build needs macOS 26 (plan 55 D2). Drop it once nixpkgs'
+      # `hledger` is 2.x and 1.52 moves here instead.
+      hledger2Version = "2.0";
+      hledger2Asset =
+        {
+          aarch64-darwin = {
+            file = "hledger-mac-arm64.tar.gz";
+            hash = "sha256-Axb1SBfO96YIvtjvalSJMMzqC+UQIzmVjGLi9p2ba9I=";
+          };
+          x86_64-linux = {
+            file = "hledger-linux-x64.tar.gz";
+            hash = "sha256-WYY7qPIMnbaXsVJHKk+WIyK2LzaHUafvm6MF73fP/HA=";
+          };
+        }.${
+          system
+        } or null;
+      hledger2 =
+        if hledger2Asset == null
+        then null
+        else
+          pkgs.runCommand "hledger2-${hledger2Version}" {
+            src = pkgs.fetchurl {
+              url =
+                "https://github.com/hledgerorg/hledger/releases/download/"
+                + "${hledger2Version}/${hledger2Asset.file}";
+              inherit (hledger2Asset) hash;
+            };
+          } ''
+            mkdir -p "$out/bin"
+            tar xzf "$src" -C "$TMPDIR" hledger
+            install -m 0555 "$TMPDIR/hledger" "$out/bin/hledger2"
+          '';
+
       # 6. Assemble Ledgeline.app in the STANDARD nix-darwin app layout:
       #    `$out/Applications/Ledgeline.app` (mirrors zmre/mbr-markdown-browser,
       #    which installs `$out/Applications/MBR.app`). `nix build .#macApp`
@@ -1338,7 +1376,9 @@
           ])
           # `pre-commit` itself plus every tool the hooks invoke. Without this
           # the installed hook exists but cannot run.
-          ++ gitHooks.enabledPackages;
+          ++ gitHooks.enabledPackages
+          # hledger 2 as `hledger2`, for the dual-version checks (plan 55 WP0).
+          ++ lib.optional (hledger2 != null) hledger2;
 
         # Desktop GUI (wry/tao) native deps — the SAME list the package builds
         # against, rather than a hand-maintained subset. The subset that used

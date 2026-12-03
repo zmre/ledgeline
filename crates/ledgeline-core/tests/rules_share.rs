@@ -644,7 +644,7 @@ fn opted_in() -> bool {
 fn hledger_print(csv: &Path, rules: &Path, extra: &[&str]) -> Vec<u8> {
     let output = Command::new("hledger")
         .arg("--no-conf")
-        .arg("-I")
+        .arg("--ignore-assertions")
         .arg("-f")
         .arg(csv)
         .arg("--rules")

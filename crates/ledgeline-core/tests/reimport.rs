@@ -355,7 +355,7 @@ fn hledger_print_text(csv: &Path) -> Result<String, String> {
 fn hledger_print_raw(csv: &Path, extra: &[&str]) -> Result<String, String> {
     let output = Command::new("hledger")
         .arg("--no-conf")
-        .arg("-I")
+        .arg("--ignore-assertions")
         .arg("-f")
         .arg(csv)
         .arg("print")
