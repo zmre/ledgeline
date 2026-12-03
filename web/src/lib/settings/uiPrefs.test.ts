@@ -23,7 +23,7 @@ import {
 describe("UNIT uiPrefs", () => {
     it("names every view setting, and never the connection", () => {
         expect([...UI_PREF_KEYS].sort()).toEqual(Object.keys(defaultUiPrefs()).sort());
-        expect(UI_PREF_KEYS).toHaveLength(38);
+        expect(UI_PREF_KEYS).toHaveLength(40);
         expect(UI_PREF_KEYS).not.toContain("serverUrl");
         expect(UI_PREF_KEYS).not.toContain("serverToken");
     });
@@ -78,6 +78,18 @@ describe("UNIT uiPrefs", () => {
         expect(isThemeId("tokyo-night-day")).toBe(true);
         expect(isThemeId("Nord")).toBe(false);
         expect(isThemeId(undefined)).toBe(false);
+    });
+
+    it("defaults the update check to ask, with nothing skipped, and cleans hand edits (plan 53)", () => {
+        expect(defaultUiPrefs()).toMatchObject({checkForUpdates: "ask", skippedUpdateVersion: null});
+        expect(cleanUiPrefs({checkForUpdates: "on", skippedUpdateVersion: "0.5.0"})).toMatchObject({checkForUpdates: "on", skippedUpdateVersion: "0.5.0"});
+        expect(cleanUiPrefs({checkForUpdates: true, skippedUpdateVersion: ""})).toMatchObject({checkForUpdates: "ask", skippedUpdateVersion: null});
+        expect(cleanUiPrefs({checkForUpdates: "yes", skippedUpdateVersion: 5})).toMatchObject({checkForUpdates: "ask", skippedUpdateVersion: null});
+    });
+
+    it("never lets a ledger pin the update check (plan 53 U1)", () => {
+        expect(PINNABLE_UI_PREF_KEYS).not.toContain("checkForUpdates");
+        expect(PINNABLE_UI_PREF_KEYS).not.toContain("skippedUpdateVersion");
     });
 
     it("defaults automatic prices off with six weeks, and clamps a hand-edited week count", () => {

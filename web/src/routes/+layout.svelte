@@ -38,6 +38,8 @@
     import {refreshEverything} from "#lib/stores/refreshAll.js";
     import {onServerReady} from "#lib/stores/serverWatch.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
+    import {updateCheckReachable, updates} from "#lib/update/store.svelte.js";
+    import UpdatePrompts from "#ui/update/UpdatePrompts.svelte";
     import {useAppearance} from "#ui/theme/appearance.svelte.js";
     import {listenForMenuZoom} from "#ui/theme/zoom.svelte.js";
     import {connectionLabel, connectionTooltip, type ConnState} from "#ui/ui/connectionLabel.js";
@@ -220,6 +222,18 @@
     });
 
     const nativeBlocked = $derived(native && (page.url.pathname.startsWith("/imports") || page.url.pathname.startsWith("/new")));
+
+    // The opt-in update checker (plan 53): its status is asked for once the
+    // view settings have loaded (they hold the pref and say whether this is
+    // Ledgeline's own engine), then again while the startup check runs. The
+    // GET never goes to the network. Its dialogs wait for a ledger to be open,
+    // never over the New-ledger wizard (U11), and never in the iOS app.
+    $effect(() => {
+        void settings.serverNonce;
+        if (settings.serverUrl === null || !settings.uiPrefsReady || !updateCheckReachable()) return;
+        return updates.start();
+    });
+    const ledgerOpen = $derived(journal.generation !== null && !page.url.pathname.startsWith("/new"));
     $effect(() => {
         if (nativeBlocked) void goto(resolve("/"), {replace: true});
     });
@@ -485,6 +499,10 @@
             <button type="button" class="btn shrink-0 btn-sm" onclick={() => (uiNoticeDismissed = true)}>Dismiss</button>
         </div>
     </div>
+{/if}
+
+{#if !native}
+    <UpdatePrompts checker={updates} {ledgerOpen} settingsPlace="Settings → General" />
 {/if}
 
 {#if settings.serverUrl === null || reconnectOpen}

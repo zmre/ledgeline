@@ -57,6 +57,7 @@ use axum::routing::get;
 use axum::{Extension, Router};
 use ledgeline_core::ui_prefs::UiPrefsSession;
 use ledgeline_shell::security::{self, AccessToken, Security};
+use ledgeline_shell::update_check::UpdateChecker;
 use ledgeline_shell::{AppDirs, AppIdentity, spa};
 use rust_embed::RustEmbed;
 
@@ -149,6 +150,10 @@ pub(crate) fn run(args: &AppArgs) -> Result<(), String> {
 #[derive(Clone)]
 pub(crate) struct AppState {
     inner: Arc<Shared>,
+    /// Plan 53's update check: this launch's result, in memory only. Never
+    /// checks unless the desktop boot or `--server` installed a real one
+    /// ([`AppState::with_update_checker`]).
+    update: Arc<UpdateChecker>,
 }
 
 struct Shared {
@@ -196,7 +201,22 @@ impl AppState {
                 prefs,
                 native,
             }),
+            update: Arc::new(UpdateChecker::unavailable(env!("CARGO_PKG_VERSION"))),
         }
+    }
+
+    /// Check for newer releases with `checker` (plan 53): the desktop app and
+    /// `--server` pass [`UpdateChecker::for_this_install`]; tests a fake.
+    #[cfg(any(feature = "server", test))]
+    #[must_use]
+    pub(crate) fn with_update_checker(mut self, checker: UpdateChecker) -> Self {
+        self.update = Arc::new(checker);
+        self
+    }
+
+    /// This launch's update check.
+    pub(crate) fn update(&self) -> &UpdateChecker {
+        &self.update
     }
 
     /// The desktop's native side, if this process has one.
@@ -344,6 +364,8 @@ mod spa_shell_csp_tests;
 mod tests;
 #[cfg(test)]
 mod time_tests;
+#[cfg(test)]
+mod update_tests;
 
 #[cfg(test)]
 mod identity_tests {

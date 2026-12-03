@@ -11,7 +11,7 @@ tags: []
 
 **Local by design. Fast by nature. Free by choice.**
 
-Ledgeline is a desktop app for [hledger](https://hledger.org) plain-text accounting. It opens your journal file, shows it in a native window, and lets you browse, edit, import into and report on it. Everything runs on your own machine: one binary holds the engine and the UI, and your journal never leaves your disk.
+Ledgeline is a desktop app for [hledger](https://hledger.org) plain-text accounting. It opens your journal file, shows it in a native window, and lets you browse, edit, import into and report on it. Everything runs on your own machine: one binary holds the engine and the UI, and your journal never leaves your disk. Ledgeline goes online only for things you turn on, such as price updates, bank sync or the [update check](settings/updates.md).
 
 Ledgeline reads the journal itself and reproduces hledger's numbers exactly, with exact decimal arithmetic. It doesn't assume where your files live or how your accounts are named. When it writes, it writes ordinary hledger syntax that the `hledger` command reads the same way.
 
@@ -56,6 +56,10 @@ On Linux the window has no title bar or menu bar until you press <kbd>F10</kbd>.
 
 Ledgeline watches the journal for changes. If you edit it in another editor, the app reloads.
 
+## Running without a window
+
+`ledgeline --server ~/finance/2026.journal` runs Ledgeline without a window and serves the app to your browser, on `http://127.0.0.1:5000` by default. Open the `#token=…` address it prints. Only programs on this computer can connect, and every request for your data needs that token. See [Running without a window](headless.md) for the options, reaching it from another computer, and what works differently from the desktop app.
+
 ## Getting around
 
 The top bar has a tab for each part of the app. You can do most things from the keyboard. <kbd>?</kbd> shows the shortcuts for the page you're on, and two-key sequences such as <kbd>g</kbd> <kbd>b</kbd> jump between tabs. See [Keyboard shortcuts](journal/keyboard.md).
@@ -63,6 +67,7 @@ The top bar has a tab for each part of the app. You can do most things from the 
 ## Map of the manual
 
 - [Starting a new ledger](new-ledger.md): File → New, from a personal, business or empty chart of accounts, or from another app's export.
+- [Running without a window](headless.md): `ledgeline --server`, for using Ledgeline from a browser, with its access token, options and limits.
 - [Journal](journal/index.md): the transaction list, [filtering](journal/filtering.md), editing, [transfer matching](journal/transfer-matching.md), [revenue and expense recognition](journal/accrual-recognition.md), [invoice matching](journal/invoice-matching.md), [problems](journal/problems.md) the background checks find, [keyboard shortcuts](journal/keyboard.md), and [exporting the journal to XLSX](journal/export.md).
 - [Imports](imports/index.md): [bringing in bank and card statements](imports/new-transactions.md), [creating](imports/create-rules.md) and [editing](imports/rules-editor.md) CSV rules files, and [importing from QuickBooks](imports/quickbooks.md).
 - [Exports](exports/index.md): [QIF](exports/qif.md) for Banktivity, Quicken and other personal-finance apps, and [posting-row CSV](exports/csv.md) in hledger's `print -O csv` format.

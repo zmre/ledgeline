@@ -7,7 +7,8 @@
 //!
 //! | Route                       | Answers                                        |
 //! |-----------------------------|------------------------------------------------|
-//! | `GET /api/version`          | The app and its version.                       |
+//! | `GET /api/version`          | The app, its version, and whether it can check for updates (`updateCheck`). |
+//! | `GET /api/update`, `POST /api/update/check` | The opt-in update check (plan 53): the last result; one check now. |
 //! | `GET /api/books`            | The open books: journal, basis, counts.        |
 //! | `GET /api/dashboard`, `POST /api/ledgeline/open` | The receivables dashboard; the books in Ledgeline ([`super::dashboard`], 5a). |
 //! | `GET /api/invoices`         | `list --json` (`status`, `customer`, `type`, `open`, `overdue`, `from`, `to`, `aged`, `q`, `sort`, `dir`, `today`; PLAN 5b S1). |
@@ -61,6 +62,7 @@ use invoicer_core::table::books::is_iso_date;
 use invoicer_core::views::{self, ListQuery};
 use ledgeline_core::ui_prefs::{Patch, Pin, UiPrefsError};
 use ledgeline_shell::security::no_store_json;
+use ledgeline_shell::update_check::{CheckRequest, UpdatePrefs};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -106,6 +108,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(super::files::routes())
         .route("/api/ui-prefs", get(ui_prefs).patch(patch_ui_prefs))
         .route("/api/ui-prefs/pin", post(pin_ui_pref))
+        // Plan 53: the update check shared with Ledgeline. `409` unless the
+        // install checks and `checkForUpdates` is `on` or it's Check now.
+        .route("/api/update", get(update_status))
+        .route("/api/update/check", post(update_check))
         .merge(super::settings::routes())
         .route("/api/session", post(session))
         // The invoice editor (4a): its own table, merged.
@@ -339,10 +345,12 @@ pub(crate) fn local_today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
-async fn version() -> Response {
+async fn version(State(state): State<AppState>) -> Response {
+    let available = state.update().is_available() && !state.ui_prefs().is_browser();
     no_store_json(json!({
         "app": "ledgeline-invoicer",
         "version": env!("CARGO_PKG_VERSION"),
+        "updateCheck": if available { "available" } else { "unavailable" },
     }))
 }
 
@@ -645,6 +653,63 @@ async fn events(State(state): State<AppState>) -> Result<Response, ApiError> {
         ledgeline_shell::security::no_store(),
     );
     Ok(response)
+}
+
+/// The update preferences effective now (`ui-prefs.toml` only: the books'
+/// `ledgeline.toml` never sets them), read off the async workers.
+async fn update_prefs(state: &AppState) -> Result<UpdatePrefs, ApiError> {
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        UpdatePrefs::from_prefs(
+            prefs::current(&state).prefs(),
+            state.ui_prefs().is_browser(),
+        )
+    })
+    .await
+    .map_err(|error| ApiError::internal(format!("the request failed: {error}")))
+}
+
+/// `GET /api/update`: the last update check's result (plan 53). Never
+/// touches the network.
+async fn update_status(State(state): State<AppState>) -> ApiResult {
+    let prefs = update_prefs(&state).await?;
+    Ok(no_store_json(state.update().status(&prefs)))
+}
+
+/// `POST /api/update/check` `{"manual": bool}`: one check now, answering
+/// the status after it (a failed fetch is `state: "failed"`). `409` when
+/// this install doesn't check, or `checkForUpdates` isn't `on` and the body
+/// isn't `manual` (Settings' Check now).
+async fn update_check(
+    State(state): State<AppState>,
+    payload: Result<Json<CheckRequest>, JsonRejection>,
+) -> ApiResult {
+    let request = body(payload)?;
+    let prefs = update_prefs(&state).await?;
+    let status = state
+        .update()
+        .check(&prefs, request.manual)
+        .await
+        .map_err(|refused| ApiError::status(StatusCode::CONFLICT, refused.to_string()))?;
+    Ok(no_store_json(status))
+}
+
+/// The startup update check (plan 53 U7): one request when
+/// `checkForUpdates` is `on` and this install checks at all, else nothing.
+/// A failure is only logged.
+#[cfg(any(feature = "server", test))]
+pub(crate) async fn run_update_check(state: AppState) {
+    let Ok(prefs) = update_prefs(&state).await else {
+        return;
+    };
+    if let Ok(status) = state.update().check(&prefs, false).await
+        && let Some(error) = status.error
+    {
+        eprintln!(
+            "{}: the update check failed: {error}",
+            super::APP.log_prefix
+        );
+    }
 }
 
 /// `GET /api/ui-prefs`: the effective theme and scale. Reads only.

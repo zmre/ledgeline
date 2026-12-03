@@ -10,6 +10,10 @@
 //   only on Save (`saveMatching`).
 // - The sidebar's Library section, open or closed (`sidebarLibraryOpen`, the
 //   invoicer's own view state), saves at once, as the theme does.
+// - The update check's two keys (plan 53: `checkForUpdates`,
+//   `skippedUpdateVersion`), app-wide and shared with Ledgeline, so one answer
+//   covers both apps. They save at once, and their setters resolve once the
+//   engine has them.
 // - `pin` keeps a key for these books alone (`POST /api/ui-prefs/pin`), or
 //   stops; the answer is the effective prefs, adopted as they come back.
 //
@@ -19,6 +23,8 @@ import {authHeaders} from "#ui/api/client.js";
 import {DEFAULT_THEME_PREF} from "#ui/theme/catalog.js";
 import {DEFAULT_SCALE} from "#ui/theme/scale.js";
 import type {AppearancePrefs} from "#ui/theme/appearance.svelte.js";
+import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
+import type {UpdatePrefs} from "#ui/update/checker.svelte.js";
 import {send} from "./editorApi.js";
 import {clampMatching, defaultMatching, MATCHING_KEYS, type Matching, type MatchingKey} from "./matching.js";
 
@@ -65,8 +71,10 @@ export const httpUiPrefsApi: UiPrefsApi = {
 /** How long the text size waits for the next zoom step before it is saved. */
 export const SCALE_SAVE_MS = 400;
 
-export class UiPrefs implements AppearancePrefs {
+export class UiPrefs implements AppearancePrefs, UpdatePrefs {
     #theme = $state<string>(DEFAULT_THEME_PREF);
+    #checkForUpdates = $state<CheckPref>(CHECK_PREF_DEFAULT);
+    #skippedUpdateVersion = $state<string | null>(null);
     #uiScale = $state(DEFAULT_SCALE);
     #libraryOpen = $state(false);
     #ready = $state(false);
@@ -115,6 +123,27 @@ export class UiPrefs implements AppearancePrefs {
         if (open === this.#libraryOpen) return;
         this.#libraryOpen = open;
         this.#queue({sidebarLibraryOpen: open}, 0);
+    }
+
+    /** Plan 53 U1: check for a newer release on startup; "ask" until answered. */
+    get checkForUpdates(): CheckPref {
+        return this.#checkForUpdates;
+    }
+    /** Saved at once; resolves once the engine has it (it refuses an unasked check until the pref is "on"). */
+    async setCheckForUpdates(pref: CheckPref): Promise<void> {
+        this.#checkForUpdates = pref;
+        this.#queue({checkForUpdates: pref}, 0);
+        await this.#saving;
+    }
+
+    /** Plan 53 U8: the release "Skip this version" was pressed on, or null. */
+    get skippedUpdateVersion(): string | null {
+        return this.#skippedUpdateVersion;
+    }
+    async setSkippedUpdateVersion(version: string): Promise<void> {
+        this.#skippedUpdateVersion = version;
+        this.#queue({skippedUpdateVersion: version}, 0);
+        await this.#saving;
     }
 
     /** False until the saved prefs have loaded (the first-paint cache waits for it). */
@@ -196,6 +225,11 @@ export class UiPrefs implements AppearancePrefs {
         if (typeof prefs.theme === "string" && !("theme" in this.#pending)) this.#theme = prefs.theme;
         if (typeof prefs.uiScale === "number" && !("uiScale" in this.#pending)) this.#uiScale = wholeScale(prefs.uiScale);
         if (typeof prefs.sidebarLibraryOpen === "boolean" && !("sidebarLibraryOpen" in this.#pending)) this.#libraryOpen = prefs.sidebarLibraryOpen;
+        if (isCheckPref(prefs.checkForUpdates) && !("checkForUpdates" in this.#pending)) this.#checkForUpdates = prefs.checkForUpdates;
+        if ("skippedUpdateVersion" in prefs && !("skippedUpdateVersion" in this.#pending)) {
+            const skipped = prefs.skippedUpdateVersion;
+            this.#skippedUpdateVersion = typeof skipped === "string" && skipped !== "" ? skipped : null;
+        }
         this.matching = Object.fromEntries(MATCHING_KEYS.map((k) => [k, k in prefs ? clampMatching(k, prefs[k]) : this.matching[k]])) as Matching;
         if (answer.storage !== undefined) this.#storage = answer.storage;
         if (Array.isArray(answer.localKeys)) this.#localKeys = answer.localKeys.filter((k): k is string => typeof k === "string");

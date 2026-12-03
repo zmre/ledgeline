@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ledgeline::{
     APP, AccessToken, AppState, DesktopHost, boot_appearance, recents, router_with_security,
-    token_init_script,
+    token_init_script, update_check,
 };
 use ledgeline_shell::gui::{
     self as shell, AppMenu, MenuSpec, RecentMenu, Shortcut, appearance_init_script, perf,
@@ -178,7 +178,10 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
     let state = state
         .with_desktop(host)
         .with_feed_fake_from_env()
-        .with_ai_fake_from_env();
+        .with_ai_fake_from_env()
+        .with_update_checker(ledgeline::UpdateChecker::for_this_install(env!(
+            "CARGO_PKG_VERSION"
+        )));
     perf::stamp("journal_loaded");
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -208,6 +211,9 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
     let _auto_recognize = runtime.spawn(ledgeline::run_auto_recognize(state.clone()));
     // Plan 43: background bank sync, idle unless `autoSync` is on.
     let _auto_sync = runtime.spawn(ledgeline::run_auto_sync(state.clone()));
+    // Plan 53: one check for a newer release, only when the user said yes
+    // (`checkForUpdates = "on"`) and this isn't a nix install.
+    let _update_check = runtime.spawn(ledgeline::run_update_check(state.clone()));
 
     let bound_port = runtime
         .block_on(port_rx)
@@ -294,7 +300,9 @@ const SIMPLEFIN_HOSTS: [&str; 4] = [
 ];
 
 /// `candidate`, re-serialized, when it is a page the webview may hand to the
-/// system browser: the published docs site, SimpleFIN's, or exactly one of
+/// system browser: the published docs site, SimpleFIN's, a page under
+/// Ledgeline's GitHub releases (plan 53 U9: the update dialog's download
+/// link, [`update_check::release_url_ok`]), or exactly one of
 /// `saved` — the bank download pages saved for the open ledger (plan 43). Both
 /// sides of that last test are re-serialized, so a saved `https://bank.example`
 /// matches the `https://bank.example/` a click produces. Everything else stays
@@ -305,6 +313,7 @@ fn external_url(candidate: &str, saved: impl FnOnce() -> Vec<String>) -> Option<
     let host = url.host_str()?;
     let known = (host == DOCS_HOST && url.path().starts_with(DOCS_PATH))
         || SIMPLEFIN_HOSTS.contains(&host)
+        || update_check::release_url_ok(url.as_str())
         || saved()
             .iter()
             .filter_map(|page| shell::plain_https(page))
@@ -698,6 +707,8 @@ mod tests {
             "https://beta-bridge.simplefin.org/",
             "https://bridge.simplefin.org/simplefin/create",
             "https://www.simplefin.org/protocol.html",
+            "https://github.com/zmre/ledgeline/releases/tag/v0.5.0",
+            "https://github.com/zmre/ledgeline/releases/latest",
         ] {
             assert_eq!(external_url(allowed, Vec::new).as_deref(), Some(allowed));
         }
@@ -717,6 +728,17 @@ mod tests {
             "file:///ledgeline/",
             "javascript:alert(1)",
             "not a url",
+            // Only Ledgeline's own releases on GitHub.
+            "https://github.com/zmre/other",
+            "https://github.com/zmre/other/releases/tag/v1",
+            "https://github.com/evil/ledgeline/releases/",
+            "https://github.com/evil/ledgeline/releases/tag/v1",
+            "https://github.com/zmre/ledgeline",
+            "https://github.com/zmre/ledgeline/issues/1",
+            "https://github.com/zmre/ledgeline/releases/../../evil/x",
+            "http://github.com/zmre/ledgeline/releases/tag/v1",
+            "https://user@github.com/zmre/ledgeline/releases/tag/v1",
+            "https://github.com.evil.example/zmre/ledgeline/releases/tag/v1",
         ] {
             assert_eq!(external_url(refused, Vec::new), None, "{refused}");
         }

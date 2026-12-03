@@ -30,6 +30,7 @@ describe("UNIT settings/params", () => {
                 "books",
                 "assistant",
                 "journal",
+                "general",
             ]);
             expect(TAB_ORDER[0]).toBe(DFLT.tab);
             expect(TAB_ORDER.map((t) => TAB_LABELS[t])).toEqual([
@@ -44,6 +45,7 @@ describe("UNIT settings/params", () => {
                 "Books",
                 "Assistant",
                 "Journal",
+                "General",
             ]);
         });
     });

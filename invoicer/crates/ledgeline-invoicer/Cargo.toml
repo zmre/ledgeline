@@ -46,7 +46,9 @@ path = "src/main.rs"
 #   root. Not useful alone; `server` and `mobile` build on it.
 # - `server` — the local HTTP server (`--server`, and the GUI's in-process
 #   one): `server-core`, plus the watcher that runs the reconciler on every
-#   journal or markdown change, and MBR's own watcher.
+#   journal or markdown change, and MBR's own watcher. And the opt-in update
+#   check (plan 53, `ledgeline-shell/update-check`), shared with Ledgeline;
+#   `mobile` leaves it out and reports it unavailable.
 # - `gui` — the wry/tao window around that server, through `ledgeline-shell`.
 # - `mobile` — `server-core` for the iOS app (plan 51 V5, `invoicer-ffi`):
 #   no socket, no `notify`, MBR without its watcher. The host calls
@@ -66,7 +68,7 @@ server-core = [
     "dep:mbr-core",
     "dep:mbr-server",
 ]
-server = ["server-core", "dep:notify", "mbr-server/watcher"]
+server = ["server-core", "dep:notify", "mbr-server/watcher", "ledgeline-shell/update-check"]
 mobile = ["server-core"]
 gui = [
     "server",

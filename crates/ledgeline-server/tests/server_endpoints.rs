@@ -516,6 +516,8 @@ async fn wire_and_api_routes_require_the_token() {
         "/api/journal/running?account=assets",
         "/api/journal/running/series?account=assets",
         "/api/transactions/1",
+        "/api/app",
+        "/api/update",
     ] {
         let (missing, missing_headers) =
             probe(local_security(), "GET", uri, &[(header::HOST, GOOD_HOST)]).await;
@@ -573,6 +575,7 @@ async fn write_routes_require_the_token() {
         ("DELETE", "/api/transactions/1"),
         ("PUT", "/api/transactions/1"),
         ("PATCH", "/api/transactions/1"),
+        ("POST", "/api/update/check"),
     ] {
         let (status, _) = probe(
             local_security(),

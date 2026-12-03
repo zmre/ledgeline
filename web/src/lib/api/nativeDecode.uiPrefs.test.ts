@@ -30,6 +30,17 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
         }
     });
 
+    it("decodes the update check's pref and skipped version, absent, null or empty as none (plan 53)", () => {
+        const body = golden("ui-prefs");
+        const withPrefs = (prefs: Record<string, unknown>) =>
+            decodeUiPrefsState({...body, prefs: {...(body.prefs as Record<string, unknown>), ...prefs}}).prefs;
+        expect(withPrefs({checkForUpdates: "on", skippedUpdateVersion: "0.5.0"})).toMatchObject({checkForUpdates: "on", skippedUpdateVersion: "0.5.0"});
+        expect(withPrefs({checkForUpdates: "off", skippedUpdateVersion: ""})).toMatchObject({checkForUpdates: "off", skippedUpdateVersion: null});
+        expect(withPrefs({skippedUpdateVersion: null})).toMatchObject({checkForUpdates: "ask", skippedUpdateVersion: null});
+        expect(() => withPrefs({checkForUpdates: "yes"})).toThrow(ApiShapeError);
+        expect(() => withPrefs({skippedUpdateVersion: 5})).toThrow(ApiShapeError);
+    });
+
     it("decodes the keys the ledger's own file sets", () => {
         expect(decodeUiPrefsState({...golden("ui-prefs"), localKeys: ["columns.status", "matchWindow"]}).localKeys).toEqual(["columns.status", "matchWindow"]);
     });

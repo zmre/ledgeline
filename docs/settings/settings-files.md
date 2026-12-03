@@ -210,7 +210,7 @@ If your books are in a git repository or a shared folder, `ledgeline.toml` goes 
 
 Ledgeline treats a file somebody else wrote as untrusted:
 
-- It can only hold view settings, bank sync links, the books' own settings (`[books]` and `[invoicer]`) and a choice of assistant profile (`[ai]`). Ledgeline never reads the hledger path, a server address or an access token from it. Bank sync keeps its access keys in your keychain, and the paths a link names must be inside the journal's folder. If one of those keys is there, Ledgeline ignores it with a message.
+- It can only hold view settings, bank sync links, the books' own settings (`[books]` and `[invoicer]`) and a choice of assistant profile (`[ai]`). Ledgeline never reads the hledger path, a server address, an access token or the update-check keys from it. Bank sync keeps its access keys in your keychain, and the paths a link names must be inside the journal's folder. If one of those keys is there, Ledgeline ignores it with a message.
 - Ledgeline checks every value. It clamps a number outside its range. It ignores a choice that isn't one of the allowed values, or a value of the wrong type, and that key falls back to `ui-prefs.toml` or the default. A change you make to that key in the app replaces the bad value.
 - Ledgeline ignores unknown keys, and keeps them when it saves.
 - Ledgeline ignores a file larger than 64 KiB, a file that isn't valid TOML, and a symbolic link. It won't save to any of them, so your changes go to `ui-prefs.toml` until you fix or remove the file.
@@ -298,6 +298,8 @@ Ledgeline treats the file as untrusted, since anything could have edited it. Bef
 | `settlementToleranceBps` | `300` | 0 to 10000: how far a payment may fall short of its invoice and still be proposed, in hundredths of a percent (300 is 3%) |
 | `settlementLeadDays` | `4` | 0 to 60: how many days a payment may come before its invoice and still be proposed |
 | `autoSortJournal` | `false` | Re-sort a journal file by date after an import, a bank sync, an assistant change or a date edit writes to it. See [Re-sorting by date](../imports/new-transactions.md#re-sorting-by-date) |
+| `checkForUpdates` | `"ask"` | `"ask"`, `"on"` or `"off"`: whether Ledgeline and Ledgeline Invoicer check for a newer version when they start. `"ask"` means you haven't answered yet. `ui-prefs.toml` only. See [Checking for updates](updates.md) |
+| `skippedUpdateVersion` | none | The version you chose **Skip this version** for, such as `"0.5.0"`. That version and older aren't offered. `ui-prefs.toml` only |
 | `journalRows` | `"auto"` | How the journal lays out a transaction: `"compact"` is one line each; `"auto"` draws every transaction that is not a simple flow from one account to another as a header line plus a line per posting. See [Compact rows and posting lines](../journal/index.md#compact-rows-and-posting-lines) |
 | `journalDetail` | `false` | Show every posting of every transaction, whatever `journalRows` says. The journal's <kbd>d</kbd> key switches it. See [Showing every posting](../journal/index.md#showing-every-posting) |
 | `journalAmounts` | `"signed"` | `"signed"` shows one Amount column; `"debitCredit"` shows Debit and Credit columns and expands every transaction. Debits are positive amounts, credits negative ones shown without the sign, and an amount with a price is shown at its cost. See [Debit and credit](../journal/index.md#debit-and-credit) |

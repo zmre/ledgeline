@@ -8,6 +8,10 @@
 //!   embedded-mode marker injected and a per-response CSP.
 //! - [`app_dirs`] — where an app keeps its own state ([`AppDirs`]).
 //! - [`recents`] — the recently-opened store, shared by every app.
+//! - [`http_client`] (the `http-client` feature) — the outbound `reqwest`
+//!   client builder, with a bundled-roots fallback.
+//! - [`update_check`] — the opt-in check for a newer release (plan 53); it
+//!   only ever makes a request with the `update-check` feature.
 //! - [`gui`] (the `gui` feature) — the desktop boot pieces: the in-process
 //!   server on an ephemeral port, the window, the standard menus, the wry
 //!   webview with its navigation policy, and the platform glue.
@@ -21,9 +25,12 @@
 pub mod app_dirs;
 #[cfg(feature = "gui")]
 pub mod gui;
+#[cfg(feature = "http-client")]
+pub mod http_client;
 pub mod recents;
 pub mod security;
 pub mod spa;
+pub mod update_check;
 
 pub use app_dirs::AppDirs;
 

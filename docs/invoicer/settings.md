@@ -236,6 +236,8 @@ The Appearance tab sets the [theme](../settings/themes.md) and the text size. Th
 
 Tick **Use for these books only** beside either one to keep it for the books you have open, as with the payment-matching settings. "These books have their own theme." then shows under Theme.
 
+**Updates**, at the foot of the tab, turns the check for a newer version on or off and has **Check now**. The answer is shared with Ledgeline. See [Checking for updates](../settings/updates.md).
+
 ## Coming later
 
 Some choices are planned but not built yet. The page shows them turned off, marked **Coming later**, so you can see what is planned:

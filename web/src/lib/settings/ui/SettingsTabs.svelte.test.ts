@@ -10,6 +10,9 @@ import SettingsTabs from "./SettingsTabs.svelte";
 // The accrual gate, settable per test (read once at render: Books shows or not).
 const gate = vi.hoisted(() => ({enabled: false}));
 vi.mock("#lib/accrual/store.svelte.js", () => ({accrual: gate}));
+// Whether the engine can check for updates (plan 53): General shows or not.
+const updates = vi.hoisted(() => ({available: false}));
+vi.mock("#lib/update/store.svelte.js", () => ({updates}));
 
 async function press(key: string): Promise<void> {
     keymap.handle(new KeyboardEvent("keydown", {key, cancelable: true}));
@@ -22,6 +25,7 @@ const visible = (): (string | undefined)[] => [...screen.getByRole("tablist").qu
 
 afterEach(() => {
     gate.enabled = false;
+    updates.available = false;
     keymap.reset();
 });
 
@@ -67,6 +71,17 @@ describe("COMPONENT SettingsTabs", () => {
         expect(visible().slice(-3)).toEqual(["Books", "Assistant", "Journal"]);
         await press("9");
         expect(selected()).toBe("Books");
+    });
+
+    it("hides General when the engine can't check for updates (plan 53)", () => {
+        render(SettingsTabs, {tab: "accounts"});
+        expect(visible()).not.toContain("General");
+    });
+
+    it("with update checks available, General comes after Journal", () => {
+        updates.available = true;
+        render(SettingsTabs, {tab: "accounts"});
+        expect(visible().slice(-2)).toEqual(["Journal", "General"]);
     });
 
     it("lists each digit under its visible tab's name on the help sheet", () => {

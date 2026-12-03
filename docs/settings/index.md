@@ -9,7 +9,7 @@ tags: [account-tags]
 
 Open Settings with the gear button at the right end of the top bar. It has no `g` shortcut of its own.
 
-Settings has up to eleven tabs. Press <kbd>1</kbd>–<kbd>9</kbd> to switch between the first nine you can see, counting from the left, or click the tab. The numbers follow the tabs on screen, so with Books hidden, Assistant is <kbd>9</kbd>. Tabs after the ninth have no number key: Journal never has one, and Assistant doesn't while Books shows. The open tab is kept in the address as `?tab=accounts`, `?tab=aliases`, `?tab=hledgerConf`, `?tab=auto`, `?tab=projections`, `?tab=appearance`, `?tab=prices`, `?tab=sync`, `?tab=books`, `?tab=assistant` or `?tab=journal`, so a reload brings you back to the same one. The iOS app has no Prices or Sync tab. The Books tab shows only while the [revenue and expense recognition](../journal/accrual-recognition.md) helpers are on.
+Settings has up to twelve tabs. Press <kbd>1</kbd>–<kbd>9</kbd> to switch between the first nine you can see, counting from the left, or click the tab. The numbers follow the tabs on screen, so with Books hidden, Assistant is <kbd>9</kbd>. Tabs after the ninth have no number key: Journal and General never have one, and Assistant doesn't while Books shows. The open tab is kept in the address as `?tab=accounts`, `?tab=aliases`, `?tab=hledgerConf`, `?tab=auto`, `?tab=projections`, `?tab=appearance`, `?tab=prices`, `?tab=sync`, `?tab=books`, `?tab=assistant`, `?tab=journal` or `?tab=general`, so a reload brings you back to the same one. The iOS app has no Prices, Sync or General tab, and a Nix install has no General tab. The Books tab shows only while the [revenue and expense recognition](../journal/accrual-recognition.md) helpers are on.
 
 | Tab | What it edits | Page |
 | --- | --- | --- |
@@ -24,6 +24,7 @@ Settings has up to eleven tabs. Press <kbd>1</kbd>–<kbd>9</kbd> to switch betw
 | Books | The closed-through date, and the recognition and invoice matching preferences | [`[books]`](settings-files.md#books) |
 | Assistant | Whether the optional assistant is on, and its profiles: which model server it talks to, and what it may do with your books | [Assistant](../assistant.md) |
 | Journal | Whether transactions that aren't a simple transfer from one account to another show a line per posting, signed amounts or Debit and Credit columns, and whether Ledgeline keeps journal files in date order after imports, bank syncs, assistant changes and date edits | [Compact rows and posting lines](../journal/index.md#compact-rows-and-posting-lines), [Re-sorting by date](../imports/new-transactions.md#re-sorting-by-date) |
+| General | Whether Ledgeline checks for a newer version when it starts, and **Check now** | [Checking for updates](updates.md) |
 
 Accounts, Account Aliases and Automatic postings write to your journal files directly; hledger config writes to your `hledger.conf`; Projections writes one header line in your scenario files. Each save checks that the file has not changed on disk since Ledgeline read it. If it has, Ledgeline writes nothing, and the screen offers a button to reload and discard your edit. If Ledgeline was started without a journal open for editing, you can't change anything on these tabs. Each tab then shows what the journal declares and says it is read-only.
 

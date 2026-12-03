@@ -62,7 +62,6 @@ mod edit_api;
 mod error;
 mod export_cli;
 mod hledger;
-mod http_client;
 mod import_api;
 mod import_review;
 mod intraday;
@@ -88,6 +87,7 @@ mod sync;
 mod tickers;
 mod ui_prefs;
 mod ui_prefs_api;
+mod update_api;
 mod workbook_sandbox;
 mod yahoo;
 mod yahoo_history;
@@ -105,6 +105,7 @@ use axum::{
 use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_core::{EditError, Journal, JournalEditor, wire};
 use ledgeline_shell::AppIdentity;
+pub use ledgeline_shell::update_check::{self, UpdateChecker};
 use rust_embed::RustEmbed;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -116,7 +117,7 @@ use tower_http::compression::CompressionLayer;
 // The shell's modules, at the paths this crate's own modules (`crate::security`,
 // `crate::app_dirs`) and its users (`ledgeline::recents`) have always used.
 pub use ledgeline_shell::recents;
-use ledgeline_shell::{app_dirs, security, spa};
+use ledgeline_shell::{app_dirs, http_client, security, spa};
 
 pub use app_dirs::{AppDirs, CONFIG_DIR_ENV, HLEDGER_ENV, IGNORE_USER_CONF_ENV};
 pub use location::JournalLocation;
@@ -569,6 +570,10 @@ pub struct AppState {
     /// found. Per state, like `sync`.
     #[cfg(feature = "ai")]
     ai: Arc<ai::AiSession>,
+    /// Plan 53's update check: this launch's result, in memory only. Never
+    /// checks unless the desktop boot or `--server` installed a real one
+    /// ([`AppState::with_update_checker`]); see [`update_api`].
+    update: Arc<UpdateChecker>,
 }
 
 /// The real Yahoo feeds, over ONE `reqwest::Client` ([`yahoo::http_client`])
@@ -642,6 +647,7 @@ impl AppState {
             recognize: Arc::default(),
             #[cfg(feature = "ai")]
             ai: Arc::default(),
+            update: Arc::new(UpdateChecker::unavailable(env!("CARGO_PKG_VERSION"))),
         }
     }
 
@@ -706,6 +712,7 @@ impl AppState {
             recognize: Arc::default(),
             #[cfg(feature = "ai")]
             ai: Arc::default(),
+            update: Arc::new(UpdateChecker::unavailable(env!("CARGO_PKG_VERSION"))),
         }
     }
 
@@ -1084,6 +1091,19 @@ impl AppState {
     /// This session's UI-preferences state. See the field's docs.
     pub(crate) fn ui_prefs(&self) -> &ui_prefs::UiPrefsSession {
         &self.ui_prefs
+    }
+
+    /// Check for newer releases with `checker` (plan 53): the desktop app and
+    /// `--server` pass [`UpdateChecker::for_this_install`]; tests a fake.
+    #[must_use]
+    pub fn with_update_checker(mut self, checker: UpdateChecker) -> Self {
+        self.update = Arc::new(checker);
+        self
+    }
+
+    /// This launch's update check. See the field's docs.
+    pub(crate) fn update(&self) -> &UpdateChecker {
+        &self.update
     }
 
     /// This session's staging area, shared by all clones. See the field's docs.
@@ -1477,6 +1497,11 @@ pub async fn run_auto_sync(state: AppState) {
 pub async fn run_auto_recognize(state: AppState) {
     accrual_api::run_forever(state).await;
 }
+
+/// Plan 53's startup check for a newer release: one request when
+/// `checkForUpdates` is `on` and this install checks at all, else nothing.
+/// Spawned by the desktop app and `--server`, never on iOS.
+pub use update_api::run_update_check;
 
 pub use accrual_api::AutoRecognized;
 
@@ -1945,6 +1970,11 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // Plan 39: keep `theme`/`uiScale` for this ledger — the one route that
         // may create `ledgeline.toml`, because the user asked.
         .route("/api/ui-prefs/pin", post(ui_prefs_api::pin))
+        // Plan 53: the opt-in update check. The version and capability, the
+        // last result, and one check now (409 unless allowed; U2).
+        .route("/api/app", get(update_api::app))
+        .route("/api/update", get(update_api::status))
+        .route("/api/update/check", post(update_api::check))
         // Settings › hledger config (plan 30, Decision 10): the config file in
         // force, and `--auto` / `--depth` written into it. THE SAME PLACEMENT
         // TRAP as the routes above: the `PUT` rewrites a file every hledger
