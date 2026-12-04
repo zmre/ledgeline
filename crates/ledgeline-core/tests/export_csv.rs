@@ -1,12 +1,14 @@
-//! Posting-row CSV export (plan 39 Phase 4) against hledger 1.52's own
+//! Posting-row CSV export (plan 39 Phase 4) against hledger 2.0's own
 //! `print --auto -O csv`.
 //!
 //! Byte compatibility with hledger is the contract: the grouped-CSV importer
 //! reads this format whether hledger or Ledgeline wrote it.
 //!
 //! * **Hermetic** — the goldens under `fixtures/export/csv/` were captured from
-//!   `hledger 1.52 --no-conf print --auto -O csv` over the named fixtures
-//!   (2026-11-12) and are compared byte for byte in a plain `cargo test`.
+//!   `hledger 2.0 --no-conf print --auto -O csv` over the named fixtures
+//!   (2026-12-04; first captured from 1.52 on 2026-11-12, and identical but
+//!   for 2.0's `debit`-before-`credit` order) and are compared byte for byte
+//!   in a plain `cargo test`.
 //! * **hledger-backed** — with `LEDGELINE_HLEDGER_EXPORT_CHECK=1`
 //!   (`just hledger-checks`) EVERY `*.journal` under `fixtures/` that hledger
 //!   accepts is exported both ways and compared byte for byte, so a new
@@ -127,11 +129,11 @@ fn hledger_is_1x() -> bool {
         .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).starts_with("hledger 1."))
 }
 
-/// `print -O csv` as hledger 1.52 lays it out. hledger 2 swapped the header to
-/// `"debit","credit"` (the values moved with their names, so a debit is still
-/// the positive side); Ledgeline's export keeps the 1.52 order, and its
+/// `print -O csv` as hledger 2.0 lays it out. hledger 1.52 wrote
+/// `"credit","debit"` (the values move with their names, so a debit is still
+/// the positive side); Ledgeline's export follows 2.0 (plan 55 WP4), and its
 /// importer reads both because it finds columns by name.
-fn in_hledger_1_column_order(csv_text: &str) -> String {
+fn in_hledger_2_column_order(csv_text: &str) -> String {
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(false)
         .from_reader(csv_text.as_bytes());
@@ -146,7 +148,7 @@ fn in_hledger_1_column_order(csv_text: &str) -> String {
     let (Some(debit), Some(credit)) = (at("debit"), at("credit")) else {
         return csv_text.to_string();
     };
-    if credit < debit {
+    if debit < credit {
         return csv_text.to_string();
     }
     let mut writer = csv::WriterBuilder::new()
@@ -201,7 +203,7 @@ fn every_fixture_matches_hledger_print_csv() {
         {
             continue;
         }
-        let theirs = in_hledger_1_column_order(&String::from_utf8_lossy(&output.stdout));
+        let theirs = in_hledger_2_column_order(&String::from_utf8_lossy(&output.stdout));
         let ours = export_csv(&parsed).text;
         compared += 1;
         if ours != theirs {

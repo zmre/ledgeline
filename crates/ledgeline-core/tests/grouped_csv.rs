@@ -1,7 +1,10 @@
 //! Posting-row CSV presets (plan 39 Phase 4) over `fixtures/import/grouped-csv/`.
 //!
 //! `hledger-print.csv` and `hledger-print.bal.csv` were captured from
-//! `hledger 1.52 --no-conf` over `roundtrip.journal` (2026-11-12). With
+//! `hledger 1.52 --no-conf` over `roundtrip.journal` (2026-11-12), so they
+//! keep 1.52's `credit`-before-`debit` order on purpose: hledger 2.0 (and
+//! Ledgeline's own export) put `debit` first, and the importer must read
+//! both. With
 //! `LEDGELINE_HLEDGER_GROUPED_CSV_CHECK=1` the round trip also runs live against
 //! the `hledger` on `PATH`, over several fixture journals.
 

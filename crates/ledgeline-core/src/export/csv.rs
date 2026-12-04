@@ -1,10 +1,11 @@
-//! Posting-row CSV, byte-compatible with hledger 1.52's `print --auto -O csv`.
+//! Posting-row CSV, byte-compatible with hledger 2.0's `print --auto -O csv`.
 //!
 //! One row per posting amount, every field double-quoted, `""` for an
 //! embedded quote, `\n` line endings, and a header row. The column order is
-//! [`HEADER`] — the order the bundled hledger 1.52 writes, verified against
-//! it. Note that 1.52 writes `credit` BEFORE `debit`; hledger 1.99.4 swapped
-//! the two, and Ledgeline matches the version it bundles.
+//! [`HEADER`] — the order the bundled hledger 2.0 writes, verified against
+//! it. hledger 1.52 wrote `credit` BEFORE `debit`; 1.99.4 swapped the two
+//! (plan 55 WP4), and Ledgeline matches the version it bundles. The
+//! grouped-CSV importer finds both columns by name, so it reads either order.
 //!
 //! What each column holds, as hledger fills it:
 //!
@@ -25,7 +26,7 @@
 //!   commodity's decimal mark and no digit grouping; `commodity` holds the
 //!   symbol. A zero is always `0`, and a zero commodity inside a mixed amount
 //!   is left out, as hledger's display drops it.
-//! - `credit` / `debit` — the magnitude in exactly one of them: `credit` for a
+//! - `debit` / `credit` — the magnitude in exactly one of them: `credit` for a
 //!   negative amount, `debit` otherwise (a zero is a debit of `0`).
 //!
 //! A posting with a mixed amount (an inferred leg balancing two commodities)
@@ -38,7 +39,7 @@ use crate::decimal::Dec;
 use crate::edit::render_dec;
 use crate::model::{Amount, Journal, Posting, PostingType, Status, Transaction};
 
-/// The header row, in hledger 1.52's column order.
+/// The header row, in hledger 2.0's column order.
 pub const HEADER: [&str; 14] = [
     "txnidx",
     "date",
@@ -50,8 +51,8 @@ pub const HEADER: [&str; 14] = [
     "account",
     "amount",
     "commodity",
-    "credit",
     "debit",
+    "credit",
     "posting-status",
     "posting-comment",
 ];
@@ -67,7 +68,7 @@ pub struct CsvExport {
     pub rows: usize,
 }
 
-/// `journal`, with its auto-posting rules applied, as hledger 1.52's
+/// `journal`, with its auto-posting rules applied, as hledger 2.0's
 /// `print --auto -O csv` would write it.
 #[must_use]
 pub fn export_csv(journal: &Journal) -> CsvExport {
@@ -139,8 +140,8 @@ fn posting_rows(txn: &Transaction, posting: &Posting) -> Vec<Vec<String>> {
                 account.clone(),
                 amount,
                 commodity,
-                credit,
                 debit,
+                credit,
                 status_mark(posting.status).to_string(),
                 posting_comment(posting),
             ]
@@ -225,12 +226,12 @@ mod tests {
     }
 
     #[test]
-    fn header_matches_hledger_1_52() {
+    fn header_matches_hledger_2_0() {
         let out = export("");
         assert_eq!(
             out.text,
             "\"txnidx\",\"date\",\"date2\",\"status\",\"code\",\"description\",\"comment\",\
-             \"account\",\"amount\",\"commodity\",\"credit\",\"debit\",\"posting-status\",\
+             \"account\",\"amount\",\"commodity\",\"debit\",\"credit\",\"posting-status\",\
              \"posting-comment\"\n"
         );
         assert_eq!((out.transactions, out.rows), (0, 0));
@@ -245,8 +246,8 @@ mod tests {
         assert_eq!(
             out.text.split_once('\n').map(|(_, rest)| rest),
             Some(
-                "\"1\",\"2024-01-02\",\"2024-01-05\",\"*\",\"101\",\"Grocer\",\"note \"\"q\"\", a:b\",\"expenses:food\",\"1234.56\",\"$\",\"\",\"1234.56\",\"\",\"p1\np2\"\n\
-                 \"1\",\"2024-01-02\",\"2024-01-05\",\"*\",\"101\",\"Grocer\",\"note \"\"q\"\", a:b\",\"assets:bank\",\"-1234.56\",\"$\",\"1234.56\",\"\",\"!\",\"\"\n"
+                "\"1\",\"2024-01-02\",\"2024-01-05\",\"*\",\"101\",\"Grocer\",\"note \"\"q\"\", a:b\",\"expenses:food\",\"1234.56\",\"$\",\"1234.56\",\"\",\"\",\"p1\np2\"\n\
+                 \"1\",\"2024-01-02\",\"2024-01-05\",\"*\",\"101\",\"Grocer\",\"note \"\"q\"\", a:b\",\"assets:bank\",\"-1234.56\",\"$\",\"\",\"1234.56\",\"!\",\"\"\n"
             ),
             "{rows:?}"
         );
@@ -280,7 +281,7 @@ mod tests {
         assert_eq!(accounts, ["(budget:food)", "[a]", "[b]", "x", "y"]);
         assert!(
             out.text
-                .contains("\"x\",\"0\",\"$\",\"\",\"0\",\"\",\"\"\n"),
+                .contains("\"x\",\"0\",\"$\",\"0\",\"\",\"\",\"\"\n"),
             "{}",
             out.text
         );
