@@ -216,7 +216,8 @@ match-golden:
 #
 # Core tests run `hledger` off PATH and server tests read LEDGELINE_HLEDGER, so
 # the chosen binary is shimmed in as `hledger` for both (plan 55 WP0).
-# The opt-in hledger-backed checks; `just hledger-checks hledger2` uses hledger 2
+# The opt-in hledger-backed checks. `hledger` is 2.0 in the dev shell;
+# `just hledger-checks hledger1` runs them against nixpkgs' 1.52
 hledger-checks bin="hledger":
     #!/usr/bin/env bash
     set -euo pipefail

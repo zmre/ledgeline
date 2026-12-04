@@ -313,9 +313,9 @@ in the Nix sandbox), so it runs by hand on a Mac rather than in the flake.
 
 ### The bundled `hledger`
 
-The bundle ships hledger's own macOS release binary (`bundledHledger` in
-`flake.nix`, pinned by version and hash) as a **sibling** of our binary. That is
-where `hledger::sibling_hledger`, resolution step 4, looks for it.
+The bundle ships hledger 2.0, **built from source** by `flake.nix` (`hledger2`,
+de-nixed by `bundledHledger`), as a **sibling** of our binary. That is where
+`hledger::sibling_hledger`, resolution step 4, looks for it.
 
 It has to be bundled because the steps before and after it both fail in a
 downloaded app. The baked `LEDGELINE_HLEDGER_PATH` is a `/nix/store/…` path that
@@ -323,10 +323,13 @@ does not exist on a user's Mac. A Finder-launched app inherits *launchd's*
 `$PATH` rather than the one your shell exports, so a user with Homebrew hledger
 working in their terminal still gets "hledger was not found".
 
-It uses the upstream release binary rather than `pkgs.hledger` because that binary links only
-`/usr/lib/*` and system frameworks. The Nix build pulls five dylibs out of the
-store that would each need vendoring. `flake.nix` asserts that rather than
-assuming it. See [releasing.md](releasing.md) for how to bump the pin.
+It is our own build rather than hledger's release binary because hledger's 2.0
+mac-arm64 binary needs macOS 26, and ours targets macOS 14 like the app. The
+Nix build links five dylibs out of the store. `bundledHledger` retargets
+libiconv to the system one, vendors the other four (libffi with its trampolines
+path patched) into `Contents/Frameworks/`, rewrites their load paths to
+`@executable_path/../Frameworks/…`, re-signs, and asserts every load path
+resolves on a stock Mac. See [releasing.md](releasing.md) for how to bump the pin.
 
 On macOS the **default** package, built by a bare `nix build` (or `nix profile install`),
 is the combined `result/{bin/ledgeline, Applications/Ledgeline.app}`, plus
@@ -461,7 +464,7 @@ nix build --json .#ledgeline | jq -r '.[].outputs | to_entries[].value' | cachix
 | `nix build` / `nix profile install` | `macDist` (→ `macApp` + `invoicerMacApp`) | `linuxDist` (→ `ledgelineWithSpa` + `invoicerWithSpa`)  |
 | `nix run`                           | `ledgelineWithSpa`                        | `linuxDist`                                             |
 
-So the `macos` job pushes `.#macDist` **and** `.#ledgelineWithSpa` (plus `.#bundledHledger`).
+So the `macos` job pushes `.#macDist` **and** `.#ledgelineWithSpa` (plus `.#bundledHledger` and `.#hledger2`).
 They are listed separately on purpose. `macApp` `cp`s the binaries into the bundle instead of
 symlinking them, so neither store path is a reference of `macDist` and neither would be
 included in its closure. On Linux the `build` job pushes `.#linuxDist` and `.#ledgelineWithSpa`.
@@ -481,8 +484,9 @@ uploads kept evicting the one path that saves CI time. Pushes are now explicit:
 | `.#cargoArtifactsCi` (the ci-profile deps layer) | `tests` (Linux), `macos` | pushes **and** PRs | The 45+ minute part of a cold build; a `Cargo.lock` bump lands on a PR first, and that PR's runs are the cold ones. Not pinned. |
 | `.#cargoArtifacts` (the release-profile deps layer) | `build` (Linux), `macos` | pushes **and** PRs | Same, for the shipped binaries. Not pinned. Two layers per platform is more of the 5 GB LRU than one. |
 | `.#cargoArtifactsInvoicer` (the invoicer's release delta) | `build` (Linux), `macos` | pushes **and** PRs | Same, for the invoicer; holds only what it adds to `.#cargoArtifacts`. Not pinned. |
+| `.#hledger2` (our hledger 2 build) | `tests` (Linux), `build` (Linux), `macos` | pushes **and** PRs | A Haskell compile that `tests`, the baked path and the apps all need. Not pinned. |
 | `.#linuxDist`, `.#ledgelineWithSpa` | `build` (Linux) | pushes to `main` | What a Linux user substitutes (linuxDist holds both apps). Pinned. |
-| `.#macDist`, `.#ledgelineWithSpa`, `.#bundledHledger` | `macos` | pushes to `main` | What a Mac user substitutes. Pinned. |
+| `.#macDist`, `.#ledgelineWithSpa`, `.#bundledHledger`, `.#hledger2` | `macos` | pushes to `main` | What a Mac user substitutes. Pinned. |
 | `.#invoicerMacApp`, `.#invoicerWithSpa` | `macos` | pushes to `main` | `nix build …#invoicerMacApp`. Not pinned itself, but `macDist` (pinned) holds `invoicerMacApp` by symlink. |
 
 Both layers are exposed under `packages` for this purpose. Push them by hand with:

@@ -347,8 +347,18 @@ jobs:
           # Nested code first, the bundle last — a signature over the bundle
           # seals its contents, so signing a nested binary afterwards invalidates
           # the outer one. The same Developer ID identity signs both apps: it
-          # is the team's, not tied to a bundle id. Ledgeline's bundled
-          # hledger is the only nested binary; the invoicer has none.
+          # is the team's, not tied to a bundle id. Ledgeline's nested code is
+          # the bundled hledger and the dylibs it loads from Contents/Frameworks
+          # (plan 55 WP7: our own hledger 2 build vendors gmp, ncursesw, zlib
+          # and libffi plus its trampolines). Dylibs before the binary that
+          # links them. With the hardened runtime, library validation then
+          # requires each of them to carry this same team's signature, which
+          # it does. The invoicer has no nested code.
+          if [ -d "$APP_BUNDLE/Contents/Frameworks" ]; then
+            for dylib in "$APP_BUNDLE"/Contents/Frameworks/*.dylib; do
+              sign "$dylib"
+            done
+          fi
           if [ -e "$APP_BUNDLE/Contents/MacOS/hledger" ]; then
             sign "$APP_BUNDLE/Contents/MacOS/hledger"
           fi
@@ -588,8 +598,8 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       # hledger publishes Windows x64 only; Windows on Arm runs it emulated.
-      HLEDGER_VERSION: "1.52.4"
-      HLEDGER_WINDOWS_SHA256: "2921b1c61b4d8ff32622b5eff01de4d5e7e166cb456e89002d42640f474b6fde"
+      HLEDGER_VERSION: "2.0"
+      HLEDGER_WINDOWS_SHA256: "6f75d41cc6ac560cb4661906d8af12f0c431ab30a122fb66bb482d369f0b4008"
       WIX_VERSION: "5.0.2"
     defaults:
       run:
@@ -672,7 +682,7 @@ jobs:
       - name: Fetch hledger ${{ env.HLEDGER_VERSION }}
         run: |
           $zip = "$env:RUNNER_TEMP\hledger.zip"
-          Invoke-WebRequest "https://github.com/simonmichael/hledger/releases/download/$env:HLEDGER_VERSION/hledger-windows-x64.zip" -OutFile $zip
+          Invoke-WebRequest "https://github.com/hledgerorg/hledger/releases/download/$env:HLEDGER_VERSION/hledger-windows-x64.zip" -OutFile $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:HLEDGER_WINDOWS_SHA256) { throw "hledger zip: expected $env:HLEDGER_WINDOWS_SHA256, got $hash" }
           Expand-Archive $zip -DestinationPath hledger-dist

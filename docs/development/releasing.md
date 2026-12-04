@@ -45,8 +45,9 @@ Each app is:
   the base OS (`/usr/lib/*` and system frameworks). `flake.nix` asserts this at
   build time, so a bundle that would only launch on the build machine fails the
   build instead of failing on a user's Mac.
-- **Complete for imports.** `hledger` 1.52.4 is bundled in
-  `Contents/MacOS/hledger`, beside the app binary. Users install nothing else.
+- **Complete for imports.** `hledger` 2.0 is bundled in
+  `Contents/MacOS/hledger`, beside the app binary, with its four non-system
+  dylibs in `Contents/Frameworks/`. Users install nothing else.
 - **Signed and notarized.** The ticket is stapled into *both* the app and the
   DMG, so a downloaded copy opens normally, including offline.
 
@@ -426,21 +427,27 @@ just package-crates   # builds both SPAs, packages the five crates, counts each 
 
 ## Bumping the bundled hledger
 
-`flake.nix` pins the version and the per-architecture tarball hashes in
-`bundledHledger`. To move to a new release:
+The DMG's hledger is **built from source** in `flake.nix` (`hledger2`, de-nixed
+by `bundledHledger`), not hledger's own macOS release binary. hledger's 2.0
+mac-arm64 binary needs macOS 26, and ours targets macOS 14 like the rest of the
+app (plan 55 D2). To move to a new release:
 
-```sh
-nix store prefetch-file --hash-type sha256 \
-  https://github.com/simonmichael/hledger/releases/download/1.53/hledger-mac-arm64.tar.gz
-```
+1. Set `bundledHledgerVersion` in `flake.nix`.
+2. Refresh the two `callHackageDirect` sdist hashes (`hledger-lib`, `hledger`):
+   set each to `lib.fakeHash`, run `nix build .#hledger2`, and copy the hash
+   it reports. If the new release's bounds need newer Haskell deps than the
+   pinned nixpkgs set has, override them there too.
+3. `nix build .#macApp`. `bundledHledger` vendors whatever non-system dylibs the
+   build links and fails if any load path would not resolve on a stock Mac.
+   Check `otool -l result/Applications/Ledgeline.app/Contents/MacOS/hledger | grep minos`
+   still says 14.0.
+4. Update the Windows pin. Set `HLEDGER_VERSION` in `.github/workflows/release.yml`
+   and `ci.yml`, and `HLEDGER_WINDOWS_SHA256` to the sha256 of that release's
+   `hledger-windows-x64.zip` from `https://github.com/hledgerorg/hledger/releases`
+   (`shasum -a 256`). `scripts/release.sh check` fails until the versions agree.
 
-Update `bundledHledgerVersion` and the hash, then `nix build .#macApp`.
-Then update the Windows pin. Set `HLEDGER_VERSION` in `.github/workflows/release.yml`
-and `ci.yml`, and `HLEDGER_WINDOWS_SHA256` to the sha256 of that release's
-`hledger-windows-x64.zip` (`shasum -a 256`). `scripts/release.sh check` fails
-until the versions agree. The
-derivation asserts the new binary links only system libraries, so a change in how
-hledger builds its releases fails there rather than on a user's Mac.
+Once nixpkgs' own `hledger` reaches 2.x, the `haskellPackages` override can go
+and `hledger2` can be `pkgs.hledger`.
 
 Keep it at or above `MIN_HLEDGER` in `crates/ledgeline-server/src/hledger.rs`
 (currently 1.40, the release that renamed `--rules-file` to `--rules`).
