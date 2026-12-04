@@ -2118,24 +2118,35 @@ fn parse_time_source(
             (Commodity("h".to_string()), time_style(CommoditySide::Right))
         }
     };
-    let posting = |account: &str, hours: Dec, comment: &str, tags: Vec<(String, String)>| Posting {
-        status: Status::Unmarked,
-        ptype: PostingType::Virtual,
-        account: AccountName(account.to_string()),
-        amounts: vec![Amount {
-            commodity: commodity.clone(),
-            quantity: hours,
-            style: style.clone(),
-            cost: None,
-            lot: None,
-        }],
-        balance_assertion: None,
-        date: None,
-        date2: None,
-        comment: stored_comment(comment),
-        tags,
-        generated: None,
-        elided: false,
+    // hledger 2 keeps a duration exact and styles it by its own places
+    // ([`crate::time::TimeQty::hledger_hours`]; plan 55 D11).
+    let posting = |account: &str,
+                   quantity: crate::time::TimeQty,
+                   comment: &str,
+                   tags: Vec<(String, String)>| {
+        let (hours, precision) = quantity.hledger_hours();
+        Posting {
+            status: Status::Unmarked,
+            ptype: PostingType::Virtual,
+            account: AccountName(account.to_string()),
+            amounts: vec![Amount {
+                commodity: commodity.clone(),
+                quantity: hours,
+                style: AmountStyle {
+                    precision,
+                    ..style.clone()
+                },
+                cost: None,
+                lot: None,
+            }],
+            balance_assertion: None,
+            date: None,
+            date2: None,
+            comment: stored_comment(comment),
+            tags,
+            generated: None,
+            elided: false,
+        }
     };
     match format {
         TimeFormat::Timedot => {
@@ -2180,7 +2191,7 @@ fn parse_time_source(
                             comment.push_str(&format!("t:{letter}"));
                             tags.push(("t".to_string(), letter.to_string()));
                         }
-                        posting(&p.entry.account, p.quantity.hours(), &comment, tags)
+                        posting(&p.entry.account, p.quantity, &comment, tags)
                     })
                     .collect();
                 if postings.is_empty() {
@@ -2246,7 +2257,7 @@ fn parse_time_source(
                         comment: stored_comment(&session.comments.join("\n")),
                         preceding_comment: String::new(),
                         tags: session.tags.clone(),
-                        postings: vec![posting(&session.account, quantity.hours(), "", Vec::new())],
+                        postings: vec![posting(&session.account, quantity, "", Vec::new())],
                         source_span: (
                             SourcePos {
                                 line: first,
@@ -2266,8 +2277,9 @@ fn parse_time_source(
     Ok(())
 }
 
-/// The style hledger shows time in: two places, the commodity (if any) on
-/// `side` with no space.
+/// The style hledger shows time in: the commodity (if any) on `side` with no
+/// space. Two places here; each amount takes its own from
+/// [`crate::time::TimeQty::hledger_hours`].
 fn time_style(side: CommoditySide) -> AmountStyle {
     AmountStyle {
         side,

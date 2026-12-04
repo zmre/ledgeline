@@ -2,10 +2,11 @@
 # Capture hledger's own figures for the time fixture into expected/.
 #
 # These are the parity oracle for crates/ledgeline-core/tests/time_fixture.rs.
-# They come from hledger (1.52), never from Ledgeline: re-run this script after
-# editing any file here, and commit both together. hledger 1.52 rounds each
-# unit amount (20m) and each timeclock session to 0.01 h; Ledgeline keeps the
-# exact time, so the tests compare to within that rounding.
+# They come from hledger (2.0, the dev shell's `hledger`), never from
+# Ledgeline: re-run this script after editing any file here, and commit both
+# together. hledger 2 keeps durations exact, as Ledgeline does (plan 55 D11);
+# the tests compare to within display rounding. (1.52 rounded each unit amount
+# and timeclock session to 0.01 h; these were first captured with it.)
 #
 # The commands are the ones the roll-up's header teaches (plan 46 F-files).
 set -euo pipefail

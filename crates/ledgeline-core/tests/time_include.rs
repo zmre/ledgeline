@@ -95,11 +95,14 @@ fn time_transactions_are_shaped_like_hledgers() {
     let first = &day.postings[0];
     assert_eq!(first.ptype, ledgeline_core::model::PostingType::Virtual);
     assert_eq!(first.amounts[0].commodity.0, "");
-    // Exact: not hledger 1.52's 0.33.
+    // Exact, as hledger 2.0's JSON reports it (1.52 rounded to 0.33), and
+    // shown at eight places, as 2.0 shows a repeating duration.
     assert_eq!(
         ledgeline_core::view::wire::plain_decimal(first.amounts[0].quantity),
-        "0.333333333"
+        "0.3333333333"
     );
+    assert_eq!(first.amounts[0].style.precision, 8);
+    assert_eq!(day.postings[1].amounts[0].style.precision, 2);
     assert!(
         first
             .tags
