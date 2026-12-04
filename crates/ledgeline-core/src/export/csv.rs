@@ -35,7 +35,7 @@
 
 use super::print_order;
 use crate::auto::apply_journal;
-use crate::decimal::Dec;
+use crate::decimal::{Dec, MAX_PARSE_PLACES};
 use crate::edit::render_dec;
 use crate::model::{Amount, Journal, Posting, PostingType, Status, Transaction};
 
@@ -183,9 +183,14 @@ fn amount_cells(amount: &Amount) -> (String, String, Dec) {
     let mark = amount.style.decimal_mark.unwrap_or('.');
     let quantity = amount.quantity;
     let precision = amount.style.precision;
+    // A non-terminating quotient (a unit-alias conversion, a `{{TOTAL}}` lot
+    // basis) is kept at ten places and styled at eight; hledger 2 shows it at
+    // the eight, where every other amount shows all the digits it has.
+    let repeating = quantity.places == MAX_PARSE_PLACES && precision == 8;
     let shown = if quantity.is_zero() {
         Dec::zero()
-    } else if precision >= quantity.places || quantity.normalized().places <= precision {
+    } else if repeating || precision >= quantity.places || quantity.normalized().places <= precision
+    {
         quantity.rounded(precision).unwrap_or(quantity)
     } else {
         quantity

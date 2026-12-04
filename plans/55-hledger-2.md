@@ -543,8 +543,6 @@ Built on `2026-12-04-hledger2-wp7a-build`. **It works: our own build targets mac
 **Notes:**
 - `nix flake check --no-build` now fails at evaluation. `callHackageDirect` is import-from-derivation (IFD), and IFD can't be realised under `--no-build`. CI doesn't run it. Plain `nix flake check` (which builds) wasn't rerun here.
 - After the flake change, a stale eval cache reported "cached failure unexpectedly succeeded". `--no-eval-cache` cleared it.
-||||||| ed2f3e24
-
 
 ### WP2 build log (2026-12-04)
 
@@ -611,3 +609,128 @@ and the model keeps what it read.
 aliases, alias-before-`apply account`, commodity aliases, zero-commodity drop;
 WP5: `{}` sale (lot selection + inferred gain), `lots:` tag, explicit-gain
 sale's selected-lot details; decision: `include-csv`; existing GAP: `precision`.
+
+### WP4 build log (2026-12-04)
+
+Built on `2026-12-04-hledger2-wp4-semantics`. hledger 2.0's semantics that
+aren't lots now hold in the engine, each pinned by 2.0 goldens. Every fact
+below was checked with the 2.0 binary on invented journals.
+
+**What was built:**
+- **CSV export** puts `debit` before `credit` (`export/csv.rs`). The six
+  `fixtures/export/csv/` goldens were recaptured from 2.0. Each is identical to
+  its 1.52 capture once the two columns swap. The importer still reads either
+  order by name. `docs/exports/csv.md` says so.
+- **Timedot and timeclock (D11).** Durations are exact. `mo` and `y` are 30 and
+  365 days. A time posting has 2.0's precision: its own places, at least two,
+  or eight for a repeating duration, whose quantity is kept at ten places as
+  2.0's JSON reports it (`TimeQty::hledger_hours`). The `MonthYearUnit` and
+  `Rounded` findings described 1.52 and are gone. The time docs say which
+  hledger misreads what.
+- **Inferred amounts.** A zero commodity leaves a mixed inferred amount, and an
+  all-zero one keeps them all (`parse::inferred_amounts`). `report_styles`
+  counts an inferred amount's places only for a commodity nothing written
+  holds.
+- **Commodity declarations** (`parse/semantics.rs`, a post-parse pass). Repeated
+  directives merge: the last style wins, tags merge with the later
+  declaration's first, and aliases add up. The merged style styles every amount
+  journal-wide, including those written before the directive. That closed a
+  pre-existing gap: both versions do it.
+- **Commodity aliases** canonicalise every amount: postings, costs, lot costs,
+  assertions, `P`, `~` and `=` rules. An elided leg is re-inferred with the
+  parser's own code. Unit aliases (`alias: 60 min`) divide the quantity and
+  scale a unit cost. A repeating result becomes the exact total cost
+  (`10 min @ $1` → `0.16666667 hrs @@ $10`). The two alias errors 2.0 refuses
+  are `strict-syntax` findings in hledger's words, and the first declaration
+  wins.
+- **Account aliases** (`parse/account_aliases.rs`). They apply newest first,
+  before the `apply account` parent, to postings, `~`/`=` rules, `account`
+  directives and time entries. Account `alias:` tags and subdirectives are
+  plain aliases to the name as written, ended by `end aliases`. A subdirective
+  also reads as an `alias:` tag, as 2.0's JSON shows. Regexes use 2.0's POSIX
+  reading: case-insensitive, `\d` is a literal `d`, and the longest match wins
+  (`/a|ab/` on `abc` takes `ab`). Only `\N` is special in a replacement. A bad
+  pattern or a missing group is a finding, and the name stays as written.
+- **Assert rules** (`assert_rules.rs`). They show as `assert-rule` diagnostics:
+  an error when a rule fails, in 2.0's words, and a warning when Ledgeline
+  can't check it. The query is evaluated with `query.rs` plus `type:`,
+  `date:`, `depth:`, `balance:` and `change:`. Checkpoints are one per period
+  across the journal's span. Skip lines are honoured. Every rule is reported,
+  not just the first.
+- `model.rs`: doc comments only.
+- The CSV export shows a non-terminating quotient (ten places, styled at eight)
+  at its eight places, as 2.0 does. Every other amount keeps every digit it
+  has (`NoRounding`).
+
+**Goldens and expectations that changed:**
+- `fixtures/export/csv/*.csv` (6): the columns swapped.
+- `fixtures/time/expected/print.journal`: 2.0 layout and exact durations
+  (`3.51h` → `3.50833333h`, `0.33` → `0.33333333`). The `bal`/`reg` CSVs are
+  byte-identical. `tests/time_fixture.rs` tolerances shrink to display
+  rounding.
+- `fixtures/journal-view/rows.json`: one captured row
+  (`inferred-zero-commodity` #1, posting `c`) loses its `$0.00`, in the row and
+  in its haystack.
+- `fixtures/import/match/golden/*.print.json`: `ptype` → `preal`, and
+  `sourceLine` +1 (the physical line). `HLEDGER_VERSION` ×3. Every bs/is/cf,
+  net-worth, register and budget golden is byte-identical. The 68 corpus 2.0
+  goldens recapture unchanged.
+- Tests that pinned 1.52: PARSE-9's zero commodity (`parse_fixes.rs`),
+  `time_include` (`0.333333333` → `0.3333333333`, precision 8), the timedot
+  probe (`20m` 0.33333333, `90s` 0.025), and the alias parse test (`a` now
+  reads as `b = c`).
+- `corpus.rs`: `account-alias`, `apply-account-alias`, `commodity-alias` and
+  `inferred-zero-commodity` now match 2.0 and leave `DIVERGENCES_2`.
+  `inferred-zero-commodity` joins the new `READS_AS_HLEDGER2` list against its
+  1.52 golden (D1). The sweep's `KNOWN_DIVERGENCES` loses the three WP4
+  entries.
+- New 2.0-golden fixtures: `corpus/hledger2/{commodity-redeclared,
+  commodity-unit-alias, commodity-alias-balancing, account-alias-directives,
+  account-alias-include}` and the strictness fixtures
+  `commodity-alias-{two-commodities,of-alias}`. `fixtures/assert-rules/` holds
+  21 rules with `capture.sh`, and all 21 verdicts match 2.0 word for word.
+
+**Surprises and plan corrections:**
+- §4.2's "display keeps what was written" holds only for `print`'s text.
+  2.0's JSON, and so the model and the wire, carry the canonical commodity.
+  Canonicalisation reaches amounts written *before* the directive.
+- Commodity **unit** aliases (`alias: 60 min`) aren't in the plan. hledger keeps
+  their conversions at 255 places, and Ledgeline at ten. Three `10 min` sum to
+  0.5000000001 hrs here and exactly 0.5 in hledger. hledger also sums alias
+  amounts in a balance assertion before converting, and that isn't reproduced.
+- An undeclared canonical commodity takes the style of amounts written in its
+  own symbol. A `commodity $1,000.00` on the alias symbol is ignored.
+- Account alias tags are positional, and they target the name before
+  `apply account`. Inside `apply account p`, `account x ; alias: y` makes `y`
+  read as `p:x`. After the block, `y` reads as `x`.
+- 1.52 wiped a style on a symbol-only redeclaration, so that is a plain-book
+  difference §3.4 didn't list.
+- Assert-rule checkpoints span the whole journal, not the selected postings.
+  `type:A` takes `C` accounts. "for the period P" appears only when there is
+  exactly one checkpoint.
+- The alias-as-exchange-rate fallback (`-X` into an alias) is real in 2.0, but
+  canonicalisation leaves no alias symbol in any amount or price. It is
+  reachable only by valuing *into* an alias, which no Ledgeline control offers.
+  It would take the alias table in all 61 `PriceDb::build` callers, so it was
+  not built.
+
+**Left for later:**
+- **WP3 (merge seams):** a re-rendered posting writes the canonical commodity
+  and the final account name. The model keeps neither the alias symbol nor
+  the name as written before aliases and `apply account`.
+- **WP5:** assert rules should see inferred gain postings ("rules see generated
+  postings and lot subaccounts"). `check` skips `generated` postings, so WP5's
+  gain legs need to be let in there. The lot fixtures (`lot-empty-selector-sale`,
+  `lots-tag`, `sale-explicit-gain`) still diverge.
+- **WP6:** the diagnostics drawer gets `assert-rule` with no SPA change, since
+  rules aren't allow-listed. It may want a label.
+- **Unbuilt:** `any:`/`all:`/`expr:`, `depth:REGEX=N`, relative dates beyond
+  today, this/last/next month and this/last/next year, and the valuation
+  fallback above. Each of these is reported as a warning, not guessed at.
+- **Unchanged:** the `precision` GAP (`asdecimalmark` null).
+
+**Checks:** `cargo test --workspace --no-fail-fast` shows 5,617 passed, 0
+failed and 24 ignored. `just hledger-checks` passes 21 of 21 suites under 2.0,
+and so does `just hledger-checks hledger1` under 1.52. `just test` shows 6,034
+passed (web 4,645, ui 568, invoicer 821), and `just test-integration` 4,726.
+clippy `-D warnings` and fmt are clean.
