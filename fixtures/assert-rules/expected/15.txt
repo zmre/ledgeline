@@ -1,0 +1,5 @@
+This assert directive failed for the period 2026.
+These postings matched:
+  2026-01-10  groceries  expenses:food          $200
+  2026-02-03  overspend  expenses:food         $3500
+  2026-02-20  card       expenses:food:dining    $40

@@ -1,0 +1,2 @@
+This assert directive failed in 7 of 9 periods: 2026-W03, 2026-W04, 2026-W05, 2026-W06, 2026-W07 and 2 more.
+No postings matched in those periods.

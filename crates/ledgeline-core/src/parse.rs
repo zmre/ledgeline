@@ -4956,6 +4956,13 @@ fn split_commodity_spec(spec: &str) -> Result<(String, String, CommoditySide, bo
     }
 }
 
+/// An amount token's `(commodity, number)`, as [`parse_amount`] splits it:
+/// shared with [`crate::assert_rules`], whose `balance:`/`change:` terms name
+/// an amount.
+pub(crate) fn split_amount_token(token: &str) -> Result<(String, String), ParseError> {
+    split_commodity_number(token).map(|(symbol, number, _, _)| (symbol, number))
+}
+
 /// Split an amount token into `(commodity, number, side, spaced)`.
 fn split_commodity_number(
     token: &str,

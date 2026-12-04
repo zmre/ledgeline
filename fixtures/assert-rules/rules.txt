@@ -1,0 +1,43 @@
+assert none daily  type:A balance:<0
+---
+assert none  type:A balance:<0
+---
+assert some monthly  income:salary
+---
+assert none monthly  expenses:food change:>+3000
+---
+assert none monthly  expenses:food depth:2 change:>+3000
+---
+assert none  expenses:food amt:>1000
+---
+assert some  desc:bonus
+---
+assert none monthly from 2026-02  assets:checking balance:<0
+---
+assert some weekly  income:salary
+---
+assert some quarterly  desc:bonus
+---
+assert none daily  assets:checking balance:<0
+  skip 2026-02-03..2026-03-02  ; moving
+---
+assert none monthly  assets:checking balance:<0
+  skip 2026-02-15
+---
+assert none  assets:checking balance:<-$500
+---
+assert none monthly  expenses balance:>100 change:>100
+---
+assert none yearly  expenses
+---
+assert none  liabilities:card depth:1 balance:<0
+---
+assert none  depth:0 balance:<0
+---
+assert none  date:2026-02 expenses change:>1000
+---
+assert none monthly  expenses:food:dining change:>+10
+---
+assert some  assets:checking balance:>=+2000  ; savings hold at least this much
+---
+assert none  not:desc:salary assets:checking amt:>+0

@@ -514,7 +514,6 @@ pub struct AssertSkip {
 /// rule hledger checks every time it reads the journal.
 ///
 /// Parsed and stored only. Evaluating it is a diagnostic, not a parse error.
-// WP4: evaluate rules as diagnostics, reusing `query.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssertRule {
     /// `none` or `some`.
@@ -1014,7 +1013,8 @@ pub struct Journal {
     /// (`parse::semantics`). An alias hledger 2 refuses stays listed here, with
     /// a strict-syntax finding, and is not applied.
     pub commodity_aliases: Vec<CommodityAlias>,
-    /// hledger 2 `assert` directives, in file order. Not evaluated (WP4).
+    /// hledger 2 `assert` directives, in file order. Checked as diagnostics
+    /// by [`crate::assert_rules`].
     pub assert_rules: Vec<AssertRule>,
     /// What the parser read but hledger 2 would refuse or read differently,
     /// in file order — surfaced as diagnostics, like a failed balance

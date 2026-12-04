@@ -1,0 +1,3 @@
+This assert directive failed (checked over the whole journal).
+These balances matched:
+  liabilities  $-40

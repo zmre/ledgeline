@@ -1,0 +1,4 @@
+This assert directive failed in 2 of 3 periods: 2026-01, 2026-02.
+These accounts matched (change, balance):
+  2026-01  expenses:food   $200   $200
+  2026-02  expenses:food  $3500  $3700
