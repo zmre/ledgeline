@@ -128,8 +128,8 @@ pub struct Cost {
     pub amount: Amount,
 }
 
-/// How a lot annotation was written, so a writer can put it back the same way
-/// (WP3). The meaning is the same whichever spelling was used.
+/// How a lot annotation was written, so a writer puts it back the same way
+/// (`edit::render_amount`). The meaning is the same whichever spelling was used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LotNotation {
     /// hledger's own `{DATE, "LABEL", COST}` (every part optional, in that
@@ -438,7 +438,8 @@ pub struct Transaction {
     /// between (hledger 2's `tprecedingcomment`, plan 55 D7): each line exactly
     /// as written — indentation, `;`/`#`/`*` marker and trailing spaces
     /// included — and each ending in `\n`. Empty when there are none.
-    // WP3: delete and move must carry these lines with the transaction.
+    // The editor's delete, date-ordered insert and the date sort carry these
+    // lines with the transaction (`edit::carried_comment_start`).
     pub preceding_comment: String,
     /// Transaction tags parsed from its comment.
     pub tags: Vec<(String, String)>,

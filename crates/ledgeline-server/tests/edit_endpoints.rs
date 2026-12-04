@@ -1036,28 +1036,11 @@ async fn put_round_trips_balance_assertions_and_posting_types() {
         true
     );
 
-    // Both anchors and both bracket forms are still in the file.
+    // Both anchors and both bracket forms are still in the file. Every
+    // posting came back exactly as the file says it, so every line is kept
+    // byte for byte (plan 55 WP3): the file is unchanged.
     let on_disk = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(
-        on_disk,
-        "\
-2025-12-31 Opening balances
-    assets:cash  $100.00
-    assets:checking  $502.00
-    equity:opening  $-602.00
-
-2026-01-01 A
-    expenses:a      $1.00
-    assets:cash     $-1.00  = $99.00
-    [budget:env]    $1.00
-    [budget:avail]  $-1.00
-
-2026-01-02 B
-    expenses:b       $2.00
-    assets:checking  $-2.00  == $500.00
-    (tracking:note)  $7.00
-"
-    );
+    assert_eq!(on_disk, ASSERTIONS_AND_VIRTUALS);
     let _ = std::fs::remove_file(&path);
 }
 

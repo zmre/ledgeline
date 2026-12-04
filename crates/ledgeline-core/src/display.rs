@@ -70,7 +70,7 @@ pub fn display_places(d: Dec, precision: u32, max_decimals: u32) -> u32 {
 
 /// Group integer digits right to left; the last group size repeats (hledger
 /// semantics). A zero size stops grouping, as an empty size list does.
-fn group_digits(int_digits: &str, groups: &DigitGroups) -> String {
+pub(crate) fn group_digits(int_digits: &str, groups: &DigitGroups) -> String {
     if groups.sizes.is_empty() {
         return int_digits.to_string();
     }
