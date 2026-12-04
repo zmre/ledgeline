@@ -4192,31 +4192,31 @@ fn finalize_posting(raw: RawPosting, sums: &[CommoditySum]) -> Result<Posting, P
     let elided = raw.amount.is_none();
     let amounts = match raw.amount {
         Some(amount) => vec![amount],
-        // PARSE-9: a commodity that nets to exactly zero is still part of the
-        // inferred amount. hledger emits `[$0.00, -3 AAPL]` where filtering the
-        // zero away emitted only `[-3 AAPL]` — and `[$0.00]` where it emitted
-        // nothing at all.
-        // WP4: hledger 2 drops the zero from a MIXED inference (`[-3 AAPL]`;
-        // an all-zero one keeps every commodity). Kept as hledger 1 reads it
-        // here, because plain books must read exactly as before (plan 55 §3.4);
-        // `fixtures/corpus/inferred-zero-commodity` is the divergence.
-        None => sums
-            .iter()
-            .map(|entry| {
-                Ok(Amount {
-                    commodity: entry.commodity.clone(),
-                    quantity: entry.total.neg()?,
-                    // The commodity's own style bits, with the precision carried
-                    // through from the contributing amounts.
-                    style: AmountStyle {
-                        precision: entry.precision,
-                        ..entry.style.clone()
-                    },
-                    cost: None,
-                    lot: None,
+        // hledger 2 drops a commodity that nets to exactly zero from a MIXED
+        // inferred amount (`[$0.00, -3 AAPL]` is `[-3 AAPL]`), but an amount
+        // that is zero in every commodity keeps them all (`[$0.00]`, or
+        // `[$0.00, 0 AAPL]`), so an all-zero leg is never left empty. Verified
+        // on 2.0, 2026-12-04 (plan 55 WP4); hledger 1.52 kept every zero.
+        None => {
+            let any_nonzero = sums.iter().any(|entry| !entry.total.is_zero());
+            sums.iter()
+                .filter(|entry| !any_nonzero || !entry.total.is_zero())
+                .map(|entry| {
+                    Ok(Amount {
+                        commodity: entry.commodity.clone(),
+                        quantity: entry.total.neg()?,
+                        // The commodity's own style bits, with the precision carried
+                        // through from the contributing amounts.
+                        style: AmountStyle {
+                            precision: entry.precision,
+                            ..entry.style.clone()
+                        },
+                        cost: None,
+                        lot: None,
+                    })
                 })
-            })
-            .collect::<Result<Vec<_>, ParseError>>()?,
+                .collect::<Result<Vec<_>, ParseError>>()?
+        }
     };
 
     Ok(Posting {
