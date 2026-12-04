@@ -78,12 +78,54 @@ fn journals(dir: &Path) -> Vec<PathBuf> {
 /// Fixtures (relative to `fixtures/`) whose export is KNOWN to differ from
 /// hledger's, each with the reason. Every entry is a gap to close, not a
 /// difference to keep; delete the entry when it closes.
-const KNOWN_DIVERGENCES: [(&str, &str); 1] = [(
-    "crypto/crypto.journal",
-    "18-decimal ETH quantities: `Dec::parse` keeps at most MAX_PARSE_PLACES (10) \
-     fractional digits and the style precision follows them, while hledger keeps \
-     all 18 (verified on 1.52 and 2.0 for posting amounts)",
-)];
+const KNOWN_DIVERGENCES: [(&str, &str); 7] = [
+    (
+        "crypto/crypto.journal",
+        "18-decimal ETH quantities: `Dec::parse` keeps at most MAX_PARSE_PLACES (10) \
+         fractional digits and the style precision follows them, while hledger keeps \
+         all 18 (verified on 1.52 and 2.0 for posting amounts)",
+    ),
+    // Plan 55: the hledger 2 corpus fixtures that `tests/corpus.rs` lists in
+    // `DIVERGENCES_2`, for the same reasons.
+    (
+        "corpus/hledger2/account-alias.journal",
+        "WP4: hledger 2 rewrites account alias names",
+    ),
+    (
+        "corpus/hledger2/apply-account-alias.journal",
+        "WP4: hledger 2 applies the alias before the apply-account parent",
+    ),
+    (
+        "corpus/hledger2/commodity-alias.journal",
+        "WP4: hledger 2 canonicalises commodity aliases",
+    ),
+    (
+        "corpus/hledger2/include-csv.journal",
+        "decision: Ledgeline does not convert an included CSV",
+    ),
+    (
+        "corpus/hledger2/lot-empty-selector-sale.journal",
+        "WP5: hledger 2 selects the lot and infers the gain posting",
+    ),
+    (
+        "corpus/hledger2/lots-tag.journal",
+        "WP5: hledger 2 tracks lots from the `lots:` tag and infers the gain posting",
+    ),
+];
+
+/// `corpus/hledger2/` holds syntax and meanings that only hledger 2 has (plan
+/// 55): hledger 1.x rejects some and reads the rest differently, and
+/// Ledgeline reads them as hledger 2 does (D1). They are compared only against
+/// hledger 2.
+const HLEDGER2_ONLY: &str = "corpus/hledger2/";
+
+/// Whether the `hledger` on PATH is 1.x.
+fn hledger_is_1x() -> bool {
+    Command::new("hledger")
+        .arg("--version")
+        .output()
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).starts_with("hledger 1."))
+}
 
 /// `print -O csv` as hledger 1.52 lays it out. hledger 2 swapped the header to
 /// `"debit","credit"` (the values moved with their names, so a debit is still
@@ -127,6 +169,7 @@ fn every_fixture_matches_hledger_print_csv() {
     }
     let mut compared = 0;
     let mut failures = Vec::new();
+    let skip_hledger2_only = hledger_is_1x();
     for journal in journals(&fixtures_dir()) {
         let file = journal.to_string_lossy().to_string();
         let output = Command::new("hledger")
@@ -154,6 +197,7 @@ fn every_fixture_matches_hledger_print_csv() {
         if KNOWN_DIVERGENCES
             .iter()
             .any(|(known, _)| *known == relative)
+            || (skip_hledger2_only && relative.starts_with(HLEDGER2_ONLY))
         {
             continue;
         }

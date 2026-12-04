@@ -539,7 +539,9 @@ and the model keeps what it read.
   `$HLEDGER2` (default `hledger2`, paths stripped). The 1.52 goldens and old
   error set still need 1.52: it takes `$HLEDGER`, else `hledger1`, else
   `hledger`, and refuses a non-1.x binary (the integration shell's `hledger` is
-  now 2.0). `amount-underscore-groups` moved out of `errors/`.
+  now 2.0). `amount-underscore-groups` moved out of `errors/`. The opt-in
+  `export_csv` sweep skips `corpus/hledger2/` under a 1.x hledger (1.x reads
+  those differently by design) and lists the 2.0 divergences.
 
 **Surprises / plan corrections.**
 - §3.4's "plain books read identically" is not quite true in JSON: hledger 2
