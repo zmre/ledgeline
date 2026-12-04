@@ -801,6 +801,180 @@
             install -m 0555 "$TMPDIR/hledger" "$out/bin/hledger2"
           '';
 
+      # hledger 2, BUILT FROM SOURCE with the pinned nixpkgs Haskell set (plan
+      # 55 WP7a). The point is the macOS floor: hledger's own 2.0 mac-arm64
+      # binary is `minos 26.0`, while nixpkgs' darwin stdenv targets 14.0, so
+      # a nix build of the same source keeps Ledgeline on macOS 14 (D2).
+      #
+      # hledger-lib and hledger 2.0 are both on Hackage, and their bounds are
+      # met by the pinned set as-is (GHC 9.12, aeson 2.2.5.1, megaparsec 9.7),
+      # so this is just the two packages swapped in: no jailbreaks, no bumped
+      # deps, and the test suites still run, as they do for nixpkgs' 1.52.
+      # `callHackageDirect` fetches the sdist tarballs, pinned by hash.
+      #
+      # Isolated: an `override` builds a SEPARATE package set, so nothing else
+      # in this flake (the dev shell's `pkgs.hledger`, the nix tests) moves.
+      # Drop it once nixpkgs' `hledger` is 2.x.
+      hledger2SrcVersion = "2.0";
+      hledger2SrcHaskell = pkgs.haskellPackages.override {
+        overrides = self: _super: {
+          hledger-lib = self.callHackageDirect {
+            pkg = "hledger-lib";
+            ver = hledger2SrcVersion;
+            sha256 = "sha256-FNST89BqijvQuRqLvSwVGTes+xYff1W53wgEW6ggBzw=";
+          } {};
+          hledger = self.callHackageDirect {
+            pkg = "hledger";
+            ver = hledger2SrcVersion;
+            sha256 = "sha256-CM6xn4zI5l4pTN+A9vqhEe1X+QIUeqRhbhYlEF95/0k=";
+          } {};
+        };
+      };
+      # `justStaticExecutables`: only `bin/hledger`, with the Haskell
+      # libraries linked in (as nixpkgs does for its own `pkgs.hledger`). The C
+      # libraries (gmp, ffi, ncurses, zlib, iconv) stay dynamic, store-linked.
+      hledger2Src = pkgs.haskell.lib.compose.justStaticExecutables hledger2SrcHaskell.hledger;
+
+      # libffi for the bundle. nixpkgs' darwin libffi is Apple's, with one
+      # patch: the trampolines dylib it dlopens on the first closure
+      # allocation moves from /usr/lib to its own store path. Vendored as-is,
+      # that path is missing on a Mac without Nix, and libffi ABORTS
+      # (`Assertion failed: (trampoline_handle)`), measured in WP7a. The
+      # system /usr/lib/libffi.dylib is no way out either: it declares
+      # compatibility version 1.0.0 against the 9.0.0 our binary records.
+      # So this one dlopens `@loader_path/…`, i.e. next to itself in
+      # Frameworks/, where the bundle puts the trampolines. Same source, same
+      # ABI; only that string differs. hledger made no closure allocations in
+      # any command measured, so this guards a path rather than a known crash.
+      libffiBundled = pkgs.libffi.overrideAttrs (_old: {
+        postPatch = ''
+          substituteInPlace src/closures.c --replace-fail \
+            /usr/lib/libffi-trampolines.dylib @loader_path/libffi-trampolines.dylib
+        '';
+      });
+
+      # PROTOTYPE (plan 55 WP7a), not yet shipped by `macApp`: `hledger2Src`
+      # de-nixed for an app bundle. The output mirrors `Contents/`:
+      #
+      #   $out/MacOS/hledger        the binary
+      #   $out/Frameworks/*.dylib   the non-system dylibs it needs
+      #
+      # so `cp -R $out/* Ledgeline.app/Contents/` drops it in place. Each
+      # `/nix/store` load path is handled one of three ways:
+      #
+      #   * libiconv → /usr/lib/libiconv.2.dylib. nixpkgs' is Apple's
+      #     libiconv, exporting the same unprefixed `_iconv*` as the system
+      #     one, with the same compatibility version (7.0.0). The system copy
+      #     also finds its own i18n data, which a vendored copy would look for
+      #     in the store. `macApp` already does this for `ledgeline`, on
+      #     macOS 14. The `nm` check below keeps the premise honest.
+      #   * libffi → `libffiBundled` plus its trampolines (see above).
+      #   * anything else (today gmp, ncursesw, zlib) → copied as-is.
+      #
+      # Vendored paths become `@executable_path/../Frameworks/<name>`, in the
+      # binary and in each vendored dylib (its own id and its links to the
+      # others). The walk is breadth-first over the dylibs it copies, so a
+      # dependency of a dependency is vendored too. `@executable_path`, not
+      # `@rpath`: only this binary loads them, and it needs no LC_RPATH.
+      bundledHledger2Src =
+        pkgs.runCommand "hledger2-src-bundled-${hledger2SrcVersion}" {
+          nativeBuildInputs = [pkgs.darwin.cctools pkgs.darwin.sigtool];
+        } ''
+          mkdir -p "$out/MacOS" "$out/Frameworks"
+          bin="$out/MacOS/hledger"
+          fw="$out/Frameworks"
+          cp ${hledger2Src}/bin/hledger "$bin"
+          chmod u+w "$bin"
+
+          # Store links of one Mach-O. `NR > 1` drops the header line (the
+          # file's own path); for a dylib the next line is its own id, which
+          # is rewritten as soon as the dylib is copied, so it never shows.
+          storeLinks() {
+            otool -L "$1" | awk 'NR > 1 && index($1, "/nix/store") == 1 { print $1 }'
+          }
+
+          vendor() { # <source file> <name in Frameworks/>
+            cp -L "$1" "$fw/$2"
+            chmod u+w "$fw/$2"
+            install_name_tool -id "@executable_path/../Frameworks/$2" "$fw/$2"
+          }
+
+          queue=("$bin")
+          while [ ''${#queue[@]} -gt 0 ]; do
+            macho="''${queue[0]}"
+            queue=("''${queue[@]:1}")
+            for lib in $(storeLinks "$macho"); do
+              name=$(basename "$lib")
+              case "$name" in
+                libiconv.2.dylib)
+                  install_name_tool -change "$lib" /usr/lib/libiconv.2.dylib "$macho"
+                  continue
+                  ;;
+              esac
+              if [ ! -e "$fw/$name" ]; then
+                case "$name" in
+                  libffi.7.dylib)
+                    vendor ${libffiBundled}/lib/libffi.7.dylib "$name"
+                    vendor ${libffiBundled}/lib/libffi-trampolines.dylib libffi-trampolines.dylib
+                    ;;
+                  # `-L` in `vendor`: store dylibs are often symlinks; the
+                  # load path keeps the link's name.
+                  *) vendor "$lib" "$name" ;;
+                esac
+                queue+=("$fw/$name")
+              fi
+              install_name_tool -change "$lib" "@executable_path/../Frameworks/$name" "$macho"
+            done
+          done
+
+          # The libiconv retarget is sound only while the imports are Apple's
+          # unprefixed names. GNU libiconv exports `_libiconv_open` & co.,
+          # which /usr/lib/libiconv.2.dylib lacks: dyld would fail at launch.
+          # To a file, not a pipe, so a failing `nm` aborts (set -e).
+          nm -u "$bin" > "$TMPDIR/undefined-symbols.txt"
+          if grep -qE '_libiconv(_open|_close)?$' "$TMPDIR/undefined-symbols.txt"; then
+            echo "ERROR: hledger imports GNU-prefixed libiconv symbols; it may" >&2
+            echo "  not be retargeted at /usr/lib/libiconv.2.dylib. Vendor it." >&2
+            exit 1
+          fi
+
+          # The vendored libffi must not name the store (its trampolines path).
+          if grep -q /nix/store "$fw/libffi.7.dylib"; then
+            echo "ERROR: vendored libffi still names /nix/store:" >&2
+            strings -a "$fw/libffi.7.dylib" | grep /nix/store >&2
+            exit 1
+          fi
+
+          # install_name_tool broke every signature it touched, and arm64
+          # macOS will not load an unsigned (or wrongly signed) Mach-O.
+          # (sigtool's `codesign` signs only; it has no `--verify`. Check the
+          # result with /usr/bin/codesign outside the sandbox.)
+          for macho in "$bin" "$fw"/*; do
+            codesign -f -s - "$macho"
+          done
+
+          # The guarantee: every load path resolves on a stock Mac with only
+          # this directory beside it. System paths, or a vendored file that
+          # exists. `for`, not a piped `while read`, so `exit 1` fails the build.
+          for macho in "$bin" "$fw"/*; do
+            for lib in $(otool -L "$macho" | awk 'NR > 1 { print $1 }'); do
+              case "$lib" in
+                /usr/lib/*|/System/Library/*) ;;
+                @executable_path/../Frameworks/*)
+                  if [ ! -e "$fw/''${lib#@executable_path/../Frameworks/}" ]; then
+                    echo "ERROR: $macho links $lib, which was not vendored" >&2
+                    exit 1
+                  fi
+                  ;;
+                *)
+                  echo "ERROR: $macho links a path a stock Mac lacks: $lib" >&2
+                  exit 1
+                  ;;
+              esac
+            done
+          done
+        '';
+
       # 6. Assemble Ledgeline.app in the STANDARD nix-darwin app layout:
       #    `$out/Applications/Ledgeline.app` (mirrors zmre/mbr-markdown-browser,
       #    which installs `$out/Applications/MBR.app`). `nix build .#macApp`
@@ -1279,6 +1453,9 @@
           # `cargoArtifactsInvoicer` is the invoicer's release-profile layer,
           # chained on `cargoArtifacts`.
           inherit cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer;
+          # hledger 2 built from source (plan 55 WP7a). Not built by any check
+          # or by `default`, so it costs nothing until asked for.
+          inherit hledger2Src;
           default = ledgeline;
         }
         # Linux-only: the wrapped desktop install, plus the SPA-in-Nix pieces it
@@ -1308,6 +1485,8 @@
         # `.#ledgeline` remains the bare binary on every system (CI).
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.isDarwin && hasRealSpa) {
           inherit macApp macDist spaNodeModules spaBuild ledgelineWithSpa ledgelineIcns bundledHledger;
+          # Plan 55 WP7a prototype: hledger2Src de-nixed for Contents/.
+          inherit bundledHledger2Src;
           # Ledgeline Invoicer.app (`result/Applications/Ledgeline Invoicer.app`)
           # and what it is assembled from. `macDist`/`default` installs it.
           inherit invoicerMacApp invoicerWithSpa invoicerSpaBuild invoicerIcns;
