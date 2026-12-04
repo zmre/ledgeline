@@ -203,6 +203,7 @@ mod tests {
                 precision: 2,
             },
             cost: None,
+            lot: None,
         }
     }
 

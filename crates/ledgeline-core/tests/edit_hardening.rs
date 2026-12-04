@@ -96,6 +96,7 @@ fn dollars(mantissa: i128, places: u32) -> Amount {
             precision: 2,
         },
         cost: None,
+        lot: None,
     }
 }
 

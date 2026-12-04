@@ -256,6 +256,7 @@ mod tests {
             comment: String::new(),
             position: SourcePos { line: 1, column: 1 },
             source_file: PathBuf::new(),
+            aliases: Vec::new(),
         }
     }
 

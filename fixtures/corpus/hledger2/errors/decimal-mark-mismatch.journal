@@ -1,0 +1,7 @@
+; hledger 2 refuses a number whose decimal mark contradicts the decimal-mark
+; directive; Ledgeline reads it the hledger 1 way and reports strict-syntax.
+decimal-mark ,
+
+2026-01-01 a
+    a      1,000.00 EUR
+    b

@@ -67,6 +67,7 @@ pub fn live_price_directives(
                     quantity: quote.price,
                     style: template.price.style.clone(),
                     cost: None,
+                    lot: None,
                 },
                 source_file: PathBuf::from(LIVE_SOURCE),
             })

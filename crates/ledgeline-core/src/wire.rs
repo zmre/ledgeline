@@ -11,8 +11,8 @@ use crate::holdings::{
 };
 use crate::journal_meta;
 use crate::model::{
-    AccountDeclaration, AccountName, Amount, AmountStyle, CommoditySide, CostKind, Journal,
-    Posting, PostingType, PriceDirective, SourcePos, Status, Transaction,
+    AccountDeclaration, AccountName, Amount, AmountStyle, CommoditySide, CostKind, FindingKind,
+    Journal, Posting, PostingType, PriceDirective, SourcePos, Status, Transaction,
 };
 use crate::reports::account_types::{declared_descendant_types, infer_account_type, root_type};
 use crate::reports::{
@@ -65,7 +65,12 @@ pub struct WirePosting {
     pstatus: &'static str,
     ptags: Vec<(String, String)>,
     ptransaction_: String,
+    /// hledger 1.52's name for the posting type; kept for the 1.52-shaped
+    /// wire (plan 55 D6).
     ptype: &'static str,
+    /// hledger 2's name for the same field (`RealPosting` for a regular
+    /// posting), served alongside `ptype` (plan 55 D6).
+    preal: &'static str,
 }
 
 /// A serialized single-commodity amount.
@@ -73,9 +78,21 @@ pub struct WirePosting {
 pub struct WireAmount {
     acommodity: String,
     acost: Option<WireCost>,
-    acostbasis: Option<()>,
+    acostbasis: Option<WireCostBasis>,
     aquantity: WireQuantity,
     astyle: WireStyle,
+}
+
+/// A serialized lot cost basis (hledger 2's `acostbasis`): every part null
+/// when not written, as hledger 2 prints them.
+#[derive(Debug, Serialize)]
+pub struct WireCostBasis {
+    #[serde(rename = "cbCost")]
+    cb_cost: Option<Box<WireAmount>>,
+    #[serde(rename = "cbDate")]
+    cb_date: Option<String>,
+    #[serde(rename = "cbLabel")]
+    cb_label: Option<String>,
 }
 
 /// A serialized cost (`{contents, tag}`).
@@ -221,6 +238,7 @@ fn posting_to_wire(
         ptags: posting_tags(posting, account_tags, commodity_tags),
         ptransaction_: tindex.to_string(),
         ptype: ptype_str(posting.ptype),
+        preal: preal_str(posting.ptype),
     }
 }
 
@@ -232,17 +250,39 @@ fn ptype_str(ptype: PostingType) -> &'static str {
     }
 }
 
+/// hledger 2's `preal` spelling of [`ptype_str`].
+fn preal_str(ptype: PostingType) -> &'static str {
+    match ptype {
+        PostingType::Regular => "RealPosting",
+        PostingType::Virtual => "VirtualPosting",
+        PostingType::BalancedVirtual => "BalancedVirtualPosting",
+    }
+}
+
 fn amount_to_wire(amount: &Amount) -> WireAmount {
     WireAmount {
         acommodity: amount.commodity.0.clone(),
-        acost: amount.cost.as_ref().map(|cost| WireCost {
-            contents: Box::new(amount_to_wire(&cost.amount)),
+        // The written `@`/`@@`, or the per-unit cost hledger 2 derives from a
+        // lot basis when there is none (it reports both on a lot posting).
+        acost: amount.effective_cost().map(|cost| WireCost {
+            contents: Box::new(amount_to_wire(cost.amount)),
             tag: match cost.kind {
                 CostKind::Unit => "UnitCost",
                 CostKind::Total => "TotalCost",
             },
         }),
-        acostbasis: None,
+        acostbasis: amount.lot.as_deref().map(|lot| WireCostBasis {
+            // The per-unit basis, in the literal's own style (hledger 2 does
+            // not restyle it to the commodity's canonical one).
+            cb_cost: lot.cost.as_ref().map(|cost| {
+                Box::new(WireAmount {
+                    astyle: style_to_wire(&cost.basis_literal_style),
+                    ..amount_to_wire(&cost.basis)
+                })
+            }),
+            cb_date: lot.date.clone(),
+            cb_label: lot.label.clone(),
+        }),
         aquantity: WireQuantity {
             decimal_mantissa: amount.quantity.mantissa,
             decimal_places: amount.quantity.places,
@@ -458,7 +498,9 @@ const DIAGNOSTIC_WARNING: &str = "warning";
 const DIAGNOSTIC_INFO: &str = "info";
 
 /// Every ENGINE `rule` value, in the order the drawer groups them. The first
-/// two are hledger-level errors; `auto-rule` is an `=` rule hledger `--auto`
+/// two are hledger-level errors; `strict-syntax` and `csv-include` are what
+/// the parser read but hledger 2 would refuse or read differently
+/// ([`journal_to_parse_diagnostics`]); `auto-rule` is an `=` rule hledger `--auto`
 /// would refuse the journal over and `auto-account` one posting to an account
 /// nothing else names ([`journal_to_auto_diagnostics`]); `account-tag` is the
 /// journal's own `account` directives; `kpi-type-mismatch` is a `kpi:` role on
@@ -470,9 +512,11 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// `/api/diagnostics` follows these with the five local check rules
 /// (`crate::view::checks`). The SPA no longer allow-lists rule ids (plan 26
 /// B4): the engine is the only producer of every rule.
-pub const DIAGNOSTIC_RULES: [&str; 11] = [
+pub const DIAGNOSTIC_RULES: [&str; 13] = [
     "unbalanced",
     "assertion",
+    "strict-syntax",
+    "csv-include",
     "auto-rule",
     "auto-account",
     "account-tag",
@@ -524,6 +568,39 @@ pub fn diagnostics_with_assertions(
         message: failure.message(),
     });
     unbalanced.chain(assertions).collect()
+}
+
+/// The parser's own findings ([`Journal::findings`]) as diagnostics: syntax
+/// hledger 1 read and hledger 2 refuses (`strict-syntax`, an error, since
+/// hledger 2 will not open the book), and CSV data included into the journal
+/// that Ledgeline does not convert (`csv-include`, a warning: hledger accepts
+/// it, and Ledgeline's numbers are missing its transactions). Neither ever
+/// refuses the journal (plan 55 D1).
+#[must_use]
+pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
+    let source_names = SourceNames::new(journal);
+    journal
+        .findings
+        .iter()
+        .map(|finding| {
+            let (rule, severity) = match finding.kind {
+                FindingKind::Strict => ("strict-syntax", DIAGNOSTIC_ERROR),
+                FindingKind::CsvInclude => ("csv-include", DIAGNOSTIC_WARNING),
+            };
+            WireDiagnostic {
+                txn_index: finding.transaction,
+                account: finding.account.clone(),
+                rule,
+                severity,
+                message: format!(
+                    "{}:{}: {}",
+                    source_names.of(&finding.source_file),
+                    finding.line,
+                    finding.message
+                ),
+            }
+        })
+        .collect()
 }
 
 /// The `=` rule findings ([`crate::auto::rule_findings`]) as diagnostics
@@ -1536,6 +1613,7 @@ pub fn journal_to_stock_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
 #[must_use]
 pub fn journal_to_all_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
     let mut all = journal_to_diagnostics(journal);
+    all.extend(journal_to_parse_diagnostics(journal));
     all.extend(journal_to_auto_diagnostics(journal));
     all.extend(journal_to_tag_diagnostics(journal));
     all.extend(journal_to_saas_diagnostics(journal));
@@ -1763,8 +1841,8 @@ pub fn journal_to_commodities_value(
 /// An amount's own commodity plus every commodity nested in its cost chain.
 fn amount_commodities(amount: &Amount) -> Vec<String> {
     let mut names = vec![amount.commodity.0.clone()];
-    if let Some(cost) = &amount.cost {
-        names.extend(amount_commodities(&cost.amount));
+    if let Some(cost) = amount.effective_cost() {
+        names.extend(amount_commodities(cost.amount));
     }
     names
 }

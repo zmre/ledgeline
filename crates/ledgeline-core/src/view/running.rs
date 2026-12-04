@@ -776,6 +776,7 @@ impl<'a> WireBalanceSeries<'a> {
                 ..written
             },
             cost: None,
+            lot: None,
         });
         let tindex = |position: u32| journal.transactions[position as usize].index.0;
         Self {

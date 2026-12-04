@@ -1,0 +1,7 @@
+; plan 55 §3.2: `alias:` tags on a commodity directive. hledger 2 converts `$5`
+; to USD (WP4); Ledgeline records the aliases and keeps the written symbol.
+commodity USD 1.00    ; alias: $, alias: US$
+
+2024-01-01 lunch
+    expenses:food     $5
+    assets:cash   -5 USD

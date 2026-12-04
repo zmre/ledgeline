@@ -1568,6 +1568,7 @@ fn show(ma: &MixedAmount) -> String {
                     precision: qty.places,
                 },
                 cost: None,
+                lot: None,
             })
         })
         .collect();
@@ -1694,6 +1695,7 @@ pub fn seed_scenario(
                     quantity,
                     style: style_for(opts.styles, commodity, quantity.places),
                     cost: None,
+                    lot: None,
                 },
                 period: monthly_spec(),
                 growth: None,
@@ -1913,6 +1915,7 @@ fn parse_opening(tags: &[(String, String)], amount: &Amount) -> Option<Amount> {
         quantity,
         style: amount.style.clone(),
         cost: None,
+        lot: None,
     })
 }
 

@@ -360,6 +360,7 @@ fn plain(value: Dec, styles: &JournalStyles<'_>) -> String {
         quantity: value,
         style: style(CommoditySide::Left, false, mark, value.places),
         cost: None,
+        lot: None,
     })
 }
 
@@ -413,6 +414,7 @@ fn fixed_text(
         quantity,
         style,
         cost: None,
+        lot: None,
     }))
 }
 
@@ -584,7 +586,7 @@ pub fn form_from_rule(rule: &AutoPostingRule, types: &AccountTypes) -> Option<Au
                 } => FormAmount::Percent(
                     signed(percent_of(*factor)?, match_negative != target_negative).ok()?,
                 ),
-                AutoAmount::Fixed(amount) if amount.cost.is_none() => FormAmount::Fixed {
+                AutoAmount::Fixed(amount) if !amount.is_annotated() => FormAmount::Fixed {
                     commodity: amount.commodity.0.clone(),
                     quantity: signed(amount.quantity, target_negative).ok()?,
                 },
@@ -628,12 +630,12 @@ fn balances(last: &AutoAmount, legs: &[crate::model::AutoPosting]) -> bool {
                 .collect();
             factors.is_some_and(|factors| negated_sum(&factors).is_ok_and(|sum| sum == *factor))
         }
-        AutoAmount::Fixed(amount) if amount.cost.is_none() => {
+        AutoAmount::Fixed(amount) if !amount.is_annotated() => {
             let quantities: Option<Vec<Dec>> = legs
                 .iter()
                 .map(|leg| match &leg.amount {
                     AutoAmount::Fixed(leg)
-                        if leg.cost.is_none() && leg.commodity == amount.commodity =>
+                        if !leg.is_annotated() && leg.commodity == amount.commodity =>
                     {
                         Some(leg.quantity)
                     }

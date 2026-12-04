@@ -11,6 +11,22 @@
 //! `fixtures/corpus/errors/*.journal` are journals hledger REJECTS; we assert
 //! our parser rejects them too.
 //!
+//! # hledger 2 (plan 55)
+//!
+//! Ledgeline reads every book the way hledger 2.0 does (D1), so hledger 2 is
+//! the primary oracle: every `fixtures/corpus/*.journal` and every
+//! `fixtures/corpus/hledger2/*.journal` (one per row of plan 55 §3.2) has a
+//! `*.print-2.json` golden from hledger 2, compared by
+//! [`corpus_matches_hledger2_print`]. The hledger 1.52 goldens stay as the
+//! compatibility assertion that plain books read as they always did. Where
+//! hledger 2's numbers need a later work package (lot selection, inferred
+//! gains, alias canonicalisation), the fixture is listed in [`DIVERGENCES_2`]
+//! with the WP that closes it, and the test asserts it still diverges.
+//!
+//! `fixtures/corpus/hledger2/errors/*.journal` are hledger 2's NEW strictness
+//! errors (hledger 1.52 accepted them): Ledgeline must still open them and
+//! report a `strict-syntax` finding.
+//!
 //! Fixtures our parser cannot yet reproduce are enumerated in [`GAPS`], each
 //! with a `// GAP:` note naming the missing feature and the concrete hledger vs
 //! ours discrepancy. GAP cases are NOT held to parity — but the test DOES assert
@@ -21,7 +37,8 @@
 
 mod common;
 
-use common::compare;
+use common::{compare, compare_with};
+use ledgeline_core::model::FindingKind;
 use ledgeline_core::{parse_journal, wire};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -35,6 +52,47 @@ const GAPS: &[(&str, &str)] = &[
     (
         "precision",
         "asdecimalmark is '.' for a no-decimal commodity where hledger emits null",
+    ),
+];
+
+/// Known divergences from hledger 2's golden: fixture stem -> reason, naming
+/// the plan 55 work package that closes it. Each must still diverge.
+const DIVERGENCES_2: &[(&str, &str)] = &[
+    (
+        "account-alias",
+        "WP4: hledger 2 rewrites alias names (`checking`) to the declared account",
+    ),
+    (
+        "apply-account-alias",
+        "WP4: hledger 2 applies the `alias` before the `apply account` parent; Ledgeline applies no aliases",
+    ),
+    (
+        "commodity-alias",
+        "WP4: hledger 2 converts `$5` to the canonical USD (and its alias tags with it)",
+    ),
+    (
+        "include-csv",
+        "decision: Ledgeline does not convert an included CSV (csv-include diagnostic instead)",
+    ),
+    (
+        "inferred-zero-commodity",
+        "WP4: hledger 2 drops a zero commodity from a mixed inferred amount; kept as hledger 1 reads it",
+    ),
+    (
+        "lot-empty-selector-sale",
+        "WP5: `{}` selects the lot (FIFO) and hledger 2 infers the gain posting",
+    ),
+    (
+        "lots-tag",
+        "WP5: `lots:` makes plain `@` buys lots and sales FIFO disposals with an inferred gain",
+    ),
+    (
+        "precision",
+        "GAP: asdecimalmark is '.' for a no-decimal commodity where hledger emits null",
+    ),
+    (
+        "sale-explicit-gain",
+        "WP5: hledger 2 fills the disposed lot (date, basis style) from the selected lot",
     ),
 ];
 
@@ -157,4 +215,135 @@ fn corpus_matches_hledger_print() {
         "corpus parity problems:\n  - {}",
         problems.join("\n  - ")
     );
+}
+
+/// Parse + serialize `journal_path` and semantic-diff against its hledger 2
+/// golden (`*.print-2.json`).
+///
+/// hledger 1.52's `ptype` is ignored (the wire keeps it beside `preal`, plan 55
+/// D6), and hidden tags (`_ptype`, `_generated-posting`) are dropped from the
+/// golden: they are hledger 2's lot classification, which is WP5's.
+fn print2_case_result(journal_path: &Path) -> Result<(), String> {
+    let golden_path = journal_path.with_extension("print-2.json");
+    let text = std::fs::read_to_string(journal_path)
+        .map_err(|e| format!("read {}: {e}", journal_path.display()))?;
+    let source_name = journal_path.to_string_lossy().to_string();
+    let journal = parse_journal(&text, &source_name).map_err(|e| format!("parse error: {e}"))?;
+    let actual = wire::journal_to_value(&journal).map_err(|e| format!("serialize error: {e}"))?;
+    let golden = std::fs::read_to_string(&golden_path)
+        .map_err(|e| format!("read {}: {e}", golden_path.display()))?;
+    let mut expected: Value =
+        serde_json::from_str(&golden).map_err(|e| format!("golden parse error: {e}"))?;
+    drop_hidden_tags(&mut expected);
+    compare_with(
+        "$",
+        &expected,
+        &actual,
+        &["floatingPoint", "sourceName", "ptype"],
+    )
+}
+
+/// Remove `_`-prefixed (hidden) tags from every `ptags` list in `value`.
+fn drop_hidden_tags(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                if key == "ptags"
+                    && let Value::Array(tags) = child
+                {
+                    tags.retain(|tag| {
+                        !tag.get(0)
+                            .and_then(Value::as_str)
+                            .is_some_and(|name| name.starts_with('_'))
+                    });
+                } else {
+                    drop_hidden_tags(child);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_hidden_tags),
+        _ => {}
+    }
+}
+
+#[test]
+fn corpus_matches_hledger2_print() {
+    let dir = corpus_dir();
+    let mut cases = journals_in(&dir);
+    cases.extend(journals_in(&dir.join("hledger2")));
+    assert!(
+        cases.len() > 60,
+        "expected the full corpus, found {}",
+        cases.len()
+    );
+
+    let mut problems: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
+    let mut passed = 0usize;
+    for path in &cases {
+        let stem = stem(path);
+        let known = DIVERGENCES_2
+            .iter()
+            .find(|(name, _)| *name == stem)
+            .map(|(_, reason)| *reason);
+        match (known, print2_case_result(path)) {
+            (None, Ok(())) => passed += 1,
+            (None, Err(message)) => problems.push(format!("{stem}: {message}")),
+            (Some(reason), Err(message)) => notes.push(format!("{stem} [{reason}] -> {message}")),
+            (Some(reason), Ok(())) => problems.push(format!(
+                "{stem}: now matches hledger 2 — remove it from DIVERGENCES_2 (was: {reason})"
+            )),
+        }
+    }
+    println!(
+        "hledger 2 corpus: {passed} pass, {} known divergences",
+        notes.len()
+    );
+    for note in &notes {
+        println!("  DIVERGES {note}");
+    }
+    assert!(
+        problems.is_empty(),
+        "hledger 2 corpus parity problems:\n  - {}",
+        problems.join("\n  - ")
+    );
+}
+
+#[test]
+fn hledger2_strictness_errors_open_with_a_finding() {
+    let dir = corpus_dir().join("hledger2").join("errors");
+    let cases = journals_in(&dir);
+    assert!(
+        !cases.is_empty(),
+        "no strictness fixtures in {}",
+        dir.display()
+    );
+    for path in &cases {
+        let text = std::fs::read_to_string(path).expect("readable");
+        let journal = parse_journal(&text, &path.to_string_lossy()).unwrap_or_else(|e| {
+            panic!(
+                "{}: hledger 1.52 opens this, so must we: {e}",
+                path.display()
+            )
+        });
+        let strict: Vec<_> = journal
+            .findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::Strict)
+            .collect();
+        assert!(
+            !strict.is_empty(),
+            "{}: expected a strict-syntax finding",
+            path.display()
+        );
+        let diagnostics = wire::journal_to_all_diagnostics(&journal);
+        let value = serde_json::to_value(&diagnostics).expect("serializes");
+        assert!(
+            value
+                .as_array()
+                .is_some_and(|all| all.iter().any(|d| d["rule"] == "strict-syntax")),
+            "{}: the finding reaches the wire: {value}",
+            path.display()
+        );
+    }
 }

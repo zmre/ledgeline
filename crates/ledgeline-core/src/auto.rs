@@ -137,6 +137,9 @@ pub fn apply_journal(journal: &Journal) -> Journal {
         aliases,
         commodity_styles,
         commodity_tags,
+        commodity_aliases,
+        assert_rules,
+        findings,
         prices,
         default_commodity,
         decimal_mark,
@@ -185,6 +188,9 @@ pub fn apply_journal(journal: &Journal) -> Journal {
         aliases: aliases.clone(),
         commodity_styles: commodity_styles.clone(),
         commodity_tags: commodity_tags.clone(),
+        commodity_aliases: commodity_aliases.clone(),
+        assert_rules: assert_rules.clone(),
+        findings: findings.clone(),
         prices: prices.clone(),
         default_commodity: default_commodity.clone(),
         decimal_mark: *decimal_mark,
@@ -510,6 +516,7 @@ fn generate(
                     quantity: sum.neg()?,
                     style: style.clone(),
                     cost: None,
+                    lot: None,
                 })
             })
             .collect::<Result<Vec<_>, DecError>>()?;

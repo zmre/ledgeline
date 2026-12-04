@@ -1,0 +1,13 @@
+; plan 55 §3.2: `apply year` blocks restore the outer default year at `end apply
+; year` (hledger 2; hledger 1 treated `apply year` like `Y`).
+Y 2011
+
+apply year 2010
+1/31 inside
+    expenses  1
+    assets
+end apply year
+
+2/28 outside
+    expenses  1
+    assets

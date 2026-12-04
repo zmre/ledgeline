@@ -26,6 +26,7 @@ pub fn amount(commodity: &str, mantissa: i128, places: u32) -> Amount {
         quantity: Dec::new(mantissa, places),
         style: style(places),
         cost: None,
+        lot: None,
     }
 }
 

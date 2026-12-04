@@ -170,6 +170,15 @@ const TYPE_TAGS: &[(&str, AccountType)] = &[
     ("c", AccountType::Cash),
     ("v", AccountType::Conversion),
     ("g", AccountType::Gain),
+    // hledger 2's Imbalance (`M`) and UnrealisedGain (`U`) subtypes, both of
+    // Equity. Nothing reports them apart from Equity yet (hledger 2 itself
+    // only declares `U`), so they resolve to Equity and the wire's type codes
+    // are unchanged.
+    // WP6: give them their own codes if the UI ever distinguishes them.
+    ("m", AccountType::Equity),
+    ("u", AccountType::Equity),
+    ("imbalance", AccountType::Equity),
+    ("unrealisedgain", AccountType::Equity),
     // Words. The singulars are hledger's; the plurals and `income` are ours
     // (hledger errors on them) — see the doc comment.
     ("asset", AccountType::Asset),

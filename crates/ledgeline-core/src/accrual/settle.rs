@@ -204,7 +204,7 @@ pub fn candidates<'j>(
                     let [amount] = posting.amounts.as_slice() else {
                         return None;
                     };
-                    if amount.cost.is_some() || amount.quantity.is_zero() {
+                    if amount.is_annotated() || amount.quantity.is_zero() {
                         return None;
                     }
                     let debit = amount.quantity.mantissa > 0;

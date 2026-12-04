@@ -2396,6 +2396,7 @@ impl JournalEditor {
             let existing = self
                 .find_transaction(index)
                 .ok_or(EditError::TransactionNotFound(index.0))?;
+            refuse_lot_rerender(&existing.postings)?;
             let rope = self.rope_for(&existing.source_file)?;
             let lines = Lines::new(rope);
             let (start, end) = txn_char_range(&lines, existing)?;
@@ -3760,6 +3761,7 @@ fn locate_in_file<'a>(
 ///     quantity: Dec::new(180_000, 2),
 ///     style: dollars,
 ///     cost: None,
+///     lot: None,
 /// };
 /// let posting = |account: &str, amt: Option<Amount>| Posting {
 ///     status: Status::Unmarked,
@@ -4357,6 +4359,7 @@ fn rewrite_transaction(
                     ));
                 }
                 require_balanced(&body.postings)?;
+                refuse_lot_rerender(&txn.postings)?;
                 text = with_line_terminator(&format_transaction(body), terminator);
                 expected.model = (**body).clone();
                 // What the reparse will say: a posting written with no amount
@@ -4395,6 +4398,7 @@ fn rewrite_transaction(
                 for &posting in postings {
                     written_posting(&mut expected.model, txn.index, posting)?;
                 }
+                refuse_lot_rerender(postings.iter().filter_map(|&at| txn.postings.get(at)))?;
                 text = rewrite_postings(&text, postings, with, terminator)?;
                 let first = postings[0];
                 for &posting in postings.iter().rev() {
@@ -5481,6 +5485,8 @@ pub fn upsert_tag(comment: &str, name: &str, value: Option<&str>) -> String {
 /// and must render them the same way a transaction edit does — two renderers
 /// would eventually disagree about a decimal mark, and the difference would
 /// land in someone's books.
+// WP3: emit `amount.lot` exactly as parsed (`Lot::notation`); today a lot is
+// dropped here, which `refuse_lot_rerender` and `costs_equivalent` guard.
 pub fn render_amount(amount: &Amount) -> String {
     let mut rendered = render_priced(&amount.commodity, amount.quantity, &amount.style);
     if let Some(cost) = &amount.cost {
@@ -6057,11 +6063,39 @@ fn amount_value_equivalent(input: &Amount, parsed: &Amount) -> bool {
 }
 
 fn costs_equivalent(input: &Amount, parsed: &Amount) -> bool {
-    match (&input.cost, &parsed.cost) {
+    let costs = match (&input.cost, &parsed.cost) {
         (None, None) => true,
         (Some(a), Some(b)) => a.kind == b.kind && amount_value_equivalent(&a.amount, &b.amount),
         _ => false,
+    };
+    // A lot annotation must survive too: `render_amount` cannot write one yet,
+    // so an intended lot that reads back missing is a refused edit, not a
+    // silent loss.
+    // WP3: compare lots by value once the writers render them.
+    costs && (input.lot.is_none() || input.lot == parsed.lot)
+}
+
+/// Refuse to re-render postings that carry a lot annotation (`{$50}`,
+/// `[2026-01-15]`, a lot subaccount): the writers cannot write one yet, so a
+/// re-render would drop it — or, through the wire's derived cost, turn the lot
+/// into a plain `@` conversion, which hledger 2 reads differently. Surgical
+/// edits (status, description, tags, account) keep the bytes and still work.
+// WP3: lift this once `render_amount` emits lots exactly as parsed.
+fn refuse_lot_rerender<'p>(
+    postings: impl IntoIterator<Item = &'p Posting>,
+) -> Result<(), EditError> {
+    let has_lot = postings
+        .into_iter()
+        .flat_map(|posting| &posting.amounts)
+        .any(|amount| amount.lot.is_some());
+    if has_lot {
+        return Err(EditError::Unsupported(
+            "this entry has hledger 2 lot annotations, which Ledgeline cannot rewrite yet; edit \
+             it in the journal file"
+                .to_string(),
+        ));
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -6119,6 +6153,7 @@ mod tests {
             quantity: Dec::new(mantissa, places),
             style: dollar_style(),
             cost: None,
+            lot: None,
         }
     }
 
@@ -6246,6 +6281,7 @@ mod tests {
                         quantity: Dec::new(64500, 2),
                         style: eur_style(),
                         cost: None,
+                        lot: None,
                     }],
                 ),
                 posting("assets:bank:wise:eur", vec![]),
@@ -6286,6 +6322,7 @@ mod tests {
                             kind: CostKind::Unit,
                             amount: dollars(22000, 2),
                         })),
+                        lot: None,
                     }],
                 ),
                 posting("assets:broker:taxable:cash", vec![]),
@@ -6341,6 +6378,7 @@ mod tests {
                         kind: CostKind::Unit,
                         amount: dollars(22000, 2),
                     })),
+                    lot: None,
                 }],
             ),
             posting("assets:broker:cash", vec![dollars(-220_000, 2)]),
@@ -6370,6 +6408,7 @@ mod tests {
                         quantity: Dec::new(-50, 0),
                         style: dollar_style(),
                         cost: None,
+                        lot: None,
                     }],
                 ),
                 posting("expenses:food", vec![]),
@@ -6451,6 +6490,7 @@ mod tests {
                     quantity: Dec::new(50, 0),
                     style: eur_style(),
                     cost: None,
+                    lot: None,
                 }],
             )],
         );

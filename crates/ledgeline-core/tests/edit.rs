@@ -37,6 +37,7 @@ fn dollars(mantissa: i128, places: u32) -> Amount {
         quantity: Dec::new(mantissa, places),
         style: dollar_style(),
         cost: None,
+        lot: None,
     }
 }
 
@@ -412,6 +413,7 @@ commodity 1.000,00 EUR
                     quantity: Dec::new(123_450, 2), // 1234.50
                     style: wrong_style,
                     cost: None,
+                    lot: None,
                 }],
                 ..leg("expenses:travel", None)
             },
@@ -435,6 +437,7 @@ fn add_multi_commodity_posting_is_unsupported() {
         quantity: Dec::new(100, 2),
         style: dollar_style(),
         cost: None,
+        lot: None,
     });
     let bad = cash_txn("2024-06-01", "mixed", vec![posting, leg("equity:x", None)]);
     let err = editor
@@ -469,6 +472,7 @@ fn add_then_reparse_round_trips_a_cost_transaction() {
                         kind: CostKind::Unit,
                         amount: dollars(27000, 2),
                     })),
+                    lot: None,
                 }],
                 ..leg("assets:broker:taxable:aapl", None)
             },
@@ -1782,6 +1786,7 @@ commodity 1.000,00 EUR
                     quantity: Dec::new(123_450, 2), // 1234.50
                     style: wrong_style,
                     cost: None,
+                    lot: None,
                 }],
                 ..leg("expenses:travel", None)
             },

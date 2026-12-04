@@ -1,0 +1,6 @@
+; hledger 2 refuses `1.2.34` under `decimal-mark .` (hledger 1 read 1234).
+decimal-mark .
+
+2026-01-01 a
+    a      1.2.34 EUR
+    b
