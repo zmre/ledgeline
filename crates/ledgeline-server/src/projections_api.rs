@@ -1398,6 +1398,7 @@ fn amount_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
             precision,
         },
         cost: None,
+        lot: None,
     })
 }
 

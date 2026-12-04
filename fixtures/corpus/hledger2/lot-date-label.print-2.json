@@ -1,0 +1,272 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-01-17",
+    "tdate2": null,
+    "tdescription": "Buy labelled",
+    "tindex": 1,
+    "tpostings": [
+      {
+        "paccount": "assets:broker",
+        "pamount": [
+          {
+            "acommodity": "AAPL",
+            "acost": {
+              "contents": {
+                "acommodity": "$",
+                "acost": null,
+                "acostbasis": null,
+                "aquantity": {
+                  "decimalMantissa": 5000,
+                  "decimalPlaces": 2,
+                  "floatingPoint": 50
+                },
+                "astyle": {
+                  "ascommodityside": "L",
+                  "ascommodityspaced": false,
+                  "asdecimalmark": ".",
+                  "asdigitgroups": null,
+                  "asprecision": 2,
+                  "asrounding": "NoRounding"
+                }
+              },
+              "tag": "UnitCost"
+            },
+            "acostbasis": {
+              "cbCost": {
+                "acommodity": "$",
+                "acost": null,
+                "acostbasis": null,
+                "aquantity": {
+                  "decimalMantissa": 5000,
+                  "decimalPlaces": 2,
+                  "floatingPoint": 50
+                },
+                "astyle": {
+                  "ascommodityside": "L",
+                  "ascommodityspaced": false,
+                  "asdecimalmark": ".",
+                  "asdigitgroups": null,
+                  "asprecision": 2,
+                  "asrounding": "NoRounding"
+                }
+              },
+              "cbDate": "2026-01-10",
+              "cbLabel": "L1"
+            },
+            "aquantity": {
+              "decimalMantissa": 10,
+              "decimalPlaces": 0,
+              "floatingPoint": 10
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "_ptype",
+            "acquire"
+          ]
+        ],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "assets:cash",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -50000,
+              "decimalPlaces": 2,
+              "floatingPoint": -500
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      }
+    ],
+    "tprecedingcomment": "; plan 55 §3.2: a lot with a date and a label.\n",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 2,
+        "sourceName": "fixtures/corpus/hledger2/lot-date-label.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 5,
+        "sourceName": "fixtures/corpus/hledger2/lot-date-label.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  },
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-01-18",
+    "tdate2": null,
+    "tdescription": "Label only",
+    "tindex": 2,
+    "tpostings": [
+      {
+        "paccount": "assets:broker",
+        "pamount": [
+          {
+            "acommodity": "AAPL",
+            "acost": {
+              "contents": {
+                "acommodity": "$",
+                "acost": null,
+                "acostbasis": null,
+                "aquantity": {
+                  "decimalMantissa": 60,
+                  "decimalPlaces": 0,
+                  "floatingPoint": 60
+                },
+                "astyle": {
+                  "ascommodityside": "L",
+                  "ascommodityspaced": false,
+                  "asdecimalmark": ".",
+                  "asdigitgroups": null,
+                  "asprecision": 0,
+                  "asrounding": "NoRounding"
+                }
+              },
+              "tag": "UnitCost"
+            },
+            "acostbasis": {
+              "cbCost": {
+                "acommodity": "$",
+                "acost": null,
+                "acostbasis": null,
+                "aquantity": {
+                  "decimalMantissa": 60,
+                  "decimalPlaces": 0,
+                  "floatingPoint": 60
+                },
+                "astyle": {
+                  "ascommodityside": "L",
+                  "ascommodityspaced": false,
+                  "asdecimalmark": null,
+                  "asdigitgroups": null,
+                  "asprecision": 0,
+                  "asrounding": "NoRounding"
+                }
+              },
+              "cbDate": null,
+              "cbLabel": "L2"
+            },
+            "aquantity": {
+              "decimalMantissa": 2,
+              "decimalPlaces": 0,
+              "floatingPoint": 2
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "_ptype",
+            "acquire"
+          ]
+        ],
+        "ptransaction_": "2"
+      },
+      {
+        "paccount": "assets:cash",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -120,
+              "decimalPlaces": 0,
+              "floatingPoint": -120
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      }
+    ],
+    "tprecedingcomment": "; A label alone, and a date alone (its cost inferred from the cash leg).\n",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 7,
+        "sourceName": "fixtures/corpus/hledger2/lot-date-label.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 10,
+        "sourceName": "fixtures/corpus/hledger2/lot-date-label.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  }
+]

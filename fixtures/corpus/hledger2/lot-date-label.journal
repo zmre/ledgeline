@@ -1,0 +1,9 @@
+; plan 55 §3.2: a lot with a date and a label.
+2026-01-17 Buy labelled
+    assets:broker      10 AAPL {2026-01-10, "L1", $50.00}
+    assets:cash        $-500.00
+
+; A label alone, and a date alone (its cost inferred from the cash leg).
+2026-01-18 Label only
+    assets:broker      2 AAPL {"L2", $60}
+    assets:cash        $-120

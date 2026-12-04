@@ -1,0 +1,7 @@
+; plan 55 §3.2: `include` of a CSV file. hledger 2 converts it with the
+; FILE.rules beside it; Ledgeline reports a csv-include diagnostic instead.
+include include-csv.csv
+
+2026-01-01 opening
+    assets:bank      $100.00
+    equity:opening

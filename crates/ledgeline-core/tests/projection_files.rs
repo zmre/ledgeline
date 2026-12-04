@@ -136,6 +136,7 @@ fn usd(mantissa: i128, places: u32, precision: u32) -> Amount {
             precision,
         },
         cost: None,
+        lot: None,
     }
 }
 

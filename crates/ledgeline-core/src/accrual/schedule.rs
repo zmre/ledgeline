@@ -535,6 +535,7 @@ pub(crate) fn amount_in(commodity: &Commodity, style: &AmountStyle, quantity: De
             ..style.clone()
         },
         cost: None,
+        lot: None,
     }
 }
 
@@ -911,6 +912,7 @@ mod tests {
                 precision: places,
             },
             cost: None,
+            lot: None,
         }
     }
 

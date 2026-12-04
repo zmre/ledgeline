@@ -930,6 +930,7 @@ fn build_posting(
         quantity: posting.amount,
         style: infer_style(journal, commodity, posting.amount.places),
         cost: None,
+        lot: None,
     };
     let amount = match &posting.units {
         Some(units) => units_amount(journal, units, money),
@@ -952,7 +953,7 @@ fn build_posting(
 
 /// A posting of plain money: one amount with no cost. Only these merge.
 fn is_plain_money(posting: &Posting) -> bool {
-    matches!(posting.amounts.as_slice(), [amount] if amount.cost.is_none())
+    matches!(posting.amounts.as_slice(), [amount] if !amount.is_annotated())
 }
 
 /// `units` of a security, priced so they are worth exactly `money` (plan 39):
@@ -989,6 +990,7 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
         quantity: units.quantity,
         style,
         cost: Some(Box::new(cost)),
+        lot: None,
     }
 }
 
@@ -1566,6 +1568,7 @@ mod tests {
                 quantity: ledgeline_core::Dec::new(cents, 2),
                 style: dollar_style(),
                 cost: None,
+                lot: None,
             }],
             balance_assertion: None,
             date: None,

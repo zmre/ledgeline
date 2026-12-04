@@ -1235,7 +1235,7 @@ impl Loaded {
                         p.account.0
                     )));
                 };
-                if amount.cost.is_some() {
+                if amount.is_annotated() {
                     return Err(OpsError::Refused(format!(
                         "document {number}'s posting on {} has a cost",
                         p.account.0
@@ -1368,7 +1368,7 @@ impl Loaded {
             let payment_side = (amount.quantity.mantissa > 0) != (role == AccrualRole::Receivable);
             if posting.account != doc_posting.account
                 || amount.commodity != doc_amount.commodity
-                || amount.cost.is_some()
+                || amount.is_annotated()
                 || amount.quantity.is_zero()
                 || !payment_side
                 || posting.generated.is_some()

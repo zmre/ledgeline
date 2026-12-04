@@ -150,7 +150,7 @@ fn income_side<'t>(
             ));
         }
         if posting.ptype != PostingType::Regular
-            || amount.cost.is_some()
+            || amount.is_annotated()
             || posting.balance_assertion.is_some()
         {
             return Err(format!(

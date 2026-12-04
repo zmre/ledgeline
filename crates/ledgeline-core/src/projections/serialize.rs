@@ -2969,6 +2969,7 @@ fn render_dec_plain(value: Dec) -> String {
             precision: value.places,
         },
         cost: None,
+        lot: None,
     })
 }
 
@@ -3573,6 +3574,7 @@ mod tests {
                 precision,
             },
             cost: None,
+            lot: None,
         }
     }
 

@@ -16,7 +16,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 
-pub const DEFAULT_IGNORED_KEYS: [&str; 2] = ["floatingPoint", "sourceName"];
+/// As `ledgeline-core`'s: plus `preal` (served beside `ptype`, plan 55 D6) and
+/// `tprecedingcomment` (empty in every hledger 1.52 snapshot; hledger 2 fills
+/// it, D7), which a 1.52 snapshot cannot hold.
+pub const DEFAULT_IGNORED_KEYS: [&str; 4] =
+    ["floatingPoint", "sourceName", "preal", "tprecedingcomment"];
 
 /// `{(aname, aditags-or-null)}`: `None` = undeclared, `Some(tags)` = declared.
 pub type AccountContract = BTreeSet<(String, Option<Vec<(String, String)>>)>;

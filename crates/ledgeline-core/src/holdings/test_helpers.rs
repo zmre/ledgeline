@@ -32,6 +32,7 @@ pub fn amt(commodity: &str, mantissa: i128, places: u32) -> Amount {
         quantity: Dec::new(mantissa, places),
         style: style(places),
         cost: None,
+        lot: None,
     }
 }
 
@@ -132,6 +133,7 @@ pub fn account_decl(name: &str, tags: &[(&str, &str)]) -> AccountDeclaration {
         comment: String::new(),
         position: SourcePos { line: 1, column: 1 },
         source_file: std::path::PathBuf::from("t.journal"),
+        aliases: Vec::new(),
     }
 }
 

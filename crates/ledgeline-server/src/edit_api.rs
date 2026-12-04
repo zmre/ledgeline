@@ -1412,11 +1412,14 @@ fn build_amount(journal: &Journal, input: &AmountIn) -> Result<Amount, AppError>
         Some(cost) => Some(Box::new(build_cost(journal, cost)?)),
         None => None,
     };
+    // WP3: the edit wire carries no lot, so a re-render of a lot posting
+    // loses it; `edit::costs_equivalent` refuses that save instead.
     Ok(Amount {
         commodity,
         quantity,
         style,
         cost,
+        lot: None,
     })
 }
 
@@ -1440,6 +1443,7 @@ fn build_priced_amount(journal: &Journal, input: &PricedAmountIn) -> Result<Amou
         quantity,
         style,
         cost: None,
+        lot: None,
     })
 }
 
@@ -1724,6 +1728,7 @@ mod tests {
             quantity: Dec::new(mantissa, places),
             style: dollar_style(),
             cost: None,
+            lot: None,
         }
     }
 

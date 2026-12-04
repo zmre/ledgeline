@@ -332,7 +332,7 @@ impl Receivables {
                 let [amount] = posting.amounts.as_slice() else {
                     continue;
                 };
-                if amount.cost.is_some() || amount.quantity.is_zero() {
+                if amount.is_annotated() || amount.quantity.is_zero() {
                     continue;
                 }
                 let at = PostingRef {

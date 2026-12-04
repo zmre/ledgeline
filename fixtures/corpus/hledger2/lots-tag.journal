@@ -1,0 +1,11 @@
+; plan 55 §3.2: a `lots:` tag on the commodity. hledger 2 then treats plain `@`
+; buys as lot acquisitions and sales as FIFO disposals with an inferred gain.
+commodity AAPL  ; lots: FIFO
+
+2026-01-15 Buy
+    assets:broker      10 AAPL @ $50
+    assets:cash       $-500
+
+2026-03-01 Sell
+    assets:broker      -4 AAPL @ $70
+    assets:cash        $280

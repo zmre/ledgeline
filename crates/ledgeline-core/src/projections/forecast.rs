@@ -1878,6 +1878,7 @@ fn posting(account: &str, amount: &MixedAmount, style: &AmountStyle) -> Option<P
                 ..style.clone()
             },
             cost: None,
+            lot: None,
         })
         .collect();
     (!amounts.is_empty()).then(|| Posting {

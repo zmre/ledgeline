@@ -58,7 +58,7 @@ impl Currencies {
                 )
             });
             for amount in &posting.amounts {
-                let costed = amount.cost.as_deref().map(|cost| &cost.amount.commodity.0);
+                let costed = amount.effective_cost().map(|cost| &cost.amount.commodity.0);
                 for code in costed
                     .into_iter()
                     .chain(money_account.then_some(&amount.commodity.0))

@@ -1222,6 +1222,7 @@ fn amount_for(
         quantity,
         style,
         cost: None,
+        lot: None,
     }
 }
 

@@ -277,7 +277,9 @@ pub(crate) fn display_styles(journal: &Journal) -> BTreeMap<&Commodity, &AmountS
         // journal that never writes a bare `$` amount) still needs a style: it
         // is what an unbalanced-transaction residual is reported in.
         .flat_map(|amount| {
-            std::iter::once(amount).chain(amount.cost.iter().map(|cost| &cost.amount))
+            std::iter::once(amount)
+                .chain(amount.cost.iter().map(|cost| &cost.amount))
+                .chain(amount.lot_cost().map(|lot| &lot.basis))
         });
     for amount in amounts {
         styles.entry(&amount.commodity).or_insert(&amount.style);

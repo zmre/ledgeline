@@ -68,6 +68,7 @@ fn usd(quantity: Dec) -> Amount {
             precision: 0,
         },
         cost: None,
+        lot: None,
     }
 }
 

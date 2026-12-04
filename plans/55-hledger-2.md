@@ -543,3 +543,71 @@ Built on `2026-12-04-hledger2-wp7a-build`. **It works: our own build targets mac
 **Notes:**
 - `nix flake check --no-build` now fails at evaluation. `callHackageDirect` is import-from-derivation (IFD), and IFD can't be realised under `--no-build`. CI doesn't run it. Plain `nix flake check` (which builds) wasn't rerun here.
 - After the flake change, a stale eval cache reported "cached failure unexpectedly succeeded". `--no-eval-cache` cleared it.
+||||||| ed2f3e24
+
+
+### WP2 build log (2026-12-04)
+
+Built on `2026-12-04-hledger2-wp2-parser`. The parser accepts the 2.0 grammar
+and the model keeps what it read.
+
+- **Model.** `Amount.lot: Option<Lot>` (date, label, `LotCost` with unit/total
+  kind, the `{=…}` flag, the cost as written, the derived per-unit `basis`, and
+  the literal style hledger reports on `cbCost`), with `LotNotation`
+  Hledger/Ledger/Subaccount for WP3. A lot is never a `Cost`: with no `@`,
+  `Amount::at_cost` and `effective_cost` use the basis, as hledger 2's derived
+  `acost` does. Also `AccountDeclaration.aliases`, `Journal.commodity_aliases`,
+  `Journal.assert_rules`, `Journal.findings`, and `preceding_comment` filled.
+- **Grammar.** Lots in every hledger and Ledger form, lot subaccounts, amount
+  expressions (exact, then one half-to-even rounding to the entry's places;
+  costs exact, 8 places if repeating), `_`/`'` groups, `assert` with `skip`
+  lines, `apply year`/`apply account` (file-scoped, nested), account `alias`
+  subdirectives and other Ledger subdirectives, the Ledger directives hledger
+  ignores, `end apply …` forms.
+- **CSV include: a `csv-include` diagnostic (warning), not native conversion.**
+  The rules model is a format-preserving editor, not a converter; every CSV
+  conversion runs hledger as a subprocess, which iOS lacks and the parser must
+  never start. The book opens without those transactions and says so.
+- **Strictness → `strict-syntax` diagnostics (error):** decimal-mark mismatch,
+  `1.2.34` under `decimal-mark .`, empty account parts, an unquoted `(A) 10`,
+  unmatched `end apply year|account`, an incomplete lot subaccount. Read the
+  hledger 1 way.
+- **Balancing.** A sale written with a basis and a price (`-5 AAPL {$50} @ $70`)
+  passes the balance check if it balances at the price (hledger infers the gain)
+  or at the basis (gain written out). Inference still uses the price. WP5
+  replaces this with real classification.
+- **Editor guard.** `render_amount` cannot write lots yet, so full and posting
+  re-renders of a lot entry are refused (`refuse_lot_rerender`), and
+  `costs_equivalent` compares lots. Surgical edits still work. WP3 lifts it.
+- **Wire.** `preal` beside `ptype`; `acostbasis` filled; derived `acost`;
+  `tprecedingcomment` filled. `/version` stays "1.52". The 1.52 comparators
+  ignore `preal` and `tprecedingcomment`.
+- **Corpus.** `fixtures/corpus/hledger2/` (one fixture per §3.2 row) plus
+  `hledger2/errors/` (2.0 strictness errors, 1.52 accepts). Every corpus
+  journal has a `*.print-2.json` golden; `gen-corpus.sh` writes them with
+  `$HLEDGER2` (default `hledger2`, paths stripped). The 1.52 goldens and old
+  error set still need 1.52: it takes `$HLEDGER`, else `hledger1`, else
+  `hledger`, and refuses a non-1.x binary (the integration shell's `hledger` is
+  now 2.0). `amount-underscore-groups` moved out of `errors/`. The opt-in
+  `export_csv` sweep skips `corpus/hledger2/` under a 1.x hledger (1.x reads
+  those differently by design) and lists the 2.0 divergences.
+
+**Surprises / plan corrections.**
+- §3.4's "plain books read identically" is not quite true in JSON: hledger 2
+  drops a zero commodity from a mixed inferred amount (`[$0.00, -3 AAPL]` →
+  `[-3 AAPL]`). Kept as hledger 1 reads it; `inferred-zero-commodity` is a WP4
+  divergence.
+- hledger 2 reports a derived `acost` (UnitCost of the basis) on every lot
+  posting with no `@`, and derives a unit basis from `{{TOTAL}}`.
+- Lot subaccounts are not ordinary account names in 2.0: they become the
+  parent account plus the annotation.
+- Account `alias:` tags rewrite names in 2.0 (WP4).
+- `(A) 10` as a posting *amount* is the 2.0 error (an expression); as an
+  account with one space it still parses in both.
+- `hledger print` sorts by date and applies the first-seen commodity side;
+  fixtures were written in date order.
+
+**Known divergences left (asserted in `tests/corpus.rs`):** WP4: account
+aliases, alias-before-`apply account`, commodity aliases, zero-commodity drop;
+WP5: `{}` sale (lot selection + inferred gain), `lots:` tag, explicit-gain
+sale's selected-lot details; decision: `include-csv`; existing GAP: `precision`.

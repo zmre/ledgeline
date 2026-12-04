@@ -177,6 +177,68 @@ impl Dec {
         Ok(Self::new(rounded, self.places))
     }
 
+    /// General division, as hledger 2's amount expressions and `{{TOTAL}}` lot
+    /// costs need it: `self / divisor` to at most `max_places` fractional
+    /// digits.
+    ///
+    /// Returns the quotient and whether it is EXACT. An exact quotient (one
+    /// that terminates within `max_places`) comes back normalized, as
+    /// `Data.Decimal` gives a terminating rational: `$500 / 10` is `50`, and
+    /// `$50.00 / 10` is `5`. An inexact one is rounded half-to-even at
+    /// `max_places` — a repeating decimal is never exact at any scale, so the
+    /// caller decides what precision to show it at.
+    ///
+    /// # Errors
+    /// [`DecError::DivideByZero`] for a zero divisor; [`DecError::Overflow`]
+    /// when the scaled operands leave `i128`.
+    pub fn div(self, divisor: Self, max_places: u32) -> Result<(Self, bool), DecError> {
+        if divisor.mantissa == 0 {
+            return Err(DecError::DivideByZero);
+        }
+        // a/10^p ÷ b/10^q, scaled by 10^k, is a·10^(q+k) ÷ b·10^p.
+        let shift = divisor
+            .places
+            .checked_add(max_places)
+            .ok_or(DecError::Overflow)?;
+        let numerator = self
+            .mantissa
+            .checked_mul(pow10(shift)?)
+            .ok_or(DecError::Overflow)?;
+        let denominator = divisor
+            .mantissa
+            .checked_mul(pow10(self.places)?)
+            .ok_or(DecError::Overflow)?;
+        let quotient = numerator / denominator;
+        let remainder = numerator % denominator;
+        if remainder == 0 {
+            return Ok((Self::new(quotient, max_places).normalized(), true));
+        }
+        // Half-to-even on the exact remainder, away from zero in the sign of
+        // the true quotient.
+        let twice = remainder.unsigned_abs().saturating_mul(2);
+        let away = match twice.cmp(&denominator.unsigned_abs()) {
+            Ordering::Greater => true,
+            Ordering::Less => false,
+            Ordering::Equal => quotient % 2 != 0,
+        };
+        let negative = (numerator < 0) != (denominator < 0);
+        let rounded = match (away, negative) {
+            (false, _) => quotient,
+            (true, false) => quotient + 1,
+            (true, true) => quotient - 1,
+        };
+        Ok((Self::new(rounded, max_places), false))
+    }
+
+    /// Round to at most `places` fractional digits, half to even (banker's
+    /// rounding, `Data.Decimal`'s `roundTo`), never padding: a value already
+    /// within `places` comes back unchanged. hledger 2 rounds the result of a
+    /// `*` or `/` amount expression this way.
+    #[must_use]
+    pub fn rounded_even(self, places: u32) -> Self {
+        self.rounded_half_even(places)
+    }
+
     /// Round to exactly `places` fractional digits, half away from zero.
     ///
     /// Growing precision (`places >= self.places`) pads with zeros — the same
@@ -290,11 +352,11 @@ impl Dec {
         }
         // U+00A0 NO-BREAK SPACE joins the plain space as a digit-group
         // separator: hledger accepts `1\u{a0}000.00` exactly as it accepts
-        // `1 000.00`.
+        // `1 000.00`. hledger 2 adds `_` and `'` (`1_000.00`, `1'000.00`).
         let is_allowed = |c: char| {
             c.is_ascii_digit()
                 || decimal_mark == Some(c)
-                || matches!(c, '.' | ',' | ' ' | '_' | '\u{a0}')
+                || matches!(c, '.' | ',' | ' ' | '_' | '\'' | '\u{a0}')
         };
         if !body.chars().all(is_allowed) {
             return Err(DecError::InvalidNumber(input.to_string()));
@@ -1381,5 +1443,46 @@ mod tests {
                 (ours, theirs) => proptest::prop_assert!(false, "{body:?} {mark:?}: {ours:?} vs {theirs:?}"),
             }
         }
+    }
+
+    #[test]
+    fn div_is_exact_when_it_terminates_and_half_even_when_not() {
+        // $500 / 10 and $50.00 / 10 normalize, as hledger 2 prints `{$50}`/`{$5}`.
+        assert_eq!(
+            Dec::new(500, 0).div(Dec::new(10, 0), 10),
+            Ok((Dec::new(50, 0), true))
+        );
+        assert_eq!(
+            Dec::new(5000, 2)
+                .div(Dec::new(10, 0), 10)
+                .map(|(q, e)| (q.mantissa, q.places, e)),
+            Ok((5, 0, true))
+        );
+        // 100 / 3 at ten places, inexact.
+        assert_eq!(
+            Dec::new(100, 0)
+                .div(Dec::new(3, 0), 10)
+                .map(|(q, e)| (q.mantissa, q.places, e)),
+            Ok((333_333_333_333, 10, false))
+        );
+        // 2 / 3 rounds up; negative quotients round away from zero.
+        assert_eq!(
+            Dec::new(-2, 0)
+                .div(Dec::new(3, 0), 2)
+                .map(|(q, _)| (q.mantissa, q.places)),
+            Ok((-67, 2))
+        );
+        assert_eq!(
+            Dec::new(1, 0).div(Dec::zero(), 2),
+            Err(DecError::DivideByZero)
+        );
+    }
+
+    #[test]
+    fn rounded_even_rounds_half_to_even_and_never_pads() {
+        assert_eq!(Dec::new(15, 1).rounded_even(0).mantissa, 2);
+        assert_eq!(Dec::new(25, 1).rounded_even(0).mantissa, 2);
+        assert_eq!(Dec::new(30, 0).rounded_even(2), Dec::new(30, 0));
+        assert_eq!(Dec::new(30, 0).rounded_even(2).places, 0);
     }
 }

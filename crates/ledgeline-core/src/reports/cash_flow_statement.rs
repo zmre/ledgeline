@@ -633,7 +633,7 @@ impl CfAccumulator {
                             .entry(account.to_string())
                             .or_insert_with(|| vec![MixedAmount::new(); columns])[column]
                             .accumulate(&amount.commodity, amount.quantity)?;
-                        if amount.cost.is_some() {
+                        if amount.effective_cost().is_some() {
                             self.exchange[column].accumulate(&amount.commodity, amount.quantity)?;
                             self.exchange[column].accumulate(commodity, quantity.neg()?)?;
                         }

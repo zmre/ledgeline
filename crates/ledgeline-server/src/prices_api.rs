@@ -870,6 +870,7 @@ pub(crate) fn apply_update(
                     quantity,
                     style,
                     cost: None,
+                    lot: None,
                 };
                 // Quoted when it must be (`"PEPE24478"`): hledger rejects a
                 // bare symbol with a digit in it.
@@ -1293,6 +1294,7 @@ mod tests {
                     precision: 2,
                 },
                 cost: None,
+                lot: None,
             },
             source_file: PathBuf::from(source_file),
         }
@@ -1316,6 +1318,9 @@ mod tests {
             aliases: vec![],
             commodity_styles: vec![],
             commodity_tags: vec![],
+            commodity_aliases: vec![],
+            assert_rules: vec![],
+            findings: vec![],
             prices,
             default_commodity: None,
             decimal_mark: None,
@@ -1337,6 +1342,7 @@ mod tests {
                 ..default_dollar_style()
             },
             cost: None,
+            lot: None,
         })
     }
 

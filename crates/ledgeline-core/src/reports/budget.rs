@@ -971,6 +971,7 @@ mod tests {
                     precision: 0,
                 },
                 cost: None,
+                lot: None,
             }],
             balance_assertion: None,
             date: None,

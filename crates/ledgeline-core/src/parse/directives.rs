@@ -1,0 +1,285 @@
+//! The directives hledger 2.0 added or changed, and the Ledger ones it reads
+//! and ignores: `apply account`/`apply year` blocks, `assert` rules, account
+//! alias subdirectives, commodity `alias:` tags, `include` of CSV data, and the
+//! `end …` forms. Each rule below was checked against the 2.0 binary on
+//! invented snippets (2026-12-04).
+
+use super::{ParseError, parse_period_spec, split_account_amount, split_commodity_number, to_u32};
+use crate::decimal::Dec;
+use crate::model::{AssertMode, AssertRule, AssertSkip, Commodity, CommodityAlias, SourcePos};
+use std::path::Path;
+
+/// What an `apply …` directive opens.
+pub(super) enum Apply {
+    /// `apply year YEAR`: the default year until `end apply year`.
+    Year(i32),
+    /// `apply account PARENT`: prepended to every account until
+    /// `end apply account`. Aliases are NOT applied first here, as hledger 2
+    /// does, because Ledgeline applies no aliases at all ([`crate::aliases`]).
+    // WP4: when aliases are canonicalised, apply them before the parent.
+    Account(String),
+    /// `apply fixed …` / `apply tag …`: read and ignored, as hledger does.
+    Ignored,
+}
+
+/// Read an `apply …` directive.
+///
+/// # Errors
+/// [`ParseError::MalformedDirective`] for a missing or bad argument;
+/// [`ParseError::UnsupportedDirective`] for any other `apply` form.
+pub(super) fn apply_directive(line: &str) -> Result<Apply, ParseError> {
+    let malformed = || ParseError::MalformedDirective(line.to_string());
+    let (main, _comment) = super::split_comment(line);
+    let mut words = main.split_whitespace();
+    let _apply = words.next();
+    match words.next() {
+        Some("year") => {
+            let year = words
+                .next()
+                .and_then(|year| year.parse::<i32>().ok())
+                .ok_or_else(malformed)?;
+            if words.next().is_some() {
+                return Err(malformed());
+            }
+            Ok(Apply::Year(year))
+        }
+        Some("account") => {
+            let parent = main
+                .trim()
+                .strip_prefix("apply")
+                .map(str::trim_start)
+                .and_then(|rest| rest.strip_prefix("account"))
+                .map(str::trim)
+                .unwrap_or_default();
+            // `apply account home:` means `home`, as in Ledger.
+            let parent = parent.trim_end_matches(':');
+            if parent.is_empty() {
+                return Err(malformed());
+            }
+            Ok(Apply::Account(parent.to_string()))
+        }
+        Some("fixed" | "tag") => Ok(Apply::Ignored),
+        _ => Err(ParseError::UnsupportedDirective(main.trim().to_string())),
+    }
+}
+
+/// What an `end …` directive closes.
+pub(super) enum End {
+    /// `end aliases`.
+    Aliases,
+    /// `end apply year`.
+    ApplyYear,
+    /// `end apply account`.
+    ApplyAccount,
+    /// `end apply fixed`, `end apply tag`, `end tag`: Ledger's, ignored.
+    Ignored,
+}
+
+/// Read an `end …` directive, with an optional trailing comment.
+///
+/// hledger 1.52 rejects the singular `end alias`, and hledger 2 rejects a bare
+/// `end` and `end apply` ("hledger needs the kind of apply block here").
+///
+/// # Errors
+/// [`ParseError::UnsupportedDirective`] for any other form.
+pub(super) fn end_directive(line: &str) -> Result<End, ParseError> {
+    let (main, _comment) = super::split_comment(line);
+    let words: Vec<&str> = main.split_whitespace().collect();
+    match words.as_slice() {
+        ["end", "aliases"] => Ok(End::Aliases),
+        ["end", "apply", "year"] => Ok(End::ApplyYear),
+        ["end", "apply", "account"] => Ok(End::ApplyAccount),
+        ["end", "apply", "fixed" | "tag"] | ["end", "tag"] => Ok(End::Ignored),
+        _ => Err(ParseError::UnsupportedDirective(main.trim().to_string())),
+    }
+}
+
+/// Whether `keyword` opens one of the Ledger directives hledger reads and
+/// ignores (the manual's "Other Ledger directives"): `bucket`/`A`, `capture`,
+/// `check`, `define`, `eval`/`expr`, `python` (with its indented block),
+/// `value`, and `--command-line-flags`.
+pub(super) fn is_ignored_ledger_directive(keyword: &str) -> bool {
+    matches!(
+        keyword,
+        "bucket" | "A" | "capture" | "check" | "define" | "eval" | "expr" | "python" | "value"
+    ) || keyword.starts_with("--")
+}
+
+/// The index of the first line after `start` that is not indented (or is
+/// blank): skips a directive's indented block, such as `python`'s code.
+pub(super) fn skip_indented_block(lines: &[&str], start: usize) -> usize {
+    let mut j = start + 1;
+    while j < lines.len() && lines[j].starts_with([' ', '\t']) && !lines[j].trim().is_empty() {
+        j += 1;
+    }
+    j
+}
+
+/// Consume an `account` directive's indented subdirective lines, recording
+/// each `alias NAME` in `aliases`, and return the index of the first line
+/// after them.
+///
+/// hledger 2 treats an `alias` subdirective as an `alias:` tag; it reads and
+/// ignores Ledger's others (`note`, `default`, `check`, …) and comment lines.
+pub(super) fn account_subdirectives(
+    lines: &[&str],
+    start: usize,
+    aliases: &mut Vec<String>,
+) -> usize {
+    let end = skip_indented_block(lines, start);
+    aliases.extend(lines[start + 1..end].iter().filter_map(|line| {
+        let (main, _comment) = super::split_comment(line);
+        let rest = main.trim_start().strip_prefix("alias")?;
+        rest.starts_with([' ', '\t'])
+            .then(|| rest.trim().to_string())
+            .filter(|name| !name.is_empty())
+    }));
+    end
+}
+
+/// The `alias:` tags on a `commodity` directive, as [`CommodityAlias`]es:
+/// `alias: $`, `alias: "us dollars"`, or a sized unit, `alias: 60 min`.
+pub(super) fn commodity_aliases(
+    commodity: &Commodity,
+    tags: &[(String, String)],
+) -> Vec<CommodityAlias> {
+    tags.iter()
+        .filter(|(name, _)| name == "alias")
+        .filter_map(|(_, value)| {
+            let value = value.trim();
+            let (symbol, quantity) = match split_commodity_number(value) {
+                Ok((symbol, number, _, _)) if !symbol.is_empty() => {
+                    (symbol, Dec::parse(&number, '.').ok())
+                }
+                _ => (unquoted(value).to_string(), None),
+            };
+            (!symbol.is_empty()).then(|| CommodityAlias {
+                commodity: commodity.clone(),
+                symbol,
+                quantity,
+            })
+        })
+        .collect()
+}
+
+fn unquoted(text: &str) -> &str {
+    text.strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or(text)
+}
+
+/// The data formats an `include` may name that are not journals (hledger 2):
+/// a CSV-family data file or a rules file, by `FORMAT:` prefix or extension.
+const DATA_FORMATS: [&str; 4] = ["csv", "ssv", "tsv", "rules"];
+
+/// When `path` (an `include` target as written) is CSV data or a rules file,
+/// the finding to report instead of reading it.
+///
+/// hledger 2 converts these through the rules engine and inlines the
+/// transactions. Ledgeline does not: its rules model is a format-preserving
+/// editor, not a converter, and every conversion runs hledger as a subprocess
+/// — which iOS does not have and the parser must never start. So the book
+/// opens without those transactions, and says so. (Plan 55 WP2 decision.)
+pub(super) fn data_include(path: &str) -> Option<String> {
+    let lower = path.to_ascii_lowercase();
+    let by_prefix = DATA_FORMATS
+        .iter()
+        .any(|format| lower.starts_with(&format!("{format}:")));
+    let by_extension = Path::new(&lower)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| DATA_FORMATS.contains(&ext));
+    (by_prefix || by_extension).then(|| {
+        format!(
+            "This book includes CSV data or CSV rules ({path}). hledger 2 converts it and reads \
+             its transactions; Ledgeline does not convert CSV inside a journal, so those \
+             transactions are missing here. Import the file instead, or use hledger 2 for \
+             reports on this book."
+        )
+    })
+}
+
+/// Read an `assert (none|some)[ PERIODEXPR][  QUERY]  [; COMMENT]` directive
+/// and its indented `skip` lines, returning the rule and the index of the
+/// first line after it.
+///
+/// A Ledger-style `assert EXPR` is an error in hledger 2 and here.
+///
+/// # Errors
+/// [`ParseError::MalformedDirective`] for a mode other than `none`/`some`, or
+/// an indented line that is not a `skip` line or a comment.
+pub(super) fn assert_rule(
+    lines: &[&str],
+    start: usize,
+    source_file: &Path,
+) -> Result<(AssertRule, usize), ParseError> {
+    let line = lines[start];
+    let malformed = || ParseError::MalformedDirective(line.trim().to_string());
+    let (main, comment) = split_unquoted_comment(line.trim_start());
+    let rest = main.strip_prefix("assert").ok_or_else(malformed)?;
+    let rest = rest.trim_start();
+    let (mode, after_mode) = if let Some(after) = rest.strip_prefix("none") {
+        (AssertMode::None, after)
+    } else if let Some(after) = rest.strip_prefix("some") {
+        (AssertMode::Some, after)
+    } else {
+        return Err(malformed());
+    };
+    if !(after_mode.is_empty() || after_mode.starts_with([' ', '\t'])) {
+        return Err(malformed());
+    }
+    // One space before a period expression; two or more before the query.
+    let (period, query) = match after_mode.strip_prefix(' ') {
+        Some(after) if !after.starts_with([' ', '\t']) && !after.trim().is_empty() => {
+            let (period, query) = split_account_amount(after);
+            (Some(parse_period_spec(period.trim())), query.trim())
+        }
+        _ => (None, after_mode.trim()),
+    };
+    let mut skips = Vec::new();
+    let end = skip_indented_block(lines, start);
+    for body in &lines[start + 1..end] {
+        let (main, comment) = split_unquoted_comment(body.trim_start());
+        if main.trim().is_empty() {
+            continue;
+        }
+        let period = main
+            .strip_prefix("skip")
+            .filter(|rest| rest.starts_with([' ', '\t']))
+            .map(str::trim)
+            .filter(|period| !period.is_empty())
+            .ok_or_else(|| ParseError::MalformedDirective(body.trim().to_string()))?;
+        skips.push(AssertSkip {
+            period: period.to_string(),
+            comment: comment.unwrap_or_default().trim().to_string(),
+        });
+    }
+    let rule = AssertRule {
+        mode,
+        period,
+        query: query.to_string(),
+        comment: comment.unwrap_or_default().trim().to_string(),
+        skips,
+        position: SourcePos {
+            line: to_u32(start + 1),
+            column: 1,
+        },
+        source_file: source_file.to_path_buf(),
+    };
+    Ok((rule, end))
+}
+
+/// Split at the first `;` outside double or single quotes: an assert rule's
+/// query quotes terms with spaces (`desc:'opening balances'`).
+fn split_unquoted_comment(text: &str) -> (&str, Option<&str>) {
+    let mut quote: Option<char> = None;
+    for (at, ch) in text.char_indices() {
+        match (quote, ch) {
+            (None, '"' | '\'') => quote = Some(ch),
+            (Some(open), _) if open == ch => quote = None,
+            (None, ';') => return (&text[..at], Some(&text[at + 1..])),
+            _ => {}
+        }
+    }
+    (text, None)
+}

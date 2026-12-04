@@ -211,6 +211,7 @@ impl<'a> RowContext<'a> {
                 ..style.clone()
             },
             cost: None,
+            lot: None,
         })
     }
 
@@ -219,7 +220,8 @@ impl<'a> RowContext<'a> {
             commodity: amount.commodity.0.clone(),
             qty: amount.quantity.into(),
             style: WireStyle::from(&self.declared.display_style(amount)),
-            cost: amount.cost.as_ref().map(|cost| RowCost {
+            // WP6: show the lot itself; until then its derived per-unit cost.
+            cost: amount.effective_cost().map(|cost| RowCost {
                 commodity: cost.amount.commodity.0.clone(),
                 qty: cost
                     .amount

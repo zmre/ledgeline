@@ -67,7 +67,7 @@ fn never_balances(amounts: &[&AutoAmount]) -> bool {
     let fixed: Option<Vec<(&Commodity, Dec)>> = amounts
         .iter()
         .map(|amount| match amount {
-            AutoAmount::Fixed(amount) if amount.cost.is_none() => {
+            AutoAmount::Fixed(amount) if !amount.is_annotated() => {
                 Some((&amount.commodity, amount.quantity))
             }
             _ => None,

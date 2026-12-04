@@ -849,7 +849,12 @@ fn export_transaction(
             role,
             Role::Register(QifAccountType::Bank | QifAccountType::Cash)
         );
-        if !exchange && posting.amounts.iter().any(|amount| amount.cost.is_some()) {
+        if !exchange
+            && posting
+                .amounts
+                .iter()
+                .any(|amount| amount.effective_cost().is_some())
+        {
             ctx.loss.cost_postings += 1;
         }
         for amount in &posting.amounts {

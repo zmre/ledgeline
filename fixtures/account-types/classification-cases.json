@@ -57,6 +57,23 @@
       "type": "gain"
     },
     {
+      "_why": "hledger 2's Imbalance and UnrealisedGain subtypes of Equity, resolved as Equity (plan 55 WP2)",
+      "value": "M",
+      "type": "equity"
+    },
+    {
+      "value": "U",
+      "type": "equity"
+    },
+    {
+      "value": "Imbalance",
+      "type": "equity"
+    },
+    {
+      "value": "UnrealisedGain",
+      "type": "equity"
+    },
+    {
       "_why": "case-insensitive, and surrounding space is trimmed",
       "value": "x",
       "type": "expense"

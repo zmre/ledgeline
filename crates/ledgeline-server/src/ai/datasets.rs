@@ -261,6 +261,7 @@ impl Styles {
                 quantity,
                 style: style.clone(),
                 cost: None,
+                lot: None,
             }),
             None if commodity.is_empty() => plain(quantity),
             None => format!("{} {commodity}", plain(quantity)),

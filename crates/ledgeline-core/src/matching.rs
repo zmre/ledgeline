@@ -530,7 +530,7 @@ fn unmatchable(posting: &Posting) -> Option<&'static str> {
         return Some("it already has a `match` tag");
     }
     match posting.amounts.as_slice() {
-        [amount] if amount.cost.is_some() => Some("it has a cost"),
+        [amount] if amount.is_annotated() => Some("it has a cost"),
         [amount] if amount.quantity.mantissa == 0 => Some("its amount is zero"),
         [_] if posting.balance_assertion.is_some() => Some("it has a balance assertion"),
         [_] => None,
@@ -593,7 +593,7 @@ pub fn unusual_clearing_postings(journal: &Journal) -> Vec<PostingRef> {
         .filter(|(_, _, posting)| tag_values(posting, MATCH_TAG).all(|value| value != IGNORE_VALUE))
         .filter(|(_, _, posting)| {
             posting.balance_assertion.is_some()
-                || posting.amounts.iter().any(|amount| amount.cost.is_some())
+                || posting.amounts.iter().any(|amount| amount.is_annotated())
         })
         .map(|(at, _, _)| at)
         .collect()
@@ -1577,7 +1577,7 @@ fn is_open_settlement(linkable: &Linkable<'_>, postings: &[(PostingRef, &Posting
         let [amount] = posting.amounts.as_slice() else {
             return false;
         };
-        if amount.cost.is_some()
+        if amount.is_annotated()
             || amount.quantity.is_zero()
             || *commodity.get_or_insert(&amount.commodity) != &amount.commodity
         {
@@ -1603,7 +1603,7 @@ fn sums_to_zero<'p>(postings: impl IntoIterator<Item = &'p Posting>) -> bool {
         let [amount] = posting.amounts.as_slice() else {
             return false;
         };
-        if amount.cost.is_some() || *commodity.get_or_insert(&amount.commodity) != &amount.commodity
+        if amount.is_annotated() || *commodity.get_or_insert(&amount.commodity) != &amount.commodity
         {
             return false;
         }

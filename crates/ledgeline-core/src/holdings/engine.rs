@@ -571,7 +571,7 @@ fn all_symbol_legs_costless(txn: &Transaction, symbol: &str) -> bool {
     txn.postings
         .iter()
         .flat_map(|posting| &posting.amounts)
-        .all(|amount| amount.commodity.0 != symbol || amount.cost.is_none())
+        .all(|amount| amount.commodity.0 != symbol || amount.effective_cost().is_none())
 }
 
 /// True when any posting of `txn` lands in a revenue or expense account. Those
@@ -1171,7 +1171,9 @@ fn replay_pools(
                 let symbol = amount.commodity.0.clone();
                 by_symbol.entry(symbol.clone()).or_default().push(LotEntry {
                     qty: amount.quantity,
-                    cost: amount.cost.as_deref().cloned(),
+                    // A lot basis counts as the cost hledger 2 derives from it.
+                    // WP5: track lots individually instead of pooling them.
+                    cost: amount.effective_cost().map(crate::model::CostView::to_cost),
                 });
 
                 // Ensure the pool exists; update its name, latest-touch anchor
@@ -1540,7 +1542,7 @@ fn fold_cost_prices(
 ) -> Result<(), ReportError> {
     for posting in &txn.postings {
         for amount in &posting.amounts {
-            let Some(cost) = amount.cost.as_deref() else {
+            let Some(cost) = amount.effective_cost() else {
                 continue;
             };
             if currencies.is_currency(&amount.commodity.0) || amount.quantity.is_zero() {
