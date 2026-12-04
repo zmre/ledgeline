@@ -1,8 +1,30 @@
-# 55 — hledger 2: read both dialects, then move to 2.0
+# 55 — hledger 2: read books as hledger 2 does, ship 2.0
 
-Plan, 2026-12-02. Branch `2026-12-02-hledger2`, based on `main` at `aac46e0a`.
-Status: **proposal for review**. Nothing is built yet. Decisions D1–D8 (§6)
-need Patrick's call.
+Plan, 2026-12-02; revised 2026-12-04. WP0+WP1 shipped in #155 (on `main`).
+Status: **decisions made (§0); WP2–WP8 not started.** Integration branch
+`2026-12-04-hledger2`; one release, **0.5.0**.
+
+## 0. Revision 2026-12-04 — decisions
+
+The two-release slicing (0.5 then 0.6) is dropped. Everything from WP2 to WP8
+ships together as 0.5.0. Where this section disagrees with §§1–9 (written
+2026-12-02), this section wins. §§5–7 are rewritten to match it.
+
+| #   | Decision                                                                                                                                                                                                                                                                                          |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | **There is no per-book dialect. Every book is read the way hledger 2.0 reads it.** Plain books read identically in both versions (§3.4). Books with `{…}` show hledger 2 numbers. A one-time notice on those books says that hledger 1.x reads them differently. The engines have one path.                     |
+| D2  | **The DMG bundles the official 2.0 release binary, and Ledgeline's minimum macOS becomes 26**: set `LSMinimumSystemVersion` = 26.0 and assert the binary's minos in the flake. Invoicer runs no hledger and stays at 14. **We reverse this if WP7a produces a working hledger 2 build that targets macOS 14 before 0.5.0 ships.** In that case we keep 14 and bundle our own build. |
+| D3  | **Bundle 2.0 on every platform in 0.5.0.** The nixpkgs bump is being done separately. The dev shell's `hledger` flips to 2.0 when it lands, and 1.52 stays available for the dual-version checks.                                                                                                 |
+| D4  | **Native lot tracking ships in 0.5.0** (WP5). The release waits for it. Parity is measured against hledger's `examples/lots/` corpus and our own fixtures.                                                                                                                                         |
+| D5  | Done in WP1: imports use `--layout=hledger1`. With no dialect it applies to every book. This minimises churn in users' files.                                                                                                                                                                  |
+| D6  | Keep `/version` "1.52" and `ptype`. Add `preal` alongside `ptype`. Fill `acostbasis` from the model.                                                                                                                                                                                          |
+| D7  | A comment block directly above a transaction belongs to it, as in hledger 2. Delete and move carry it along.                                                                                                                                                                                  |
+| D8  | Done in WP1.                                                                                                                                                                                                                                                                                   |
+| D9  | **Writers use the simplest syntax that holds all the information they have.** The rules are in §5.1. Users can add and edit lot details in the UI, for example adding lots to an opening balance. When they do, the entry moves to the richer syntax.                                                                                  |
+| D10 | **hledger 1.x stays supported for subprocess work** (`MIN_HLEDGER` 1.40). If the configured hledger is 1.x and the book uses lots, show a diagnostic that suggests the bundled 2.0. Imports keep working.                                                                                             |
+| D11 | **The timedot fixes are in.** `mo`/`y` units are fixed and durations are exact, matching 2.0. The 1.52 emulation in `time/timedot.rs` goes.                                                                                                                                                 |
+| D12 | **18-decimal amounts are out of scope.** `MAX_PARSE_PLACES` stays at 10, and `crypto.journal` stays a known divergence.                                                                                                                                                                       |
+| D13 | **Build on an integration branch.** WP PRs merge into `2026-12-04-hledger2`. `main` stays releasable for 0.4.x. A single merge to `main` comes before tagging 0.5.0.                                                                                                                          |
 
 ## Summary
 
@@ -39,13 +61,11 @@ budget golden regenerated under 2.0 is byte-identical, and a plain
 `@`-cost investment book gives identical balances. The two dialects only
 disagree on books that use `{…}`, and on syntax 1.52 rejected anyway.
 
-The plan therefore introduces a per-book **hledger dialect** (1 or 2,
-auto-detected from the book, overridable). Lot semantics and the stricter
-2.0 parsing rules follow the dialect. Writers never emit 2.0-only syntax into
-a dialect-1 book. The parser accepts everything 2.0 accepts, so no book
-refuses to open. Work is sequenced so the cheap, urgent part ships first:
-users with hledger 2 on `$PATH` or in prefs hit the subprocess bugs **today**.
-Lot tracking is the large phase, and it lands last.
+The 2026-12-02 draft proposed a per-book "dialect". The 2026-12-04 revision
+(§0) drops it: every book is read the way hledger 2 reads it, and writers use
+the simplest syntax that holds their information. The parser accepts
+everything 2.0 accepts, so no book refuses to open. WP0+WP1 shipped in a 0.4.x
+patch. Everything else ships together in 0.5.0, along with the bundled 2.0.
 
 ## 1. The ask
 
@@ -115,7 +135,7 @@ code path that no test exercises. **No** means we never use the feature.
 | `alias` applied before `apply account`; `apply year` scoped                         | Latent     | We reject `apply` entirely today (`UnsupportedDirective`)                                                         |
 | CSV rules: last repeated setting wins; `*` not a comment; one `source` max          | **Hits**   | `rules.rs` follows 1.52's `RulesReader.hs`; `mixed.csv.rules` now fails (§3.3)                                     |
 | CSV rules `source`/`archive` default to a `data/` dir next to the journal           | No         | We pass the CSV path explicitly; we don't use `archive`                                                           |
-| decimal-mark mismatches, `1.2.34`, empty account parts, `(A) 10` are now errors     | Latent     | Books we write never contain these; user books might (2.0 rejects them, so in dialect 2 we should too)           |
+| decimal-mark mismatches, `1.2.34`, empty account parts, `(A) 10` are now errors     | Latent     | Books we write never contain these; user books might (shown as diagnostics, §5)                                  |
 | Ledger `assert EXPR` and unmatched `end apply year` are errors                      | No         | We reject both already                                                                                            |
 | `help` reorganised: bare `help` prints a quick-reference card                       | **Hits**   | AI manual loader runs `help --pager=n --color=n` and splits on `HLEDGER(1)`/`PART` (`ai/docs.rs:108`)            |
 | `hledger test` → `--test`; `demo`, `commands` removed; `--tldr` → `--examples`       | **Hits**   | AI `hledger_usage` command list pinned to 1.52 built-ins (`ai/tools/help.rs:166`); new `holdings`, `tx` missing   |
@@ -293,7 +313,7 @@ user's own hledger 2.**
 - Commodity aliases canonicalise amounts, so `$100` and `100 USD` become one
   commodity and balance each other. Display keeps what was written.
 - Preceding comments attach to the transaction in the model, so delete and
-  move carry them along (in dialect 2; D7).
+  move carry them along (D7).
 - `include FILE.csv` / `.rules`: convert natively through the existing rules
   engine if it is complete enough. Otherwise show a clear "this book includes
   CSV; open it in hledger 2 or import it" diagnostic instead of a parse
@@ -304,15 +324,13 @@ user's own hledger 2.**
 - `render_amount` and friends emit lot annotations exactly as parsed.
 - The round-trip guard compares lots.
 - Surgical edits already keep bytes, so only re-renders need work.
-- **Never emit 2.0-only syntax into a dialect-1 book.** That covers dated or
-  labelled lots, expressions, `_` groups and `assert`. Ledger-style
-  `{$50} [DATE]` is the one lot form both versions read, though 1.52 ignores
-  it.
-- Imports: decide the appended layout (D5).
+- New lots use the minimal syntax (§5.1, D9). We never emit expressions,
+  `_` groups or `assert` unless the user wrote them.
+- Imports use the hledger 1 layout (D5, done).
 
 ### 4.4 Engines (native semantics)
 
-| Engine                     | Dialect 1 (1.52)                                    | Dialect 2 (2.0)                                                                                         |
+| Engine                     | 1.52 (superseded by D1)                                    | 2.0 (what we implement)                                                                                 |
 | -------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Transaction balancing      | `{}` ignored; `@` balances                          | Disposals balance at basis, plus one gain posting (inferred if absent)                                  |
 | Totals / reports           | As today                                            | Include inferred gain postings, marked *generated* like auto postings; lot subaccounts rolled up        |
@@ -353,123 +371,100 @@ flake's `otool` assertion holds. The tarball's SHA-256 is
 The SPA's `types.raw.ts` is already permissive. To show lots in the journal
 and holdings, `acostbasis` must carry real data (D6).
 
-## 5. Design: one parser, two dialects
+## 5. Design: one parser, hledger 2 semantics, minimal writers
 
-**Dialect** is a property of a book, not of the installed hledger. iOS has
-no hledger, and a book's meaning shouldn't change because someone ran
-`brew upgrade`.
+**Every book is read the way hledger 2 reads it (D1).** The parser accepts the
+union of both grammars. 1.52 error cases that 2.0 accepts parse. 2.0's new
+strictness errors (§3.1) are reported as diagnostics, not hard failures: a book
+with such an error still opens and the problem is listed, the same way balance
+assertion failures are shown today. Plain books read identically in both
+versions, and the test suite asserts that (§8).
 
-```toml
-# ledgeline.toml (hand-written override; only written if the key already exists)
-[hledger]
-dialect = "auto"   # "auto" | "1" | "2"
-```
+Books containing `{…}` get a one-time, dismissible notice: "This book uses
+lots. Ledgeline reads them as hledger 2 does. hledger 1.x reads them
+differently." If the configured hledger subprocess is 1.x, a persistent
+diagnostic suggests the bundled 2.0 (D10).
 
-`auto` resolves to **2** if the book (with its includes) contains anything
-only hledger 2 reads or interprets, and otherwise to **1**. That covers:
-- a `lots:` tag
-- a dated or labelled lot
-- a lot subaccount
-- `assert`, `apply year`
-- an amount expression, `_`/`'` groups
-- commodity or account `alias:` tags
-- `include` of CSV
-- an account of type `G`/`M`
+The installed hledger's version still sets the subprocess flags through
+`Capabilities` (WP1). That covers `--layout=hledger1`, help and command
+lists, and the `sourceLine` offset.
 
-A dialect-1 book with Ledger-style `{$50}` stays dialect 1. It reads exactly
-as 1.52 reads it, and a banner explains that hledger 2 would read the lots
-differently, with a one-click "treat as hledger 2" that pins
-`dialect = "2"` (D1).
+### 5.1 Writer syntax rules (D9)
 
-What the dialect controls:
-1. Lot semantics (§4.4).
-2. Whether 2.0's new *errors* apply. Lenient in 1, strict in 2. 1.52 error
-   cases that 2.0 now accepts are accepted in both.
-3. What writers may emit.
-4. Timedot units and rounding.
-5. The CSV export column order, and the import layout.
+Use the simplest syntax that holds all the information the writer has. Switch
+to richer syntax only when there is more to say. These were verified on 2.0
+(invented snippets, 2026-12-04):
 
-The parser itself is dialect-free: it accepts the union of both grammars and
-records what it saw. Semantics run after parsing, so a dialect switch
-re-evaluates without re-parsing.
+| Fact (hledger 2.0)                                                                                      | Consequence for writers                                                                                  |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Without a `lots:` tag and without `{…}`, `@` is a plain conversion: no lots, no inferred gain           | Plain books stay exactly as today                                                                        |
+| With `commodity X ; lots: FIFO`, a buy `10 X @ $50` *is* a lot acquisition dated the txn date           | Ordinary buys keep `@` even in lot-tracked commodities                                                   |
+| With a `lots:` tag, a sale `-4 X @ $70` selects lots by the method and infers the gain posting          | Ordinary sales keep `@`; never write the gain leg (hledger infers it)                                    |
+| `{$50}` with no tag also starts lot tracking; `-4 X {} @ $70` then disposes and infers a gain           | Preserve `{}` as written; don't add it when a `lots:` tag already covers the commodity                  |
+| Lot date defaults to the txn date                                                                       | Write `{DATE, $COST}` only when the lot date ≠ txn date; add `"LABEL"` only when a label exists          |
+| `5 X {2025-06-01, $40}` with an **amountless** balancing leg puts `-5 X` (units) on that leg, not cost  | Lot entries with richer syntax (e.g. opening balances) always write the balancing leg's amount explicitly |
+| A specific lot is sold with `-4 X {2025-06-01, $40} @ $70`                                              | Use only when the user picked a lot that differs from what the method would choose                           |
 
-The installed hledger's version (`Version`, already parsed) decides only the
-subprocess flags: `--layout=hledger1`, `-E`, help and command lists, and the
-`sourceLine` offset. That goes in one `Capabilities` struct in `hledger.rs`
-next to `MIN_HLEDGER`, so version checks don't scatter.
+So switching a commodity to lot tracking needs one line (the `lots:` tag on
+its `commodity` directive), and the importers, sync and AI writers don't
+change. Lot-rich syntax comes from users editing lots in the UI (WP6): adding
+dated lots to an opening balance, choosing a specific lot on a sale, or
+labelling a lot. Hand-written lot syntax is preserved byte-for-byte (WP3).
 
-Where Ledgeline and an installed hledger disagree (a dialect-1 book with
-lots, imported with hledger 2), the import's own `check` decides. The
-failure is shown verbatim, as today.
+Where the reduction method and gain account come from follows hledger: the
+`lots:` tag on a commodity or account sets the method, and gains go to the
+account declared `type: G`, else `revenues:gain`. A future "track lots for
+COMMODITY" action writes the tag, and that is the setting (no new config).
 
-## 6. Decisions for review
+## 6. Decisions
 
-| #  | Question                                                                                      | Recommendation                                                                                                                       |
-| -- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| D1 | When a book uses `{…}` but nothing else from 2.0, which semantics do we show?                 | Dialect 1 (1.52) by default, as "full backwards compatibility" asks, with a banner and a one-click pin to 2. Revisit once 2.x is common. |
-| D2 | The 2.0 mac binary needs **macOS 26**; Ledgeline runs on 14+.                                 | Keep bundling 1.52.4 until either (a) nixpkgs ships 2.0, so we build it ourselves at the 14 deployment target and vendor the 5 dylibs, or (b) we choose to raise Ledgeline's minimum to macOS 26 (iOS already requires 26). Imports work with either version, so nothing waits on this. |
-| D3 | When does the **bundled** hledger become 2.0?                                                 | After WP1 ships and dual-version CI is green. Windows can move first (no OS floor issue) if you want early exposure; otherwise flip both together. |
-| D4 | Implement 2.0 lot tracking natively (holdings per lot, inferred gains), or show 2.0 lot books read-only with a "numbers may differ" warning? | Native, as WP5, because iOS can't shell out. It's the largest piece; WP2–WP4 make lot books *open and stay intact* first. |
-| D5 | Import text for hledger ≥2: keep 1.52's compact layout or adopt the col-53 alignment?        | `--layout=hledger1` for dialect-1 books (no churn in users' files); 2.0 layout for dialect-2 books.                                   |
-| D6 | Our `/version` and wire shape (`ptype`, `acostbasis: null`).                                 | Keep `/version` "1.52" and `ptype`; add `preal` alongside; fill `acostbasis` from the model. Nothing outside the SPA consumes it, but cheap compat is free. |
-| D7 | Preceding comments: in dialect 2, does deleting or moving a transaction take the comment block above it? | Yes in dialect 2 (that is what hledger 2 says the entry *is*), no in dialect 1.                                                   |
-| D8 | Rules editor: a `;` line right after `if` is a regex in 1.52 and a comment in 2.0.            | Keep refusing to edit it (`OpaqueReason::CommentLikeMatcher`). Never *write* that shape, and reword the reason so it explains both readings. Fix the fixture so it's valid in both. |
+All decided; see §0.
 
 ## 7. Work packages
 
-Ordered so each one ships on its own. WP1 is urgent: it fixes bugs that
-users with hledger 2 installed can hit now.
+WP0 and WP1 are done (§11). The rest are integration-branch PRs (D13), and 0.5.0 ships when all of them are in.
 
 | WP  | What                                                                                                                                                                                                                                                                                                                         | Size | Depends |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------- |
-| WP0 | **Dual-hledger test harness.** Flake: add `hledger2` (fixed-output fetch of the 2.0 release binary per platform: mac-arm64, linux-x64) to the dev shell as `hledger2`, plus a `LEDGELINE_HLEDGER2` test env. Generators take `HLEDGER=` and write version-keyed goldens (`fixtures/golden/hledger1/`, `…/hledger2/`; corpus `*.print.json` / `*.print2.json`). `just hledger-checks` runs twice. Strip absolute paths from all `sourceName`s. Re-sort the corpus: `amount-underscore-groups` moves to a "2.0 accepts" set. | M    | —       |
-| WP1 | **Subprocess compatibility.** `Capabilities` from `Version`. Fix `align_records` for the new `sourceLine`. `-E` on `register` calls whose zero rows matter. `--layout=hledger1` per D5. AI: per-version command lists (`holdings`, `tx`; drop `demo`/`test`), 2.0 manual loader. Lint: ban `-I` in argv (use `--ignore-assertions`), including `gen-golden.sh`. Parse `verify_balance`'s CSV properly. Fix the `mixed.csv.rules` fixture and the CommentLikeMatcher wording (D8). Fix the `projection_files` `-E` test. | S–M  | WP0     |
-| WP2 | **Parser accepts the 2.0 grammar.** `Lot` in the model; full lot grammar (hledger and Ledger forms, `{{}}`, `{=}`); amount expressions; `_`/`'` groups; `assert` (parsed, stored); `apply year`/`end apply year`, `apply account`/`end apply account`, alias ordering; account alias subdirectives and tags; commodity alias tags; `include` of CSV/rules (D-dependent fallback); preceding comments in the model; `G`/`M`/`U` account types. Dialect detection. Corpus parity: every construct in §3.2 gets a fixture with a 2.0 `print -O json` golden. | L    | WP0     |
-| WP3 | **Lossless writers.** `render_amount` emits lots; `costs_equivalent` compares them; edits never downgrade `{}` to `@@`. Dialect-gated emission (no 2.0-only syntax in dialect-1 books). Preceding-comment handling on delete/move (D7). Fixes today's latent lot-loss bug even before any 2.0 support. | M    | WP2     |
-| WP4 | **Dialect-2 semantics that aren't lots.** Commodity alias canonicalisation and alias-as-exchange-rate fallback in valuation; commodity declaration merging and last-file style; inferred-amount precision rule; 2.0 strictness errors; timedot fixes; CSV export order; assert rules evaluated as diagnostics (reusing `query.rs`). Parity goldens from 2.0 for each. | M–L  | WP2     |
-| WP5 | **Lot tracking.** Posting classification (acquire/dispose/transfer/gain), reduction methods per commodity/account, inferred gain postings (marked generated, like auto postings), transfers preserving lots, AVERAGE pools, short positions, `lots` check errors, `--value=cost` semantics. Holdings engine gains per-lot basis and realised/unrealised gain; the crypto Gain-% work (plan 48) reuses it. Parity against `print -a -O json`, `bal --lots -O json`, `holdings -O json` on hledger's own `examples/lots/` plus our fixtures. | XL   | WP2–WP4 |
-| WP6 | **UI.** Journal shows lot annotations and generated gain legs (italic, like inferred amounts); holdings get a per-lot view (`L` toggles, as hledger-ui does); dialect banner and pin (D1); diagnostics list assert-rule and lot failures; Settings → Journal shows the resolved dialect. | M    | WP3, WP5 |
-| WP7 | **Move ourselves to 2.0.** Bundle 2.0 (D2/D3): flake URL → `hledgerorg`, hash, Windows pins in `release.yml`/`ci.yml`; the dev shell's default `hledger` becomes 2.0 (1.52 stays as `hledger1` for dual tests until we drop it); regenerate goldens as primary-2; update `wire.rs` per D6; `MIN_HLEDGER` unchanged. | S    | WP1, D2 |
-| WP8 | **Docs.** "hledger 1 and 2" page (what the dialect does, the banner); update the "verified against 1.52" notes in `docs/`; releasing.md bump procedure (two pins + minos check); investments docs for lots; holdings docs for per-lot gains. Regenerate screenshots after WP6. | S–M  | per WP  |
+| WP2 | **Parser accepts the 2.0 grammar.** `Lot` in the model (date, label, cost; unit/total/empty; hledger and Ledger forms, `{{}}`, `{=}`); amount expressions; `_`/`'` groups; `assert` (parsed, stored); `apply year`/`end apply year`, `apply account`/`end apply account`, alias ordering; account alias subdirectives and tags; commodity alias tags; `include` of CSV/rules (native conversion if the rules engine suffices, else a clear diagnostic); preceding comments in the model (D7); `G`/`M`/`U` account types. 2.0 strictness errors become diagnostics. Corpus: one fixture per §3.2 row with a 2.0 `print -O json` golden. | L    | —       |
+| WP3 | **Lossless writers.** `render_amount` emits lots exactly as parsed; `costs_equivalent` compares them; edits never downgrade `{}` to `@@` (fixes today's latent lot-loss bug). Minimal-syntax rules of §5.1 for any lot the writer *creates*. Preceding comments travel on delete/move (D7). Round trips checked with `hledger2 check` + `print -O json`. | M    | WP2     |
+| WP4 | **2.0 semantics that aren't lots.** Commodity alias canonicalisation (and alias-as-rate fallback in valuation); commodity declaration merging and last-file style; inferred-amount precision rule; timedot fixes (D11); assert rules evaluated as diagnostics (reusing `query.rs`); CSV export column order follows 2.0. Parity goldens from 2.0 for each. | M–L  | WP2     |
+| WP5 | **Lot tracking.** Posting classification (acquire/dispose/transfer/gain); reduction methods from `lots:` tags (FIFO/LIFO/HIFO/AVERAGE, `…ALL`, `SPECIFIC`, `NONE`); inferred gain postings (marked generated, like auto postings); transfers keeping lots; AVERAGE pools; shorts; `lots` check errors; `--value=cost` semantics. Holdings: per-lot basis, realised/unrealised gain; plan 48's Gain-% reuses it. Parity vs `print -a -O json`, `bal --lots -O json`, `holdings -O json` on `examples/lots/` + our fixtures. | XL   | WP2–WP4 |
+| WP6 | **UI.** Journal shows lot annotations and generated gain legs (italic, like inferred amounts); holdings per-lot view (`L` toggles, as hledger-ui); **lot editing**: add/edit/split lots on a posting (opening balances especially), pick a specific lot on a sale, label a lot, and a "track lots" action on a commodity that writes the `lots:` tag; the one-time lots notice and the 1.x-hledger diagnostic (D1/D10); diagnostics list assert-rule, lot and strictness failures. Keyboard-first throughout. | M–L  | WP3, WP5 |
+| WP7a | **Investigate building hledger 2 ourselves (flake target).** The nixpkgs bump comes from automation (hackage2nix / haskell-updates), so a manual PR isn't possible, and the bump may take about a month. Try a `hledger2` flake package: `haskellPackages` override with `callHackageDirect` (or `callCabal2nix` on the `hledgerorg/hledger` 2.0 tag) for `hledger-lib`, `hledger` and any bumped deps, with `doCheck = false` where tests need the network. Baseline fact (2026-12-04): nixpkgs' 1.52.4 build is **minos 14.0** (sdk 14.4) and links five nix dylibs (`libz`, `libncursesw`, `libiconv`, `libgmp`, `libffi`), with everything else from the system. To bundle it, copy those dylibs into `Contents/Frameworks`, rewrite their paths with `install_name_tool` to `@executable_path/../Frameworks/…`, re-sign, and widen the flake's `otool` assertion to allow `@executable_path` paths. (Linking gmp/libffi statically is the alternative.) Questions to answer: does the 2.0 dependency set build against our pinned nixpkgs Haskell set? What is the build time, and does cachix cache it? Does the minos stay 14? Do `just hledger-checks` and the goldens pass with it? Windows and Linux keep the release binaries (no OS-floor problem). If it works, D2 reverses and the dev shell's `hledger` can become this build without waiting for nixpkgs. | M | — |
+| WP7 | **Ship 2.0.** Bundle 2.0 everywhere (D2/D3): flake URL → `hledgerorg`, hash, minos-26 assertion; `LSMinimumSystemVersion` 26.0 on Ledgeline (not Invoicer); Windows pins in `release.yml`/`ci.yml` via `scripts/release.sh`; dev shell's `hledger` → 2.0 when nixpkgs has it (1.52 as `hledger1`); goldens primary-2; `wire.rs` per D6. | S    | WP1     |
+| WP8 | **Docs.** "hledger 2" page (what changed for lot books, the notice, 1.x subprocess caveat); "verified against 1.52" notes; releasing.md bump procedure (two pins + minos check); investments docs for lots and lot editing; holdings per-lot gains; macOS 26 requirement in install docs and release notes. Screenshots after WP6. | S–M  | per WP  |
 
-### Suggested release slicing
-
-- **0.4.x patch:** WP0 + WP1. This is safe with any hledger, and it fixes
-  what users with hledger 2 installed see today.
-- **0.5:** WP2 + WP3 + WP4. Every 2.0 book opens and stays intact; plain
-  books are unchanged; dialect-2 non-lot semantics are correct.
-- **0.6:** WP5 + WP6 + WP7. Lots are first-class, and we ship 2.0 (subject
-  to D2).
+WP2 starts first. WP7a runs in parallel from the start, because its result decides D2 and so WP7's macOS floor. WP7 can land on the branch any time (it changes nothing in the engine), but the macOS-26 part waits for WP7a's answer. WP4 and WP3 can run in parallel once WP2 is in.
 
 ## 8. Testing
 
-- **Two oracles.** Each parity test runs against the 1.52 goldens for
-  dialect 1 and the 2.0 goldens for dialect 2. A fixture with no `{…}` must
-  produce identical goldens in both. That's an assertion in its own right,
-  and it pins "full backwards compatibility" as a test rather than a claim.
-- **Corpus growth.** One fixture per row of §3.2, plus hledger's own
-  `examples/lots/*.journal` and `examples/hbcexample.journal`, copied under
-  their license, with 2.0 goldens.
-- **Writer round trips.** Parse → re-render → `hledger2 check` and
-  `print -O json` equality for every lot form, and for dialect 1,
+- **One oracle, plus a compatibility assertion.** Native parity tests use
+  2.0 goldens. Every fixture without `{…}` or `lots:` must also produce
+  goldens identical to 1.52's. That assertion keeps "plain books didn't
+  change" a test rather than a claim.
+- **Corpus growth.** One fixture per row of §3.2 and §5.1, plus hledger's
+  own `examples/lots/*.journal` and `examples/hbcexample.journal`, copied
+  under their license, with 2.0 goldens.
+- **Writer round trips.** Parse, re-render, then `hledger2 check` and
+  `print -O json` equality for every lot form. For a plain book,
   `hledger1 check` must still pass on everything we write.
 - **Subprocess matrix.** `just hledger-checks` under both binaries in CI
-  (Linux runner: linux-x64 release binaries; mac: arm64). Pre-existing
-  failures in §3.3 get triaged separately first, so the matrix starts green.
-- **e2e.** One Playwright journey on a dialect-2 lot book (open, holdings per
-  lot, edit a buy, check the file still says `{…}`). Agents don't run
-  Playwright.
+  (Linux runner: linux-x64 release binaries; mac: arm64).
+- **e2e.** One Playwright journey on a lot book: open it, view holdings per
+  lot, add lots to an opening balance, sell with the method's lot, and check
+  the file uses the minimal syntax. Agents don't run Playwright.
 
 ## 9. Risks
 
-| Risk                                                                                     | Mitigation                                                                                    |
-| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Lot semantics are intricate (transfers, fees, AVERAGE re-averaging, shorts)               | Parity against hledger's own examples; ship dialect-2 lots read-only first if WP5 slips (D4)  |
-| A dialect-1 book silently changes meaning when its owner upgrades hledger                 | The banner says so explicitly; `hledger check` during import surfaces it                      |
-| Import of a lot-enabled commodity appends hledger's *inferred* gain legs into the file    | Verify in WP1; strip `generated-posting` legs or let hledger re-infer them                    |
-| macOS 26 floor on the bundled binary                                                     | D2; nothing user-facing depends on bundling 2.0                                               |
-| nixpkgs lags (Haskell package sets often take weeks)                                     | WP0 uses the release binary, so we are not blocked                                            |
-| 2.0.x point releases change details again                                                | Goldens are version-keyed; rerunning generators gives a reviewable diff                       |
+| Risk                                                                                     | Mitigation                                                                                        |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Lot semantics are intricate (transfers, fees, AVERAGE re-averaging, shorts)               | Parity against hledger's own examples. 0.5.0 waits for WP5 (D4), so build it early in the sequence |
+| `{…}` books show different numbers from a user's hledger 1.x                              | One-time notice and 1.x diagnostic (D1/D10); the bundled 2.0 agrees with us                       |
+| Import of a lot-enabled commodity appends hledger's *inferred* gain legs into the file    | Verify during WP5. Strip `generated-posting` legs so hledger re-infers them                       |
+| macOS 26 floor drops 14–15 users                                                          | WP7a may remove it (own build at minos 14); otherwise accepted (D2) and documented                |
+| Long-lived integration branch drifts from `main`                                          | Merge `main` into it after each 0.4.x release                                                     |
+| 2.0.x point releases change details again                                                | Goldens are version-keyed; rerunning generators gives a reviewable diff                           |
 
 ## 10. Out of scope / deferred
 
