@@ -1,0 +1,17 @@
+; plan 55 WP4: amounts written with an alias balance against the canonical
+; commodity, an elided leg is inferred in it, and a balance assertion
+; written with the alias is read in it.
+
+commodity USD 1,000.00  ; alias: $, alias: US$
+
+2026-01-01 opening
+    assets:checking   $1,200.50
+    equity:opening   -1,200.50 USD
+
+2026-01-02 groceries
+    expenses:food   US$45.25
+    assets:checking
+
+2026-01-03 check
+    assets:checking   $0 = $1,155.25
+    expenses:misc   0 USD

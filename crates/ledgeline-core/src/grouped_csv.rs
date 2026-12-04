@@ -907,8 +907,9 @@ fn one_commodity<'a>(values: impl Iterator<Item = &'a str>) -> Result<(), Groupe
 // hledger print -O csv
 // ---------------------------------------------------------------------------
 
-/// hledger 1.52's columns: `txnidx,date,date2,status,code,description,comment,
-/// account,amount,commodity,credit,debit,posting-status,posting-comment`.
+/// hledger 2.0's columns: `txnidx,date,date2,status,code,description,comment,
+/// account,amount,commodity,debit,credit,posting-status,posting-comment`
+/// (1.52 writes `credit` before `debit`; every column is found by name).
 /// `amount` is signed; when a file lacks it, `debit - credit` is used.
 fn hledger(
     table: &Table,

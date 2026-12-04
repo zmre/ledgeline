@@ -474,8 +474,8 @@ pub struct AccountDeclaration {
     pub source_file: PathBuf,
     /// Alternate names hledger 2 rewrites to this account: every `alias:` tag
     /// value, then every indented `alias NAME` subdirective, in file order.
-    /// Recorded, not applied — like [`AliasDirective`].
-    // WP4: canonicalise postings written with an alias to the declared name.
+    /// Applied from the directive on, like an `alias NAME = ACCOUNT` directive
+    /// (`crate::parse`); a subdirective also reads as an `alias:` tag.
     pub aliases: Vec<String>,
 }
 
@@ -515,7 +515,6 @@ pub struct AssertSkip {
 /// rule hledger checks every time it reads the journal.
 ///
 /// Parsed and stored only. Evaluating it is a diagnostic, not a parse error.
-// WP4: evaluate rules as diagnostics, reusing `query.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssertRule {
     /// `none` or `some`.
@@ -569,10 +568,10 @@ pub enum FindingKind {
 
 /// An `alias OLD = NEW` / `alias /REGEX/ = REPLACEMENT` directive.
 ///
-/// Recorded exactly like [`AccountDeclaration`] — read, modeled and carried, but
-/// **not applied**. Ledgeline does not rewrite account names when it reads a
-/// journal; hledger does. See [`crate::aliases`] for that decision in full, and
-/// for the format-preserving editor over these lines.
+/// Recorded like [`AccountDeclaration`], and applied to the account names read
+/// while it is in force, as hledger 2 applies it (plan 55 WP4; see
+/// `crate::parse`). See [`crate::aliases`] for the format-preserving editor
+/// over these lines.
 ///
 /// The one thing this type is *for* is the import pipeline: hledger's `alias`
 /// directive does not reach a CSV during `hledger import` (verified against
@@ -994,22 +993,29 @@ pub struct Journal {
     pub auto_rules: Vec<AutoPostingRule>,
     /// Account declarations in file order.
     pub accounts: Vec<AccountDeclaration>,
-    /// `alias` directives in file order. Recorded, never applied — see
-    /// [`AliasDirective`].
+    /// `alias` directives in file order, every one recorded (applied ones and
+    /// any Ledgeline could not apply alike) — see [`AliasDirective`].
     pub aliases: Vec<AliasDirective>,
-    /// Canonical display style per commodity (from `commodity` directives or
-    /// first occurrence).
+    /// Declared display style per commodity, one entry per commodity in
+    /// first-declaration order: the LAST declaration that gave a style, as
+    /// hledger 2 merges repeated `commodity`/`D` directives. It styles every
+    /// amount of that commodity, wherever in the file tree it was written
+    /// (`parse::semantics`).
     pub commodity_styles: Vec<(Commodity, AmountStyle)>,
-    /// Tags declared on `commodity` directives, in declaration order. hledger
+    /// Tags declared on `commodity` directives, one entry per commodity in
+    /// first-declaration order, each holding every declaration's tags with the
+    /// latest declaration's first (hledger 2 merges them; the later value of a
+    /// tag takes precedence and the earlier stays queryable). hledger
     /// propagates these to the `ptags` of postings whose amounts use that
     /// commodity (account and posting tags of the same name take precedence).
     pub commodity_tags: Vec<(Commodity, Vec<(String, String)>)>,
-    /// `alias:` tags on `commodity` directives, in declaration order. Recorded,
-    /// not applied: amounts keep the symbol they were written with.
-    // WP4: canonicalise amounts written with an alias, and use aliases as a
-    // last-resort rate in valuation.
+    /// `alias:` tags on `commodity` directives, in declaration order. Applied:
+    /// every amount written with an alias reads as the canonical commodity
+    /// (`parse::semantics`). An alias hledger 2 refuses stays listed here, with
+    /// a strict-syntax finding, and is not applied.
     pub commodity_aliases: Vec<CommodityAlias>,
-    /// hledger 2 `assert` directives, in file order. Not evaluated (WP4).
+    /// hledger 2 `assert` directives, in file order. Checked as diagnostics
+    /// by [`crate::assert_rules`].
     pub assert_rules: Vec<AssertRule>,
     /// What the parser read but hledger 2 would refuse or read differently,
     /// in file order — surfaced as diagnostics, like a failed balance

@@ -1,0 +1,21 @@
+; plan 55 WP4: commodity aliases with a unit size. Amounts written with the
+; alias are divided by it; a unit cost scales with them, or becomes the exact
+; total when the conversion repeats; a total cost is unchanged.
+
+commodity 1.00 hrs  ; alias: 60 min
+commodity $1,000.00  ; alias: 0.001 K
+
+2026-01-01 timesheet
+    (time:design)   90 min
+    (time:review)   20 min
+    (time:meeting)  1.5 hrs
+
+2026-01-02 contractor
+    expenses:contract   30 min @ $1
+    expenses:contract   10 min @ $1
+    expenses:contract   45 min @@ $9
+    assets:cash
+
+2026-01-03 in thousands
+    assets:savings   2 K
+    assets:cash   $-2000

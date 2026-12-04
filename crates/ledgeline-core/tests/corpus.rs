@@ -59,24 +59,8 @@ const GAPS: &[(&str, &str)] = &[
 /// the plan 55 work package that closes it. Each must still diverge.
 const DIVERGENCES_2: &[(&str, &str)] = &[
     (
-        "account-alias",
-        "WP4: hledger 2 rewrites alias names (`checking`) to the declared account",
-    ),
-    (
-        "apply-account-alias",
-        "WP4: hledger 2 applies the `alias` before the `apply account` parent; Ledgeline applies no aliases",
-    ),
-    (
-        "commodity-alias",
-        "WP4: hledger 2 converts `$5` to the canonical USD (and its alias tags with it)",
-    ),
-    (
         "include-csv",
         "decision: Ledgeline does not convert an included CSV (csv-include diagnostic instead)",
-    ),
-    (
-        "inferred-zero-commodity",
-        "WP4: hledger 2 drops a zero commodity from a mixed inferred amount; kept as hledger 1 reads it",
     ),
     (
         "lot-empty-selector-sale",
@@ -96,9 +80,20 @@ const DIVERGENCES_2: &[(&str, &str)] = &[
     ),
 ];
 
-/// The reason string if `stem` is a known gap.
+/// Plain fixtures that hledger 2.0 reads differently from 1.52, and that
+/// Ledgeline therefore reads differently from their 1.52 golden ON PURPOSE
+/// (plan 55 D1). Each matches its `*.print-2.json`; the 1.52 test asserts it
+/// still differs from `*.print.json`, so the list cannot go stale.
+const READS_AS_HLEDGER2: &[(&str, &str)] = &[(
+    "inferred-zero-commodity",
+    "hledger 2 drops the zero commodity from a mixed inferred amount ([-3 AAPL], not [$0.00, -3 AAPL])",
+)];
+
+/// The reason string if `stem` is a known gap, or a fixture read as hledger 2
+/// reads it where 1.52 differs.
 fn gap_reason(stem: &str) -> Option<&'static str> {
     GAPS.iter()
+        .chain(READS_AS_HLEDGER2)
         .find(|(name, _)| *name == stem)
         .map(|(_, reason)| *reason)
 }

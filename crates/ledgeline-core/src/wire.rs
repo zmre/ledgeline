@@ -498,7 +498,9 @@ const DIAGNOSTIC_WARNING: &str = "warning";
 const DIAGNOSTIC_INFO: &str = "info";
 
 /// Every ENGINE `rule` value, in the order the drawer groups them. The first
-/// two are hledger-level errors; `strict-syntax` and `csv-include` are what
+/// two are hledger-level errors; `assert-rule` is an hledger 2 `assert`
+/// directive that failed (an error) or that Ledgeline can't check (a warning,
+/// [`journal_to_assert_diagnostics`]); `strict-syntax` and `csv-include` are what
 /// the parser read but hledger 2 would refuse or read differently
 /// ([`journal_to_parse_diagnostics`]); `auto-rule` is an `=` rule hledger `--auto`
 /// would refuse the journal over and `auto-account` one posting to an account
@@ -512,9 +514,10 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// `/api/diagnostics` follows these with the five local check rules
 /// (`crate::view::checks`). The SPA no longer allow-lists rule ids (plan 26
 /// B4): the engine is the only producer of every rule.
-pub const DIAGNOSTIC_RULES: [&str; 13] = [
+pub const DIAGNOSTIC_RULES: [&str; 14] = [
     "unbalanced",
     "assertion",
+    "assert-rule",
     "strict-syntax",
     "csv-include",
     "auto-rule",
@@ -568,6 +571,36 @@ pub fn diagnostics_with_assertions(
         message: failure.message(),
     });
     unbalanced.chain(assertions).collect()
+}
+
+/// The hledger 2 `assert` rules that failed (`assert-rule` errors) or that
+/// Ledgeline can't evaluate (`assert-rule` warnings), each located at its
+/// `assert` line, as [`crate::assert_rules::check_assert_rules`] checks them.
+/// `today` (ISO) resolves a rule's relative dates.
+#[must_use]
+pub fn journal_to_assert_diagnostics(journal: &Journal, today: &str) -> Vec<WireDiagnostic> {
+    let source_names = SourceNames::new(journal);
+    crate::assert_rules::check_assert_rules(journal, today)
+        .into_iter()
+        .map(|check| {
+            let rule = &journal.assert_rules[check.rule];
+            WireDiagnostic {
+                txn_index: None,
+                account: None,
+                rule: "assert-rule",
+                severity: match check.outcome {
+                    crate::assert_rules::AssertOutcome::Failed => DIAGNOSTIC_ERROR,
+                    crate::assert_rules::AssertOutcome::Unchecked => DIAGNOSTIC_WARNING,
+                },
+                message: format!(
+                    "{}:{}: {}",
+                    source_names.of(&rule.source_file),
+                    rule.position.line,
+                    check.message
+                ),
+            }
+        })
+        .collect()
 }
 
 /// The parser's own findings ([`Journal::findings`]) as diagnostics: syntax
@@ -1613,6 +1646,10 @@ pub fn journal_to_stock_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
 #[must_use]
 pub fn journal_to_all_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
     let mut all = journal_to_diagnostics(journal);
+    all.extend(journal_to_assert_diagnostics(
+        journal,
+        &crate::assert_rules::today_utc(),
+    ));
     all.extend(journal_to_parse_diagnostics(journal));
     all.extend(journal_to_auto_diagnostics(journal));
     all.extend(journal_to_tag_diagnostics(journal));

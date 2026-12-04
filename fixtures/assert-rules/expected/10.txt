@@ -1,0 +1,1 @@
+This assert directive failed for the period 2026Q1: no postings matched.

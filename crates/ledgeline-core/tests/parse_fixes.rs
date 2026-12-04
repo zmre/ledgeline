@@ -474,10 +474,11 @@ fn prose_in_brackets_is_not_a_date() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn an_inferred_posting_keeps_a_commodity_that_nets_to_zero() {
-    // hledger 1.52 emits `[$0.00, -3 AAPL]` where the zero used to be filtered
-    // out, leaving `[-3 AAPL]`. Wire parity only — the balances were never
-    // affected — but the wire is a contract.
+fn an_inferred_posting_drops_a_zero_commodity_only_from_a_mixed_amount() {
+    // hledger 2.0 emits `[-3 AAPL]`: a commodity that nets to zero leaves a
+    // MIXED inferred amount (plan 55 WP4; hledger 1.52 emitted
+    // `[$0.00, -3 AAPL]`). Wire parity only — the balances never differ —
+    // but the wire is a contract.
     let parsed = journal(concat!(
         "2024-01-01 t\n",
         "    a   $1.00\n",
@@ -486,11 +487,23 @@ fn an_inferred_posting_keeps_a_commodity_that_nets_to_zero() {
         "    c\n",
     ));
     let inferred = &parsed.transactions[0].postings[3].amounts;
-    assert_eq!(inferred.len(), 2);
-    assert_eq!(inferred[0].commodity, Commodity("$".to_string()));
-    assert_eq!(inferred[0].quantity, Dec::new(0, 2));
-    assert_eq!(inferred[1].commodity, Commodity("AAPL".to_string()));
-    assert_eq!(inferred[1].quantity, Dec::new(-3, 0));
+    assert_eq!(inferred.len(), 1);
+    assert_eq!(inferred[0].commodity, Commodity("AAPL".to_string()));
+    assert_eq!(inferred[0].quantity, Dec::new(-3, 0));
+
+    // An amount that is zero in EVERY commodity keeps them all, in both
+    // versions: `[$0.00, 0 AAPL]`.
+    let all_zero = journal(concat!(
+        "2024-01-01 t\n",
+        "    a   $1.00\n",
+        "    a   3 AAPL\n",
+        "    b   $-1.00\n",
+        "    b   -3 AAPL\n",
+        "    c\n",
+    ));
+    let amounts = &all_zero.transactions[0].postings[4].amounts;
+    assert_eq!(amounts.len(), 2);
+    assert!(amounts.iter().all(|amount| amount.quantity.is_zero()));
 
     // …and where the ONLY commodity nets to zero, hledger still emits `[$0.00]`
     // rather than an empty amount list.

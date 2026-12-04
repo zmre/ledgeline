@@ -1,5 +1,6 @@
-//! A lossless, line-level timedot parser, matching hledger 1.52 (plan 46
-//! facts 1–4, re-verified 2026-11-26).
+//! A lossless, line-level timedot parser, matching hledger 2.0 (plan 46
+//! facts 1–4, verified on 1.52 2026-11-26; plan 55 D11 rechecked them on
+//! 2.0, 2026-12-04, where only the unit sizes and the rounding changed).
 //!
 //! Every line of the file is kept, with its byte span and what it is:
 //!
@@ -7,7 +8,7 @@
 //!   the first date).
 //! - **Continuation lines** (plan 46 fact 4): an *indented* `;` line right
 //!   under a date line or an entry — with only other such lines between —
-//!   continues that line's comment, as hledger 1.52 reads it. Under a date
+//!   continues that line's comment, as hledger reads it. Under a date
 //!   line its tags are the day's; under an entry they are the entry's own
 //!   (`; invoice: 108` there bills the entry). A blank line, an unindented
 //!   `;` line or any `#` line ends the run; an indented `;` line after that
@@ -31,11 +32,11 @@
 //! - **numbers**, with `.` or `,` as the decimal mark, an optional sign, and a
 //!   unit `s m h d w` (hours without one). A space between digits is a digit
 //!   group (`1 2` = 12, reported); a space before the unit is an error, as in
-//!   hledger. `mo` and `y` are read as 30 and 365 days and reported: hledger
-//!   1.52 reads them seven times too large (fact 2).
+//!   hledger. `mo` and `y` are 30 and 365 days, as in hledger 2 (1.52 read
+//!   them seven times too large).
 //!
-//! Quantities are exact ([`TimeQty`]); hledger 1.52's rounding of a unit
-//! amount to 0.01 h is reported as [`FindingKind::Rounded`], never applied.
+//! Quantities are exact ([`TimeQty`]), as hledger 2's are (1.52 rounded a
+//! unit amount to 0.01 h).
 
 use super::{Finding, FindingKind, Severity, TimeQty, line_spans, parse_clock, split_two_spaces};
 use crate::decimal::Dec;
@@ -63,9 +64,9 @@ pub enum Unit {
     Day,
     /// `w`: 7 d.
     Week,
-    /// `mo`: read as 30 d (hledger 1.52 reads 210 d).
+    /// `mo`: 30 d (hledger 1.52 read 210 d).
     Month,
-    /// `y`: read as 365 d (hledger 1.52 reads 2555 d).
+    /// `y`: 365 d (hledger 1.52 read 2555 d).
     Year,
 }
 
@@ -753,27 +754,9 @@ fn parse_number(text: &str, problems: &mut Vec<Problem>) -> Result<Quantity, Str
         value
     };
     let nanos = unit.map_or(Unit::Hour.nanos(), Unit::nanos);
-    let quantity = TimeQty::from_dec(value, nanos)
+    // Range-checked here; the quantity itself is rebuilt from the value.
+    TimeQty::from_dec(value, nanos)
         .ok_or_else(|| format!("`{text}` is more than a million hours"))?;
-    if matches!(unit, Some(Unit::Month | Unit::Year)) {
-        problems.push((
-            Severity::Warning,
-            FindingKind::MonthYearUnit,
-            "hledger 1.52 reads `mo` and `y` seven times too large; Ledgeline reads 30 and \
-             365 days. Write hours or days instead"
-                .to_string(),
-        ));
-    }
-    if unit.is_some() && quantity.hledger_152_hours() != quantity.hours() {
-        problems.push((
-            Severity::Info,
-            FindingKind::Rounded,
-            format!(
-                "hledger 1.52 rounds `{text}` to {} h; Ledgeline keeps the exact time",
-                crate::view::wire::plain_decimal(quantity.hledger_152_hours())
-            ),
-        ));
-    }
     Ok(Quantity::Number { value, unit })
 }
 
@@ -786,14 +769,21 @@ mod tests {
             .map(|p| {
                 (
                     p.entry.account.clone(),
-                    crate::view::wire::plain_decimal(p.quantity.hledger_152_hours()),
+                    {
+                        let (hours, precision) = p.quantity.hledger_hours();
+                        crate::view::wire::plain_decimal(
+                            hours.rounded(precision).expect("in range"),
+                        )
+                    },
                     p.letter,
                 )
             })
             .collect()
     }
 
-    /// The probe file from 2026-11-26, with hledger 1.52's `print` amounts.
+    /// The probe file from 2026-11-26, with hledger 2.0's `print` amounts
+    /// (2026-12-04; 1.52 printed `20m` as 0.33, `90s` as 0.03 and `1mo` as
+    /// 5040.00).
     #[test]
     fn matches_hledger_on_the_probe_file() {
         let text = "# comment\n; another\n* Org heading before date\n\
@@ -822,7 +812,7 @@ clients:acme:a  1.5\n\
         let want: Vec<(&str, &str, Option<char>)> = vec![
             ("clients:acme", "1.00", None),
             ("clients:acme:a", "1.50", None),
-            ("clients:acme:b", "0.33", None),
+            ("clients:acme:b", "0.33333333", None),
             ("clients:acme:c", "1.50", None),
             ("clients:acme:d", "0.50", Some('a')),
             ("clients:acme:d", "0.50", Some('b')),
@@ -831,9 +821,8 @@ clients:acme:a  1.5\n\
             ("clients:acme:f 30m", "0.00", None),
             ("clients:acme:g", "12.00", None),
             ("clients:acme:h", "-0.25", None),
-            // hledger 1.52 reads 5040; Ledgeline 720, with a finding.
             ("clients:acme:i", "720.00", None),
-            ("clients:acme:j", "0.03", None),
+            ("clients:acme:j", "0.025", None),
             ("clients:acme:k", "1.00", None),
             ("x", "24.00", None),
             ("y", "168.00", None),
@@ -847,8 +836,6 @@ clients:acme:a  1.5\n\
         let kinds: Vec<FindingKind> = file.findings.iter().map(|f| f.kind).collect();
         assert!(kinds.contains(&FindingKind::SingleSpaceAmount));
         assert!(kinds.contains(&FindingKind::SpaceInNumber));
-        assert!(kinds.contains(&FindingKind::MonthYearUnit));
-        assert!(kinds.contains(&FindingKind::Rounded));
         let b = file.entry(6).expect("entry");
         assert_eq!(b.note, "a note");
         assert_eq!(b.tags, vec![("invoice".into(), "108".into())]);

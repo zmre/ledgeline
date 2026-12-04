@@ -280,7 +280,7 @@ fn compile(raw: &str) -> Result<Compiled, String> {
 /// Split a query into terms on whitespace, honouring single and double
 /// quotes anywhere in a term (`'desc:team lunch'`, `desc:"team lunch"`). The
 /// quotes themselves are dropped.
-fn tokens(raw: &str) -> Result<Vec<String>, String> {
+pub(crate) fn tokens(raw: &str) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     let mut current = String::new();
     let mut quote: Option<char> = None;
