@@ -14,9 +14,8 @@ pub(super) enum Apply {
     /// `apply year YEAR`: the default year until `end apply year`.
     Year(i32),
     /// `apply account PARENT`: prepended to every account until
-    /// `end apply account`. Aliases are NOT applied first here, as hledger 2
-    /// does, because Ledgeline applies no aliases at all ([`crate::aliases`]).
-    // WP4: when aliases are canonicalised, apply them before the parent.
+    /// `end apply account`, after the aliases in force apply (hledger 2's
+    /// order; `super::AccountNaming`).
     Account(String),
     /// `apply fixed …` / `apply tag …`: read and ignored, as hledger does.
     Ignored,

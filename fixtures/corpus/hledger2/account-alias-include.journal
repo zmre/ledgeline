@@ -1,0 +1,12 @@
+; plan 55 WP4: aliases reach an included file and never come back out of it;
+; an `end aliases` inside it ends the parent's only there. (They reach an
+; included timedot file too: tests/time_include.rs.)
+
+alias dining = expenses:food:dining
+alias cash = assets:cash
+
+include alias-include/sub.journal
+
+2026-02-04 back in the main file
+    dining   $1
+    cash

@@ -473,8 +473,8 @@ pub struct AccountDeclaration {
     pub source_file: PathBuf,
     /// Alternate names hledger 2 rewrites to this account: every `alias:` tag
     /// value, then every indented `alias NAME` subdirective, in file order.
-    /// Recorded, not applied — like [`AliasDirective`].
-    // WP4: canonicalise postings written with an alias to the declared name.
+    /// Applied from the directive on, like an `alias NAME = ACCOUNT` directive
+    /// (`crate::parse`); a subdirective also reads as an `alias:` tag.
     pub aliases: Vec<String>,
 }
 
@@ -568,10 +568,10 @@ pub enum FindingKind {
 
 /// An `alias OLD = NEW` / `alias /REGEX/ = REPLACEMENT` directive.
 ///
-/// Recorded exactly like [`AccountDeclaration`] — read, modeled and carried, but
-/// **not applied**. Ledgeline does not rewrite account names when it reads a
-/// journal; hledger does. See [`crate::aliases`] for that decision in full, and
-/// for the format-preserving editor over these lines.
+/// Recorded like [`AccountDeclaration`], and applied to the account names read
+/// while it is in force, as hledger 2 applies it (plan 55 WP4; see
+/// `crate::parse`). See [`crate::aliases`] for the format-preserving editor
+/// over these lines.
 ///
 /// The one thing this type is *for* is the import pipeline: hledger's `alias`
 /// directive does not reach a CSV during `hledger import` (verified against
@@ -993,8 +993,8 @@ pub struct Journal {
     pub auto_rules: Vec<AutoPostingRule>,
     /// Account declarations in file order.
     pub accounts: Vec<AccountDeclaration>,
-    /// `alias` directives in file order. Recorded, never applied — see
-    /// [`AliasDirective`].
+    /// `alias` directives in file order, every one recorded (applied ones and
+    /// any Ledgeline could not apply alike) — see [`AliasDirective`].
     pub aliases: Vec<AliasDirective>,
     /// Declared display style per commodity, one entry per commodity in
     /// first-declaration order: the LAST declaration that gave a style, as

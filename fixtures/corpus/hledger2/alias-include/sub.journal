@@ -1,0 +1,10 @@
+2026-02-01 included
+    dining   $4
+    cash
+
+alias cash = assets:cash:wallet
+end aliases
+
+2026-02-02 included after end aliases
+    dining   $2
+    cash

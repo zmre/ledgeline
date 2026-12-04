@@ -80,7 +80,7 @@ fn journals(dir: &Path) -> Vec<PathBuf> {
 /// Fixtures (relative to `fixtures/`) whose export is KNOWN to differ from
 /// hledger's, each with the reason. Every entry is a gap to close, not a
 /// difference to keep; delete the entry when it closes.
-const KNOWN_DIVERGENCES: [(&str, &str); 6] = [
+const KNOWN_DIVERGENCES: [(&str, &str); 4] = [
     (
         "crypto/crypto.journal",
         "18-decimal ETH quantities: `Dec::parse` keeps at most MAX_PARSE_PLACES (10) \
@@ -89,14 +89,6 @@ const KNOWN_DIVERGENCES: [(&str, &str); 6] = [
     ),
     // Plan 55: the hledger 2 corpus fixtures that `tests/corpus.rs` lists in
     // `DIVERGENCES_2`, for the same reasons.
-    (
-        "corpus/hledger2/account-alias.journal",
-        "WP4: hledger 2 rewrites account alias names",
-    ),
-    (
-        "corpus/hledger2/apply-account-alias.journal",
-        "WP4: hledger 2 applies the alias before the apply-account parent",
-    ),
     (
         "corpus/hledger2/include-csv.journal",
         "decision: Ledgeline does not convert an included CSV",

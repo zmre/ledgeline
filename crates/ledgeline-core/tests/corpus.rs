@@ -59,14 +59,6 @@ const GAPS: &[(&str, &str)] = &[
 /// the plan 55 work package that closes it. Each must still diverge.
 const DIVERGENCES_2: &[(&str, &str)] = &[
     (
-        "account-alias",
-        "WP4: hledger 2 rewrites alias names (`checking`) to the declared account",
-    ),
-    (
-        "apply-account-alias",
-        "WP4: hledger 2 applies the `alias` before the `apply account` parent; Ledgeline applies no aliases",
-    ),
-    (
         "include-csv",
         "decision: Ledgeline does not convert an included CSV (csv-include diagnostic instead)",
     ),

@@ -32,29 +32,28 @@
 //! `Y` sets the default year for yearless dates; every transaction/`P` date is
 //! normalized to ISO `YYYY-MM-DD` (accepting `-`/`/`/`.` separators) and
 //! validated against the calendar, leap years included. Directives that would
-//! silently change results if ignored (`apply account`, and anything else
-//! unrecognized) are still rejected with a clear error rather than misparsed.
+//! silently change results if ignored (anything unrecognized) are still
+//! rejected with a clear error rather than misparsed.
 //!
-//! # `alias` is read but NOT applied
+//! # `alias` is applied, as hledger 2 applies it
 //!
 //! `alias`/`end aliases` are parsed into [`model::AliasDirective`]s on
-//! `Journal.aliases`, in file order, with their scope resolved — and that is
-//! all. Ledgeline does not rewrite account names when it reads a journal.
+//! `Journal.aliases`, in file order, with their scope resolved, and they are
+//! APPLIED to every account name read while they are in force, as hledger 2.0
+//! applies them (plan 55 D1/WP4): newest first, before the `apply account`
+//! parent, account `alias:` tags included. [`account_aliases`] holds the rules
+//! and the one place the regex form's dialect differs from hledger's.
 //!
-//! This is a narrowing of the rule above, made deliberately and for two reasons.
-//! The first is that until now an `alias` line failed the WHOLE journal, so a
-//! user who has one could not open their books here at all — and the import
-//! pipeline, which is the thing that needs these directives, cannot import into
-//! a journal that will not parse. The second is that applying the `/REGEX/` form
-//! means reproducing hledger's regex dialect (Haskell `regex-tdfa`, POSIX ERE,
-//! case-insensitive, `\1` backreferences in the replacement) over every account
-//! name in someone's books. Rust's `regex` crate is a different dialect with
-//! different replacement syntax and no backtracking, so a near-miss
-//! reimplementation would be exactly the silent wrong answer this parser refuses
-//! elsewhere. Declining to apply is visible — the account tree shows the names
-//! as written — where a subtly different regex engine would not be.
+//! Until plan 55, Ledgeline declined to apply them: the `/REGEX/` form is
+//! POSIX ERE in hledger and Rust's `regex` is a different dialect, and a
+//! near-miss reimplementation would be a silent wrong answer. Every book being
+//! read the way hledger 2 reads it (D1) reversed that, so the differences are
+//! bridged where they can be and reported where they can't: a pattern
+//! Ledgeline cannot compile, or an alias that cannot be applied, is a
+//! strict-syntax finding and the name stays as written.
 //!
-//! See [`crate::aliases`] for what is done with them instead.
+//! [`crate::aliases`] still forwards the directives to `hledger import`, which
+//! does not apply a journal's aliases to a CSV by itself.
 //!
 //! # What is an error, and what is a diagnostic
 //!
@@ -73,10 +72,13 @@
 //! make a journal hledger loads refuse to open — see the parity test in
 //! `tests/parse_fixes.rs`.
 
+mod account_aliases;
 mod directives;
 mod expr;
 mod lots;
 mod semantics;
+
+use account_aliases::AliasRule;
 
 use crate::decimal::{Dec, DecError, MAX_PARSE_PLACES};
 use crate::model::{
@@ -223,6 +225,30 @@ impl AmountCtx<'_> {
     }
 }
 
+/// How an account name read on the current line becomes the journal's
+/// account: the aliases in force, then the `apply account` parent (hledger 2's
+/// order; [`account_aliases`]).
+struct AccountNaming<'a> {
+    aliases: &'a [AliasRule],
+    prefix: Option<String>,
+}
+
+impl AccountNaming<'_> {
+    /// `written` as the journal names it. An alias that can't be applied
+    /// (hledger 2 refuses the journal) leaves the name unaliased, with why.
+    fn name(&self, written: &str) -> (String, Option<String>) {
+        let (aliased, problem) = match account_aliases::apply(self.aliases, written) {
+            Ok(aliased) => (aliased, None),
+            Err(problem) => (written.to_string(), Some(problem)),
+        };
+        let named = match &self.prefix {
+            Some(prefix) => format!("{prefix}:{aliased}"),
+            None => aliased,
+        };
+        (named, problem)
+    }
+}
+
 /// Mutable accumulators shared across the top-level file and any `include`d
 /// files, so transaction indices and declarations continue seamlessly.
 struct Ctx<'v> {
@@ -257,6 +283,10 @@ struct Ctx<'v> {
     /// (they never flow back out). `end aliases` clears it. Verified against
     /// hledger 1.52 in all three directions.
     alias_scope: Vec<usize>,
+    /// The aliases in force right here, compiled, in declaration order: the
+    /// `alias` directives of [`Self::alias_scope`] plus every account `alias:`
+    /// tag, with the same scope ([`account_aliases`]).
+    alias_rules: Vec<AliasRule>,
     prices: Vec<PriceDirective>,
     transactions: Vec<Transaction>,
     /// Transactions from timedot/timeclock sources: see
@@ -326,6 +356,7 @@ impl<'v> Ctx<'v> {
             accounts: Vec::new(),
             aliases: Vec::new(),
             alias_scope: Vec::new(),
+            alias_rules: Vec::new(),
             prices: Vec::new(),
             transactions: Vec::new(),
             time_transactions: Vec::new(),
@@ -388,6 +419,14 @@ impl<'v> Ctx<'v> {
     /// The `apply account` parent in force, if any (`a:b` for nested blocks).
     fn account_prefix(&self) -> Option<String> {
         (!self.account_prefixes.is_empty()).then(|| self.account_prefixes.join(":"))
+    }
+
+    /// How an account name read here becomes the journal's.
+    fn naming(&self) -> AccountNaming<'_> {
+        AccountNaming {
+            aliases: &self.alias_rules,
+            prefix: self.account_prefix(),
+        }
     }
 
     /// Turn every note recorded so far into a [`ParseFinding`] in
@@ -882,7 +921,6 @@ fn parse_journal_source(
         }
         if first.is_ascii_digit() {
             ctx.tindex += 1;
-            let prefix = ctx.account_prefix();
             let (mut txn, next) = parse_transaction(
                 &lines,
                 i,
@@ -890,7 +928,7 @@ fn parse_journal_source(
                 ctx.amount_ctx(),
                 source_name,
                 &source_file,
-                prefix.as_deref(),
+                &ctx.naming(),
             )?;
             // hledger 2 attaches the comment lines directly above, as written.
             txn.preceding_comment = preceding
@@ -919,7 +957,15 @@ fn parse_journal_source(
                 // Ledger-style subdirectives: `alias NAME` is hledger 2's
                 // alias tag; the rest (`note`, `default`, comments) are read
                 // and ignored, as hledger does.
+                let tagged = decl.aliases.len();
                 let next = directives::account_subdirectives(&lines, i, &mut decl.aliases);
+                // hledger 2 reads an `alias NAME` subdirective as an `alias:`
+                // tag, inherited by the account's postings like any other.
+                let from_subdirectives: Vec<(String, String)> = decl.aliases[tagged..]
+                    .iter()
+                    .map(|alias| ("alias".to_string(), alias.clone()))
+                    .collect();
+                decl.tags.extend(from_subdirectives);
                 if let Some(problem) = empty_account_part(&decl.name.0) {
                     ctx.findings.push(ParseFinding {
                         kind: FindingKind::Strict,
@@ -930,9 +976,19 @@ fn parse_journal_source(
                         message: problem,
                     });
                 }
-                if let Some(prefix) = ctx.account_prefix() {
-                    decl.name = AccountName(format!("{prefix}:{}", decl.name.0));
+                // The account's own `alias:` names stand for it as written,
+                // before any alias or parent applies (hledger 2).
+                let written = decl.name.0.clone();
+                let (name, problem) = ctx.naming().name(&written);
+                if let Some(problem) = problem {
+                    ctx.find(FindingKind::Strict, &source_file, line_no, problem);
                 }
+                decl.name = AccountName(name);
+                ctx.alias_rules.extend(
+                    decl.aliases
+                        .iter()
+                        .map(|alias| AliasRule::plain(alias, &written)),
+                );
                 ctx.accounts.push(decl);
                 i = next;
                 continue;
@@ -1014,6 +1070,16 @@ fn parse_journal_source(
             "alias" => {
                 let alias = parse_alias_directive(trimmed, line_no, &source_file)
                     .map_err(|e| locate(source_name, line_no, line, e))?;
+                let rule = if alias.regex {
+                    AliasRule::regex(&alias.pattern, &alias.replacement)
+                } else {
+                    Ok(AliasRule::plain(&alias.pattern, &alias.replacement))
+                };
+                match rule {
+                    Ok(rule) => ctx.alias_rules.push(rule),
+                    // hledger refuses the journal; Ledgeline reads on without it.
+                    Err(problem) => ctx.find(FindingKind::Strict, &source_file, line_no, problem),
+                }
                 ctx.alias_scope.push(ctx.aliases.len());
                 ctx.aliases.push(alias);
             }
@@ -1088,14 +1154,13 @@ fn parse_journal_source(
             // A periodic (`~`) rule: parse it into `periodic_transactions` (for
             // the budget report) but keep it out of `transactions`/`jtxns`.
             "~" => {
-                let prefix = ctx.account_prefix();
                 let (periodic, next) = parse_periodic_transaction(
                     &lines,
                     i,
                     ctx.amount_ctx(),
                     source_name,
                     &source_file,
-                    prefix.as_deref(),
+                    &ctx.naming(),
                 )?;
                 ctx.periodic_transactions.push(periodic);
                 ctx.place_notes(&source_file, line_no, None);
@@ -1107,14 +1172,13 @@ fn parse_journal_source(
             // too). Where a rule applies is the caller's business — see
             // `AutoPostingRule`.
             "=" => {
-                let prefix = ctx.account_prefix();
                 let (rule, next) = parse_auto_rule(
                     &lines,
                     i,
                     ctx.amount_ctx(),
                     source_name,
                     &source_file,
-                    prefix.as_deref(),
+                    &ctx.naming(),
                 )?;
                 ctx.auto_rules.push(rule);
                 ctx.place_notes(&source_file, line_no, None);
@@ -1390,6 +1454,7 @@ pub(crate) fn unescaped_slash(text: &str) -> Option<usize> {
 /// is merely out of scope for the rest of this file — it resumes in its own file
 /// after the `include` returns, which the caller restores.
 fn close_alias_scope(ctx: &mut Ctx, source_file: &Path) {
+    ctx.alias_rules.clear();
     for index in ctx.alias_scope.drain(..) {
         if let Some(alias) = ctx.aliases.get_mut(index)
             && alias.source_file == source_file
@@ -1559,12 +1624,14 @@ fn include_file(
     // restored whatever it did with it — including an `end aliases`, which kills
     // the parent's aliases only within the child.
     let outer_scope = ctx.alias_scope.clone();
+    let outer_rules = ctx.alias_rules.clone();
     let key_name = key.to_string_lossy();
     let nested = match format {
         Some(format) => parse_time_source(&included, &key_name, path, format, ctx),
         None => parse_journal_source(&included, &key_name, path, ctx),
     };
     ctx.alias_scope = outer_scope;
+    ctx.alias_rules = outer_rules;
     ctx.include_stack.pop();
     if let (Some(slot), std::borrow::Cow::Owned(text), Some(revision)) = (slot, included, revision)
     {
@@ -2100,7 +2167,8 @@ fn admit_placed(
 /// commodity — or the `D` default commodity in force, as hledger applies it;
 /// a transaction per day of each closed timeclock session, in `h`.
 ///
-/// The quantities are exact: hledger 1.52's 0.01 h rounding is not applied.
+/// The quantities are exact, as hledger 2 reads them (1.52 rounded them to
+/// 0.01 h), and the account aliases in force apply to their accounts.
 /// A timeclock session still open at the end of the file is left out (hledger
 /// clocks it to now; a journal parse has no clock). A line hledger refuses
 /// fails the parse, as it fails hledger's.
@@ -2128,6 +2196,7 @@ fn parse_time_source(
             (Commodity("h".to_string()), time_style(CommoditySide::Right))
         }
     };
+    let aliases = ctx.alias_rules.clone();
     // hledger 2 keeps a duration exact and styles it by its own places
     // ([`crate::time::TimeQty::hledger_hours`]; plan 55 D11).
     let posting = |account: &str,
@@ -2135,10 +2204,14 @@ fn parse_time_source(
                    comment: &str,
                    tags: Vec<(String, String)>| {
         let (hours, precision) = quantity.hledger_hours();
+        // The aliases in force reach time entries too (hledger 2); one that
+        // can't apply leaves the name as written.
+        let account =
+            account_aliases::apply(&aliases, account).unwrap_or_else(|_| account.to_string());
         Posting {
             status: Status::Unmarked,
             ptype: PostingType::Virtual,
-            account: AccountName(account.to_string()),
+            account: AccountName(account),
             amounts: vec![Amount {
                 commodity: commodity.clone(),
                 quantity: hours,
@@ -2499,7 +2572,7 @@ fn parse_periodic_transaction(
     amt: AmountCtx,
     source_name: &str,
     source_file: &Path,
-    account_prefix: Option<&str>,
+    naming: &AccountNaming,
 ) -> Result<(PeriodicTransaction, usize), ParseError> {
     let default_year = amt.default_year;
     let header_no = to_u32(start + 1);
@@ -2542,7 +2615,7 @@ fn parse_periodic_transaction(
             continue;
         }
         let posting_no = to_u32(j + 1);
-        let posting = parse_posting(line, posting_no, amt, account_prefix)
+        let posting = parse_posting(line, posting_no, amt, naming)
             .map_err(|e| locate(source_name, posting_no, line, e))?;
         raw_postings.push(posting);
         j += 1;
@@ -2601,7 +2674,7 @@ fn parse_auto_rule(
     amt: AmountCtx,
     source_name: &str,
     source_file: &Path,
-    account_prefix: Option<&str>,
+    naming: &AccountNaming,
 ) -> Result<(AutoPostingRule, usize), ParseError> {
     let header_no = to_u32(start + 1);
     let header = lines[start].trim_start();
@@ -2628,9 +2701,12 @@ fn parse_auto_rule(
         let line_no = to_u32(j + 1);
         let mut posting = parse_auto_posting(line, line_no, amt)
             .map_err(|e| locate(source_name, line_no, line, e))?;
-        if let Some(prefix) = account_prefix {
-            posting.account = format!("{prefix}:{}", posting.account);
+        let (account, problem) = naming.name(&posting.account);
+        if let Some(problem) = problem {
+            amt.note(problem);
+            amt.stamp(amt.note_count() - 1, line_no);
         }
+        posting.account = account;
         postings.push(posting);
         j += 1;
     }
@@ -3294,7 +3370,7 @@ fn parse_transaction(
     amt: AmountCtx,
     source_name: &str,
     source_file: &Path,
-    account_prefix: Option<&str>,
+    naming: &AccountNaming,
 ) -> Result<(Transaction, usize), ParseError> {
     let default_year = amt.default_year;
     let header_no = to_u32(start + 1);
@@ -3338,7 +3414,7 @@ fn parse_transaction(
             continue;
         }
         let posting_no = last_body_line;
-        let posting = parse_posting(line, posting_no, amt, account_prefix)
+        let posting = parse_posting(line, posting_no, amt, naming)
             .map_err(|e| locate(source_name, posting_no, line, e))?;
         raw_postings.push(posting);
         j += 1;
@@ -3480,14 +3556,16 @@ fn split_date(token: &str) -> (String, Option<String>) {
 /// [`resolve_posting_dates`], which fills them in once any continuation comment
 /// lines have been merged.
 ///
-/// `account_prefix` is the `apply account` parent in force, prepended to the
-/// account as hledger does.
-// WP3: an editor re-rendering this posting must strip the prefix again.
+/// `naming` applies the aliases in force, then the `apply account` parent, to
+/// the account, as hledger 2 does.
+// MERGE SEAM (WP3/WP4): an editor re-rendering this posting must write the
+// account as WRITTEN — without the `apply account` parent and before any
+// alias — which the model does not keep; `Posting.account` is the final name.
 fn parse_posting(
     line: &str,
     line_no: u32,
     amt: AmountCtx,
-    account_prefix: Option<&str>,
+    naming: &AccountNaming,
 ) -> Result<RawPosting, ParseError> {
     let notes_from = amt.note_count();
     let (main, comment) = split_comment(line);
@@ -3523,10 +3601,10 @@ fn parse_posting(
         Some(amount) => lot_subaccount(written_account, amount, amt)?,
         None => written_account,
     };
-    let account = match account_prefix {
-        Some(prefix) => format!("{prefix}:{account}"),
-        None => account,
-    };
+    let (account, problem) = naming.name(&account);
+    if let Some(problem) = problem {
+        amt.note(problem);
+    }
     amt.stamp(notes_from, line_no);
 
     Ok(RawPosting {
@@ -6302,10 +6380,11 @@ mod tests {
             ]
         );
         assert!(journal.aliases.iter().all(|alias| !alias.ended));
-        // Recorded, never applied: the transaction's accounts are as written.
+        // Applied, as hledger 2 applies them (plan 55 WP4): `a` reads as
+        // `b = c`, the plain alias split at its FIRST `=`.
         assert_eq!(
             journal.transactions[0].postings[0].account,
-            AccountName("a".into())
+            AccountName("b = c".into())
         );
     }
 

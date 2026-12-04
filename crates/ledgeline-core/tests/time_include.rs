@@ -234,3 +234,19 @@ fn a_backslash_glob_follows_the_host_separator() {
         );
     }
 }
+
+#[test]
+fn account_aliases_in_force_reach_time_entries() {
+    // hledger 2.0 (2026-12-04): `alias dev = clients:acme:dev` before
+    // `include t.timedot` prints `(clients:acme:dev)  1.00`.
+    let vault = vault(&[
+        (
+            "main.journal",
+            "alias dev = clients:acme:dev\ninclude day.timedot\nend aliases\ninclude later.timedot\n",
+        ),
+        ("day.timedot", "2026-11-26\n    dev  1h\n"),
+        ("later.timedot", "2026-11-27\n    dev  1h\n"),
+    ]);
+    let journal = parse(&vault, "main.journal").expect("parses");
+    assert_eq!(time_accounts(&journal), ["clients:acme:dev", "dev"]);
+}
