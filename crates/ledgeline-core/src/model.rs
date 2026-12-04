@@ -996,17 +996,23 @@ pub struct Journal {
     /// `alias` directives in file order. Recorded, never applied — see
     /// [`AliasDirective`].
     pub aliases: Vec<AliasDirective>,
-    /// Canonical display style per commodity (from `commodity` directives or
-    /// first occurrence).
+    /// Declared display style per commodity, one entry per commodity in
+    /// first-declaration order: the LAST declaration that gave a style, as
+    /// hledger 2 merges repeated `commodity`/`D` directives. It styles every
+    /// amount of that commodity, wherever in the file tree it was written
+    /// (`parse::semantics`).
     pub commodity_styles: Vec<(Commodity, AmountStyle)>,
-    /// Tags declared on `commodity` directives, in declaration order. hledger
+    /// Tags declared on `commodity` directives, one entry per commodity in
+    /// first-declaration order, each holding every declaration's tags with the
+    /// latest declaration's first (hledger 2 merges them; the later value of a
+    /// tag takes precedence and the earlier stays queryable). hledger
     /// propagates these to the `ptags` of postings whose amounts use that
     /// commodity (account and posting tags of the same name take precedence).
     pub commodity_tags: Vec<(Commodity, Vec<(String, String)>)>,
-    /// `alias:` tags on `commodity` directives, in declaration order. Recorded,
-    /// not applied: amounts keep the symbol they were written with.
-    // WP4: canonicalise amounts written with an alias, and use aliases as a
-    // last-resort rate in valuation.
+    /// `alias:` tags on `commodity` directives, in declaration order. Applied:
+    /// every amount written with an alias reads as the canonical commodity
+    /// (`parse::semantics`). An alias hledger 2 refuses stays listed here, with
+    /// a strict-syntax finding, and is not applied.
     pub commodity_aliases: Vec<CommodityAlias>,
     /// hledger 2 `assert` directives, in file order. Not evaluated (WP4).
     pub assert_rules: Vec<AssertRule>,

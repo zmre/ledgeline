@@ -1,0 +1,7 @@
+; plan 55 WP4: hledger 2 refuses an alias declared on two commodities.
+commodity USD  ; alias: $
+commodity CAD  ; alias: $
+
+2026-01-01 lunch
+    expenses:food   $12
+    assets:cash

@@ -80,7 +80,7 @@ fn journals(dir: &Path) -> Vec<PathBuf> {
 /// Fixtures (relative to `fixtures/`) whose export is KNOWN to differ from
 /// hledger's, each with the reason. Every entry is a gap to close, not a
 /// difference to keep; delete the entry when it closes.
-const KNOWN_DIVERGENCES: [(&str, &str); 7] = [
+const KNOWN_DIVERGENCES: [(&str, &str); 6] = [
     (
         "crypto/crypto.journal",
         "18-decimal ETH quantities: `Dec::parse` keeps at most MAX_PARSE_PLACES (10) \
@@ -96,10 +96,6 @@ const KNOWN_DIVERGENCES: [(&str, &str); 7] = [
     (
         "corpus/hledger2/apply-account-alias.journal",
         "WP4: hledger 2 applies the alias before the apply-account parent",
-    ),
-    (
-        "corpus/hledger2/commodity-alias.journal",
-        "WP4: hledger 2 canonicalises commodity aliases",
     ),
     (
         "corpus/hledger2/include-csv.journal",

@@ -58,11 +58,12 @@ pub fn report_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
             .entry(&amount.commodity)
             .and_modify(|max| *max = (*max).max(places))
             .or_insert(places);
-        seen.entry(amount.commodity.clone())
-            .or_insert_with(|| match declared.get(&amount.commodity) {
+        seen.entry(amount.commodity.clone()).or_insert_with(|| {
+            match declared.get(&amount.commodity) {
                 Some(style) => (*style).clone(),
                 None => amount.style.clone(),
-            });
+            }
+        });
     }
     for (commodity, style) in first_inferred {
         first_seen.entry(commodity).or_insert(style);

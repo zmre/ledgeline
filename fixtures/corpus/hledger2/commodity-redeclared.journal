@@ -1,0 +1,14 @@
+; plan 55 WP4: a repeated commodity directive merges in hledger 2. The later
+; symbol-only declaration keeps the earlier style (1.52 wiped it), the tags of
+; both stay (the later first), and the style reaches amounts written before it.
+
+2026-01-01 before the declaration
+    expenses:travel   EUR 5
+    assets:cash
+
+commodity 1.000,00 EUR  ; kind: cash, desk: 1
+commodity EUR  ; desk: 2
+
+2026-01-02 after the declaration
+    expenses:travel   EUR 6,5
+    assets:cash

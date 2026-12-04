@@ -76,6 +76,7 @@
 mod directives;
 mod expr;
 mod lots;
+mod semantics;
 
 use crate::decimal::{Dec, DecError, MAX_PARSE_PLACES};
 use crate::model::{
@@ -346,8 +347,10 @@ impl<'v> Ctx<'v> {
         }
     }
 
-    fn into_journal(self, source_name: &str) -> Journal {
-        Journal {
+    /// The journal read, with hledger 2's journal-wide commodity semantics
+    /// applied ([`semantics`]).
+    fn into_journal(self, source_name: &str) -> Result<Journal, ParseError> {
+        let mut journal = Journal {
             source_name: source_name.to_string(),
             source_files: self.source_files,
             transactions: self.transactions,
@@ -365,7 +368,9 @@ impl<'v> Ctx<'v> {
             default_commodity: self.default_commodity.map(|(commodity, _style)| commodity),
             decimal_mark: self.default_decimal_mark,
             leading_comment: self.leading_comment,
-        }
+        };
+        semantics::finish(&mut journal)?;
+        Ok(journal)
     }
 
     /// The context an amount on the current line is read in.
@@ -508,7 +513,7 @@ pub(crate) fn parse_in(
     .chain(std::mem::take(&mut ctx.sources))
     .collect();
     Ok(ParsedJournal {
-        journal: ctx.into_journal(source_name),
+        journal: ctx.into_journal(source_name)?,
         sources,
     })
 }
@@ -538,7 +543,7 @@ pub(crate) fn parse_time_rollup(
     .chain(std::mem::take(&mut ctx.sources))
     .collect();
     Ok(ParsedJournal {
-        journal: ctx.into_journal(&source_name),
+        journal: ctx.into_journal(&source_name)?,
         sources,
     })
 }
@@ -616,7 +621,7 @@ fn parse_seeded(
     let mut ctx = Ctx::new(&*vault, &main, resolve_source_file(source_name), None);
     seed(&mut ctx);
     parse_source(text, source_name, &main, &mut ctx)?;
-    Ok(ctx.into_journal(source_name))
+    ctx.into_journal(source_name)
 }
 
 /// [`parse_journal`], with `inherited` commodity styles in force as though a
@@ -935,8 +940,13 @@ fn parse_journal_source(
             "commodity" => {
                 let (commodity, style, tags) = parse_commodity_directive(trimmed)
                     .map_err(|e| locate(source_name, line_no, line, e))?;
-                ctx.commodity_aliases
-                    .extend(directives::commodity_aliases(&commodity, &tags));
+                for alias in directives::commodity_aliases(&commodity, &tags) {
+                    if let Some(problem) = semantics::alias_problem(&ctx.commodity_aliases, &alias)
+                    {
+                        ctx.find(FindingKind::Strict, &source_file, line_no, problem);
+                    }
+                    ctx.commodity_aliases.push(alias);
+                }
                 // A symbol-only `commodity $` declares no style (its amounts
                 // style themselves); a full spec establishes the canonical style.
                 if let Some(style) = style {
@@ -4111,33 +4121,51 @@ fn group_sums(
     ptype: PostingType,
     line_no: u32,
 ) -> Result<Vec<CommoditySum>, ParseError> {
-    let group = || raw.iter().filter(|posting| posting.ptype == ptype);
-    if group().filter(|posting| posting.amount.is_none()).count() > 1 {
+    group_sums_of(
+        raw.iter().map(|posting| {
+            (
+                posting.ptype,
+                posting.amount.as_ref().map(std::slice::from_ref),
+            )
+        }),
+        ptype,
+        line_no,
+    )
+}
+
+/// [`group_sums`] over `(type, amounts)` pairs, `None` for an elided posting:
+/// shared with [`semantics`], which re-infers an entry whose amounts it
+/// converted.
+fn group_sums_of<'a>(
+    postings: impl Iterator<Item = (PostingType, Option<&'a [Amount]>)> + Clone,
+    ptype: PostingType,
+    line_no: u32,
+) -> Result<Vec<CommoditySum>, ParseError> {
+    let group = || postings.clone().filter(|(kind, _)| *kind == ptype);
+    if group().filter(|(_, amounts)| amounts.is_none()).count() > 1 {
         return Err(ParseError::MultipleElidedPostings(line_no));
     }
 
     let mut sums: Vec<CommoditySum> = Vec::new();
     let mut index: BTreeMap<Commodity, usize> = BTreeMap::new();
-    for posting in group() {
-        if let Some(amount) = &posting.amount {
-            let (commodity, quantity, precision, style) = cost_contribution(amount)?;
-            match index.get(&commodity).copied() {
-                Some(at) => {
-                    let entry = &mut sums[at];
-                    entry.total = entry.total.add(quantity)?;
-                    entry.precision = entry.precision.max(precision);
-                }
-                None => {
-                    // Cloned only on first sight, so this is one extra clone per
-                    // distinct commodity, not per posting.
-                    index.insert(commodity.clone(), sums.len());
-                    sums.push(CommoditySum {
-                        commodity,
-                        total: quantity,
-                        precision,
-                        style,
-                    });
-                }
+    for amount in group().filter_map(|(_, amounts)| amounts).flatten() {
+        let (commodity, quantity, precision, style) = cost_contribution(amount)?;
+        match index.get(&commodity).copied() {
+            Some(at) => {
+                let entry = &mut sums[at];
+                entry.total = entry.total.add(quantity)?;
+                entry.precision = entry.precision.max(precision);
+            }
+            None => {
+                // Cloned only on first sight, so this is one extra clone per
+                // distinct commodity, not per posting.
+                index.insert(commodity.clone(), sums.len());
+                sums.push(CommoditySum {
+                    commodity,
+                    total: quantity,
+                    precision,
+                    style,
+                });
             }
         }
     }
@@ -4186,37 +4214,42 @@ fn basis_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountStyle), DecEr
     }
 }
 
+/// The amount an elided posting is inferred as: the negated residual, one
+/// amount per commodity in first-seen order.
+///
+/// hledger 2 drops a commodity that nets to exactly zero from a MIXED
+/// inferred amount (`[$0.00, -3 AAPL]` is `[-3 AAPL]`), but an amount that is
+/// zero in every commodity keeps them all (`[$0.00]`, or `[$0.00, 0 AAPL]`),
+/// so an all-zero leg is never left empty. Verified on 2.0, 2026-12-04 (plan
+/// 55 WP4); hledger 1.52 kept every zero.
+fn inferred_amounts(sums: &[CommoditySum]) -> Result<Vec<Amount>, ParseError> {
+    let any_nonzero = sums.iter().any(|entry| !entry.total.is_zero());
+    sums.iter()
+        .filter(|entry| !any_nonzero || !entry.total.is_zero())
+        .map(|entry| {
+            Ok(Amount {
+                commodity: entry.commodity.clone(),
+                quantity: entry.total.neg()?,
+                // The commodity's own style bits, with the precision carried
+                // through from the contributing amounts.
+                style: AmountStyle {
+                    precision: entry.precision,
+                    ..entry.style.clone()
+                },
+                cost: None,
+                lot: None,
+            })
+        })
+        .collect()
+}
+
 fn finalize_posting(raw: RawPosting, sums: &[CommoditySum]) -> Result<Posting, ParseError> {
     // Read before the match moves the amount: this is the one place that
     // knows whether the file wrote the value or the balancer supplied it.
     let elided = raw.amount.is_none();
     let amounts = match raw.amount {
         Some(amount) => vec![amount],
-        // hledger 2 drops a commodity that nets to exactly zero from a MIXED
-        // inferred amount (`[$0.00, -3 AAPL]` is `[-3 AAPL]`), but an amount
-        // that is zero in every commodity keeps them all (`[$0.00]`, or
-        // `[$0.00, 0 AAPL]`), so an all-zero leg is never left empty. Verified
-        // on 2.0, 2026-12-04 (plan 55 WP4); hledger 1.52 kept every zero.
-        None => {
-            let any_nonzero = sums.iter().any(|entry| !entry.total.is_zero());
-            sums.iter()
-                .filter(|entry| !any_nonzero || !entry.total.is_zero())
-                .map(|entry| {
-                    Ok(Amount {
-                        commodity: entry.commodity.clone(),
-                        quantity: entry.total.neg()?,
-                        // The commodity's own style bits, with the precision carried
-                        // through from the contributing amounts.
-                        style: AmountStyle {
-                            precision: entry.precision,
-                            ..entry.style.clone()
-                        },
-                        cost: None,
-                        lot: None,
-                    })
-                })
-                .collect::<Result<Vec<_>, ParseError>>()?
-        }
+        None => inferred_amounts(sums)?,
     };
 
     Ok(Posting {

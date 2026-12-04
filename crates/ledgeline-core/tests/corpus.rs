@@ -67,10 +67,6 @@ const DIVERGENCES_2: &[(&str, &str)] = &[
         "WP4: hledger 2 applies the `alias` before the `apply account` parent; Ledgeline applies no aliases",
     ),
     (
-        "commodity-alias",
-        "WP4: hledger 2 converts `$5` to the canonical USD (and its alias tags with it)",
-    ),
-    (
         "include-csv",
         "decision: Ledgeline does not convert an included CSV (csv-include diagnostic instead)",
     ),
