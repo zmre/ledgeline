@@ -3460,7 +3460,8 @@ fn split_date(token: &str) -> (String, Option<String>) {
 ///
 /// `account_prefix` is the `apply account` parent in force, prepended to the
 /// account as hledger does.
-// WP3: an editor re-rendering this posting must strip the prefix again.
+// An editor re-rendering this posting strips the prefix again
+// (`edit::scope_prefix`).
 fn parse_posting(
     line: &str,
     line_no: u32,
@@ -4163,7 +4164,9 @@ pub(crate) fn cost_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountSty
 /// [`cost_value`], except that a DISPOSAL carrying both a lot basis and a
 /// transacted price (`-5 AAPL {$50} @ $70`) is valued at its basis — hledger
 /// 2's view of a sale whose gain is written out explicitly.
-fn basis_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountStyle), DecError> {
+// MERGE SEAM (WP3/WP4): `edit::imbalance` values amounts through this and
+// `cost_value`, so the editor balances exactly as the parser does.
+pub(crate) fn basis_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountStyle), DecError> {
     match amount.lot_cost() {
         Some(lot) if amount.cost.is_some() && amount.quantity.mantissa < 0 => Ok((
             &lot.basis.commodity,

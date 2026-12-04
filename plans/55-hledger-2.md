@@ -543,8 +543,6 @@ Built on `2026-12-04-hledger2-wp7a-build`. **It works: our own build targets mac
 **Notes:**
 - `nix flake check --no-build` now fails at evaluation. `callHackageDirect` is import-from-derivation (IFD), and IFD can't be realised under `--no-build`. CI doesn't run it. Plain `nix flake check` (which builds) wasn't rerun here.
 - After the flake change, a stale eval cache reported "cached failure unexpectedly succeeded". `--no-eval-cache` cleared it.
-||||||| ed2f3e24
-
 
 ### WP2 build log (2026-12-04)
 
@@ -611,3 +609,118 @@ and the model keeps what it read.
 aliases, alias-before-`apply account`, commodity aliases, zero-commodity drop;
 WP5: `{}` sale (lot selection + inferred gain), `lots:` tag, explicit-gain
 sale's selected-lot details; decision: `include-csv`; existing GAP: `precision`.
+
+### WP3 build log (2026-12-04)
+
+Built on `2026-12-04-hledger2-wp3-writers`. Every writer path keeps lots,
+expressions and comment blocks.
+
+- **Lots are written as they were read** (`edit::render_amount`). The
+  notation is kept: hledger `{DATE, "LABEL", $C}`, `{}`, `{{…}}`, `{=…}`;
+  Ledger `{$C} [DATE] (LABEL)`; a lot subaccount goes back into the account
+  (`assets:stocks:{2026-01-15, $50}  10 AAPL`). A lot cost keeps its literal's
+  digit groups and decimal mark, because hledger reports that style on
+  `acostbasis`. The lot always comes before `@`, as `hledger print` writes it;
+  the model doesn't record which came first, and both orders read the same.
+  Two writer losses that the round trip found are fixed too. A cost on an
+  asserted amount (`= 10 AAA @ $5.00`) used to be dropped. An `@@` total
+  (stored normalised, as hledger stores it) lost its written places.
+- **Guard.** `costs_equivalent` compares lots by meaning: date, label, unit or
+  total, fixed, and cost value. It ignores the notation. A lot that appears
+  from nowhere is a mismatch too. The editor's own balance check is lot-aware:
+  it values amounts through `parse::cost_value`, and a sale with a written gain
+  balances at its basis through `parse::basis_value`, now `pub(crate)`. Before
+  this, a `{$50}` buy with an explicit cash leg did not balance in the editor.
+- **`refuse_lot_rerender` is gone.** Two narrower rules replace it. The edit
+  wire has no lot (WP6), and the client sends back the lot's derived `acost`
+  as an `@`. So a full or posting replace **restores** the existing lot on a
+  posting at the same position in the same commodity, and drops an `@` that is
+  exactly the derived cost. `restore_lots` does this in core, so every caller
+  is covered: PUT, the bulk replace, the review `replace` op and the AI's
+  `ReplacePostings`. `refuse_lot_loss` then refuses only the silent downgrade:
+  the same account and commodity written with no lot. Removing a posting,
+  moving it to another account, or changing a lot on purpose is allowed.
+- **Expressions: keep the text, don't refuse.** A full replace keeps every
+  posting that reads exactly as before (account, type, status, comment,
+  assertion, and amounts down to their places, with cost and lot) as its
+  original lines, byte for byte (`render_replacement`). An unchanged
+  `($92.00 + $15.00) / 3` stays an expression. Digit groups, a Ledger lot's
+  order and hand alignment stay as well. A posting the user changed is written
+  as its new value, which is the edit itself. Refusing would block every edit
+  to an entry with one expression in it. Writing every result would destroy
+  text nobody asked to change. Keeping unchanged lines costs nothing and is
+  verified by the same reparse. One test changed for this reason:
+  `edit_guards::an_elided_leg_keeps_its_balance_assertion` now expects the
+  leg's original spacing.
+- **`apply account` scope.** A re-render inside `apply account home` writes
+  `food`, not `home:food`. Before this, the second form read back as
+  `home:home:food`. The prefix is read from the transaction's own lines
+  (`scope_prefix`), for a replace, `ReplacePostings` and `SetPostingAccount`.
+  An account outside the scope is refused. *Not done:* a date-ordered **add**
+  that lands inside an `apply account` block. The round-trip guard refuses it
+  (it never writes it wrongly). The fix is to take the neighbour's prefix in
+  `placement_for`.
+- **D7: comment blocks.** One helper, `carried_comment_start`, reads the block
+  from the model's `preceding_comment`, so a `;` line under the previous
+  posting is never taken. **Delete** now removes the block with the
+  transaction. Before this, the block stayed behind and attached itself to the
+  next transaction. A date-ordered **insert** goes above the block, as before,
+  minus that bug. The **date sort** (`sort.rs`, behind autoSortJournal and the
+  edit popup's re-sort) already carried column-1 blocks. Two parts of a block
+  deliberately stay put in all three:
+  - an org heading (`* Section`) and anything above it, because it heads more
+    than one entry;
+  - a block that starts on the file's first line, because that is the file's
+    preamble and it titles the book.
+
+  hledger 2 attaches both to the first transaction below them. No "move to
+  file" operation exists, and the server's delete and the AI's delete go
+  through `delete_transaction`.
+- **Minimal syntax for created lots** (`lot_writer.rs`): `LotSpec`
+  (date/label/cost builder), `LotTracking` (Off / Annotated / Tagged),
+  `lot_amount` and `render_lot_amount`. Every §5.1 row has a unit test, and an
+  end-to-end book is checked with `hledger check` (opt-in). The selected-lot
+  date on a sale is always written, because a selector's date belongs to the
+  lot and isn't a default. `with_explicit_balancing_leg` writes the
+  amountless leg beside a lot at cost. `add_transaction(s)` apply it to every
+  entry they create.
+- **New API:** `JournalEditor::render_transaction(index)` renders a
+  transaction afresh for its place in the file. The round-trip tests use it.
+- **Tests:** `tests/edit_lots.rs` (15), `tests/writer_roundtrip.rs` (4: the
+  corpus model round trip, the §5.1 book, and the two opt-in hledger checks),
+  and 10 unit tests in `lot_writer`. `just hledger-checks` runs
+  `writer_roundtrip`. Under 2.0 that compares 63 fixtures, including every
+  `corpus/hledger2/` lot form, with `check` passing and `print -O json`
+  unchanged. Under 1.52 it compares the 43 plain books it reads.
+
+**Contradictions with §5.1, verified on 2.0 (invented snippets):**
+- **The units go to an *equity* leg, not to a dated lot.**
+  `5 X {2025-06-01, $40}` with an amountless `assets:cash` leg gives that leg
+  `$-200`, the cost. With an amountless `equity:opening` leg (or any account
+  of `type: E`), even `5 X {$40}` with no date gives `-5 X`: hledger reads it
+  as a lot transfer from equity. Labels and dates make no difference. A plain
+  `10 X @ $40` under a `lots:` tag gives the equity leg the cost. The writer
+  rule still holds as "write the leg whenever a lot is annotated", which is
+  what `with_explicit_balancing_leg` does.
+- **A Ledgeline parser divergence follows from it (WP5).** For
+  `5 X {$40}` plus an amountless equity leg, the parser infers `$-200` where
+  2.0 says `-5 X`. Books written by hand that way read differently today.
+- Also verified: Ledger `[2026-01-10]` (ISO), `{{=$500}}`, `@ $50 {$50}` (cost
+  first) and `("quoted label")` all read in 2.0. `-1 X {DATE, "L", $C} @ $P`
+  with an amountless cash leg passes `check`, with the gain inferred.
+
+**Left for WP5/WP6:**
+- WP6: the edit wire needs a `lot` field. Restoring by position covers
+  re-saves, but explicit lot edits need it, and so does a way to *remove* a
+  lot, which today is refused.
+- WP6: the lot editor and importers should build lots with
+  `lot_writer::lot_amount`. `LotTracking` comes from the commodity's or
+  account's `lots:` tag (WP5 can expose that).
+- WP5: the parser's inference for an amountless equity leg beside a lot (see
+  above).
+- Not WP-specific: the bare renderer writes plain numbers, so a *changed*
+  posting loses digit groups, and hledger may then infer a different display
+  style for that commodity. This was true before WP3, and the values are
+  exact. The opt-in round trip ignores `pamount` styles for this reason, and
+  still compares cost and lot-basis styles.
+

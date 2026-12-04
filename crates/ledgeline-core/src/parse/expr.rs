@@ -19,7 +19,9 @@
 //! - A cost expression is never rounded; a non-terminating one shows at eight
 //!   places (more if written), as hledger prints `@ $0.33333333`.
 //! - hledger keeps only the result, and so does the model.
-// WP3: a re-render writes the result, not the expression the user typed.
+// A full re-render keeps an unchanged posting's line, expression and all
+// (`edit::render_replacement`); only a posting the user changed is written as
+// its value.
 
 use super::{AmountCtx, ParseError, is_commodity_char, numeric_prefix_len, parse_amount};
 use crate::decimal::{Dec, MAX_PARSE_PLACES};

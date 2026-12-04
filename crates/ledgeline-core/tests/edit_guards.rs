@@ -355,8 +355,10 @@ fn an_elided_leg_keeps_its_balance_assertion() {
         .expect("replace");
 
     let after = editor.text();
+    // The leg did not change, so its line is kept byte for byte (plan 55 WP3),
+    // original spacing and all.
     assert!(
-        after.contains("assets:bank:checking  = $99.00"),
+        after.contains("    assets:bank:checking    = $99.00\n"),
         "the elided leg must keep its assertion, got:\n{after}"
     );
     assert!(

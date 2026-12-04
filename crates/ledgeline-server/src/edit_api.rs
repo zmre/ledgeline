@@ -1412,8 +1412,9 @@ fn build_amount(journal: &Journal, input: &AmountIn) -> Result<Amount, AppError>
         Some(cost) => Some(Box::new(build_cost(journal, cost)?)),
         None => None,
     };
-    // WP3: the edit wire carries no lot, so a re-render of a lot posting
-    // loses it; `edit::costs_equivalent` refuses that save instead.
+    // The edit wire carries no lot yet (WP6). A replace puts the existing lot
+    // back on a posting sent without one, and drops the `@` the client derived
+    // from it (`edit::restore_lots`); a lot it cannot pair up is refused.
     Ok(Amount {
         commodity,
         quantity,
