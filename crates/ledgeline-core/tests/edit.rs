@@ -33,6 +33,7 @@ fn dollar_style() -> AmountStyle {
 
 fn dollars(mantissa: i128, places: u32) -> Amount {
     Amount {
+        commodity_as_written: None,
         commodity: Commodity("$".into()),
         quantity: Dec::new(mantissa, places),
         style: dollar_style(),
@@ -44,6 +45,7 @@ fn dollars(mantissa: i128, places: u32) -> Amount {
 /// A regular posting; `amount` `None` means an elided (inferred) leg.
 fn leg(account: &str, amount: Option<Amount>) -> Posting {
     Posting {
+        account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
         account: AccountName(account.into()),
@@ -61,6 +63,7 @@ fn leg(account: &str, amount: Option<Amount>) -> Posting {
 /// A cleared `$` transaction with the given legs.
 fn cash_txn(date: &str, description: &str, postings: Vec<Posting>) -> Transaction {
     Transaction {
+        account_prefix: None,
         index: Tindex(1),
         date: date.into(),
         date2: None,
@@ -409,6 +412,7 @@ commodity 1.000,00 EUR
         postings: vec![
             Posting {
                 amounts: vec![Amount {
+                    commodity_as_written: None,
                     commodity: Commodity("EUR".into()),
                     quantity: Dec::new(123_450, 2), // 1234.50
                     style: wrong_style,
@@ -433,6 +437,7 @@ fn add_multi_commodity_posting_is_unsupported() {
     let mut editor = JournalEditor::from_text("mem.journal", THREE_TXNS).unwrap();
     let mut posting = leg("assets:mixed", Some(dollars(100, 2)));
     posting.amounts.push(Amount {
+        commodity_as_written: None,
         commodity: Commodity("EUR".into()),
         quantity: Dec::new(100, 2),
         style: dollar_style(),
@@ -465,6 +470,7 @@ fn add_then_reparse_round_trips_a_cost_transaction() {
         vec![
             Posting {
                 amounts: vec![Amount {
+                    commodity_as_written: None,
                     commodity: Commodity("AAPL".into()),
                     quantity: Dec::new(2, 0),
                     style: aapl_style,
@@ -1782,6 +1788,7 @@ commodity 1.000,00 EUR
         postings: vec![
             Posting {
                 amounts: vec![Amount {
+                    commodity_as_written: None,
                     commodity: Commodity("EUR".into()),
                     quantity: Dec::new(123_450, 2), // 1234.50
                     style: wrong_style,

@@ -193,6 +193,7 @@ mod tests {
     /// An `Amount` of `cents` EUR, for the multi-commodity case.
     fn eur(cents: i128) -> crate::model::Amount {
         crate::model::Amount {
+            commodity_as_written: None,
             commodity: Commodity("EUR".into()),
             quantity: Dec::new(cents, 2),
             style: crate::model::AmountStyle {

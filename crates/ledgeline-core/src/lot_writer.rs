@@ -387,6 +387,7 @@ pub fn with_explicit_balancing_leg(
         };
         let txn = filled.get_or_insert_with(|| txn.clone());
         txn.postings[leg].amounts = vec![Amount {
+            commodity_as_written: None,
             commodity,
             quantity,
             style,
@@ -424,6 +425,7 @@ mod tests {
 
     fn x(quantity: i128) -> Amount {
         Amount {
+            commodity_as_written: None,
             commodity: Commodity("X".into()),
             quantity: Dec::new(quantity, 0),
             style: style(CommoditySide::Right, 0),
@@ -434,6 +436,7 @@ mod tests {
 
     fn usd(mantissa: i128, places: u32) -> Amount {
         Amount {
+            commodity_as_written: None,
             commodity: Commodity("$".into()),
             quantity: Dec::new(mantissa, places),
             style: style(CommoditySide::Left, places),
@@ -608,6 +611,7 @@ mod tests {
 
     fn posting(account: &str, amounts: Vec<Amount>) -> Posting {
         Posting {
+            account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
             account: AccountName(account.into()),
@@ -624,6 +628,7 @@ mod tests {
 
     fn entry(postings: Vec<Posting>) -> Transaction {
         Transaction {
+            account_prefix: None,
             index: Tindex(1),
             date: TODAY.into(),
             date2: None,

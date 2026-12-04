@@ -1218,6 +1218,7 @@ fn amount_for(
         .unwrap_or_else(|| journal_commodity(journal));
     let style = infer_style(journal, &commodity, quantity.places);
     Amount {
+        commodity_as_written: None,
         commodity,
         quantity,
         style,

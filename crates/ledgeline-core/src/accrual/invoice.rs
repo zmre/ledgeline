@@ -264,6 +264,7 @@ pub(crate) fn posting(account: &str, amount: Amount, tags: &[(&str, String)]) ->
         )
     };
     Posting {
+        account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
         account: AccountName(account.to_string()),

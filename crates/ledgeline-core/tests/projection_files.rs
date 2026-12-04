@@ -126,6 +126,7 @@ fn sample(name: &str) -> String {
 
 fn usd(mantissa: i128, places: u32, precision: u32) -> Amount {
     Amount {
+        commodity_as_written: None,
         commodity: Commodity("$".to_string()),
         quantity: Dec::new(mantissa, places),
         style: AmountStyle {

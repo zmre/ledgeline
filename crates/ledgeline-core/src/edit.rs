@@ -994,39 +994,37 @@ impl JournalEditor {
 
     /// The transaction with `index` written out afresh by [`format_transaction`]
     /// — every posting rendered, none kept verbatim, blank legs left blank —
-    /// for the place it stands in its file (inside `apply account`, without
-    /// the prefix). `Ok(None)` when there is no such transaction.
+    /// spelled as its lines spell it ([`Spelling`]: inside `apply account`
+    /// without the prefix, with the account and commodity aliases it was
+    /// written with). `Ok(None)` when there is no such transaction.
     ///
     /// What a full re-render of it would write if every posting had changed:
     /// the writers' round-trip tests check it reads back as the same
     /// transaction.
     ///
     /// # Errors
-    /// [`EditError::Internal`] when its source text cannot be read back from
-    /// the buffer.
+    /// [`EditError::Unsupported`] only if the model and its recorded
+    /// `apply account` parent disagree (a posting outside the parent).
     pub fn render_transaction(&self, index: Tindex) -> Result<Option<String>, EditError> {
         let Some(txn) = self.find_transaction(index) else {
             return Ok(None);
         };
-        let old = self
-            .transaction_source(index)
-            .ok_or_else(|| EditError::Internal("the transaction has no source text".into()))?;
+        let was = written_postings(txn);
         let written = Transaction {
-            postings: written_postings(txn)
-                .into_iter()
+            postings: was
+                .iter()
                 .map(|posting| Posting {
                     amounts: if posting.elided {
                         Vec::new()
                     } else {
                         posting.amounts.clone()
                     },
-                    ..posting.clone()
+                    ..(*posting).clone()
                 })
                 .collect(),
             ..txn.clone()
         };
-        let prefix = scope_prefix(txn, &old);
-        let written = unscoped(&written, prefix.as_deref())?;
+        let written = Spelling::of(txn).transaction(&written, &was)?;
         Ok(Some(format_transaction(&written)))
     }
 
@@ -2342,6 +2340,10 @@ impl JournalEditor {
     /// and status marker (skipping a leading `(`/`[` virtual bracket), and only
     /// those characters are replaced.
     ///
+    /// Both names are spelled as the entry's lines spell them ([`Spelling`]):
+    /// inside `apply account` without the parent, and an account another line
+    /// of the entry already writes under an alias with that alias.
+    ///
     /// ## Limitation with duplicate accounts
     /// The account is mapped to its line by **ordinal position** (the Nth posting
     /// line is the Nth posting), which is correct as long as each posting occupies
@@ -2360,7 +2362,7 @@ impl JournalEditor {
         posting_index: usize,
         new_account: &str,
     ) -> Result<(), EditError> {
-        let (source_file, header_line0, scan_end0, current_account) = {
+        let (source_file, header_line0, scan_end0, current_account, spelled) = {
             let txn = self
                 .find_transaction(index)
                 .ok_or(EditError::TransactionNotFound(index.0))?;
@@ -2371,11 +2373,17 @@ impl JournalEditor {
                     txn: index.0,
                     posting: posting_index,
                 })?;
+            // The line writes the account as written (inside `apply account`,
+            // or under an alias), and so must the new one ([`Spelling`]).
             (
                 txn.source_file.clone(),
                 txn.source_span.0.line.saturating_sub(1) as usize,
                 txn.source_span.1.line.saturating_sub(1) as usize,
-                posting.account.0.clone(),
+                posting
+                    .account_as_written
+                    .clone()
+                    .unwrap_or_else(|| posting.account.0.clone()),
+                Spelling::of(txn).account(new_account, None)?,
             )
         };
         let rope = self.rope_for(&source_file)?;
@@ -2393,7 +2401,7 @@ impl JournalEditor {
         let expected = self.journal.transactions.len();
         let mut candidate = rope.clone();
         candidate.remove(start..end);
-        candidate.insert(start, new_account);
+        candidate.insert(start, &spelled);
         let reparsed = self.validate_with(&source_file, &candidate, expected)?;
 
         // Same-count, same-order reparse ⇒ the target keeps its `tindex` and
@@ -3840,11 +3848,13 @@ fn locate_in_file<'a>(
 ///     style: dollars,
 ///     cost: None,
 ///     lot: None,
+///     commodity_as_written: None,
 /// };
 /// let posting = |account: &str, amt: Option<Amount>| Posting {
 ///     status: Status::Unmarked,
 ///     ptype: PostingType::Regular,
 ///     account: AccountName(account.into()),
+///     account_as_written: None,
 ///     amounts: amt.into_iter().collect(),
 ///     balance_assertion: None,
 ///     date: None,
@@ -3868,6 +3878,7 @@ fn locate_in_file<'a>(
 ///         posting("expenses:housing:rent", Some(amount)),
 ///         posting("assets:bank:checking", None),
 ///     ],
+///     account_prefix: None,
 ///     source_span: (SourcePos { line: 1, column: 1 }, SourcePos { line: 3, column: 1 }),
 ///     source_file: std::path::PathBuf::new(),
 /// };
@@ -3926,8 +3937,10 @@ fn format_transaction_keeping(txn: &Transaction, kept: &[Option<Vec<String>>]) -
 ///
 /// Postings pair up by position, so nothing is kept when the count changed.
 ///
-/// Inside `apply account PREFIX` the rendered postings are written without the
-/// prefix the parser added ([`scope_prefix`]), so they read back as they are.
+/// The rendered postings are spelled as the entry's lines spell them
+/// ([`Spelling`]): inside `apply account PREFIX` without the prefix, and with
+/// the account and commodity aliases an unchanged account or amount was
+/// written with, so they read back as they are.
 ///
 /// # Errors
 /// [`EditError::Unsupported`] for an account outside the `apply account`
@@ -3937,11 +3950,10 @@ fn render_replacement(
     old: &str,
     body: &Transaction,
 ) -> Result<String, EditError> {
-    let prefix = scope_prefix(existing, old);
-    let unscoped = unscoped(body, prefix.as_deref())?;
     let written = written_postings(existing);
+    let spelled = Spelling::of(existing).transaction(body, &written)?;
     if written.len() != body.postings.len() {
-        return Ok(format_transaction(&unscoped));
+        return Ok(format_transaction(&spelled));
     }
     let lines = span_lines(old);
     let kept: Vec<Option<Vec<String>>> = written
@@ -3965,62 +3977,179 @@ fn render_replacement(
             )
         })
         .collect();
-    Ok(format_transaction_keeping(&unscoped, &kept))
+    Ok(format_transaction_keeping(&spelled, &kept))
 }
 
-/// The `apply account` prefix in force where `txn` is written (`old` is its
-/// source text): what the parser put in front of the accounts its lines
-/// write. `None` outside such a block.
+/// How the lines of one transaction spell what the model names (plan 55, the
+/// WP3/WP4 merge seam).
 ///
-/// The model keeps the full name, as hledger reports it; a line inside the
-/// block writes it without the prefix, and a re-render must too, or
-/// `home:food` reads back as `home:home:food`. Read off the first posting
-/// whose model account is longer than what its line writes.
-fn scope_prefix(txn: &Transaction, old: &str) -> Option<String> {
-    let lines = span_lines(old);
-    written_postings(txn)
-        .iter()
-        .enumerate()
-        .find_map(|(at, posting)| {
-            let line = posting_line_at(&lines, at).ok()?;
-            let written = written_account(&lines[line].content);
-            let model = posting.account.0.as_str();
-            if model == written {
-                return None;
-            }
-            model
-                .strip_suffix(written)
-                .and_then(|rest| rest.strip_suffix(':'))
-                .filter(|prefix| !prefix.is_empty())
-                .map(str::to_string)
-        })
+/// The model keeps the names hledger reports: an account after the account
+/// aliases in force and the `apply account` parent, an amount in its
+/// canonical commodity. A line writes neither. Inside `apply account home` it
+/// writes `food` for `home:food`; under `alias checking = assets:bank:checking`
+/// it writes `checking`; under `commodity USD ; alias: $` it writes `$5` for
+/// `USD 5`. The parser records both facts ([`Transaction::account_prefix`],
+/// [`Posting::account_as_written`], [`Amount::commodity_as_written`]), and a
+/// re-render writes them back:
+///
+/// - An account the entry already holds is written the way one of its lines
+///   writes it — the paired posting's first, then any other. Every line of
+///   one entry reads under the same aliases and parent, so that spelling reads
+///   back as the same account. A posting moved to another account writes the
+///   new name as given, without the parent; an alias that would rewrite it is
+///   the round-trip guard's to refuse.
+/// - An amount's commodity is spelled as the same part (amount, cost, lot
+///   cost or assertion) of the paired posting spelled it, when that is the
+///   same commodity; otherwise canonically. Unlike an account, a canonical
+///   commodity always reads back as itself, so there is nothing to borrow
+///   from the entry's other lines.
+struct Spelling<'a> {
+    /// The `apply account` parent in force ([`Transaction::account_prefix`]).
+    prefix: Option<&'a str>,
+    /// The entry's written postings, as parsed.
+    was: Vec<&'a Posting>,
 }
 
-/// The account a posting line writes: no status mark, no virtual brackets,
-/// no lot subaccount part.
-fn written_account(content: &str) -> &str {
-    let trimmed = content.trim_start();
-    let field = trimmed
-        .strip_prefix(['*', '!'])
-        .map_or(trimmed, str::trim_start);
-    let (account, _) = split_account_amount(field);
-    let account = account.trim();
-    let account = account
-        .strip_prefix('(')
-        .and_then(|inner| inner.strip_suffix(')'))
-        .or_else(|| {
-            account
-                .strip_prefix('[')
-                .and_then(|inner| inner.strip_suffix(']'))
-        })
-        .map_or(account, str::trim);
-    match account
-        .strip_suffix('}')
-        .and_then(|rest| rest.rsplit_once(":{"))
-    {
-        Some((parent, _)) => parent,
-        None => account,
+impl<'a> Spelling<'a> {
+    fn of(txn: &'a Transaction) -> Self {
+        Self {
+            prefix: txn.account_prefix.as_deref(),
+            was: written_postings(txn),
+        }
     }
+
+    /// `postings` as their lines write them, each paired with the parsed
+    /// posting it replaces (`paired[i]`, when there is one).
+    ///
+    /// # Errors
+    /// As [`Self::account`].
+    fn postings(
+        &self,
+        postings: &[Posting],
+        paired: &[&Posting],
+    ) -> Result<Vec<Posting>, EditError> {
+        postings
+            .iter()
+            .enumerate()
+            .map(|(at, posting)| self.posting(posting, paired.get(at).copied()))
+            .collect()
+    }
+
+    /// `txn` with its postings as its lines write them ([`Self::postings`]).
+    ///
+    /// # Errors
+    /// As [`Self::account`].
+    fn transaction(
+        &self,
+        txn: &Transaction,
+        paired: &[&Posting],
+    ) -> Result<Transaction, EditError> {
+        Ok(Transaction {
+            postings: self.postings(&txn.postings, paired)?,
+            ..txn.clone()
+        })
+    }
+
+    fn posting(&self, posting: &Posting, paired: Option<&Posting>) -> Result<Posting, EditError> {
+        let paired_slots = paired.map(amount_slots);
+        let spell = |slot: usize, amount: &Amount| {
+            Self::amount(amount, paired_slots.as_ref().and_then(|slots| slots[slot]))
+        };
+        let amounts = match posting.amounts.as_slice() {
+            [amount] => {
+                let mut spelled = spell(0, amount);
+                if let Some(cost) = spelled.cost.as_deref_mut() {
+                    cost.amount = spell(1, &cost.amount);
+                }
+                if let Some(lot_cost) = spelled.lot.as_deref_mut().and_then(|lot| lot.cost.as_mut())
+                {
+                    lot_cost.amount = spell(2, &lot_cost.amount);
+                }
+                vec![spelled]
+            }
+            more => more.to_vec(),
+        };
+        let balance_assertion =
+            posting
+                .balance_assertion
+                .as_ref()
+                .map(|assertion| BalanceAssertion {
+                    amount: spell(3, &assertion.amount),
+                    ..assertion.clone()
+                });
+        Ok(Posting {
+            account: AccountName(self.account(&posting.account.0, paired)?),
+            account_as_written: None,
+            amounts,
+            balance_assertion,
+            ..posting.clone()
+        })
+    }
+
+    /// `account` as a line of this entry writes it.
+    ///
+    /// # Errors
+    /// [`EditError::Unsupported`] for an account the entry doesn't hold that
+    /// is not under its `apply account` parent: no line in the block can name
+    /// it.
+    fn account(&self, account: &str, paired: Option<&Posting>) -> Result<String, EditError> {
+        let spelled = paired
+            .into_iter()
+            .chain(self.was.iter().copied())
+            .find(|was| was.account.0 == account)
+            .map(|was| {
+                was.account_as_written
+                    .clone()
+                    .unwrap_or_else(|| was.account.0.clone())
+            });
+        match spelled {
+            Some(spelled) => Ok(spelled),
+            None => unscoped_account(account, self.prefix).map(str::to_string),
+        }
+    }
+
+    /// `amount` (its own commodity only) spelled as `paired`, the same part of
+    /// the posting it replaces, spelled that commodity.
+    fn amount(amount: &Amount, paired: Option<&Amount>) -> Amount {
+        let written = paired
+            .filter(|was| was.commodity == amount.commodity)
+            .and_then(|was| was.commodity_as_written.as_deref());
+        match written {
+            Some(written) => Amount {
+                commodity: written.symbol.clone(),
+                style: AmountStyle {
+                    precision: amount.style.precision,
+                    ..written.style.clone()
+                },
+                commodity_as_written: None,
+                ..amount.clone()
+            },
+            None => amount.clone(),
+        }
+    }
+}
+
+/// A one-amount posting's written amounts, by part: the amount, its cost, its
+/// lot cost and its balance assertion ([`Spelling`] pairs them up by part).
+fn amount_slots(posting: &Posting) -> [Option<&Amount>; 4] {
+    let amount = match posting.amounts.as_slice() {
+        [amount] if !posting.elided => Some(amount),
+        _ => None,
+    };
+    [
+        amount,
+        amount
+            .and_then(|amount| amount.cost.as_deref())
+            .map(|cost| &cost.amount),
+        amount
+            .and_then(|amount| amount.lot.as_deref())
+            .and_then(|lot| lot.cost.as_ref())
+            .map(|lot_cost| &lot_cost.amount),
+        posting
+            .balance_assertion
+            .as_ref()
+            .map(|assertion| &assertion.amount),
+    ]
 }
 
 /// `account` as a line inside `apply account PREFIX` writes it.
@@ -4041,40 +4170,6 @@ fn unscoped_account<'a>(account: &'a str, prefix: Option<&str>) -> Result<&'a st
                  start with `{prefix}:`; `{account}` does not"
             ))
         })
-}
-
-/// `postings` with their accounts as written inside `apply account PREFIX`.
-fn unscoped_postings<'a>(
-    postings: &'a [Posting],
-    prefix: Option<&str>,
-) -> Result<Cow<'a, [Posting]>, EditError> {
-    if prefix.is_none() {
-        return Ok(Cow::Borrowed(postings));
-    }
-    postings
-        .iter()
-        .map(|posting| {
-            Ok(Posting {
-                account: AccountName(unscoped_account(&posting.account.0, prefix)?.to_string()),
-                ..posting.clone()
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(Cow::Owned)
-}
-
-/// `txn` with its accounts as written inside `apply account PREFIX`.
-fn unscoped<'a>(
-    txn: &'a Transaction,
-    prefix: Option<&str>,
-) -> Result<Cow<'a, Transaction>, EditError> {
-    Ok(match unscoped_postings(&txn.postings, prefix)? {
-        Cow::Borrowed(_) => Cow::Borrowed(txn),
-        Cow::Owned(postings) => Cow::Owned(Transaction {
-            postings,
-            ..txn.clone()
-        }),
-    })
 }
 
 /// Whether `now` says exactly what the parsed posting `was` says: account,
@@ -4718,8 +4813,8 @@ fn rewrite_transaction(
                 let restored = restore_lots(&replaced, with);
                 let with = restored.as_deref().unwrap_or(with);
                 refuse_lot_loss(&replaced, with)?;
-                let scoped = unscoped_postings(with, scope_prefix(txn, old).as_deref())?;
-                text = rewrite_postings(&text, postings, &scoped, terminator)?;
+                let spelled = Spelling::of(txn).postings(with, &replaced)?;
+                text = rewrite_postings(&text, postings, &spelled, terminator)?;
                 let first = postings[0];
                 for &posting in postings.iter().rev() {
                     expected.model.postings.remove(posting);
@@ -4793,14 +4888,14 @@ fn rewrite_transaction(
             }
             EditOp::SetPostingAccount { posting, account } => {
                 refuse_line_breaks("an account", account)?;
-                let prefix = scope_prefix(txn, old);
+                let spelled = Spelling::of(txn).account(account, None)?;
                 let target = written_posting(&mut expected.model, txn.index, *posting)?;
-                text = rewrite_posting_account(
-                    &text,
-                    *posting,
-                    unscoped_account(&target.account.0, prefix.as_deref())?,
-                    unscoped_account(account, prefix.as_deref())?,
-                )?;
+                let current = target
+                    .account_as_written
+                    .as_deref()
+                    .unwrap_or(&target.account.0);
+                text = rewrite_posting_account(&text, *posting, current, &spelled)?;
+                target.account_as_written = (spelled != *account).then_some(spelled);
                 target.account = AccountName(account.clone());
             }
             EditOp::SetPostingComment { posting, comment } => {
@@ -6717,6 +6812,7 @@ mod tests {
 
     fn dollars(mantissa: i128, places: u32) -> Amount {
         Amount {
+            commodity_as_written: None,
             commodity: Commodity("$".into()),
             quantity: Dec::new(mantissa, places),
             style: dollar_style(),
@@ -6727,6 +6823,7 @@ mod tests {
 
     fn posting(account: &str, amounts: Vec<Amount>) -> Posting {
         Posting {
+            account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
             account: AccountName(account.into()),
@@ -6743,6 +6840,7 @@ mod tests {
 
     fn txn(date: &str, description: &str, postings: Vec<Posting>) -> Transaction {
         Transaction {
+            account_prefix: None,
             index: Tindex(1),
             date: date.into(),
             date2: None,
@@ -6845,6 +6943,7 @@ mod tests {
                 posting(
                     "expenses:travel:lodging",
                     vec![Amount {
+                        commodity_as_written: None,
                         commodity: Commodity("EUR".into()),
                         quantity: Dec::new(64500, 2),
                         style: eur_style(),
@@ -6877,6 +6976,7 @@ mod tests {
                 posting(
                     "assets:broker:taxable:aapl",
                     vec![Amount {
+                        commodity_as_written: None,
                         commodity: Commodity("AAPL".into()),
                         quantity: Dec::new(10, 0),
                         style: AmountStyle {
@@ -6939,6 +7039,7 @@ mod tests {
             posting(
                 "assets:broker:aapl",
                 vec![Amount {
+                    commodity_as_written: None,
                     commodity: Commodity("AAPL".into()),
                     quantity: Dec::new(10, 0),
                     style: dollar_style(),
@@ -6972,6 +7073,7 @@ mod tests {
                 posting(
                     "assets:bank:checking",
                     vec![Amount {
+                        commodity_as_written: None,
                         commodity: Commodity(String::new()),
                         quantity: Dec::new(-50, 0),
                         style: dollar_style(),
@@ -7054,6 +7156,7 @@ mod tests {
             vec![posting(
                 "a",
                 vec![Amount {
+                    commodity_as_written: None,
                     commodity: Commodity("EUR".into()),
                     quantity: Dec::new(50, 0),
                     style: eur_style(),

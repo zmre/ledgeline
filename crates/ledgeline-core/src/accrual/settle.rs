@@ -593,6 +593,7 @@ pub fn fee_ops(
         })
         .collect();
     postings.push(Posting {
+        account_as_written: None,
         status: crate::model::Status::Unmarked,
         ptype: PostingType::Regular,
         account: crate::model::AccountName(fee_account.to_string()),

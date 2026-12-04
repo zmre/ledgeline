@@ -201,6 +201,27 @@ pub struct Amount {
     /// Optional lot annotation (`{…}` and friends), kept apart from
     /// [`Self::cost`] — see [`Lot`].
     pub lot: Option<Box<Lot>>,
+    /// The symbol and style the file wrote, when a plain commodity alias
+    /// (hledger 2's `commodity USD ; alias: $`) canonicalised them: `$5` reads
+    /// as `USD 5`, like hledger's JSON, and this keeps the `$`. `None` for an
+    /// amount written in its canonical commodity, for one converted by a
+    /// **unit** alias (`10 min` → `0.16666667 hrs`, whose quantity changed
+    /// too), and for every amount not read from a file.
+    ///
+    /// Spelling only: nothing values, sums or compares amounts by it, and the
+    /// wire never carries it. The editor writes it back for an amount an edit
+    /// leaves as it was (plan 55, the WP3/WP4 merge seam).
+    pub commodity_as_written: Option<Box<WrittenCommodity>>,
+}
+
+/// How an aliased amount's commodity was written ([`Amount::commodity_as_written`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrittenCommodity {
+    /// The alias symbol as written, unquoted.
+    pub symbol: Commodity,
+    /// The amount's style as written, before the canonical commodity's style
+    /// replaced it.
+    pub style: AmountStyle,
 }
 
 impl Amount {
@@ -362,8 +383,22 @@ pub struct Posting {
     pub status: Status,
     /// Real / virtual / balanced-virtual (hledger's `ptype`).
     pub ptype: PostingType,
-    /// The posting's account.
+    /// The posting's account: the name as written, after the account aliases
+    /// in force and then the `apply account` parent (hledger 2's order), as
+    /// hledger reports it.
     pub account: AccountName,
+    /// The account exactly as the posting line writes it — before aliases and
+    /// the `apply account` parent, without status mark, brackets or lot
+    /// subaccount — when that differs from [`Self::account`]. `None` when the
+    /// line writes the final name itself, and for every posting not read from
+    /// a file (a request body, an importer's draft, a generated posting).
+    ///
+    /// Spelling only, never a second identity: reports, queries and the wire
+    /// all use [`Self::account`]. The editor writes it back for a posting an
+    /// edit leaves on the same account, so `checking` stays `checking` under
+    /// `alias checking = assets:bank:checking` (plan 55, the WP3/WP4 merge
+    /// seam).
+    pub account_as_written: Option<String>,
     /// The posting's amounts (a mixed amount; length 1 for explicit postings).
     pub amounts: Vec<Amount>,
     /// Optional balance assertion.
@@ -445,6 +480,12 @@ pub struct Transaction {
     pub tags: Vec<(String, String)>,
     /// The postings, in file order.
     pub postings: Vec<Posting>,
+    /// The `apply account` parent in force where the transaction is written
+    /// (`a:b` inside nested blocks), which the parser put in front of every
+    /// account its lines write. `None` outside such a block, and for a
+    /// transaction not read from a file. The editor writes accounts without it
+    /// ([`Posting::account_as_written`]).
+    pub account_prefix: Option<String>,
     /// `[first line, line after last posting]`, both at column 1. The lines are
     /// relative to [`source_file`](Self::source_file), NOT to the main journal.
     pub source_span: (SourcePos, SourcePos),

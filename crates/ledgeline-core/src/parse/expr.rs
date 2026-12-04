@@ -118,6 +118,7 @@ fn plain_amount(
         Some((commodity, style)) => {
             literals.push((commodity.clone(), style.precision.max(places)));
             Amount {
+                commodity_as_written: None,
                 commodity: commodity.clone(),
                 quantity,
                 style: AmountStyle {
@@ -129,6 +130,7 @@ fn plain_amount(
             }
         }
         None => Amount {
+            commodity_as_written: None,
             commodity: Commodity(String::new()),
             quantity,
             style: AmountStyle {

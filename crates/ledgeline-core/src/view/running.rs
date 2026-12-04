@@ -769,6 +769,7 @@ impl<'a> WireBalanceSeries<'a> {
             .unwrap_or_else(super::wire::default_style);
         let precision = places.max(written.precision);
         let style = declared.display_style(&Amount {
+            commodity_as_written: None,
             commodity: commodity.clone(),
             quantity: Dec::new(0, precision),
             style: AmountStyle {

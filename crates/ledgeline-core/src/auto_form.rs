@@ -356,6 +356,7 @@ fn plain(value: Dec, styles: &JournalStyles<'_>) -> String {
     let commodity = Commodity(String::new());
     let mark = styles.decimal_mark_for(&commodity);
     crate::edit::render_amount(&Amount {
+        commodity_as_written: None,
         commodity,
         quantity: value,
         style: style(CommoditySide::Left, false, mark, value.places),
@@ -410,6 +411,7 @@ fn fixed_text(
         }
     };
     Ok(crate::edit::render_amount(&Amount {
+        commodity_as_written: None,
         commodity,
         quantity,
         style,

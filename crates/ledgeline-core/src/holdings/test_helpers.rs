@@ -28,6 +28,7 @@ fn style(precision: u32) -> AmountStyle {
 /// An arbitrary-commodity amount from mantissa + decimal places (exact).
 pub fn amt(commodity: &str, mantissa: i128, places: u32) -> Amount {
     Amount {
+        commodity_as_written: None,
         commodity: Commodity(commodity.to_string()),
         quantity: Dec::new(mantissa, places),
         style: style(places),
@@ -64,6 +65,7 @@ pub fn pd(date: &str, commodity: &str, price_cents: i128, target: &str) -> Price
 /// A posting from `(account, amounts, name-like tags)`.
 pub fn posting(account: &str, amounts: Vec<Amount>, tags: &[(&str, &str)]) -> Posting {
     Posting {
+        account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
         account: AccountName(account.to_string()),
@@ -85,6 +87,7 @@ pub fn posting(account: &str, amounts: Vec<Amount>, tags: &[(&str, &str)]) -> Po
 pub fn txn(index: u32, date: &str, postings: Vec<Posting>, tags: &[(&str, &str)]) -> Transaction {
     let pos = SourcePos { line: 1, column: 1 };
     Transaction {
+        account_prefix: None,
         index: Tindex(index),
         date: date.to_string(),
         date2: None,

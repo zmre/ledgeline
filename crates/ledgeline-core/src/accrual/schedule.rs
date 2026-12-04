@@ -528,6 +528,7 @@ fn style_of(line: &ScheduleLine, styles: &JournalStyles<'_>) -> AmountStyle {
 /// `quantity` of `line`'s commodity, ready to render.
 pub(crate) fn amount_in(commodity: &Commodity, style: &AmountStyle, quantity: Dec) -> Amount {
     Amount {
+        commodity_as_written: None,
         commodity: commodity.clone(),
         quantity,
         style: AmountStyle {
@@ -902,6 +903,7 @@ mod tests {
 
     fn usd(mantissa: i128, places: u32) -> Amount {
         Amount {
+            commodity_as_written: None,
             commodity: Commodity("$".into()),
             quantity: Dec::new(mantissa, places),
             style: AmountStyle {

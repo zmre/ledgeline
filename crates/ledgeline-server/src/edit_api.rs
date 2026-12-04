@@ -1290,6 +1290,7 @@ pub(crate) fn build_transaction(
         .map(|posting| build_posting(journal, posting))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Transaction {
+        account_prefix: None,
         // Placeholder; the editor reassigns file-order indices on reparse.
         index: Tindex(0),
         date: request.date.clone(),
@@ -1338,6 +1339,7 @@ fn build_posting(journal: &Journal, input: &PostingIn) -> Result<Posting, AppErr
         .map(|assertion| build_assertion(journal, assertion, &input.account))
         .transpose()?;
     Ok(Posting {
+        account_as_written: None,
         status: input.status.map_or(Status::Unmarked, Status::from),
         ptype: input.ptype.map_or(PostingType::Regular, PostingType::from),
         account: AccountName(input.account.clone()),
@@ -1416,6 +1418,7 @@ fn build_amount(journal: &Journal, input: &AmountIn) -> Result<Amount, AppError>
     // back on a posting sent without one, and drops the `@` the client derived
     // from it (`edit::restore_lots`); a lot it cannot pair up is refused.
     Ok(Amount {
+        commodity_as_written: None,
         commodity,
         quantity,
         style,
@@ -1440,6 +1443,7 @@ fn build_priced_amount(journal: &Journal, input: &PricedAmountIn) -> Result<Amou
     let quantity = dec_from_wire(&input.quantity)?;
     let style = infer_style(journal, &commodity, quantity.places);
     Ok(Amount {
+        commodity_as_written: None,
         commodity,
         quantity,
         style,
@@ -1725,6 +1729,7 @@ mod tests {
 
     fn dollars(mantissa: i128, places: u32) -> Amount {
         Amount {
+            commodity_as_written: None,
             commodity: Commodity("$".into()),
             quantity: Dec::new(mantissa, places),
             style: dollar_style(),
@@ -1735,6 +1740,7 @@ mod tests {
 
     fn leg(account: &str, amount: Option<Amount>) -> Posting {
         Posting {
+            account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
             account: AccountName(account.into()),
@@ -1751,6 +1757,7 @@ mod tests {
 
     fn cash_txn(date: &str, description: &str, postings: Vec<Posting>) -> Transaction {
         Transaction {
+            account_prefix: None,
             index: Tindex(1),
             date: date.into(),
             date2: None,

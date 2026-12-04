@@ -803,6 +803,7 @@ fn build_transaction(
         .collect();
     let postings = merge_same_account_postings(&qb_txn.id, postings)?;
     Ok(Transaction {
+        account_prefix: None,
         // Placeholder; the editor reassigns file-order indices on reparse —
         // the same convention `edit_api::build_transaction` follows.
         index: Tindex(0),
@@ -926,6 +927,7 @@ fn build_posting(
         .expect("caller guarantees every account resolves before building a transaction");
     let name_is_customer = customer_lines.takes_customer(&account);
     let money = Amount {
+        commodity_as_written: None,
         commodity: commodity.clone(),
         quantity: posting.amount,
         style: infer_style(journal, commodity, posting.amount.places),
@@ -937,6 +939,7 @@ fn build_posting(
         None => money,
     };
     Posting {
+        account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
         account: AccountName(account),
@@ -986,6 +989,7 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
         },
     };
     Amount {
+        commodity_as_written: None,
         commodity,
         quantity: units.quantity,
         style,
@@ -1560,10 +1564,12 @@ mod tests {
 
     fn posting(account: &str, comment: &str, cents: i128) -> Posting {
         Posting {
+            account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
             account: AccountName(account.to_string()),
             amounts: vec![Amount {
+                commodity_as_written: None,
                 commodity: Commodity("$".to_string()),
                 quantity: ledgeline_core::Dec::new(cents, 2),
                 style: dollar_style(),

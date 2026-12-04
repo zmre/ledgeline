@@ -257,6 +257,7 @@ impl Styles {
     pub(crate) fn amount(&self, commodity: &str, quantity: Dec) -> String {
         match self.0.get(commodity) {
             Some(style) => ledgeline_core::edit::render_amount(&Amount {
+                commodity_as_written: None,
                 commodity: Commodity(commodity.to_string()),
                 quantity,
                 style: style.clone(),

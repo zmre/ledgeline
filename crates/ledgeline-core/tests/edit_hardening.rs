@@ -86,6 +86,7 @@ fn write_journal(path: &Path, mode: u32) {
 
 fn dollars(mantissa: i128, places: u32) -> Amount {
     Amount {
+        commodity_as_written: None,
         commodity: Commodity("$".into()),
         quantity: Dec::new(mantissa, places),
         style: AmountStyle {
@@ -103,6 +104,7 @@ fn dollars(mantissa: i128, places: u32) -> Amount {
 /// A regular posting; `amount` `None` means an elided (inferred) leg.
 fn leg(account: &str, amount: Option<Amount>) -> Posting {
     Posting {
+        account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
         account: AccountName(account.into()),
@@ -119,6 +121,7 @@ fn leg(account: &str, amount: Option<Amount>) -> Posting {
 
 fn txn_with(amount: Amount) -> Transaction {
     Transaction {
+        account_prefix: None,
         index: Tindex(0),
         date: "2026-02-01".into(),
         date2: None,

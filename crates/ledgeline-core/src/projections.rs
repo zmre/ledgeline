@@ -1558,6 +1558,7 @@ fn show(ma: &MixedAmount) -> String {
         .iter()
         .map(|(commodity, qty)| {
             render_amount(&Amount {
+                commodity_as_written: None,
                 commodity: commodity.clone(),
                 quantity: *qty,
                 style: AmountStyle {
@@ -1691,6 +1692,7 @@ pub fn seed_scenario(
                 role: LineRole::Flow,
                 account: AccountName(row.account.clone()),
                 amount: Amount {
+                    commodity_as_written: None,
                     commodity: commodity.clone(),
                     quantity,
                     style: style_for(opts.styles, commodity, quantity.places),
@@ -1911,6 +1913,7 @@ fn has_tag(tags: &[(String, String)], key: &str) -> bool {
 fn parse_opening(tags: &[(String, String)], amount: &Amount) -> Option<Amount> {
     let quantity = Dec::parse(tag(tags, "opening")?.trim(), '.').ok()?;
     Some(Amount {
+        commodity_as_written: None,
         commodity: amount.commodity.clone(),
         quantity,
         style: amount.style.clone(),
@@ -1973,6 +1976,7 @@ fn style_for(
 #[must_use]
 pub fn virtual_posting(account: AccountName, amount: Amount) -> Posting {
     Posting {
+        account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Virtual,
         account,
