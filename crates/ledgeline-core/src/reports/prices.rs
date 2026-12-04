@@ -734,6 +734,7 @@ impl Inferred<'_> {
             date: self.date.to_string(),
             commodity: self.commodity.clone(),
             price: Amount {
+                commodity_as_written: None,
                 commodity: self.priced_in.commodity.clone(),
                 quantity: self.quantity,
                 style: self.priced_in.style.clone(),

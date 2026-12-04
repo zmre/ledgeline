@@ -2206,13 +2206,15 @@ fn parse_time_source(
         let (hours, precision) = quantity.hledger_hours();
         // The aliases in force reach time entries too (hledger 2); one that
         // can't apply leaves the name as written.
-        let account =
+        let aliased =
             account_aliases::apply(&aliases, account).unwrap_or_else(|_| account.to_string());
         Posting {
+            account_as_written: (aliased != account).then(|| account.to_string()),
             status: Status::Unmarked,
             ptype: PostingType::Virtual,
-            account: AccountName(account),
+            account: AccountName(aliased),
             amounts: vec![Amount {
+                commodity_as_written: None,
                 commodity: commodity.clone(),
                 quantity: hours,
                 style: AmountStyle {
@@ -2283,6 +2285,7 @@ fn parse_time_source(
                 ctx.time_tindex += 1;
                 let last = end.saturating_sub(1).min(file.lines.len() - 1);
                 ctx.time_transactions.push(Transaction {
+                    account_prefix: None,
                     index: Tindex(ctx.time_tindex),
                     date: day.date.clone(),
                     date2: None,
@@ -2331,6 +2334,7 @@ fn parse_time_source(
                 for (date, quantity) in session.segments(None) {
                     ctx.time_tindex += 1;
                     ctx.time_transactions.push(Transaction {
+                        account_prefix: None,
                         index: Tindex(ctx.time_tindex),
                         date,
                         date2: None,
@@ -3348,6 +3352,9 @@ struct RawPosting {
     status: Status,
     ptype: PostingType,
     account: String,
+    /// The account as the line writes it, when aliases or the `apply
+    /// account` parent changed it ([`Posting::account_as_written`]).
+    account_as_written: Option<String>,
     amount: Option<Amount>,
     balance_assertion: Option<BalanceAssertion>,
     date: Option<String>,
@@ -3452,6 +3459,7 @@ fn parse_transaction(
         preceding_comment: String::new(),
         tags: header.tags,
         postings,
+        account_prefix: naming.prefix.clone(),
         source_span,
         source_file: source_file.to_path_buf(),
     };
@@ -3557,12 +3565,8 @@ fn split_date(token: &str) -> (String, Option<String>) {
 /// lines have been merged.
 ///
 /// `naming` applies the aliases in force, then the `apply account` parent, to
-/// the account, as hledger 2 does.
-// MERGE SEAM (WP3/WP4): an editor re-rendering this posting strips the
-// `apply account` parent again (`edit::scope_prefix`), but `Posting.account`
-// is the name AFTER aliases, and the model keeps no pre-alias name. So a
-// re-render in an aliased book writes the alias target. The edit's reparse
-// guard refuses it if that changes what the entry means.
+/// the account, as hledger 2 does. The name as written is kept beside it when the two differ
+/// ([`Posting::account_as_written`]), so an editor can write it back.
 fn parse_posting(
     line: &str,
     line_no: u32,
@@ -3603,7 +3607,7 @@ fn parse_posting(
         Some(amount) => lot_subaccount(written_account, amount, amt)?,
         None => written_account,
     };
-    let (account, problem) = naming.name(&account);
+    let (named, problem) = naming.name(&account);
     if let Some(problem) = problem {
         amt.note(problem);
     }
@@ -3612,7 +3616,8 @@ fn parse_posting(
     Ok(RawPosting {
         status,
         ptype,
-        account,
+        account_as_written: (named != account).then_some(account),
+        account: named,
         amount,
         balance_assertion,
         date: None,
@@ -4051,6 +4056,7 @@ fn parse_amount(token: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
     {
         let quantity = Dec::parse(&number, style.decimal_mark.unwrap_or('.'))?;
         return Ok(Amount {
+            commodity_as_written: None,
             commodity: commodity.clone(),
             quantity,
             style: style.clone(),
@@ -4111,6 +4117,7 @@ fn parse_amount(token: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
     };
 
     Ok(Amount {
+        commodity_as_written: None,
         commodity,
         quantity,
         style,
@@ -4310,6 +4317,7 @@ fn inferred_amounts(sums: &[CommoditySum]) -> Result<Vec<Amount>, ParseError> {
         .filter(|entry| !any_nonzero || !entry.total.is_zero())
         .map(|entry| {
             Ok(Amount {
+                commodity_as_written: None,
                 commodity: entry.commodity.clone(),
                 quantity: entry.total.neg()?,
                 // The commodity's own style bits, with the precision carried
@@ -4338,6 +4346,7 @@ fn finalize_posting(raw: RawPosting, sums: &[CommoditySum]) -> Result<Posting, P
         status: raw.status,
         ptype: raw.ptype,
         account: AccountName(raw.account),
+        account_as_written: raw.account_as_written,
         amounts,
         balance_assertion: raw.balance_assertion,
         date: raw.date,
@@ -4511,6 +4520,7 @@ fn unbalanced_where(
                 .iter()
                 .filter(|(_, entry)| !looks_zero(entry.total, entry.tolerance_precision()))
                 .map(|(commodity, entry)| Amount {
+                    commodity_as_written: None,
                     commodity: (*commodity).clone(),
                     quantity: entry.total,
                     // The journal-wide display style, as hledger renders its

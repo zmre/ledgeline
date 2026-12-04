@@ -99,19 +99,27 @@ fn rerendered(path: &Path) -> Option<(String, String)> {
 }
 
 /// The model fields a writer must keep: everything but where it came from.
+/// The spellings too — an alias the file wrote stays that alias, and a line
+/// inside `apply account` stays short — so a re-render keeps how the entry
+/// was written, not just what it means.
 fn comparable(txn: &Transaction) -> String {
     let amount = |a: &Amount| {
         format!(
-            "{:?} {:?} {:?} {:?}",
-            a.commodity, a.quantity, a.cost, a.lot
+            "{:?} {:?} {:?} {:?} as={:?}",
+            a.commodity,
+            a.quantity,
+            a.cost,
+            a.lot,
+            a.commodity_as_written.as_ref().map(|w| &w.symbol)
         )
     };
     let posting = |p: &Posting| {
         format!(
-            "{:?} {:?} {} [{}] {:?} {:?} {:?} {:?} {:?} elided={} generated={}",
+            "{:?} {:?} {} as={:?} [{}] {:?} {:?} {:?} {:?} {:?} elided={} generated={}",
             p.status,
             p.ptype,
             p.account.0,
+            p.account_as_written,
             p.amounts.iter().map(amount).collect::<Vec<_>>().join(" + "),
             p.balance_assertion
                 .as_ref()
@@ -125,7 +133,7 @@ fn comparable(txn: &Transaction) -> String {
         )
     };
     format!(
-        "{} {:?} {:?} {:?} {:?} {:?} {:?} {:?}\n{}",
+        "{} {:?} {:?} {:?} {:?} {:?} {:?} {:?} prefix={:?}\n{}",
         txn.date,
         txn.date2,
         txn.status,
@@ -134,6 +142,7 @@ fn comparable(txn: &Transaction) -> String {
         txn.comment,
         txn.preceding_comment,
         txn.tags,
+        txn.account_prefix,
         txn.postings
             .iter()
             .map(posting)
@@ -386,6 +395,7 @@ mod created {
             CommoditySide::Right
         };
         Amount {
+            commodity_as_written: None,
             commodity: Commodity(symbol.into()),
             quantity: Dec::new(mantissa, places),
             style: AmountStyle {
@@ -402,6 +412,7 @@ mod created {
 
     fn posting(account: &str, amounts: Vec<Amount>) -> Posting {
         Posting {
+            account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
             account: AccountName(account.into()),
@@ -420,6 +431,7 @@ mod created {
     /// the editor writes out.
     fn entry(date: &str, description: &str, lot: Amount, other: &str) -> Transaction {
         Transaction {
+            account_prefix: None,
             index: Tindex(0),
             date: date.into(),
             date2: None,

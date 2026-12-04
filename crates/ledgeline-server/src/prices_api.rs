@@ -866,6 +866,7 @@ pub(crate) fn apply_update(
                 Outcome::Duplicate
             } else {
                 let amount = Amount {
+                    commodity_as_written: None,
                     commodity: plan.quote.clone(),
                     quantity,
                     style,
@@ -1284,6 +1285,7 @@ mod tests {
             date: date.to_string(),
             commodity: CoreCommodity(commodity.to_string()),
             price: Amount {
+                commodity_as_written: None,
                 commodity: CoreCommodity("$".to_string()),
                 quantity: Dec::new(100, 2),
                 style: AmountStyle {
@@ -1335,6 +1337,7 @@ mod tests {
     fn fetched(text: &str, floor: u32) -> String {
         let quantity = fetched_quantity(Dec::parse(text, '.').unwrap(), floor);
         ledgeline_core::edit::render_amount(&Amount {
+            commodity_as_written: None,
             commodity: CoreCommodity("$".to_string()),
             quantity,
             style: ledgeline_core::model::AmountStyle {

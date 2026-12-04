@@ -52,7 +52,7 @@ use super::{CommoditySum, ParseError, group_sums_of, inferred_amounts};
 use crate::decimal::Dec;
 use crate::model::{
     Amount, AmountStyle, AutoAmount, Commodity, CommodityAlias, CostKind, Journal, Posting,
-    PostingType,
+    PostingType, WrittenCommodity,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -343,6 +343,13 @@ fn convert_bare(
             (quantity, precision, exact)
         }
     };
+    if target.per_unit.is_none() {
+        // A plain alias changes only the spelling, so a writer can put it back.
+        amount.commodity_as_written = Some(Box::new(WrittenCommodity {
+            symbol: amount.commodity.clone(),
+            style: amount.style.clone(),
+        }));
+    }
     amount.commodity = target.canonical.clone();
     amount.quantity = quantity;
     if let Some(style) = canonical_style {

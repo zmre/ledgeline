@@ -830,9 +830,8 @@ below was checked with the 2.0 binary on invented journals.
   not built.
 
 **Left for later:**
-- **WP3 (merge seams):** a re-rendered posting writes the canonical commodity
-  and the final account name. The model keeps neither the alias symbol nor
-  the name as written before aliases and `apply account`.
+- **WP3 (merge seams):** a re-rendered posting wrote the canonical commodity
+  and the final account name. Done: see "WP3/WP4 merge seam" below.
 - **WP5:** assert rules should see inferred gain postings ("rules see generated
   postings and lot subaccounts"). `check` skips `generated` postings, so WP5's
   gain legs need to be let in there. The lot fixtures (`lot-empty-selector-sale`,
@@ -852,11 +851,33 @@ clippy `-D warnings` and fmt are clean.
 
 ### WP3/WP4 merge seam (2026-12-04)
 
-Re-rendering a posting in a book with account aliases writes the alias
-*target*. `Posting.account` holds the name after aliases, and the model keeps
-no pre-alias name. WP3's prefix strip handles `apply account`. The edit's
-reparse guard refuses a re-render that would change the entry's meaning, so
-this is lossy (the alias spelling is lost) but never wrong. The same is true
-of commodity aliases: a re-render writes the canonical commodity. Keeping the
-written spelling needs `account_as_written` and `commodity_as_written` on the
-model. That fix lives with WP6's lot editing, which re-renders most.
+Built on `2026-12-04-hledger2-seam`. After the merge, `writer_roundtrip`
+failed on `account-alias-directives`: `edit::scope_prefix` *inferred* the
+`apply account` parent by stripping each line's account off the model's, and
+since WP4 the model's account is the name after aliases, so `checking` →
+`assets:bank:checking` looked like a parent `assets:bank`. The parser now
+records the facts instead, and the inference is gone.
+
+- **Model (additive; the wire is unchanged):** `Transaction.account_prefix`
+  (the `apply account` parent in force), `Posting.account_as_written` (the
+  name the line writes, before aliases and parent, only when it differs) and
+  `Amount.commodity_as_written` (symbol and style, only for a **plain**
+  commodity alias; a unit alias changes the quantity too, so it is written in
+  the canonical unit, which reads the same). Every struct literal sets them
+  to `None`; nothing values, sums or compares by them.
+- **Writers** spell through one `edit::Spelling`: `render_transaction`, the
+  full replace (WP3's verbatim lines still win for an unchanged posting),
+  `ReplacePostings`, the `SetPostingAccount` op and the server's
+  `set_posting_account`, which had the same flaw. An account the entry
+  already holds is written as one of its lines writes it (the paired posting
+  first). Every line of an entry reads under the same aliases and parent, so
+  that spelling reads back as the same account. A new account is written as
+  given, without the parent; one outside the parent is refused as before. An
+  amount takes the alias spelling of the same part (amount, cost, lot cost,
+  assertion) of its paired posting when the commodity is the same, and is
+  canonical otherwise.
+- **Guard unchanged:** a new name that an alias would rewrite
+  (`assets:bank:old` under `alias assets:bank:old = …`) reads back as
+  another account and is refused on every path.
+- **Tests:** `tests/edit_spelling.rs` (12). `writer_roundtrip` now also
+  compares the three spellings, so the corpus round trip proves they survive.

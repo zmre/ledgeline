@@ -2959,6 +2959,7 @@ fn render_growth(growth: &Growth) -> String {
 /// the two cannot disagree about a decimal mark.
 fn render_dec_plain(value: Dec) -> String {
     render_amount(&Amount {
+        commodity_as_written: None,
         commodity: crate::model::Commodity(String::new()),
         quantity: value,
         style: crate::model::AmountStyle {
@@ -3564,6 +3565,7 @@ mod tests {
 
     fn usd(quantity: Dec, precision: u32) -> Amount {
         Amount {
+            commodity_as_written: None,
             commodity: Commodity("$".to_string()),
             quantity,
             style: AmountStyle {

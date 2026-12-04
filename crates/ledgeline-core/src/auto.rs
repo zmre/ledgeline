@@ -467,6 +467,7 @@ fn generate(
             tags.push((GENERATED_POSTING_TAG.to_string(), marker.clone()));
             tags.push((HIDDEN_GENERATED_POSTING_TAG.to_string(), marker.clone()));
             Ok(Posting {
+                account_as_written: None,
                 status: auto.status,
                 ptype: auto.ptype,
                 account: AccountName(auto.account.replace("%account", &matched.account.0)),
@@ -512,6 +513,7 @@ fn generate(
             .into_iter()
             .map(|(commodity, (style, sum))| {
                 Ok(Amount {
+                    commodity_as_written: None,
                     commodity: commodity.clone(),
                     quantity: sum.neg()?,
                     style: style.clone(),

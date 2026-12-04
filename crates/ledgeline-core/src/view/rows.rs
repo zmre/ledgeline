@@ -204,6 +204,7 @@ impl<'a> RowContext<'a> {
         style: &AmountStyle,
     ) -> RowAmount {
         self.amount(&Amount {
+            commodity_as_written: None,
             commodity: commodity.clone(),
             quantity,
             style: AmountStyle {
