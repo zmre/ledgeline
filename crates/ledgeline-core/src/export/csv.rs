@@ -77,7 +77,11 @@ pub fn export_csv(journal: &Journal) -> CsvExport {
     let mut text = csv_line(HEADER.iter().copied());
     let mut rows = 0;
     for txn in &ordered {
-        for posting in &txn.postings {
+        for posting in txn
+            .postings
+            .iter()
+            .filter(|posting| !crate::lots::is_assertion_carrier(posting))
+        {
             for row in posting_rows(txn, posting) {
                 text.push_str(&csv_line(row.iter().map(String::as_str)));
                 rows += 1;
