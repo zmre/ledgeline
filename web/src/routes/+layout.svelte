@@ -16,6 +16,7 @@
     import SyncStatusDot from "#lib/sync/ui/SyncStatusDot.svelte";
     import ServerSetupModal from "#lib/components/ServerSetupModal.svelte";
     import {rulesStore} from "#lib/imports/rulesStore.svelte.js";
+    import {editing} from "#lib/stores/editing.svelte.js";
     import ChordIndicator from "#ui/keys/ChordIndicator.svelte";
     import {formatKeys} from "#ui/keys/chord.js";
     import KeyHelp from "#ui/keys/KeyHelp.svelte";
@@ -73,6 +74,26 @@
     // dedupes on (server, reconnect), so this is a prefetch and not a second
     // directory walk.
     onServerReady((url) => void rulesStore.ensureIndex(url, settings.serverNonce));
+
+    // Detect the native write endpoints so edit affordances only show against
+    // the Ledgeline engine (not a plain, read-only hledger-web). Here, not on
+    // the journal page: Holdings (Track lots, plan 55 WP6) and the Problems
+    // drawer gate on `editing.canEdit` as well, and a page opened directly
+    // never visited the journal to probe.
+    onServerReady(() => void editing.probe());
+
+    // A probe that could not reach the server left `canEdit` a guess rather than
+    // a fact (FE-5g). Re-ask on the next round that DID reach it, so a transient
+    // blip costs the edit affordances one refresh, not the session. Keyed on
+    // `fetchedAt` so it fires once per successful round; `probeError` is read
+    // untracked so re-probing cannot re-trigger this effect.
+    let lastProbedAt: number | null = null;
+    $effect(() => {
+        const at = journal.fetchedAt;
+        if (at === null || at === lastProbedAt) return;
+        lastProbedAt = at;
+        if (untrack(() => editing.probeError) !== null) void editing.probe();
+    });
 
     // The assistant (plan 49): whether it exists at all comes from the engine,
     // once per connection (Settings re-reads it after every change). Off means

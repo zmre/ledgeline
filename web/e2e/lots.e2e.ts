@@ -89,6 +89,9 @@ test("lots: L in the editor dates the opening balance's lot", async ({page}) => 
     await page.keyboard.press("j");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("review-overlay")).toBeVisible();
+    // The card takes focus a beat after the overlay shows; a key before that
+    // has no card to act on (review.e2e.ts waits the same way).
+    await expect(page.getByRole("article", {name: /Opening balances/})).toBeFocused();
     await page.keyboard.press("Shift+L");
     const lot = page.getByTestId("review-lot");
     await expect(lot.getByLabel("Lot date for posting 1")).toBeFocused();
