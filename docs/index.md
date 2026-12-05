@@ -23,9 +23,9 @@ Ledgeline reads the journal itself and reproduces hledger's numbers exactly, wit
 
 ## Install
 
-**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). The app is signed and notarized. Drag it to Applications. [Ledgeline Invoicer](invoicer/index.md), the optional invoicing app, is a separate download on the same page: `LedgelineInvoicer-<version>-arm64.dmg`. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
+**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). It needs macOS 14 or later. The app is signed and notarized. Drag it to Applications. [Ledgeline Invoicer](invoicer/index.md), the optional invoicing app, is a separate download on the same page: `LedgelineInvoicer-<version>-arm64.dmg`. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
 
-**Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger`. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer has its own MSIs on the same page.
+**Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger` 2.0. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer has its own MSIs on the same page.
 
 **Windows, portable.** `Ledgeline-<version>-windows-x64-portable.zip` (or `-arm64-`) installs nothing. Unzip it anywhere you can write to, a USB stick included, and run `ledgeline.exe`. The `Ledgeline` folder holds both apps and `hledger`, and its `data` subfolder holds their settings and recent files. Recent files on the same drive as the folder still open when the stick gets a different drive letter. Bank-sync and AI keys stay in each PC's Windows Credential Manager, so set them up again on a new PC. Windows marks files from a downloaded zip, so SmartScreen asks about each app the first time. To skip that, right-click the zip, choose **Properties → Unblock**, then unzip it. Delete `data` to keep settings in your Windows profile instead.
 
@@ -46,7 +46,9 @@ cargo install ledgeline --no-default-features --features watcher,external-tools 
 
 The headless build prints a `http://127.0.0.1:PORT/#token=…` address. Open it in your browser.
 
-Imports need hledger 1.40 or newer; hledger 2 works too. The macOS app bundles its own copy. Elsewhere, Ledgeline looks for `hledger` on your `PATH` and lets you point it at a binary if it can't find one. See [Imports](imports/index.md).
+Imports need hledger 1.40 or newer. The macOS and Windows apps and the Nix package come with hledger 2.0. A Cargo install looks for `hledger` on your `PATH` and lets you point it at a binary if it can't find one. See [Imports](imports/index.md).
+
+Ledgeline 0.5.0 reads every journal the way hledger 2.0 does. A journal without lots reads the same as before. See [hledger 2](hledger-2.md) for what changed.
 
 ## Opening a journal
 
@@ -70,11 +72,12 @@ The top bar has a tab for each part of the app. You can do most things from the 
 
 - [Starting a new ledger](new-ledger.md): File → New, from a personal, business or empty chart of accounts, or from another app's export.
 - [Running without a window](headless.md): `ledgeline --server`, for using Ledgeline from a browser, with its access token, options and limits.
+- [hledger 2](hledger-2.md): what changed in 0.5.0, including lot tracking, the new problems Ledgeline reports and using hledger 1.x.
 - [Journal](journal/index.md): the transaction list, [filtering](journal/filtering.md), editing, [transfer matching](journal/transfer-matching.md), [revenue and expense recognition](journal/accrual-recognition.md), [invoice matching](journal/invoice-matching.md), [problems](journal/problems.md) the background checks find, [keyboard shortcuts](journal/keyboard.md), and [exporting the journal to XLSX](journal/export.md).
 - [Imports](imports/index.md): [bringing in bank and card statements](imports/new-transactions.md), [creating](imports/create-rules.md) and [editing](imports/rules-editor.md) CSV rules files, and [importing from QuickBooks](imports/quickbooks.md).
 - [Exports](exports/index.md): [QIF](exports/qif.md) for Banktivity, Quicken and other personal-finance apps, and [posting-row CSV](exports/csv.md) in hledger's `print -O csv` format.
 - [Reports](reports/index.md): [Insights](reports/insights.md), the [balance sheet](reports/balance-sheet.md), the [income statement](reports/income-statement.md), [cash flow](reports/cash-flow.md), [net worth](reports/net-worth.md), and [subscriptions](reports/subscriptions.md).
-- [Holdings](holdings/index.md): stocks and other assets, the [`holdings:` and `valuation:` tags](holdings/tags.md), [price updates](holdings/prices.md), [allocation](holdings/allocation.md) and [benchmarks](holdings/benchmarks.md).
+- [Holdings](holdings/index.md): stocks and other assets, the [`holdings:` and `valuation:` tags](holdings/tags.md), [price updates](holdings/prices.md), [allocation](holdings/allocation.md), [benchmarks](holdings/benchmarks.md) and [lots](holdings/lots.md).
 - [Budget](budget.md): goals written as hledger `~` rules, and how you're tracking against them.
 - [Projections](projections/index.md): what-if scenarios for cash runway and net worth.
 - [Assistant](assistant.md): the optional AI assistant, which answers questions, reads your books, builds tables and charts, and proposes changes you approve and can undo. Off until you set it up.
