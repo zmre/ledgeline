@@ -7,6 +7,26 @@
 //! owner and mode carried forward from the replaced file's `fstat`, `fsync`,
 //! re-hash through the descriptor, `renameat`, directory `fsync`), and every
 //! create through [`pinned::create_new_pinned`].
+//!
+//! # Following links out of the root
+//!
+//! A vault built with [`LocalVault::following_links_out`] (the desktop's,
+//! from [`LocalVault::for_journal`]) also reads and conditionally replaces a
+//! file reached through a symlink that leaves the root — the rules are in the
+//! [vault module docs](super#links-out-of-the-root-desktop-only). The mechanism
+//! is one substitution: before a read or a [`Vault::replace`], the native path
+//! is resolved, and when it lands outside the root (and is not hidden) the
+//! I/O is done on the resolved target instead. The target is canonical, so the
+//! `O_NOFOLLOW` open and the directory-descriptor rename above apply to it
+//! unchanged — the temp file is made beside the target, and the link is never
+//! replaced. Everything else (`stat`, listings, creates, `write_atomic`,
+//! removal) still acts on the link itself.
+//!
+//! The resolve and the open are two steps, so a directory on the target's path
+//! swapped for a link in between is followed. That needs write access to the
+//! target's own directories, which is the user's, and the final component is
+//! still opened `O_NOFOLLOW`; the [`Revision`] identity check still refuses a
+//! replace onto a file other than the one read.
 
 use std::fs;
 use std::io;
@@ -29,6 +49,9 @@ pub struct LocalVault {
     /// How a file's availability is decided; `None` reports every file
     /// [`Availability::Local`](super::Availability::Local) with no I/O.
     probe: Option<AvailabilityProbe>,
+    /// Whether a path that leads out of the root through a symlink is followed
+    /// — see [`LocalVault::following_links_out`]. Off unless asked for.
+    follow_links_out: bool,
 }
 
 impl LocalVault {
@@ -45,7 +68,23 @@ impl LocalVault {
         Self {
             root: fs::canonicalize(&root).unwrap_or(root),
             probe: None,
+            follow_links_out: false,
         }
+    }
+
+    /// Follow a symlink in the tree that leads OUT of the root, for reads and
+    /// [`Vault::replace`] — the desktop's capability, and only the desktop's
+    /// (see the [vault module docs](super#links-out-of-the-root-desktop-only)).
+    ///
+    /// Off by default because whether it is right depends on who opened the
+    /// folder, not on the folder: on the desktop the user named the journal
+    /// and hledger itself follows its links, so Ledgeline does too. A vault the
+    /// host builds over a granted folder (iOS wraps a plain [`LocalVault::new`])
+    /// must not reach past the grant, and a scratch vault has no reason to.
+    #[must_use]
+    pub fn following_links_out(mut self) -> Self {
+        self.follow_links_out = true;
+        self
     }
 
     /// Classify every file this vault describes with `probe`, which sees the
@@ -69,6 +108,14 @@ impl LocalVault {
     /// "resolve the journal path once, at open" step — a symlinked journal is
     /// opened (and later written) through its real path.
     ///
+    /// **It follows links out of the root** ([`Self::following_links_out`]).
+    /// This constructor is how a journal the user named by its local path is
+    /// opened — a command-line argument, Finder's Open With, File → Open, Open
+    /// Recent, the reopen of the last journal at launch, the export command, the
+    /// invoicer's desktop open — so it reads the journal the way hledger reads
+    /// it. Nothing on a phone comes through here: the FFI builds its vault over
+    /// the granted folder with [`Self::new`].
+    ///
     /// A `main` that cannot be canonicalized (it does not exist yet) roots at
     /// its parent as written, so a failure surfaces as the read's own error.
     ///
@@ -85,7 +132,7 @@ impl LocalVault {
             })?;
         let main_path = VaultPath::root().child(name)?;
         let parent = resolved.parent().unwrap_or_else(|| Path::new(""));
-        Ok((Self::new(parent), main_path))
+        Ok((Self::new(parent).following_links_out(), main_path))
     }
 
     /// The native path for `path`.
@@ -115,6 +162,41 @@ impl LocalVault {
                 _ => super::Availability::Local,
             },
             identity: FileIdentity::of(metadata),
+        }
+    }
+
+    /// Where `path` leads when that is outside the root and this vault
+    /// follows it there: the canonical target, its deepest existing ancestor
+    /// resolved when the tail is missing. `Ok(None)` when it stays inside (or
+    /// cannot be resolved at all — the I/O then reports why).
+    fn link_out_target(&self, path: &VaultPath) -> Result<Option<PathBuf>, VaultError> {
+        if !self.follow_links_out {
+            return Err(VaultError::OutsideRoot {
+                path: path.to_string(),
+            });
+        }
+        let target = super::canonicalize_deepest(&self.native(path));
+        if target.starts_with(&self.root) || !target.is_absolute() {
+            return Ok(None);
+        }
+        if super::hidden_beyond(&self.root, &target).is_some() {
+            return Err(VaultError::HiddenTarget {
+                path: path.to_string(),
+            });
+        }
+        Ok(Some(target))
+    }
+
+    /// The native path a read or a [`Vault::replace`] of `path` opens: the
+    /// link-out target when there is one to follow, else `path` itself.
+    fn io_path(&self, path: &VaultPath) -> Result<PathBuf, VaultError> {
+        if !self.follow_links_out {
+            return Ok(self.native(path));
+        }
+        match self.link_out_target(path) {
+            Ok(Some(target)) => Ok(target),
+            Err(hidden @ VaultError::HiddenTarget { .. }) => Err(hidden),
+            Ok(None) | Err(_) => Ok(self.native(path)),
         }
     }
 
@@ -168,12 +250,24 @@ impl Vault for LocalVault {
         })
     }
 
+    fn follow_link_out(&self, path: &VaultPath) -> Result<Option<super::LinkedOut>, VaultError> {
+        let Some(target) = self.link_out_target(path)? else {
+            return Ok(None);
+        };
+        // `symlink_metadata` on a canonical path: there is no link left in it
+        // to follow, so this describes the target itself.
+        let entry = fs::symlink_metadata(&target)
+            .ok()
+            .map(|metadata| self.entry(path.clone(), &metadata));
+        Ok(Some(super::LinkedOut { target, entry }))
+    }
+
     fn read_prefix(&self, path: &VaultPath, max_len: u64) -> Result<Vec<u8>, VaultError> {
-        pinned::read_prefix(&self.native(path), max_len).map_err(|e| VaultError::from_io(path, e))
+        pinned::read_prefix(&self.io_path(path)?, max_len).map_err(|e| VaultError::from_io(path, e))
     }
 
     fn read(&self, path: &VaultPath) -> Result<Vec<u8>, VaultError> {
-        pinned::read_capped(&self.native(path), u64::MAX)
+        pinned::read_capped(&self.io_path(path)?, u64::MAX)
             .map(|(bytes, _)| bytes)
             .map_err(|e| VaultError::from_io(path, e))
     }
@@ -183,8 +277,9 @@ impl Vault for LocalVault {
         path: &VaultPath,
         cap: Option<u64>,
     ) -> Result<(Vec<u8>, Revision), VaultError> {
-        let (bytes, pin) = pinned::read_pinned_capped(&self.native(path), cap.unwrap_or(u64::MAX))
-            .map_err(|e| VaultError::from_io(path, e))?;
+        let (bytes, pin) =
+            pinned::read_pinned_capped(&self.io_path(path)?, cap.unwrap_or(u64::MAX))
+                .map_err(|e| VaultError::from_io(path, e))?;
         let revision = Self::revision(&pin, &bytes);
         Ok((bytes, revision))
     }
@@ -195,7 +290,9 @@ impl Vault for LocalVault {
         bytes: &[u8],
         expected: &Revision,
     ) -> Result<Revision, VaultError> {
-        let written = pinned::replace(&self.native(path), bytes, &expected.to_pin())
+        // Through a link out, the target is replaced in its own directory and
+        // the link is left alone (see the module docs).
+        let written = pinned::replace(&self.io_path(path)?, bytes, &expected.to_pin())
             .map_err(|e| VaultError::from_write(path, e))?;
         Ok(Self::revision(&written, bytes))
     }
@@ -585,6 +682,141 @@ mod tests {
             // The outside path is never named in the error.
             let err = vault.canonicalize(&vp("leak.journal")).unwrap_err();
             assert_eq!(err.to_string(), "outside the vault root: leak.journal");
+        }
+
+        /// The desktop's vault: a link out is read and replaced through, and
+        /// everything that is not a read or a conditional replace still acts
+        /// on the link itself.
+        #[test]
+        fn a_following_vault_reads_and_replaces_through_a_link_out() {
+            let (dir, outside, strict) = with_links("follow-rw");
+            let vault = strict.clone().following_links_out();
+            let leak = vp("leak.journal");
+            let (bytes, read) = vault.read_pinned(&leak, None).unwrap();
+            assert_eq!(bytes, b"secret");
+            assert_eq!(vault.read(&leak).unwrap(), b"secret");
+            assert_eq!(vault.read_prefix(&leak, 3).unwrap(), b"sec");
+            assert_eq!(
+                vault.read(&vp("leakdir/secret.journal")).unwrap(),
+                b"secret"
+            );
+
+            let written = vault.replace(&leak, b"edited", &read).unwrap();
+            assert_eq!(
+                fs::read(outside.path().join("secret.journal")).unwrap(),
+                b"edited"
+            );
+            assert!(
+                fs::symlink_metadata(dir.path().join("leak.journal"))
+                    .unwrap()
+                    .file_type()
+                    .is_symlink(),
+                "the link survives the replace"
+            );
+            // Still conditional: the old revision no longer matches.
+            assert!(matches!(
+                vault.replace(&leak, b"again", &read),
+                Err(VaultError::Changed { .. })
+            ));
+            vault.replace(&leak, b"again", &written).unwrap();
+
+            // Never through a link: creates, app-owned writes, stat, removal.
+            assert!(vault.write_atomic(&leak, b"x").is_err());
+            assert!(vault.create_new(&leak, b"x").is_err());
+            assert_eq!(vault.stat(&leak).unwrap().unwrap().kind, EntryKind::Symlink);
+            assert!(matches!(
+                vault.canonicalize(&leak),
+                Err(VaultError::OutsideRoot { .. })
+            ));
+            vault.remove_file(&leak).unwrap();
+            assert!(
+                outside.path().join("secret.journal").exists(),
+                "only the link went"
+            );
+
+            // An in-root link at the final component is still refused: its
+            // in-root target is what a caller reads.
+            assert!(
+                vault
+                    .read(&vp("alias.journal"))
+                    .unwrap_err()
+                    .is_not_regular_file()
+            );
+            // The plain vault refuses a link out at the name (containment of
+            // a link in a parent is the caller's `canonicalize`).
+            assert!(strict.read(&leak).is_err());
+        }
+
+        #[test]
+        fn follow_link_out_describes_the_target_under_the_in_root_name() {
+            let (_dir, outside, strict) = with_links("follow-describe");
+            let vault = strict.clone().following_links_out();
+            let linked = vault.follow_link_out(&vp("leak.journal")).unwrap().unwrap();
+            assert_eq!(
+                linked.target,
+                fs::canonicalize(outside.path().join("secret.journal")).unwrap()
+            );
+            let entry = linked.entry.unwrap();
+            assert_eq!(entry.path, vp("leak.journal"));
+            assert_eq!(entry.kind, EntryKind::File);
+            assert_eq!(entry.size, 6);
+            // A missing file under a directory link out: the target it would
+            // have, and nothing there.
+            let missing = vault
+                .follow_link_out(&vp("leakdir/new.journal"))
+                .unwrap()
+                .unwrap();
+            assert!(missing.entry.is_none());
+            assert!(missing.target.ends_with("new.journal"));
+            // Not out at all.
+            assert_eq!(vault.follow_link_out(&vp("alias.journal")).unwrap(), None);
+            assert_eq!(vault.follow_link_out(&vp("main.journal")).unwrap(), None);
+            // A vault that does not follow says so for everything.
+            assert!(matches!(
+                strict.follow_link_out(&vp("leak.journal")),
+                Err(VaultError::OutsideRoot { .. })
+            ));
+        }
+
+        #[test]
+        fn a_following_vault_never_follows_a_link_into_a_hidden_location() {
+            let (dir, _vault) = fixture("follow-hidden");
+            let holder = Scratch::new("follow-hidden-holder");
+            fs::create_dir_all(holder.path().join(".ssh")).unwrap();
+            fs::write(holder.path().join(".ssh/id_rsa"), "key").unwrap();
+            symlink(holder.path().join(".ssh/id_rsa"), dir.path().join("key")).unwrap();
+            symlink(holder.path().join(".ssh"), dir.path().join("ssh")).unwrap();
+            let vault = LocalVault::new(dir.path()).following_links_out();
+            for path in ["key", "ssh/id_rsa"] {
+                let refused = vault.follow_link_out(&vp(path)).unwrap_err();
+                assert!(
+                    matches!(refused, VaultError::HiddenTarget { .. }),
+                    "{refused}"
+                );
+                assert_eq!(
+                    refused.to_string(),
+                    format!("links into a hidden location: {path}")
+                );
+                assert!(matches!(
+                    vault.read(&vp(path)),
+                    Err(VaultError::HiddenTarget { .. })
+                ));
+            }
+            assert_eq!(fs::read(holder.path().join(".ssh/id_rsa")).unwrap(), b"key");
+        }
+
+        #[test]
+        fn for_journal_follows_and_new_does_not() {
+            let (dir, _outside, _strict) = with_links("follow-ctor");
+            let (desktop, _) = LocalVault::for_journal(&dir.path().join("main.journal")).unwrap();
+            assert!(
+                desktop
+                    .follow_link_out(&vp("leak.journal"))
+                    .unwrap()
+                    .is_some()
+            );
+            let plain = LocalVault::new(dir.path());
+            assert!(plain.follow_link_out(&vp("leak.journal")).is_err());
         }
 
         #[test]

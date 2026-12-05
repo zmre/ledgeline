@@ -155,8 +155,12 @@ fn an_include_cannot_leave_the_main_journal_s_directory() {
     }
 }
 
+/// A vault that does not follow links out — this in-memory one, and the
+/// phone's — refuses one by its resolved path, and says what the limit is
+/// rather than sounding like an attack. (The desktop's vault follows it:
+/// `tests/include_security.rs`.)
 #[test]
-fn a_symlink_out_of_the_tree_is_refused_by_its_resolved_path() {
+fn a_symlink_out_of_the_tree_is_refused_by_a_vault_that_does_not_follow_it() {
     let vault = books().with_file("secret.journal", "this-must-not-be-echoed\n");
     vault.insert_symlink("books/link.journal", "../secret.journal");
     vault.insert_file("books/main.journal", "include link.journal\n");
@@ -166,9 +170,11 @@ fn a_symlink_out_of_the_tree_is_refused_by_its_resolved_path() {
         &no_overrides(),
     ));
     assert!(
-        err.contains("resolves outside the journal directory"),
+        err.contains("'link.journal' is a link to a file outside the journal folder")
+            && err.contains("can't be read on this device"),
         "{err}"
     );
+    assert!(!err.contains("this-must-not-be-echoed"), "{err}");
     assert!(
         !err.contains("secret.journal"),
         "the target is not named: {err}"
