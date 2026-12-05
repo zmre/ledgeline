@@ -324,7 +324,7 @@ than the cash paying for it can be written to:
 26.2690 VTI @ $289.7713   =  $7,612.00227970    settled with   $-7,612.00
 ```
 
-hledger 1.52 accepts that entry without complaint, yet it leaves `$0.00227970`
+hledger 2.0 and 1.52 both accept that entry without complaint, yet it leaves `$0.00227970`
 behind. Over a real journal these fractions accumulate, and holding the sum to
 exact zero would flag journals that no ledger could ever satisfy. There is no
 way to write $0.0022797 into a bank account.

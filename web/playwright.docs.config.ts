@@ -35,6 +35,7 @@ export const DOCS_ENGINES = {
     syncBroken: 5217,
     accrual: 5218,
     crypto: 5219,
+    lots: 5220,
 } as const;
 export type DocsJournal = keyof typeof DOCS_ENGINES;
 
@@ -49,6 +50,7 @@ const JOURNAL_FILE: Readonly<Record<DocsJournal, string>> = {
     syncBroken: "sample.journal",
     accrual: "books.journal",
     crypto: "crypto.journal",
+    lots: "books.journal",
 };
 
 /**

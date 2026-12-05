@@ -102,7 +102,7 @@ A trade that moves shares is written with the shares as a commodity, the same wa
 | Action | Written as |
 | --- | --- |
 | `Buy` | Shares into `Account:Security` at the record's price, the commission to `Investment Expenses:Commissions`, the total out of cash |
-| `Sell` | Shares out of `Account:Security` at the sale price, the commission as above, the proceeds into cash. No realized-gain posting is written; the holdings report works the gain out from average cost |
+| `Sell` | Shares out of `Account:Security` at the sale price, the commission as above, the proceeds into cash. No realized-gain posting is written. The holdings report works the gain out from average cost, or, for a commodity [tracked by lot](../holdings/lots.md), hledger 2 infers the gain posting from the lots the sale takes |
 | `ReinvDiv`, `ReinvInt`, `ReinvLg`, `ReinvSh` | Shares into `Account:Security`, paid from `Investment Income:…` |
 | `ShrsIn`, `ShrsOut` | Shares into or out of `Account:Security`, against `Equity:Opening Balances`, at the record's price (or total). With neither, the shares carry no cost (`@@ $0`) |
 | `Div`, `IntInc`, `CGLong`, `CGShort`, `MiscInc` | Cash in, from `Investment Income:…` |

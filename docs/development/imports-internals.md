@@ -74,8 +74,8 @@ then the XDG config dir. `Invocation` deliberately sets no working directory, so
 we would inherit whatever config sat above the directory Ledgeline was launched from. Ledgeline
 never chose that file and cannot see it.
 
-**A config file can replace the command.** This was verified against hledger 1.52, with a
-`hledger.conf` whose entire content is the bare word `balance`:
+**A config file can replace the command, or add to it.** This was verified against hledger 1.52
+and 2.0, with a `hledger.conf` whose entire content is the bare word `balance`. hledger 1.52:
 
 ```console
 $ hledger import --dry-run -f rt.journal --rules ms.csv.rules ms.csv
@@ -84,9 +84,19 @@ hledger: Error: Unknown flag: --dry-run
 *  balance import --dry-run -f rt.journal --rules ms.csv.rules ms.csv
 ```
 
-Our command became an argument to a different command. hledger's manual states the rule: a first
+Our command became an argument to a different command. hledger 1's manual states the rule: a first
 word in the general section that does not begin with a dash is taken as the command, overriding the
-command line. That example errors, but other configs would not. A config could inject `--auto`,
+command line. hledger 2.0 no longer reads that word as the command. It passes it to our command as
+an extra argument, so the same import takes `balance` for a file to import:
+
+```console
+$ hledger import --dry-run -f rt.journal --rules ms.csv.rules ms.csv
+hledger: Error: data file "balance" was not found.
+Please create it first, eg with "hledger add" or a text editor.
+Or, specify an existing data file with -f or $LEDGER_FILE.
+```
+
+Both examples error, but other configs would not. A config could inject `--auto`,
 `--forecast`, `-b`/`-e`, `--depth` or `--alias` into invocations whose output we *parse* and whose
 results we *append to the user's journal*. Explicit flags do beat config ones (verified: `-O json`
 on our command line beats `-O csv` in a config). So the danger is not only breakage. A config file
@@ -94,7 +104,7 @@ would decide what our subprocesses do, instead of Ledgeline.
 
 This has two consequences:
 
-- **The flag goes first, ahead of the subcommand**, because a config's injected command word is
+- **The flag goes first, ahead of the subcommand**, because hledger 1's injected command word is
   prepended to the argument list.
 - **The version probe is the one exception, and only on retry.** `--no-conf` did not exist before
   1.40, so a 1.39 binary rejects it as an unrecognised flag and the probe would learn nothing. The
@@ -129,14 +139,14 @@ neither job is how the two got confused.
 `import` is the only invocation that reads the target file *alone*, with one `-f` naming a fragment.
 A balance assertion inside an included fragment **cannot be correct in that context**, because the
 balance it asserts accumulates through files hledger was never asked to read. Turning it off loses
-nothing. This was verified against 1.52 on the layout in
-`fixtures/import/layouts/split-year-assert/`:
+nothing. This was verified against hledger 2.0 and 1.52 on the layout in
+`fixtures/import/layouts/split-year-assert/` (2.0's output shown):
 
 ```console
 $ hledger -f main.journal check                 # the tree is fine
 $ hledger -f 2026/2026.journal import --rules bank.csv.rules bank.csv
 hledger: Error: …/2026/2026.journal:13:38:
-  13 |     assets:bank:checking              $0 = $900.00
+  13 |     assets:bank:checking                          $0 = $900.00
 Balance assertion failed in assets:bank:checking
 ```
 
@@ -145,15 +155,19 @@ A start-of-year assertion carrying the prior year's closing balance is what `hle
 for every journal kept this way. The assertion is meaningful at the root, where hledger still
 evaluates it.
 
-The flag does not lose either of these, both checked against the binary:
+Ledgeline passes the long form. On hledger 2.0 the short `-I` also means `--ignore-lots`.
+
+The flag does not lose either of these, both checked against the 1.52 and 2.0 binaries:
 
 - **Assertions a rules file generates are deferred, not lost.** A `balance` field still emits
-  `assets:bank:checking  $-20.00 = $880.00` into the proposed entries. `-I` leaves that text
-  alone, and hledger checks it at the root from then on.
-- **Nothing that was ever checked stops being checked.** hledger does not evaluate CSV-derived
-  assertions during an import at all. Importing a `balance`-field CSV asserting `$880.00` into a
-  journal holding `$100.00` exits zero. The only assertions suppressed are the target fragment's
-  own.
+  `assets:bank:checking  $-20.00 = $880.00` into the proposed entries. `--ignore-assertions` leaves
+  that text alone, and hledger checks it at the root from then on.
+- **Nothing that was ever checked stops being checked, on 1.52.** hledger 1.52 does not evaluate
+  CSV-derived assertions during an import at all. Importing a `balance`-field CSV asserting
+  `$880.00` into a journal holding `$100.00` exits zero, so the only assertions the flag suppresses
+  are the target fragment's own. hledger 2.0 does check them during an import: without the flag
+  that import exits 1 and writes nothing (`--dry-run` exits 1 too). With the flag, 2.0 behaves as
+  1.52 does, and the generated assertions are checked at the root once written, as above.
 
 The flag goes on **that one invocation and no other**, the same rule `--alias` follows. Two unit
 tests check both directions. One asserts the import carries it ahead of the subcommand, and the
@@ -194,7 +208,7 @@ Two reads deliberately stay on the target:
 hledger has no header concept. `skip N` discards N *records* and every record after them is
 data, so a rules file written for a two-line preamble plus a header says `skip 3`. Ledgeline
 converts that download to a canonical CSV with the header on line 1, and then hands the converted
-statement to the same rules file. Verified against hledger 1.52:
+statement to the same rules file. Verified against hledger 2.0 and 1.52:
 
 | the file hledger reads | `skip` | transactions |
 | --- | --- | --- |
@@ -283,7 +297,7 @@ does not interpret it.
 A journal declaring `commodity $1,000.00` receives `$165.2` and `$-405` where its author writes
 `$165.20` and `$-405.00`. That is a real but minor annoyance, and it is **accepted**.
 
-The facts, all verified against hledger 1.52:
+The facts, all verified against hledger 2.0 and 1.52. The output below is 1.52's. 2.0 gives the same amounts, aligned further right unless it is given `--layout=hledger1`:
 
 - `hledger import` applies a declared commodity's **digit-group separator** and *not* its **decimal
   places**, and no flag on `import` changes that. `-c/--commodity-style` makes no difference to its
@@ -389,18 +403,18 @@ comment id:%fitid
 ```
 
 `comment` is a top-level assignable field, so this needs nothing added to `rules.rs`. Verified end
-to end against hledger 1.52:
+to end against hledger 2.0 and 1.52 (2.0's output shown; 1.52 aligns the amounts further left):
 
 ```console
 $ hledger print -f bank.csv --rules bank.csv.rules
 2026-01-05 ! COFFEE SHOP  ; id:FIT0001
-    assets:bank:checking           -4.50
-    expenses:unknown                4.50
+    assets:bank:checking                          -4.50
+    expenses:unknown                               4.50
 $ hledger print -f bank.csv --rules bank.csv.rules -O json | jq '.[0].ttags'
 [["id","FIT0001"]]
 ```
 
-A `FITID` reaches the `fitid` column **with its commas removed**. An hledger tag value ends at the first comma (verified against 1.52), and our own `parse::parse_tags` splits the same way. One credit union's Web Connect file writes `20260227 212165 561,516 1,041,790`, which hledger reads back as `20260227 212165 561`. Every row sharing that prefix then shares an id, so the second row is classified against the first and silently left out. `convert::ofx::tag_safe` strips the commas and collapses whitespace runs, and `a_fitid_with_commas_survives_as_a_whole_hledger_tag` pins it. A draft from `rules/generate.rs` writes `comment id:%fitid` whenever the data has a `fitid` column, so a rules file made by Ledgeline is on this path from its first import.
+A `FITID` reaches the `fitid` column **with its commas removed**. An hledger tag value ends at the first comma (verified against 2.0 and 1.52), and our own `parse::parse_tags` splits the same way. One credit union's Web Connect file writes `20260227 212165 561,516 1,041,790`, which hledger reads back as `20260227 212165 561`. Every row sharing that prefix then shares an id, so the second row is classified against the first and silently left out. `convert::ofx::tag_safe` strips the commas and collapses whitespace runs, and `a_fitid_with_commas_survives_as_a_whole_hledger_tag` pins it. A draft from `rules/generate.rs` writes `comment id:%fitid` whenever the data has a `fitid` column, so a rules file made by Ledgeline is on this path from its first import.
 
 The tag must also come through **our own** parser, and that is the part that matters. `parse.rs`'s
 tag extraction puts `("id", "FIT0001")` in `Transaction.tags`, which is what `reimport.rs` reads.
@@ -545,10 +559,13 @@ says "later matches win" for that reason.
 
 ### Grammar facts that are easy to get wrong
 
-These were verified against hledger 1.52's `RulesReader.hs` **and the binary**, not only the manual:
+These were verified against hledger 1.52's `RulesReader.hs` **and the binary**, not only the manual,
+and rechecked against the hledger 2.0 binary. Where 2.0 differs, the fact says so:
 
 - A **matcher line must start at column 1** with a non-space character. A body line must be indented.
-  An indented *blank* line is consumed by the block; a truly empty line ends it.
+  An indented *blank* line is consumed by the block. In hledger 1 a truly empty line ends it, and
+  an indented line after one is an error. hledger 2.0 skips the empty line, so an indented line
+  after it still belongs to the block above.
 - A `#` or `;` line **between matchers is a regex to hledger 1, but a comment to hledger 2.** We refuse
   to edit such a block rather than lock in one of the two readings. (hledger 2 also rejects an `if`
   whose only matcher lines are such comments.)
@@ -592,7 +609,7 @@ codebase **will never run** (see [Security](#security)). So Ledgeline does the m
 
 ### What reaches an import's CSV
 
-Verified against hledger 1.52, in both directions:
+Verified against hledger 2.0 and 1.52, in both directions:
 
 - An `alias` directive sitting in the target journal **does not reach the CSV** during
   `hledger import`. The account comes through unmapped.
@@ -891,7 +908,7 @@ the manual file and the bank-sync rules file both `include` as their **last** li
 text over the item partition. Moved items keep their exact bytes, everything else stays put, and
 `SharePlan::moved_spans` plus `include_offset` let a test reassemble the original byte for byte.
 
-It relies on these facts (hledger 1.52, verified against the binary):
+It relies on these facts (hledger 2.0 and 1.52, verified against the binaries):
 
 - `if %NAME` matches only when `NAME` is in the **including** file's `fields` line, so the sync CSV
   borrows the manual file's column names (`plan_share` decides which).

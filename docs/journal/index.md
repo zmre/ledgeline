@@ -68,11 +68,15 @@ The header's Amount cell is empty. The amounts are on the posting lines.
 
 ### Posting lines
 
-A posting line's note is made of, in order: the balance assertion, the cost (`@ $315.00 = $-630.00`), the comment's text, and the tags written on that posting. Tags it inherits from the transaction or from an `account` declaration aren't repeated. Hover the note to read all of it.
+A posting line's note is made of, in order: the balance assertion, the lot (`{2026-01-15, "L1", $50.00}`, or each lot a sale took), the cost (`@ $315.00 = $-630.00`), the comment's text, and the tags written on that posting. Tags it inherits from the transaction or from an `account` declaration aren't repeated. Hover the note to read all of it.
 
 The Date and Status cells stay empty unless the posting has a date or status of its own. Account names are shortened the same way for every posting of a transaction, so one account never shows two ways. Hover a name for the full path. A virtual posting keeps its `(account)` or `[account]` brackets. A posting added by an automatic posting rule is in italic, with an **auto** badge.
 
 A posting whose amount is left blank in the file shows the amount hledger infers for it, in italic. Hover it to see that it isn't written in the file.
+
+A sale of a commodity tracked by lot gets a gain posting that isn't in the file: hledger 2 infers it every time it reads the journal, and so does Ledgeline. It is drawn the same way, in italic, with an **inferred** badge. See [Lots](../holdings/lots.md).
+
+![A sale's posting lines: the broker posting names the two lots it took, and the inferred gain posting is in italic with an inferred badge](images/lot-postings.png)
 
 A posting with two commodities takes two lines, one per amount.
 
@@ -162,6 +166,9 @@ The editor keeps parts of a posting it doesn't let you edit:
 - A virtual posting stays virtual, in `(account)` or `[account]` form.
 - A balance assertion shows as a chip such as `== $500.00`. Its × removes it.
 - Postings an [automatic posting rule](automatic-postings.md) adds are listed under the others, read-only, with a link to the rule.
+- Gain postings that hledger 2's lot tracking infers are listed the same way, read-only, as "realised gain, inferred by lot tracking".
+
+A posting in a commodity other than the journal's own money, such as shares, has a `{…}` button that adds a **lot**: its date, a label and its cost. <kbd>Shift</kbd>+<kbd>L</kbd> does the same for the focused posting. See [Editing lots](../holdings/lots.md#editing-lots).
 
 **Save**, or <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>, writes your changes and closes the editor. <kbd>Esc</kbd> leaves a field, and a second <kbd>Esc</kbd> closes the editor. If you changed something, it asks before throwing the change away. The editor's own keys are listed under [Keyboard shortcuts](keyboard.md#transaction-editor).
 
