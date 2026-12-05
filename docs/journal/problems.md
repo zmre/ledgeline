@@ -21,7 +21,7 @@ Click the triangle to open the Problems drawer. Findings are grouped by check, w
 
 Most findings point at a transaction. Click one and Ledgeline closes the drawer, opens the Journal, scrolls to that transaction and pulses it. If the transaction falls outside the current date filter, the range widens just enough to include it. Account and search filters stay as they are, so clear them if the row doesn't appear.
 
-A few findings are about an account instead of a transaction. Those show the account name and aren't clickable.
+A few findings are about an account instead of a transaction. Those show the account name and aren't clickable. A few others are about a line that isn't part of a transaction, such as an `assert` rule or an `include`. Their message starts with the file name and line number, and they aren't clickable either.
 
 Two findings also carry a fix button under them, when the journal can be edited: **Find match** on [In transit](#in-transit) and **Unlink** on [Broken match](#broken-match).
 
@@ -35,6 +35,10 @@ The checks run on the whole journal, whatever the filter bar says.
 | --- | --- | --- |
 | [Unbalanced](#unbalanced) | error | transaction |
 | [Balance assertion](#balance-assertion) | error | transaction |
+| [Assert directive](#assert-directive) | error or warning | file and line |
+| [Syntax hledger 2 refuses](#syntax-hledger-2-refuses) | error | transaction, or file and line |
+| [Included CSV not read](#included-csv-not-read) | warning | file and line |
+| [Lot tracking](#lot-tracking) | error | transaction, or file and line |
 | [Automatic posting rule](#automatic-posting-rule) | error | transaction |
 | [Unknown account in a rule](#unknown-account-in-a-rule) | warning | account |
 | [Unknown account tag value](#unknown-account-tag-value) | warning | account |
@@ -57,7 +61,7 @@ The checks run on the whole journal, whatever the filter bar says.
 | [Due in a closed period](#due-in-a-closed-period) | warning | transaction |
 | [Undeclared account in a schedule](#undeclared-account-in-a-schedule) | warning | account |
 
-The first nine come from Ledgeline's engine. If you point the app at a plain `hledger-web` server instead, those engine checks are missing, and Ledgeline runs a simpler balance check of its own.
+The first thirteen come from Ledgeline's engine. If you point the app at a plain `hledger-web` server instead, those engine checks are missing, and Ledgeline runs a simpler balance check of its own.
 
 ### Unbalanced
 
@@ -72,6 +76,69 @@ To fix it, correct the amount that is wrong, or leave one posting's amount blank
 A posting asserts a balance (`assets:checking  $-20 = $880`) and the account's running balance at that point is different. The message shows the asserted balance, the calculated balance and the difference.
 
 Usually a transaction is missing, duplicated or entered with the wrong amount before that date. Find the difference, then fix the transaction that causes it. Change the assertion only if the assertion itself was wrong.
+
+### Assert directive
+
+An `assert` rule in the journal failed. hledger 2 added these rules: each one names a query and says that no posting, or some posting, should match it, once overall or in every period. For example, this rule says no asset account may ever go below zero:
+
+```journal
+assert none daily  type:A balance:<0
+```
+
+The message is the one hledger 2 prints, with the periods that failed and the balances that matched:
+
+> books.journal:12: This assert directive failed in 27 of 57 periods: 2026-02-03, 2026-02-04, … These balances matched: 2026-02-03  assets:checking  $-700 …
+
+Usually the rule found a real mistake, such as a missing deposit, so fix the transactions. If the rule is wrong, change it. A `skip DATE` or `skip FROM..TO` line indented under the rule leaves those dates out.
+
+The same group shows a **warning** for a rule Ledgeline can't check. Ledgeline doesn't evaluate `any:`, `all:` or `expr:` queries, `depth:REGEX=N`, or relative dates such as `this month` or `last year`. The warning names what it couldn't check. hledger 2 still checks those rules, so run `hledger check` in a terminal to see whether they pass.
+
+hledger 1.x doesn't check `assert` rules at all. See [hledger 2](../hledger-2.md).
+
+### Syntax hledger 2 refuses
+
+A line that hledger 1.x read without complaint, but that hledger 2.0 refuses. hledger 2 won't open the journal until the line is fixed. Ledgeline opens it anyway, reads the line the way hledger 1 did, and reports it here with hledger 2's message. The cases are:
+
+- a number that contradicts the journal's `decimal-mark` directive: with `decimal-mark .`, `1.000,50` or `1.2.34`;
+- an account name with an empty part, such as `assets::bank` or `expenses:`;
+- a commodity symbol in parentheses with no quotes, such as `(A) 10`. hledger 2 reads `(` as the start of an amount expression. Quote the symbol: `"(A)" 10`;
+- an `end apply year` or `end apply account` with no matching `apply`;
+- a lot written as a subaccount (`assets:broker:{2026-01-15, $50}`) that isn't a valid lot;
+- a regular-expression `alias` that hledger can't use, such as one whose replacement names a group the pattern doesn't have. Ledgeline leaves that alias out;
+- a commodity alias claimed by two commodities, or an alias of an alias. Ledgeline keeps the first.
+
+Fix the line as the message says. See [hledger 2](../hledger-2.md).
+
+### Included CSV not read
+
+The journal `include`s a CSV file (or a rules file). hledger 2 converts the CSV with its rules file every time it reads the journal. Ledgeline doesn't, so the CSV's transactions are missing from every tab, and this warning says which file was left out.
+
+To have them in Ledgeline, import the CSV on the [Imports](../imports/index.md) tab, which writes its transactions into a journal file, and remove the `include` line.
+
+### Lot tracking
+
+hledger 2's lot tracking refuses an entry or a `lots:` tag. The message is hledger's own, followed by how it read each posting, for example:
+
+> books.journal:7: Insufficient lots for commodity AAPL in account assets:broker: need 15 but only 10 available
+>
+> Postings were read as: dispose, unclassified.
+
+Common causes:
+
+- a sale of more units than the account's lots hold, often because a purchase or an opening balance is missing;
+- a sale that names a lot the account doesn't hold;
+- a purchase whose lot cost and price differ, such as `10 AAPL {$50} @ $55`;
+- a `lots:` tag with a value hledger doesn't know, or `lots: NONE` on a `commodity` directive, where it isn't allowed. `NONE` goes on an `account` directive.
+
+hledger 2 refuses the whole journal at the first such error. Ledgeline reports every one. It leaves the failing entry as it is written and carries on with the lots as they stood before it, so the numbers after it may be off until you fix it. See [Lots](../holdings/lots.md).
+
+### hledger 1.x and lots
+
+This group isn't a check on the journal. It appears when the book uses lots and the hledger Ledgeline runs for imports is version 1.x:
+
+> This book uses lots, and the hledger Ledgeline runs (1.52.4) is 1.x, which reads lots differently: its own reports won't match Ledgeline's. Imports still work. …
+
+Ledgeline's own numbers are unaffected. hledger 1.x tracks no lots, so `hledger` reports in a terminal, and anything Ledgeline runs through hledger, read the book differently. Switch to hledger 2 as described in [hledger 1.x and lots](../hledger-2.md#hledger-1x-and-lots).
 
 ### Automatic posting rule
 
