@@ -1,15 +1,18 @@
 //! [`CoordinatedVault`]: a folder the app was granted, read with `std::fs`
 //! and written through the app's [`FileCoordinator`].
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ledgeline_core::vault::{
-    Availability, Entry, EntryKind, Fingerprint, LocalVault, Revision, Vault, VaultError, VaultPath,
+    Availability, Entry, EntryKind, Fingerprint, LinkedOut, LocalVault, Revision, Vault,
+    VaultError, VaultPath,
 };
 
 use crate::coordinator::{CoordinatorError, FileCoordinator, hash_hex};
+use crate::located::{LocateItem, LocateKind, Located, Mapping, missing_unit, unreachable_link};
 
 /// How many times an unconditional write ([`Vault::write_atomic`]) re-reads
 /// and retries when the file changes between its read and the coordinated
@@ -62,12 +65,58 @@ const WRITE_ATTEMPTS: usize = 3;
 /// decided from the stat before the read where it can be, and otherwise from
 /// `EDEADLK` under the runtime's fail-fast I/O policy
 /// ([`crate::iopolicy`]). Nothing here waits for a download.
+///
+/// # Links out, and located files
+///
+/// A link out of the folder is never followed: the grant is the folder, and a
+/// target outside it is not readable (the sandbox's `EPERM`), or not even on
+/// this device (a Mac path, `ENOENT`). Such a link — or a broken one — on the
+/// way to a path makes [`Vault::canonicalize`] answer
+/// [`VaultError::OutsideRoot`] (a link the parser then asks
+/// [`Vault::follow_link_out`] about, which refuses it the same way), so the
+/// app can find it and ask the user to locate it ([`Self::locate_item`],
+/// [`crate::located`]).
+///
+/// What the user located ([`Self::with_located`]) is this vault's form of the
+/// desktop's link out, through the same seam:
+///
+/// - **Keyed by the in-folder name**, as the parser names an include:
+///   `shared.journal`, or the folder `archive` for everything below it. The
+///   [`Vault::key`] stays that spelling; nothing a client sees names the
+///   located place.
+/// - **In force only while the folder holds nothing of its own there**: the
+///   name is missing (a link iCloud did not sync) or is a link. A real file
+///   (or its iCloud placeholder) at the name wins, so a stale pick can never
+///   shadow books that arrived in the folder.
+/// - **[`Vault::canonicalize`] answers [`VaultError::OutsideRoot`]** for such
+///   a name, and [`Vault::follow_link_out`] says where it is — so the parser
+///   admits it exactly as it admits a desktop link out (its text kept out of
+///   every error, its own includes placed where hledger places them).
+/// - **Reads, [`Vault::replace`], availability, download requests and
+///   [`Vault::local_path`]** of the name (or anything below a located folder)
+///   go to the located place, through a [`CoordinatedVault`] over it with the
+///   same coordinator: writes coordinated, conditional on the [`Revision`]
+///   read, not-downloaded files reported and fetched. Listing and `stat` below
+///   a located folder describe the located entries under in-folder names.
+///   Errors name the in-folder path, never the located one.
+/// - **Creates never go through one.** [`Vault::create_new`],
+///   [`Vault::write_atomic`], [`Vault::create_dir_all`] and
+///   [`Vault::remove_file`] at or below a located name in force are
+///   [`VaultError::ReadOnly`]: writing through would make files the user never
+///   picked, and writing beside would shadow the pick.
+/// - **Never into a hidden location** ([`VaultError::HiddenTarget`], as on
+///   the desktop): a pick under a dot-named folder is refused. The desktop's
+///   system-location list is NOT applied: every path on a phone is under
+///   `/private/var`, which that list names, and the sandbox already confines
+///   what a picker can hand over to what the user chose.
 pub struct CoordinatedVault {
     local: LocalVault,
     coordinator: Option<Arc<dyn FileCoordinator>>,
     /// Map `.Name.ext.icloud` placeholders to `Name.ext`. On by default on
     /// Apple platforms only, where they exist.
     icloud_placeholders: bool,
+    /// What the user located outside the folder ([`Self::with_located`]).
+    located: Located,
 }
 
 impl fmt::Debug for CoordinatedVault {
@@ -76,6 +125,7 @@ impl fmt::Debug for CoordinatedVault {
             .field("local", &self.local)
             .field("coordinated", &self.coordinator.is_some())
             .field("icloud_placeholders", &self.icloud_placeholders)
+            .field("located", &self.located)
             .finish()
     }
 }
@@ -90,6 +140,7 @@ impl CoordinatedVault {
             local,
             coordinator,
             icloud_placeholders: cfg!(target_vendor = "apple"),
+            located: Located::default(),
         }
     }
 
@@ -98,6 +149,93 @@ impl CoordinatedVault {
     pub fn with_icloud_placeholders(mut self, enabled: bool) -> Self {
         self.icloud_placeholders = enabled;
         self
+    }
+
+    /// Serve the includes the user located outside the folder: `located` maps
+    /// an in-folder name (`shared.journal`, `archive`; relative to the root)
+    /// to the native path of the file or folder picked for it, accessed (its
+    /// security scope started) for as long as this vault lives. See the
+    /// type's "Links out, and located files".
+    ///
+    /// # Errors
+    /// As [`Located`]'s construction: a name that is not a path inside the
+    /// folder, or a pick with no usable name.
+    pub fn with_located(mut self, located: &HashMap<String, String>) -> Result<Self, VaultError> {
+        self.located = Located::new(
+            self.local.root(),
+            located,
+            self.coordinator.as_ref(),
+            self.icloud_placeholders,
+        )?;
+        Ok(self)
+    }
+
+    /// The located include serving `path`, when one names it AND is in force:
+    /// the folder holds nothing of its own at the located name (it is missing,
+    /// or a link). See the type docs.
+    fn mapped(&self, path: &VaultPath) -> Option<&Mapping> {
+        if self.located.is_empty() {
+            return None;
+        }
+        let mapping = self.located.lookup(path)?;
+        let own = match self.local.stat(&mapping.at) {
+            Ok(Some(entry)) => entry.kind != EntryKind::Symlink,
+            Ok(None) => self.placeholder_for(&mapping.at).is_some(),
+            Err(_) => false,
+        };
+        (!own).then_some(mapping)
+    }
+
+    /// `path` in the located vault of `mapping`, or the refusal for a hidden
+    /// pick.
+    fn located_path(mapping: &Mapping, path: &VaultPath) -> Result<VaultPath, VaultError> {
+        if mapping.hidden {
+            return Err(VaultError::HiddenTarget {
+                path: path.to_string(),
+            });
+        }
+        mapping
+            .inner_path(path)
+            .ok_or_else(|| VaultError::not_found(path))
+    }
+
+    /// The include to ask the user to locate for `path`, which a read found
+    /// missing (`missing`) or [`Vault::follow_link_out`] refused — `None` when
+    /// locating would not help.
+    ///
+    /// - A located name in force is asked for again only when the pick itself
+    ///   is gone: the located file read as missing, or the located folder no
+    ///   longer is one. A file missing INSIDE a located folder is an ordinary
+    ///   missing include.
+    /// - Otherwise a link out or a broken link on the way
+    ///   ([`crate::located::unreachable_link`]), else, for a missing read, its
+    ///   shallowest missing part ([`crate::located::missing_unit`]).
+    #[must_use]
+    pub fn locate_item(&self, path: &VaultPath, missing: bool) -> Option<LocateItem> {
+        if let Some(mapping) = self.mapped(path) {
+            let gone = match mapping.kind {
+                LocateKind::File => missing,
+                LocateKind::Folder => !mapping.target.is_dir(),
+            };
+            return gone.then(|| LocateItem {
+                path: mapping.at.to_string(),
+                kind: mapping.kind,
+                hint: None,
+            });
+        }
+        unreachable_link(self.root(), path)
+            .or_else(|| missing.then(|| missing_unit(self.root(), path)))
+    }
+
+    /// A create, unconditional write or removal at or below a located name:
+    /// refused (see the type docs).
+    fn refuse_located_create(&self, path: &VaultPath) -> Result<(), VaultError> {
+        match self.mapped(path) {
+            Some(_) => Err(VaultError::ReadOnly {
+                path: path.to_string(),
+            }),
+            None => Ok(()),
+        }
     }
 
     fn native_string(&self, path: &VaultPath) -> String {
@@ -178,6 +316,27 @@ fn not_downloaded(path: &VaultPath) -> VaultError {
     }
 }
 
+/// `error`, from a located vault, naming the in-folder `path` instead of the
+/// located one: nothing a client sees names where a located file really is.
+fn named(path: &VaultPath, error: VaultError) -> VaultError {
+    let path = path.to_string();
+    match error {
+        VaultError::NotFound { .. } => VaultError::NotFound { path },
+        VaultError::NotDownloaded { .. } => VaultError::NotDownloaded { path },
+        VaultError::PermissionDenied { .. } => VaultError::PermissionDenied { path },
+        VaultError::OutsideRoot { .. } => VaultError::OutsideRoot { path },
+        VaultError::HiddenTarget { .. } => VaultError::HiddenTarget { path },
+        VaultError::SystemTarget { .. } => VaultError::SystemTarget { path },
+        VaultError::ReadOnly { .. } => VaultError::ReadOnly { path },
+        VaultError::Changed { .. } => VaultError::Changed { path },
+        VaultError::Io { source, .. } => VaultError::Io { path, source },
+        VaultError::InvalidPath(_) => VaultError::Io {
+            path,
+            source: std::io::Error::from(std::io::ErrorKind::InvalidInput),
+        },
+    }
+}
+
 /// `.Name.ext.icloud`, iCloud's placeholder for `Name.ext`.
 fn placeholder_name(name: &str) -> String {
     format!(".{name}.icloud")
@@ -239,6 +398,24 @@ impl Vault for CoordinatedVault {
     }
 
     fn stat(&self, path: &VaultPath) -> Result<Option<Entry>, VaultError> {
+        // Below a located folder: the located entry, under its in-folder
+        // name. The located name itself is described as it is in the folder
+        // (a link, or nothing), as a desktop link is.
+        if let Some(mapping) = self.mapped(path)
+            && *path != mapping.at
+        {
+            let inner = Self::located_path(mapping, path)?;
+            return mapping
+                .vault
+                .stat(&inner)
+                .map(|entry| {
+                    entry.map(|entry| Entry {
+                        path: path.clone(),
+                        ..entry
+                    })
+                })
+                .map_err(|e| named(path, e));
+        }
         match self.local.stat(path)? {
             Some(entry) => Ok(Some(entry)),
             None => Ok(self.placeholder_for(path)),
@@ -246,6 +423,23 @@ impl Vault for CoordinatedVault {
     }
 
     fn list_dir(&self, dir: &VaultPath, cap: Option<usize>) -> Result<Vec<Entry>, VaultError> {
+        if let Some(mapping) = self.mapped(dir)
+            && mapping.kind == LocateKind::Folder
+        {
+            let inner = Self::located_path(mapping, dir)?;
+            return Ok(mapping
+                .vault
+                .list_dir(&inner, cap)
+                .map_err(|e| named(dir, e))?
+                .into_iter()
+                .filter_map(|entry| {
+                    Some(Entry {
+                        path: mapping.outer_path(&entry.path)?,
+                        ..entry
+                    })
+                })
+                .collect());
+        }
         let entries = self.local.list_dir(dir, cap)?;
         if !self.icloud_placeholders {
             return Ok(entries);
@@ -273,6 +467,14 @@ impl Vault for CoordinatedVault {
     }
 
     fn canonicalize(&self, path: &VaultPath) -> Result<VaultPath, VaultError> {
+        let outside = || VaultError::OutsideRoot {
+            path: path.to_string(),
+        };
+        // A located name leads out of the folder: the parser then asks
+        // `follow_link_out`, as it does for a desktop link out.
+        if self.mapped(path).is_some() {
+            return Err(outside());
+        }
         self.local.canonicalize(path).or_else(|e| {
             // A placeholder's file does not exist on disk under its own name;
             // it resolves to itself under its (real, canonical) parent.
@@ -281,17 +483,65 @@ impl Vault for CoordinatedVault {
                     let parent = self.local.canonicalize(&parent)?;
                     Ok(parent.child(path.file_name().unwrap_or_default())?)
                 }
+                // A link on the way that leads out or nowhere: `realpath`
+                // failed on it (`EPERM` from the sandbox, `ENOENT` for a Mac
+                // path), and it is a link out, not a missing file — so the
+                // parser says so, and the app can ask for it to be located.
+                _ if !matches!(e, VaultError::OutsideRoot { .. })
+                    && unreachable_link(self.root(), path).is_some() =>
+                {
+                    Err(outside())
+                }
                 _ => Err(e),
             }
         })
     }
 
+    /// A located name: where the pick is. Any other link out of the folder,
+    /// or a broken one: refused ([`VaultError::OutsideRoot`], so the parser
+    /// says the file is outside the folder). Anything else: `Ok(None)`.
+    fn follow_link_out(&self, path: &VaultPath) -> Result<Option<LinkedOut>, VaultError> {
+        if let Some(mapping) = self.mapped(path) {
+            let inner = Self::located_path(mapping, path)?;
+            let entry = mapping
+                .vault
+                .stat(&inner)
+                .ok()
+                .flatten()
+                .map(|entry| Entry {
+                    path: path.clone(),
+                    ..entry
+                });
+            return Ok(Some(LinkedOut {
+                target: inner.to_native(mapping.vault.root()),
+                entry,
+            }));
+        }
+        match unreachable_link(self.root(), path) {
+            Some(_) => Err(VaultError::OutsideRoot {
+                path: path.to_string(),
+            }),
+            None => Ok(None),
+        }
+    }
+
     fn read(&self, path: &VaultPath) -> Result<Vec<u8>, VaultError> {
+        if let Some(mapping) = self.mapped(path) {
+            let inner = Self::located_path(mapping, path)?;
+            return mapping.vault.read(&inner).map_err(|e| named(path, e));
+        }
         self.require_local(path)?;
         self.local.read(path).map_err(|e| self.missing(path, e))
     }
 
     fn read_prefix(&self, path: &VaultPath, max_len: u64) -> Result<Vec<u8>, VaultError> {
+        if let Some(mapping) = self.mapped(path) {
+            let inner = Self::located_path(mapping, path)?;
+            return mapping
+                .vault
+                .read_prefix(&inner, max_len)
+                .map_err(|e| named(path, e));
+        }
         self.require_local(path)?;
         self.local
             .read_prefix(path, max_len)
@@ -303,6 +553,13 @@ impl Vault for CoordinatedVault {
         path: &VaultPath,
         cap: Option<u64>,
     ) -> Result<(Vec<u8>, Revision), VaultError> {
+        if let Some(mapping) = self.mapped(path) {
+            let inner = Self::located_path(mapping, path)?;
+            return mapping
+                .vault
+                .read_pinned(&inner, cap)
+                .map_err(|e| named(path, e));
+        }
         self.require_local(path)?;
         let (bytes, revision) = self
             .local
@@ -326,6 +583,15 @@ impl Vault for CoordinatedVault {
         bytes: &[u8],
         expected: &Revision,
     ) -> Result<Revision, VaultError> {
+        // Through a located name: the located file is replaced in its own
+        // folder, conditionally, coordinated — the folder is not touched.
+        if let Some(mapping) = self.mapped(path) {
+            let inner = Self::located_path(mapping, path)?;
+            return mapping
+                .vault
+                .replace(&inner, bytes, expected)
+                .map_err(|e| named(path, e));
+        }
         let Some(coordinator) = self.coordinated() else {
             return self.local.replace(path, bytes, expected);
         };
@@ -352,6 +618,7 @@ impl Vault for CoordinatedVault {
     }
 
     fn write_atomic(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        self.refuse_located_create(path)?;
         let Some(coordinator) = self.coordinated() else {
             return self.local.write_atomic(path, bytes);
         };
@@ -380,6 +647,7 @@ impl Vault for CoordinatedVault {
     }
 
     fn create_new(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        self.refuse_located_create(path)?;
         match self.coordinated() {
             Some(coordinator) => coordinator
                 .coordinated_create(self.native_string(path), bytes.to_vec())
@@ -392,6 +660,7 @@ impl Vault for CoordinatedVault {
     /// The same coordinated create: a file provider decides a new file's
     /// permissions, not the app.
     fn create_new_shared(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        self.refuse_located_create(path)?;
         match self.coordinated() {
             Some(_) => self.create_new(path, bytes),
             None => self.local.create_new_shared(path, bytes),
@@ -399,6 +668,7 @@ impl Vault for CoordinatedVault {
     }
 
     fn create_dir_all(&self, path: &VaultPath) -> Result<(), VaultError> {
+        self.refuse_located_create(path)?;
         match self.coordinated() {
             Some(coordinator) => coordinator
                 .coordinated_create_directory(self.native_string(path))
@@ -408,6 +678,7 @@ impl Vault for CoordinatedVault {
     }
 
     fn remove_file(&self, path: &VaultPath) -> Result<(), VaultError> {
+        self.refuse_located_create(path)?;
         match self.coordinated() {
             Some(coordinator) => coordinator
                 .coordinated_remove(self.native_string(path))
@@ -417,6 +688,11 @@ impl Vault for CoordinatedVault {
     }
 
     fn availability(&self, path: &VaultPath) -> Availability {
+        if let Some(mapping) = self.mapped(path) {
+            return Self::located_path(mapping, path).map_or(Availability::Unknown, |inner| {
+                mapping.vault.availability(&inner)
+            });
+        }
         match self.local.availability(path) {
             // A missing file answers `Unknown` with the dataless probe but
             // `Local` without one (no I/O), so consult the placeholder in both
@@ -433,15 +709,31 @@ impl Vault for CoordinatedVault {
     }
 
     fn request_download(&self, paths: &[VaultPath]) {
+        // A located file is fetched where it really is.
+        let (located, own): (Vec<&VaultPath>, Vec<&VaultPath>) =
+            paths.iter().partition(|path| self.mapped(path).is_some());
+        for path in located {
+            if let Some(mapping) = self.mapped(path)
+                && let Ok(inner) = Self::located_path(mapping, path)
+            {
+                mapping.vault.request_download(&[inner]);
+            }
+        }
         if let Some(coordinator) = self.coordinated()
-            && !paths.is_empty()
+            && !own.is_empty()
         {
-            coordinator.request_download(paths.iter().map(|p| self.native_string(p)).collect());
+            coordinator.request_download(own.iter().map(|p| self.native_string(p)).collect());
         }
     }
 
+    /// A located name's real place, as a desktop link's native path leads to
+    /// its target: the parser compares it to catch a cycle through two names
+    /// for one file, and places a located file's own includes beside it.
     fn local_path(&self, path: &VaultPath) -> Option<PathBuf> {
-        self.local.local_path(path)
+        match self.mapped(path) {
+            Some(mapping) => mapping.native(path),
+            None => self.local.local_path(path),
+        }
     }
 }
 
