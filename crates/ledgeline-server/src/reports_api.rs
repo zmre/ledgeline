@@ -4031,7 +4031,14 @@ pub(crate) async fn incomestatement_grouped(
         )?;
         // The Budget column covers the Total column's span (plan 50 D12/D15).
         let goals = with_budget
-            .then(|| range_goals(&journal.periodic_transactions, &from, &to))
+            .then(|| {
+                let first = journal
+                    .transactions
+                    .iter()
+                    .map(|txn| txn.date.as_str())
+                    .min();
+                range_goals(&journal.periodic_transactions, first, &from, &to)
+            })
             .transpose()?;
         let opts = IsOpts {
             from: &from,

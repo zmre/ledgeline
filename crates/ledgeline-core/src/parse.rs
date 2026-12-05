@@ -122,6 +122,11 @@ pub enum ParseError {
     /// More than one posting in a transaction omitted its amount.
     #[error("transaction on line {0} has more than one posting with no amount")]
     MultipleElidedPostings(u32),
+    /// A balance assignment hledger refuses: one on a posting with its own
+    /// `date:`, or one on an account an `=` auto-posting rule posts to. The
+    /// message is hledger's ([`crate::assignments`]).
+    #[error("{0}")]
+    BalanceAssignment(String),
     /// A stray, non-transaction indented line appeared at the top level.
     #[error("unexpected indented line (expected a transaction, directive, or blank line)")]
     UnexpectedIndent(u32),
@@ -401,6 +406,8 @@ impl<'v> Ctx<'v> {
             leading_comment: self.leading_comment,
         };
         semantics::finish(&mut journal)?;
+        // After `finish`, so an assignment reads canonical commodities.
+        crate::assignments::resolve_journal(&mut journal)?;
         Ok(journal)
     }
 
@@ -2589,9 +2596,11 @@ fn skip_comment_block(lines: &[&str], start: usize) -> usize {
 /// postings, returning the rule and the index of the first following line.
 ///
 /// The postings are parsed and balanced exactly like a normal transaction's
-/// (reusing [`parse_posting`]/[`balance_postings`]), so an elided balancing
+/// (reusing [`parse_posting`]/[`balance_entry`]), so an elided balancing
 /// posting is inferred and unbalanced-virtual `(account)` postings are excluded
-/// from balancing. The period expression and description must be separated by
+/// from balancing. A rule holding a balance assignment is left unbalanced:
+/// each generated occurrence is resolved at its own date
+/// ([`crate::assignments::resolve_occurrences`]). The period expression and description must be separated by
 /// two-or-more spaces (matching hledger, which errors with "a double space is
 /// required between period expression and description/comment"); the expression
 /// itself is read by the infallible [`parse_period_spec`], so a rule can no
@@ -2657,10 +2666,15 @@ fn parse_periodic_transaction(
     round_expressions(&mut raw_postings, ExprScope::Own);
 
     // Recorded BEFORE balancing fills it in (see `PeriodicTransaction::elided`).
-    let elided = raw_postings
-        .iter()
-        .position(|posting| posting.ptype == PostingType::Regular && posting.amount.is_none());
-    let postings = balance_postings(raw_postings, header_no)
+    let elided = raw_postings.iter().position(|posting| {
+        posting.ptype == PostingType::Regular
+            && posting.amount.is_none()
+            && !posting.is_assignment()
+    });
+    // An assignment's date check waits for the forecast, as hledger's does: a
+    // rule is only refused once it generates a transaction.
+    let set_aside = vec![false; raw_postings.len()];
+    let postings = balance_entry(raw_postings, header_no, &set_aside)
         .map_err(|e| locate(source_name, header_no, header_line, e))?;
     // `j` is the index of the first line the rule did NOT consume, so its
     // 1-based number is already "the line after the last one" — the same
@@ -3396,6 +3410,14 @@ struct RawPosting {
     expr: Option<ExprFacts>,
 }
 
+impl RawPosting {
+    /// A balance assignment as written: no amount, only an assertion
+    /// ([`Posting::is_balance_assignment`]).
+    fn is_assignment(&self) -> bool {
+        self.amount.is_none() && self.balance_assertion.is_some()
+    }
+}
+
 // The declared gain accounts are the one input not about the text itself.
 #[allow(clippy::too_many_arguments)]
 fn parse_transaction(
@@ -3462,8 +3484,22 @@ fn parse_transaction(
     // An expression's `*`/`/` result rounds to the ENTRY's places.
     round_expressions(&mut raw_postings, ExprScope::Entry);
 
+    // hledger refuses an assignment on a posting with its own date: which
+    // running balance would it read?
+    if let Some(dated) = raw_postings
+        .iter()
+        .find(|posting| posting.is_assignment() && posting.date.is_some())
+    {
+        let line_text = lines.get(dated.line as usize - 1).copied().unwrap_or("");
+        return Err(locate(
+            source_name,
+            dated.line,
+            line_text,
+            ParseError::BalanceAssignment(crate::assignments::DATED_ASSIGNMENT.to_string()),
+        ));
+    }
     let set_aside = amountless_gains(&raw_postings, gain_accounts);
-    let postings = balance_postings_setting_aside(raw_postings, header_no, &set_aside)
+    let postings = balance_entry(raw_postings, header_no, &set_aside)
         .map_err(|e| locate(source_name, header_no, lines[start], e))?;
     let source_span = (
         SourcePos {
@@ -4266,7 +4302,9 @@ struct CommoditySum {
 /// matching ([`crate::lots`]); with any other amountless posting left over the
 /// entry is refused as before.
 fn amountless_gains(raw: &[RawPosting], gain_accounts: &[String]) -> Vec<bool> {
-    let amountless = |p: &RawPosting| p.ptype == PostingType::Regular && p.amount.is_none();
+    let amountless = |p: &RawPosting| {
+        p.ptype == PostingType::Regular && p.amount.is_none() && !p.is_assignment()
+    };
     let none = vec![false; raw.len()];
     if raw.iter().filter(|p| amountless(p)).count() < 2 {
         return none;
@@ -4325,6 +4363,66 @@ fn balance_postings_setting_aside(
     }
     balanced.sort_by_key(|(at, _)| *at);
     Ok(balanced.into_iter().map(|(_, posting)| posting).collect())
+}
+
+/// Balance one entry (a transaction or a `~` rule): [`balance_postings`],
+/// with `set_aside` postings and every balance assignment kept out of it.
+///
+/// An assignment's amount depends on the running balance where the entry
+/// falls, so in an entry holding one nothing can be inferred yet: its elided
+/// legs are left EMPTY, for [`crate::assignments`] to fill in once the
+/// balance is known (hledger defers the same entries to its assertion pass).
+/// Balancing the rest still refuses a second amountless posting in a group,
+/// as hledger does.
+fn balance_entry(
+    raw: Vec<RawPosting>,
+    line_no: u32,
+    set_aside: &[bool],
+) -> Result<Vec<Posting>, ParseError> {
+    let assigned: Vec<bool> = raw.iter().map(RawPosting::is_assignment).collect();
+    if !assigned.contains(&true) {
+        return balance_postings_setting_aside(raw, line_no, set_aside);
+    }
+    let set_aside: Vec<bool> = assigned
+        .iter()
+        .zip(set_aside)
+        .map(|(assigned, aside)| *assigned || *aside)
+        .collect();
+    let mut postings = balance_postings_setting_aside(raw, line_no, &set_aside)?;
+    for posting in postings.iter_mut().filter(|posting| posting.elided) {
+        posting.amounts.clear();
+    }
+    Ok(postings)
+}
+
+/// Infer each balancing group's `pending` leg from the group's other
+/// postings, as the parser infers an elided one: the one re-inference shared
+/// by [`semantics`] (after converting an entry's amounts) and
+/// [`crate::assignments`] (once an entry's assignments are known).
+pub(crate) fn infer_elided(
+    postings: &mut [Posting],
+    pending: impl Fn(&Posting) -> bool,
+) -> Result<(), ParseError> {
+    for group in [PostingType::Regular, PostingType::BalancedVirtual] {
+        let Some(at) = postings
+            .iter()
+            .position(|posting| posting.ptype == group && pending(posting))
+        else {
+            continue;
+        };
+        let sums: Vec<CommoditySum> = group_sums_of(
+            postings.iter().map(|posting| {
+                (
+                    posting.ptype,
+                    (!pending(posting)).then_some(&posting.amounts[..]),
+                )
+            }),
+            group,
+            0,
+        )?;
+        postings[at].amounts = inferred_amounts(&sums)?;
+    }
+    Ok(())
 }
 
 fn balance_postings(raw: Vec<RawPosting>, line_no: u32) -> Result<Vec<Posting>, ParseError> {
