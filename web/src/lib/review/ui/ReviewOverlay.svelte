@@ -81,7 +81,7 @@
     // order is the import's: the rule, then the card (the usual batch).
     import {flushSync, tick, untrack} from "svelte";
     import {hint} from "#ui/keys/hint.svelte.js";
-    import {addComment, cardChange, cardOps, formToBody, isSplit, reviewFormOf, validateForm} from "#lib/api/editMapping.js";
+    import {addComment, cardChange, cardOps, emptyLot, formToBody, isSplit, parseAmountInput, reviewFormOf, validateForm} from "#lib/api/editMapping.js";
     import {openAutoRule} from "#lib/autoRules/openRule.js";
     import {txnModal} from "#lib/journal/edit/modalState.svelte.js";
     import {dismissible} from "#ui/keys/dismissible.js";
@@ -763,6 +763,29 @@
         void focusCard();
     }
 
+    /**
+     * `L` (plan 55 WP6): open the lot editor on the posting the caret is in,
+     * else on the first that has a lot or holds something other than the
+     * journal's own money, and put the caret in its date.
+     */
+    async function editLot(): Promise<void> {
+        const rows = [...((currentCard() ?? root)?.querySelectorAll('[data-testid="review-posting"]') ?? [])];
+        const focused = rows.findIndex((row) => row.contains(document.activeElement));
+        const money = journal.dominantCommodity;
+        const at =
+            focused >= 0
+                ? focused
+                : form.postings.findIndex(
+                      (row) =>
+                          (row.lot ?? null) !== null || (row.commodity.trim() !== "" && row.commodity.trim() !== money && parseAmountInput(row.amount) !== null)
+                  );
+        const row = form.postings[at];
+        if (row === undefined) return;
+        if ((row.lot ?? null) === null) row.lot = emptyLot(row.cost?.amount.commodity ?? money);
+        await tick();
+        focusField(`lot-${at}`);
+    }
+
     function editAccount(at: number | null): void {
         const row = at ?? Math.max(0, chips.mode === "fix" && chips.target !== null ? chips.target : 0);
         if (row < form.postings.length) focusField(`account-${row}`);
@@ -893,6 +916,7 @@
                 run: () => editAccount(n - 1),
             })),
             {keys: "$", label: "Edit the first amount", group: "Review", enabled: onCard, run: () => focusField("amount-0")},
+            {keys: "L", label: "Add or edit a posting's lot (date, label, cost)", group: "Review", enabled: onCard, run: () => void editLot()},
             {keys: "D", label: "Edit the date (and the other details)", group: "Review", enabled: onCard, run: () => void openDetails("date")},
             {keys: "!", label: "Cycle the status: unmarked, pending, cleared", group: "Review", enabled: onCard, run: cycleStatus},
             {keys: "#", label: "Edit the code", group: "Review", enabled: onCard, run: () => void openDetails("code")},

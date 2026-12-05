@@ -1,0 +1,35 @@
+; Lots e2e book (plan 55 WP6). Invented data: a brokerage account holding
+; AAPL tracked by lot (FIFO) and VTI not yet tracked. Served from a scratch
+; copy by web/playwright.config.ts (port 5089); e2e/lots.e2e.ts writes to it.
+
+account assets:broker       ; type: A
+account assets:cash         ; type: C
+account equity:opening      ; type: E
+account revenues:gain       ; type: G
+
+commodity $1,000.00
+commodity AAPL  ; lots: FIFO
+commodity VTI
+
+2026-01-02 Opening balances
+    assets:broker      10 AAPL @ $50.00
+    equity:opening
+
+2026-01-02 Opening cash
+    assets:cash        $10,000.00
+    equity:opening
+
+2026-02-02 Buy more Apple
+    assets:broker      10 AAPL @ $60.00
+    assets:cash       $-600.00
+
+2026-02-03 Buy index fund
+    assets:broker      5 VTI @ $200.00
+    assets:cash      $-1,000.00
+
+2026-03-02 Sell some Apple
+    assets:broker     -15 AAPL @ $70.00
+    assets:cash        $1,050.00
+
+P 2026-03-31 AAPL $80.00
+P 2026-03-31 VTI $210.00

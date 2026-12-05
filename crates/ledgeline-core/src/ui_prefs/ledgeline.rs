@@ -202,6 +202,9 @@ const SPECS: &[Spec] = &[
     // The `d` toggle: every transaction shows its postings. Saved so it
     // survives a restart.
     flag("journalDetail", false),
+    // Plan 55 D1: the one-time notice on a book with lots ("Ledgeline reads
+    // them as hledger 2 does") was dismissed. Once, for every book.
+    flag("lotsNoticeSeen", false),
     // Signed amounts, or Debit and Credit columns (which expand every
     // transaction).
     Spec {

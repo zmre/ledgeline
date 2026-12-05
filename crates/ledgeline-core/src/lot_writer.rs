@@ -398,6 +398,179 @@ pub fn with_explicit_balancing_leg(
     Ok(filled.map_or(Cow::Borrowed(txn), Cow::Owned))
 }
 
+/// `txn`, about to be written over `existing` (or added, with `None`), with
+/// every lot it carries settled for writing (plan 55 D9, WP6).
+///
+/// A client that edits lots (the SPA's lot editor) sends each lot as the user
+/// left it: date, label and cost, every part optional. Here:
+///
+/// - a lot equal to one `existing` already writes, in the same commodity,
+///   keeps that lot exactly as parsed: its notation, its literal, a lot
+///   subaccount. An edit that leaves a hand-written lot alone never respells
+///   it;
+/// - any other lot is a lot the writer creates, so it is written in the least
+///   syntax that holds it ([`lot_amount`]), with `journal` saying how the
+///   commodity is tracked in the posting's account. A lot given as a total
+///   (`{{$500}}`) is kept as given: a per-unit cost may not terminate.
+///
+/// When any lot was written anew, the amountless leg beside it is written out
+/// too ([`with_explicit_balancing_leg`]).
+///
+/// # Errors
+/// As [`lot_amount`] and [`with_explicit_balancing_leg`].
+pub fn settle_lots<'t>(
+    journal: &crate::model::Journal,
+    existing: Option<&Transaction>,
+    txn: &'t Transaction,
+) -> Result<Cow<'t, Transaction>, LotSpecError> {
+    if !txn
+        .postings
+        .iter()
+        .any(|posting| posting.amounts.iter().any(|amount| amount.lot.is_some()))
+    {
+        return Ok(Cow::Borrowed(txn));
+    }
+    let written: Vec<&Amount> = existing
+        .into_iter()
+        .flat_map(|existing| &existing.postings)
+        .filter(|posting| posting.generated.is_none() && !posting.elided)
+        .flat_map(|posting| &posting.amounts)
+        .filter(|amount| amount.lot.is_some())
+        .collect();
+    let tracking = crate::lots::Tracking::of(journal);
+    let mut settled = txn.clone();
+    let mut created = false;
+    for posting in &mut settled.postings {
+        let account = posting.account.0.clone();
+        for amount in &mut posting.amounts {
+            let Some(lot) = amount.lot.as_deref() else {
+                continue;
+            };
+            if let Some(kept) = written.iter().find(|was| {
+                was.commodity == amount.commodity
+                    && was.lot.as_deref().is_some_and(|was| same_lot(was, lot))
+            }) {
+                amount.lot.clone_from(&kept.lot);
+                continue;
+            }
+            created = true;
+            if lot
+                .cost
+                .as_ref()
+                .is_some_and(|cost| cost.kind == CostKind::Total)
+            {
+                continue;
+            }
+            let mut spec = LotSpec::new();
+            if let Some(date) = &lot.date {
+                spec = spec.dated(date.clone());
+            }
+            if let Some(label) = &lot.label {
+                spec = spec.labelled(label.clone());
+            }
+            if let Some(cost) = &lot.cost {
+                spec = spec.costing(cost.amount.clone());
+            }
+            let units = Amount {
+                cost: None,
+                lot: None,
+                ..amount.clone()
+            };
+            let (price, total) = match amount.cost.as_deref() {
+                Some(cost) if cost.kind == CostKind::Unit => (Some(&cost.amount), None),
+                Some(cost) => (None, Some(cost.clone())),
+                None => (None, None),
+            };
+            let mut written = lot_amount(
+                &units,
+                Some(&spec),
+                price,
+                &txn.date,
+                tracking.get(&account, &amount.commodity),
+            )?;
+            if written.cost.is_none() {
+                written.cost = total.map(Box::new);
+            }
+            *amount = written;
+        }
+    }
+    if !created {
+        return Ok(Cow::Owned(settled));
+    }
+    let filled = with_explicit_balancing_leg(&settled)?.into_owned();
+    Ok(Cow::Owned(filled))
+}
+
+/// The same lot, as a person reads it: date, label and cost (unit or total,
+/// by value). Spelling — notation, a Ledger `{=…}`, the literal — is not
+/// compared: [`settle_lots`] keeps the file's.
+fn same_lot(a: &Lot, b: &Lot) -> bool {
+    a.date == b.date
+        && a.label == b.label
+        && match (&a.cost, &b.cost) {
+            (None, None) => true,
+            (Some(x), Some(y)) => x.kind == y.kind && same_value(&x.amount, &y.amount),
+            _ => false,
+        }
+}
+
+/// A lot as a client describes it (the edit wire's `lot`, plan 55 WP6), for
+/// [`settle_lots`] to write: hledger notation, every part optional. A total
+/// cost (`{{$500}}`) gets the per-unit basis hledger derives from it,
+/// dividing by `units`' quantity.
+///
+/// # Errors
+/// [`LotSpecError::BadDate`], [`LotSpecError::BadLabel`] or
+/// [`LotSpecError::BadCost`] for a part hledger would not read back as
+/// written; [`LotSpecError::ZeroQuantity`] for a total cost over no units.
+pub fn described_lot(
+    date: Option<String>,
+    label: Option<String>,
+    cost: Option<(CostKind, Amount)>,
+    units: &Amount,
+) -> Result<Lot, LotSpecError> {
+    let spec = LotSpec {
+        date,
+        label,
+        cost: cost.as_ref().map(|(_, amount)| amount.clone()),
+    };
+    spec.validate()?;
+    let cost = match cost {
+        None => None,
+        Some((CostKind::Unit, amount)) => Some(unit_lot_cost(&amount)),
+        Some((CostKind::Total, amount)) => {
+            if units.quantity.is_zero() {
+                return Err(LotSpecError::ZeroQuantity);
+            }
+            let (unit, exact) = amount
+                .quantity
+                .div(units.quantity.abs()?, crate::decimal::MAX_PARSE_PLACES)?;
+            let precision = if exact {
+                unit.places
+            } else {
+                8.max(amount.quantity.places)
+            };
+            let mut lot = unit_lot_cost(&amount);
+            lot.kind = CostKind::Total;
+            lot.basis = Amount {
+                quantity: unit,
+                style: AmountStyle {
+                    precision,
+                    ..amount.style.clone()
+                },
+                ..amount
+            };
+            Some(lot)
+        }
+    };
+    Ok(Lot {
+        date: spec.date,
+        label: spec.label,
+        cost,
+        notation: LotNotation::Hledger,
+    })
+}
+
 /// The style of the amount [`Amount::at_cost`] values `amount` in.
 fn at_cost_style(amount: &Amount) -> &AmountStyle {
     match (&amount.cost, amount.lot_cost()) {

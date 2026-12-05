@@ -777,6 +777,14 @@ export const settings = {
         state.journalDetail = on;
         save({journalDetail: on});
     },
+    /** Plan 55 D1: the one-time lots notice was dismissed. */
+    get lotsNoticeSeen(): boolean {
+        return state.lotsNoticeSeen;
+    },
+    set lotsNoticeSeen(seen: boolean) {
+        state.lotsNoticeSeen = seen;
+        save({lotsNoticeSeen: seen});
+    },
     /** Signed amounts, or Debit and Credit columns (plan 52 D6). */
     get journalAmounts(): JournalAmounts {
         return state.journalAmounts;

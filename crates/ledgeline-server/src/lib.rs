@@ -68,6 +68,7 @@ mod intraday;
 mod invoicer_api;
 mod journal_api;
 mod location;
+mod lots_api;
 mod match_api;
 mod new_ledger_api;
 mod prefs;
@@ -1785,6 +1786,10 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         )
         .route("/api/holdings", get(reports_api::holdings))
         .route("/api/holdings/lots", get(reports_api::holdings_lots))
+        // Plan 55 WP6: whether the book uses lots (and the configured
+        // hledger reads them), and the "track lots" action.
+        .route("/api/lots/status", get(lots_api::status))
+        .route("/api/lots/track", post(lots_api::track))
         .route("/api/holdings/profiles", get(profiles_api::profiles))
         .route(
             "/api/holdings/series",

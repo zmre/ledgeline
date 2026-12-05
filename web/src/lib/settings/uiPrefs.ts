@@ -259,6 +259,8 @@ export interface UiPrefs {
     journalDetail: boolean;
     /** Plan 52 D6: signed amounts, or Debit and Credit columns. */
     journalAmounts: JournalAmounts;
+    /** Plan 55 D1: the one-time "this book uses lots" notice was dismissed (once, for every book). */
+    lotsNoticeSeen: boolean;
 }
 
 export type UiPrefKey = keyof UiPrefs;
@@ -304,6 +306,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "journalRows",
     "journalDetail",
     "journalAmounts",
+    "lotsNoticeSeen",
 ];
 
 /** A partial update, as `PATCH /api/ui-prefs` takes it: `columns` may name only some members. */
@@ -435,6 +438,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
     journalRows: JOURNAL_ROWS_DEFAULT,
     journalDetail: false,
     journalAmounts: JOURNAL_AMOUNTS_DEFAULT,
+    lotsNoticeSeen: false,
 });
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
@@ -502,6 +506,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         journalRows: JOURNAL_ROWS.includes(parsed.journalRows as JournalRows) ? (parsed.journalRows as JournalRows) : base.journalRows,
         journalDetail: flag(parsed.journalDetail, base.journalDetail),
         journalAmounts: JOURNAL_AMOUNTS.includes(parsed.journalAmounts as JournalAmounts) ? (parsed.journalAmounts as JournalAmounts) : base.journalAmounts,
+        lotsNoticeSeen: flag(parsed.lotsNoticeSeen, base.lotsNoticeSeen),
     };
 }
 

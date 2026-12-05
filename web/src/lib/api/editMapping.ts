@@ -14,7 +14,8 @@
 // style is NOT sent — the engine infers it from the journal when rendering.
 
 import type {Dec} from "#lib/domain/money.js";
-import type {Amount, ISODate, Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
+import type {Amount, AmountLot, ISODate, Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
+import {isGeneratedPosting} from "#lib/journal/rowModel.js";
 import type {ReviewForm} from "#lib/review/types.js";
 import {isIsoDate} from "#lib/url/params.js";
 import type {
@@ -25,6 +26,7 @@ import type {
     WireCost,
     WireDec,
     WireEditOp,
+    WireLot,
     WirePostingAmount,
     WirePostingInput,
     WirePostingType,
@@ -77,6 +79,63 @@ export function parseAmountInput(raw: string): Dec | null {
 // Popup form model
 // ---------------------------------------------------------------------------
 
+/**
+ * A posting amount's lot as the editor holds it (plan 55 WP6): each part as
+ * typed, `""` for a part left out. Every part blank is `{}`, the empty
+ * selector (on a sale: let the reduction method choose, where no `lots:`
+ * tag covers the commodity).
+ */
+export interface LotForm {
+    /** The lot's acquisition date, `YYYY-MM-DD`; blank: the entry's own date. */
+    date: string;
+    label: string;
+    /** The cost basis as typed, per unit unless `total`. */
+    cost: string;
+    /** The cost's commodity; blank falls back to the journal's default. */
+    costCommodity: string;
+    /** The file writes the cost as a total (`{{$500}}`): kept that way. */
+    total: boolean;
+}
+
+/** A blank lot, its cost in `commodity`. */
+export function emptyLot(commodity: string): LotForm {
+    return {date: "", label: "", cost: "", costCommodity: commodity, total: false};
+}
+
+/** A lot annotation → the editor's form. */
+export function lotToForm(lot: AmountLot, fallbackCommodity: string): LotForm {
+    return {
+        date: lot.date ?? "",
+        label: lot.label ?? "",
+        cost: lot.cost === undefined ? "" : decToInput(lot.cost.qty),
+        costCommodity: lot.cost?.commodity ?? fallbackCommodity,
+        total: lot.cost !== undefined && !lot.cost.per,
+    };
+}
+
+/** The editor's lot → the write wire's. A part left blank is left out; a cost that is not a number is too (`validateForm` says so first). */
+export function lotToWire(lot: LotForm, fallbackCommodity: string): WireLot {
+    const wire: WireLot = {};
+    if (lot.date.trim() !== "") wire.date = lot.date.trim();
+    if (lot.label.trim() !== "") wire.label = lot.label.trim();
+    const cost = parseAmountInput(lot.cost);
+    if (cost !== null) {
+        wire.cost = {kind: lot.total ? "total" : "unit", amount: {commodity: lot.costCommodity.trim() || fallbackCommodity, quantity: encodeDec(cost)}};
+    }
+    return wire;
+}
+
+/** A lot as the journal writes it, for a summary line: `{2026-01-15, "L1", $50}`. */
+export function lotLabel(lot: LotForm, fallbackCommodity: string): string {
+    const parts: string[] = [];
+    if (lot.date.trim() !== "") parts.push(lot.date.trim());
+    if (lot.label.trim() !== "") parts.push(`"${lot.label.trim()}"`);
+    const cost = parseAmountInput(lot.cost);
+    if (cost !== null) parts.push(`${lot.costCommodity.trim() || fallbackCommodity}${decToInput(cost)}`);
+    const body = parts.join(", ");
+    return lot.total && cost !== null ? `{{${body}}}` : `{${body}}`;
+}
+
 /** One editable posting row: account + an optional amount string + commodity. */
 export interface PostingForm {
     account: string;
@@ -114,6 +173,12 @@ export interface PostingForm {
      * amount is not one commodity. Absent on rows that are not elided.
      */
     inferred?: string;
+    /**
+     * The amount's lot (plan 55 WP6), or `null` for none. Prefilled from what
+     * the file writes; the lot editor changes it. Absent is `null` (rows built
+     * before lot editing).
+     */
+    lot?: LotForm | null;
 }
 
 /** The whole-transaction popup form (add-blank or edit-prefilled). */
@@ -172,7 +237,10 @@ export function assertionLabel(assertion: WireBalanceAssertion): string {
 }
 
 function postingToForm(posting: Posting): PostingForm {
-    const first = posting.amounts[0];
+    // What the file writes: a lot posting's served amounts may carry an
+    // inferred basis or `@`, or a transfer's quantity with its fee split off
+    // (plan 55 WP6). Sending those back would write them.
+    const first = (posting.elided === true ? undefined : posting.written?.[0]) ?? posting.amounts[0];
     const row: PostingForm = {
         account: posting.account,
         // An elided leg stays blank (D35): prefilling the inferred value would
@@ -185,6 +253,7 @@ function postingToForm(posting: Posting): PostingForm {
         type: posting.type ?? "regular",
         balanceAssertion: posting.balanceAssertion !== undefined ? assertionToWire(posting.balanceAssertion) : null,
     };
+    if (posting.elided !== true && first?.lot !== undefined) row.lot = lotToForm(first.lot, first.cost?.commodity ?? "");
     if (posting.elided === true) {
         row.elided = true;
         row.inferred = first !== undefined && posting.amounts.length === 1 ? decToInput(first.qty) : "";
@@ -208,9 +277,10 @@ export function txnToForm(txn: Transaction): TxnForm {
         comment: txn.comment,
         // Only the postings the file writes. A posting an `=` rule generated is
         // the rule's output, re-made on every read; writing it back would make
-        // it a real posting the rule then adds to a second time (plan 30). The
+        // it a real posting the rule then adds to a second time (plan 30). Lot
+        // tracking's inferred gain legs and fee splits likewise (plan 55). The
         // modal lists them read-only below the form instead.
-        postings: txn.postings.filter((posting) => posting.generated === undefined).map(postingToForm),
+        postings: txn.postings.filter((posting) => !isGeneratedPosting(posting)).map(postingToForm),
     };
 }
 
@@ -255,12 +325,17 @@ export function formToBody(form: TxnForm, defaultCommodity: string, position?: I
             const commodity = row.commodity.trim() || fallbackCommodity;
             const amount: WirePostingAmount = {commodity, quantity: encodeDec(qty)};
             if (row.cost !== null) amount.cost = row.cost;
+            if (row.lot !== undefined && row.lot !== null) amount.lot = lotToWire(row.lot, fallbackCommodity);
             posting.amount = amount;
         }
         if (row.balanceAssertion !== null && (qty !== null || row.elided === true)) posting.balanceAssertion = row.balanceAssertion;
         postings.push(posting);
     }
     const body: AddTransactionBody = {date: form.date.trim(), postings};
+    // A form that holds lots states every one (plan 55 WP6): `lot` when an
+    // amount has one, none otherwise, so a lot the user removed stays
+    // removed. A form that never had a lot sends the body it always did.
+    if (form.postings.some((row) => row.lot !== undefined)) body.lotsAsSent = true;
     if (form.date2.trim() !== "") body.date2 = form.date2.trim();
     if (form.status !== "unmarked") body.status = form.status;
     if (form.code.trim() !== "") body.code = form.code.trim();
@@ -297,6 +372,31 @@ export function validateForm(form: TxnForm): string[] {
         if (row.balanceAssertion !== null && parseAmountInput(row.amount) === null && row.elided !== true) {
             errors.push(`"${row.account.trim()}" has a balance assertion, which needs an amount on that posting — give it an amount, or remove the assertion.`);
         }
+        if (row.lot !== undefined && row.lot !== null) errors.push(...lotErrors(row.account.trim(), row.amount, row.lot));
+    }
+    return errors;
+}
+
+/** A real calendar date in `YYYY-MM-DD` form (`2026-02-30` is not). */
+function isCalendarDate(value: string): boolean {
+    if (!isIsoDate(value)) return false;
+    const [y, m, d] = value.split("-").map(Number);
+    const at = new Date(Date.UTC(y, m - 1, d));
+    return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d;
+}
+
+/** What is wrong with a posting's lot, as hledger would refuse it (plan 55 WP6). */
+export function lotErrors(account: string, amount: string, lot: LotForm): string[] {
+    const errors: string[] = [];
+    if (parseAmountInput(amount) === null) errors.push(`"${account}" has a lot, which needs an amount on that posting — give it an amount, or remove the lot.`);
+    if (lot.date.trim() !== "" && !isCalendarDate(lot.date.trim())) errors.push(`The lot date on "${account}" must be a date in YYYY-MM-DD form.`);
+    const label = lot.label.trim();
+    if (label.includes('"') || [...label].some((c) => c.charCodeAt(0) < 32))
+        errors.push(`The lot label on "${account}" can't contain double quotes or line breaks.`);
+    if (lot.cost.trim() !== "") {
+        const cost = parseAmountInput(lot.cost);
+        if (cost === null) errors.push(`The lot cost "${lot.cost}" on "${account}" is not a valid amount.`);
+        else if (cost.m < 0n) errors.push(`The lot cost on "${account}" can't be negative.`);
     }
     return errors;
 }
@@ -327,7 +427,7 @@ export function statusPatch(status: TxnStatus): PatchTransactionBody {
 export function postingIndicesForAccount(txn: Transaction, account: string): number[] {
     const indices: number[] = [];
     txn.postings.forEach((posting, index) => {
-        if (posting.account === account && posting.generated === undefined) indices.push(index);
+        if (posting.account === account && !isGeneratedPosting(posting)) indices.push(index);
     });
     return indices;
 }
@@ -499,6 +599,7 @@ export function isSplit(original: Transaction, form: ReviewForm): boolean {
             was.status !== now.status ||
             was.type !== now.type ||
             !sameJson(was.cost, now.cost) ||
+            !sameJson(was.lot ?? null, now.lot ?? null) ||
             (now.balanceAssertion !== null && !sameJson(was.balanceAssertion, now.balanceAssertion))
         );
     });
@@ -653,7 +754,7 @@ export function similarOps(candidate: Transaction, change: CardChange): WireEdit
     const ops: WireEditOp[] = [];
     if (change.description !== null && candidate.description !== change.description) ops.push({op: "setDescription", description: change.description});
     candidate.postings
-        .filter((posting) => posting.generated === undefined)
+        .filter((posting) => !isGeneratedPosting(posting))
         .forEach((posting, written) => {
             const account = change.accounts.get(posting.account);
             if (account !== undefined) ops.push({op: "setPostingAccount", posting: written, account});

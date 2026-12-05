@@ -588,7 +588,8 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// two are hledger-level errors; `assert-rule` is an hledger 2 `assert`
 /// directive that failed (an error) or that Ledgeline can't check (a warning,
 /// [`journal_to_assert_diagnostics`]); `strict-syntax` and `csv-include` are what
-/// the parser read but hledger 2 would refuse or read differently
+/// the parser read but hledger 2 would refuse or read differently, and `lots`
+/// an entry or `lots:` tag hledger 2's lot tracking refuses
 /// ([`journal_to_parse_diagnostics`]); `auto-rule` is an `=` rule hledger `--auto`
 /// would refuse the journal over and `auto-account` one posting to an account
 /// nothing else names ([`journal_to_auto_diagnostics`]); `account-tag` is the
@@ -601,12 +602,13 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// `/api/diagnostics` follows these with the five local check rules
 /// (`crate::view::checks`). The SPA no longer allow-lists rule ids (plan 26
 /// B4): the engine is the only producer of every rule.
-pub const DIAGNOSTIC_RULES: [&str; 14] = [
+pub const DIAGNOSTIC_RULES: [&str; 15] = [
     "unbalanced",
     "assertion",
     "assert-rule",
     "strict-syntax",
     "csv-include",
+    "lots",
     "auto-rule",
     "auto-account",
     "account-tag",

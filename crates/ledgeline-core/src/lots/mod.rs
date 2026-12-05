@@ -43,6 +43,7 @@ mod classify;
 mod config;
 mod gain;
 pub mod holdings;
+pub mod track;
 mod work;
 
 use crate::model::{
@@ -72,6 +73,82 @@ pub fn is_gain_account_name(account: &str) -> bool {
 #[must_use]
 pub fn uses_lots(journal: &Journal) -> bool {
     Config::new(journal).has_lot_features(journal)
+}
+
+/// How each commodity's lots are tracked in a journal, for a writer that is
+/// about to add lot syntax to it ([`crate::lot_writer::LotTracking`]).
+pub struct Tracking {
+    cfg: Config,
+    annotated: std::collections::BTreeSet<crate::model::Commodity>,
+}
+
+impl Tracking {
+    /// Read `journal`'s `lots:` tags and lot annotations.
+    #[must_use]
+    pub fn of(journal: &Journal) -> Self {
+        let annotated = journal
+            .transactions
+            .iter()
+            .flat_map(|txn| &txn.postings)
+            .flat_map(|posting| &posting.amounts)
+            .filter(|amount| amount.lot.is_some())
+            .map(|amount| amount.commodity.clone())
+            .collect();
+        Self {
+            cfg: Config::new(journal),
+            annotated,
+        }
+    }
+
+    /// How `commodity` is tracked in `account`: a `lots:` tag on the
+    /// commodity covers it (unless the account opts out with `lots: NONE`),
+    /// else lot annotations elsewhere in the journal, else nothing.
+    #[must_use]
+    pub fn get(
+        &self,
+        account: &str,
+        commodity: &crate::model::Commodity,
+    ) -> crate::lot_writer::LotTracking {
+        use crate::lot_writer::LotTracking;
+        if self.cfg.is_lotful(commodity) && !self.cfg.uses_no_lots(account) {
+            LotTracking::Tagged
+        } else if self.annotated.contains(commodity) {
+            LotTracking::Annotated
+        } else {
+            LotTracking::Off
+        }
+    }
+}
+
+/// The reduction methods a `lots:` tag may name, as hledger spells them.
+pub const METHODS: [&str; 9] = [
+    "FIFO",
+    "LIFO",
+    "HIFO",
+    "AVERAGE",
+    "SPECID",
+    "FIFOALL",
+    "LIFOALL",
+    "HIFOALL",
+    "AVERAGEALL",
+];
+
+/// Each commodity a `lots:` tag tracks, with the method the tag names
+/// (`FIFO` for an empty or unreadable value, as hledger defaults), in
+/// declaration order.
+#[must_use]
+pub fn tracked_commodities(journal: &Journal) -> Vec<(crate::model::Commodity, &'static str)> {
+    journal
+        .commodity_tags
+        .iter()
+        .filter_map(|(commodity, tags)| {
+            let (_, value) = tags
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("lots"))?;
+            let method = Method::parse(value).map_or("FIFO", Method::name);
+            Some((commodity.clone(), method))
+        })
+        .collect()
 }
 
 /// The journal with hledger 2's lot tracking applied (see the module docs).
@@ -436,7 +513,15 @@ fn collapse(t: WorkTxn) -> Vec<crate::model::Posting> {
             posting.elided = false;
         }
         if let Some(role) = merged.role {
-            posting.lot = Some(Arc::new(PostingLot { role, fragments }));
+            posting.lot = Some(Arc::new(PostingLot {
+                role,
+                fragments,
+                written: if merged.generated {
+                    Vec::new()
+                } else {
+                    merged.written.clone()
+                },
+            }));
         }
         strip_copied_basis(&merged.written, merged.role, &mut posting.amounts);
         out.push(posting);

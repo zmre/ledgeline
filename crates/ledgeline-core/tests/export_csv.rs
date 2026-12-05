@@ -209,7 +209,11 @@ fn every_fixture_matches_hledger_print_csv() {
         if KNOWN_DIVERGENCES
             .iter()
             .any(|(known, _)| *known == relative)
-            || (skip_hledger2_only && relative.starts_with(HLEDGER2_ONLY))
+            || (skip_hledger2_only
+                && (relative.starts_with(HLEDGER2_ONLY)
+                    // A lot book anywhere (fixtures/lots-e2e/): hledger 1.x
+                    // tracks no lots, so infers no gain legs (D1).
+                    || ledgeline_core::lots::uses_lots(&parsed)))
         {
             continue;
         }

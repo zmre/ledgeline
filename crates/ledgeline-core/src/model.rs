@@ -541,6 +541,12 @@ pub struct PostingLot {
     /// One entry per lot the posting acquired, disposed of or moved, as
     /// `hledger print --lots -x` shows it; empty for a gain posting.
     pub fragments: Vec<LotFragment>,
+    /// The amounts the file writes on this posting, exactly as parsed: what
+    /// an editor shows and sends back. Lot tracking changes the served
+    /// amounts (an inferred basis or `@`, a transfer's fee split off), so
+    /// they are not what to write. Empty for an amountless posting and for
+    /// one lot tracking generated.
+    pub written: Vec<Amount>,
 }
 
 /// One lot's part in a posting ([`PostingLot::fragments`]).
