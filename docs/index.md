@@ -60,6 +60,20 @@ On Linux the window has no title bar or menu bar until you press <kbd>F10</kbd>.
 
 Ledgeline watches the journal for changes. If you edit it in another editor, the app reloads.
 
+### Files outside the journal's folder
+
+An `include` has to name a file in the main journal's folder or below it. Ledgeline refuses an absolute path or a `../` that leads elsewhere, which hledger would follow.
+
+A symbolic link in the folder is the way to bring in a file kept somewhere else. If `shared.journal` in your folder links to `~/Dropbox/shared.journal`, or `archive` links to a folder on another drive, then `include shared.journal` and `include archive/2026.journal` work as they do in hledger. Ledgeline reads the file the link points to, and edits you make there are saved to that file. The link stays a link. The app still shows the file as `shared.journal` and never shows where the link points. Rules and projection files in a linked folder are listed the same way.
+
+There are limits:
+
+- Ledgeline won't follow a link into a hidden folder or file, one whose name starts with a dot, such as `~/.ssh` or a `.git` folder. A dot folder that your journal's folder is itself inside doesn't count, so books in `~/.finance/books` can link to `~/.finance/shared`.
+- An `include` inside a linked file is read from the folder that file is really in, as hledger reads it. Ledgeline reads it only if it can also reach it from your journal's folder. If it can't, link that file (or its folder) into your journal's folder too.
+- When a linked file outside the folder can't be read, the error gives the file and line number but not the line's text.
+- Ledgeline doesn't create new files through a link.
+- The iPhone and iPad apps can only read the folder you shared with them. A link from it to somewhere else can't be read there, and the app says so.
+
 ## Running without a window
 
 `ledgeline --server ~/finance/2026.journal` runs Ledgeline without a window and serves the app to your browser, on `http://127.0.0.1:5000` by default. Open the `#token=…` address it prints. Only programs on this computer can connect, and every request for your data needs that token. See [Running without a window](headless.md) for the options, reaching it from another computer, and what works differently from the desktop app.

@@ -7,7 +7,8 @@
 //!
 //! | guard | without it |
 //! |---|---|
-//! | `symlink_metadata`, symlinks skipped | a link in the journal directory reads (and later WRITES) anywhere on disk |
+//! | `symlink_metadata`, links inside the tree skipped | one file listed (and saved) under two ids |
+//! | links out followed only on the desktop, never into a hidden place | a link reads (and later WRITES) `~/.ssh` — or, on a phone, past the grant |
 //! | `file_type().is_file()` | a `read` on a FIFO named `x.rules` blocks forever and hangs the request |
 //! | dot-entry / `SKIP_DIRS` skip | `.git/`, `node_modules/` and a `.hidden.rules` become "your import rules" |
 //! | `MAX_RULES_DEPTH` | a deep tree costs an unbounded walk |
@@ -272,20 +273,42 @@ fn root_label_is_the_directory_name_and_not_the_path() {
 }
 
 // ---------------------------------------------------------------------------
-// Symlinks — refused outright, unlike `include`
+// Symlinks — out of the tree followed on the desktop, as `include` is
 // ---------------------------------------------------------------------------
+
+/// The same scan over a vault that does not follow links out — what the
+/// phone's vault is.
+#[cfg(unix)]
+fn discover_strictly(dir: &Path) -> Discovery {
+    ledgeline_core::rules::discover_in(
+        std::sync::Arc::new(ledgeline_core::vault::LocalVault::new(dir)),
+        &ledgeline_core::vault::VaultPath::new("main.journal").expect("path"),
+    )
+}
 
 #[test]
 #[cfg(unix)]
-fn a_rules_file_outside_the_root_reached_by_a_symlink_is_not_found() {
-    // The escape that matters: a link inside the tree pointing out of it. A
-    // later PUT resolving this id would write outside the journal directory.
+fn a_rules_file_outside_the_root_reached_by_a_symlink_is_listed_by_its_link() {
+    // A link inside the tree pointing out of it. The desktop follows it, as
+    // hledger and the `include` guard do: listed under the link's id, read
+    // and saved through it. A vault that does not follow (the phone's) still
+    // skips it, and neither ever discloses where it points.
     let dir = scratch("symlink_out");
     let main = main_journal(&dir);
     let secret = out_of_tree(&dir, "secret.rules");
     std::os::unix::fs::symlink(&secret, dir.join("link.rules")).expect("symlink");
 
     let found = discover(&main);
+    assert_eq!(ids(&found), vec!["link.rules"]);
+    assert!(found.resolve("link.rules").is_some_and(|file| file.parsed));
+    assert!(
+        !all_warnings(&found)
+            .iter()
+            .any(|w| w.contains(&secret.display().to_string())),
+        "the link's target must not be disclosed"
+    );
+
+    let found = discover_strictly(&dir);
     assert!(found.files.is_empty(), "{:?}", ids(&found));
     assert!(found.resolve("link.rules").is_none());
 
@@ -328,15 +351,79 @@ fn a_symlinked_directory_inside_the_root_is_not_descended() {
 
 #[test]
 #[cfg(unix)]
-fn a_symlinked_directory_pointing_out_of_the_root_is_not_descended() {
+fn a_symlinked_directory_pointing_out_of_the_root_is_walked_on_the_desktop() {
     let dir = scratch("symlink_dir_out");
     let main = main_journal(&dir);
-    let secret = out_of_tree(&dir, "secret.rules");
-    let outside = secret.parent().expect("out-of-tree dir");
-    std::os::unix::fs::symlink(outside, dir.join("elsewhere")).expect("symlink dir");
+    // Its own outside folder: `out_of_tree`'s is shared by every test.
+    let outside = scratch("symlink_dir_out_target");
+    write(&outside, "bank.rules", RULES);
+    write(&outside, "deeper/card.rules", RULES);
+    std::os::unix::fs::symlink(&outside, dir.join("elsewhere")).expect("symlink dir");
+
+    let found = discover(&main);
+    assert_eq!(
+        ids(&found),
+        vec!["elsewhere/bank.rules", "elsewhere/deeper/card.rules"]
+    );
+    let found = discover_strictly(&dir);
+    assert!(found.files.is_empty(), "{:?}", ids(&found));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_link_into_a_hidden_location_is_never_walked() {
+    let dir = scratch("symlink_hidden");
+    let main = main_journal(&dir);
+    let base = scratch("symlink_hidden_target");
+    write(&base, ".config/bank.rules", RULES);
+    std::os::unix::fs::symlink(base.join(".config"), dir.join("config")).expect("dir link");
+    std::os::unix::fs::symlink(base.join(".config/bank.rules"), dir.join("bank.rules"))
+        .expect("file link");
+    // A dot-named link is not followed either, wherever it points: it is
+    // skipped and reported, as it always was.
+    write(&base, "visible/card.rules", RULES);
+    std::os::unix::fs::symlink(base.join("visible/card.rules"), dir.join(".card.rules"))
+        .expect("dot link");
 
     let found = discover(&main);
     assert!(found.files.is_empty(), "{:?}", ids(&found));
+    let warnings = all_warnings(&found);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("config") && w.contains("hidden location")),
+        "{warnings:?}"
+    );
+    assert!(
+        !warnings.iter().any(|w| w.contains(".config")),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains(".card.rules is a symbolic link and was skipped")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn a_link_to_a_folder_holding_the_journal_folder_is_not_walked() {
+    // `up -> ..` would list the whole tree again as `up/<root>/...`.
+    let dir = scratch("symlink_up");
+    let main = main_journal(&dir);
+    write(&dir, "keep.rules", RULES);
+    std::os::unix::fs::symlink(dir.parent().expect("parent"), dir.join("up")).expect("link");
+
+    let found = discover(&main);
+    assert_eq!(ids(&found), vec!["keep.rules"]);
+    assert!(
+        all_warnings(&found)
+            .iter()
+            .any(|w| w.contains("up links to a folder that holds the journal's folder")),
+        "{:?}",
+        all_warnings(&found)
+    );
 }
 
 // ---------------------------------------------------------------------------

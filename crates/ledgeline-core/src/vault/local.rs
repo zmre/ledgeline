@@ -14,9 +14,10 @@
 //! from [`LocalVault::for_journal`]) also reads and conditionally replaces a
 //! file reached through a symlink that leaves the root — the rules are in the
 //! [vault module docs](super#links-out-of-the-root-desktop-only). The mechanism
-//! is one substitution: before a read or a [`Vault::replace`], the native path
-//! is resolved, and when it lands outside the root (and is not hidden) the
-//! I/O is done on the resolved target instead. The target is canonical, so the
+//! is one substitution: before a read or a [`Vault::replace`] of a path this
+//! vault has FOLLOWED ([`Vault::follow_link_out`] returned it), the native
+//! path is resolved, and when it lands outside the root (and is not hidden)
+//! the I/O is done on the resolved target instead. The target is canonical, so the
 //! `O_NOFOLLOW` open and the directory-descriptor rename above apply to it
 //! unchanged — the temp file is made beside the target, and the link is never
 //! replaced. Everything else (`stat`, listings, creates, `write_atomic`,
@@ -28,9 +29,11 @@
 //! still opened `O_NOFOLLOW`; the [`Revision`] identity check still refuses a
 //! replace onto a file other than the one read.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use super::{Entry, EntryKind, FileIdentity, Revision, Vault, VaultError, VaultPath};
@@ -52,6 +55,11 @@ pub struct LocalVault {
     /// Whether a path that leads out of the root through a symlink is followed
     /// — see [`LocalVault::following_links_out`]. Off unless asked for.
     follow_links_out: bool,
+    /// The paths [`Vault::follow_link_out`] has followed out: the only ones a
+    /// read or a [`Vault::replace`] goes through a link for. Shared by clones,
+    /// so the editor's vault and every handle on it agree. Grows with the
+    /// journal's includes, which are bounded by the parser's file budget.
+    followed: Arc<Mutex<HashSet<VaultPath>>>,
 }
 
 impl LocalVault {
@@ -69,12 +77,20 @@ impl LocalVault {
             root: fs::canonicalize(&root).unwrap_or(root),
             probe: None,
             follow_links_out: false,
+            followed: Arc::default(),
         }
     }
 
     /// Follow a symlink in the tree that leads OUT of the root, for reads and
     /// [`Vault::replace`] — the desktop's capability, and only the desktop's
     /// (see the [vault module docs](super#links-out-of-the-root-desktop-only)).
+    ///
+    /// Only for a path [`Vault::follow_link_out`] has followed: the parser
+    /// does that when it admits an `include`, so a journal file is read and
+    /// written through its link, while a file the app reads by name
+    /// (`ledgeline.toml`, say) is still refused at a link, as it always was —
+    /// dotfile managers link those into read-only places, and the settings
+    /// code says so rather than failing to write.
     ///
     /// Off by default because whether it is right depends on who opened the
     /// folder, not on the folder: on the desktop the user named the journal
@@ -188,9 +204,17 @@ impl LocalVault {
     }
 
     /// The native path a read or a [`Vault::replace`] of `path` opens: the
-    /// link-out target when there is one to follow, else `path` itself.
+    /// link-out target when `path` was followed out and still leads out, else
+    /// `path` itself. Resolved afresh every time, so the hidden rule is applied
+    /// to wherever the link points NOW.
     fn io_path(&self, path: &VaultPath) -> Result<PathBuf, VaultError> {
-        if !self.follow_links_out {
+        let followed = self.follow_links_out
+            && self
+                .followed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .contains(path);
+        if !followed {
             return Ok(self.native(path));
         }
         match self.link_out_target(path) {
@@ -259,6 +283,10 @@ impl Vault for LocalVault {
         let entry = fs::symlink_metadata(&target)
             .ok()
             .map(|metadata| self.entry(path.clone(), &metadata));
+        self.followed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.clone());
         Ok(Some(super::LinkedOut { target, entry }))
     }
 
@@ -692,14 +720,18 @@ mod tests {
             let (dir, outside, strict) = with_links("follow-rw");
             let vault = strict.clone().following_links_out();
             let leak = vp("leak.journal");
+            let through_dir = vp("leakdir/secret.journal");
+            // Not followed until asked: a file read by name stays refused.
+            assert!(vault.read(&leak).unwrap_err().is_not_regular_file());
+            assert!(vault.follow_link_out(&leak).unwrap().is_some());
+            assert!(vault.follow_link_out(&through_dir).unwrap().is_some());
+            // A clone shares what was followed.
+            let vault = vault.clone();
             let (bytes, read) = vault.read_pinned(&leak, None).unwrap();
             assert_eq!(bytes, b"secret");
             assert_eq!(vault.read(&leak).unwrap(), b"secret");
             assert_eq!(vault.read_prefix(&leak, 3).unwrap(), b"sec");
-            assert_eq!(
-                vault.read(&vp("leakdir/secret.journal")).unwrap(),
-                b"secret"
-            );
+            assert_eq!(vault.read(&through_dir).unwrap(), b"secret");
 
             let written = vault.replace(&leak, b"edited", &read).unwrap();
             assert_eq!(
@@ -797,11 +829,35 @@ mod tests {
                     refused.to_string(),
                     format!("links into a hidden location: {path}")
                 );
-                assert!(matches!(
-                    vault.read(&vp(path)),
-                    Err(VaultError::HiddenTarget { .. })
-                ));
             }
+            // Never followed, so a read is refused at the link.
+            assert!(vault.read(&vp("key")).unwrap_err().is_not_regular_file());
+
+            // The rule is applied to wherever a followed link points NOW: one
+            // retargeted into a hidden place after it was followed is refused
+            // at the next read and replace, and nothing is written there.
+            fs::write(holder.path().join("plain.journal"), "plain").unwrap();
+            let moving = dir.path().join("moving.journal");
+            symlink(holder.path().join("plain.journal"), &moving).unwrap();
+            let (_, read) = {
+                assert!(
+                    vault
+                        .follow_link_out(&vp("moving.journal"))
+                        .unwrap()
+                        .is_some()
+                );
+                vault.read_pinned(&vp("moving.journal"), None).unwrap()
+            };
+            fs::remove_file(&moving).unwrap();
+            symlink(holder.path().join(".ssh/id_rsa"), &moving).unwrap();
+            assert!(matches!(
+                vault.read(&vp("moving.journal")),
+                Err(VaultError::HiddenTarget { .. })
+            ));
+            assert!(matches!(
+                vault.replace(&vp("moving.journal"), b"x", &read),
+                Err(VaultError::HiddenTarget { .. })
+            ));
             assert_eq!(fs::read(holder.path().join(".ssh/id_rsa")).unwrap(), b"key");
         }
 

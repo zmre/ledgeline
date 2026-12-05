@@ -854,10 +854,14 @@ depends on another.
    crate. `RulesPath` has a private field and no public constructor, so the type system enforces "you can
    only write to a file discovery returned".
 3. **Confinement, file type, symlinks.** Writes are confined to the journal's own directory (the
-   same root `include` is confined to, via the shared `parse::confine`). Symlinks are **refused
-   outright**, which is stricter than `admit_include` and removes cycles and a class of TOCTOU races.
-   Only regular files are allowed, because a FIFO named `x.rules` would otherwise hang the request
-   forever on `read`.
+   same root `include` is confined to, via the shared `parse::confine`). A symlink that stays
+   **inside** the tree is refused, since its target is listed under its own id and one file must not
+   have two. A symlink that leads **out** of the tree is followed on the desktop only, as `include`
+   follows it: listed under the link's id, never into a hidden location, never to a folder holding
+   the journal's own or one already walked (`dirscan`'s module docs). The pre-write identity check
+   follows the link to the file it listed, and the conditional replace writes the target in its own
+   directory. Creates (`resolve_new_in`) never go through a link. Only regular files are allowed,
+   because a FIFO named `x.rules` would otherwise hang the request forever on `read`.
 4. **Content provenance.** Every byte written is either a byte read from that file moments earlier or
    renderer output over validated typed fields. The structure enforces this: the wire's item type has
    **no raw-text variant**.
