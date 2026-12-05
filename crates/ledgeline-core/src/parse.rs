@@ -84,9 +84,9 @@ use crate::decimal::{Dec, DecError, MAX_PARSE_PLACES};
 use crate::model::{
     AccountDeclaration, AccountName, AliasDirective, Amount, AmountStyle, Anchor, AssertRule,
     AutoAmount, AutoPosting, AutoPostingRule, BalanceAssertion, Commodity, CommodityAlias,
-    CommoditySide, Cost, CostKind, DigitGroups, FindingKind, Journal, LotNotation, ParseFinding,
-    PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Posting, PostingType, PriceDirective,
-    SourcePos, Status, Tindex, Transaction,
+    CommoditySide, Cost, CostKind, DigitGroups, FindingKind, Journal, Lot, LotNotation,
+    ParseFinding, PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Posting, PostingType,
+    PriceDirective, SourcePos, Status, Tindex, Transaction,
 };
 use crate::time::{TimeFormat, timeclock, timedot};
 use crate::vault::{EntryKind, LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
@@ -402,6 +402,21 @@ impl<'v> Ctx<'v> {
         };
         semantics::finish(&mut journal)?;
         Ok(journal)
+    }
+
+    /// The accounts declared `type: G` so far, which hledger 2 sets aside
+    /// when balancing a disposal ([`balance_postings`]).
+    fn declared_gain_accounts(&self) -> Vec<String> {
+        self.accounts
+            .iter()
+            .filter(|decl| {
+                decl.tags.iter().any(|(name, value)| {
+                    name == "type"
+                        && matches!(value.trim().to_lowercase().as_str(), "g" | "gain" | "gains")
+                })
+            })
+            .map(|decl| decl.name.0.clone())
+            .collect()
     }
 
     /// The context an amount on the current line is read in.
@@ -921,6 +936,7 @@ fn parse_journal_source(
         }
         if first.is_ascii_digit() {
             ctx.tindex += 1;
+            let gain_accounts = ctx.declared_gain_accounts();
             let (mut txn, next) = parse_transaction(
                 &lines,
                 i,
@@ -929,6 +945,7 @@ fn parse_journal_source(
                 source_name,
                 &source_file,
                 &ctx.naming(),
+                &gain_accounts,
             )?;
             // hledger 2 attaches the comment lines directly above, as written.
             txn.preceding_comment = preceding
@@ -2231,6 +2248,7 @@ fn parse_time_source(
             tags,
             generated: None,
             elided: false,
+            lot: None,
         }
     };
     match format {
@@ -3370,6 +3388,8 @@ struct RawPosting {
     expr: Option<ExprFacts>,
 }
 
+// The declared gain accounts are the one input not about the text itself.
+#[allow(clippy::too_many_arguments)]
 fn parse_transaction(
     lines: &[&str],
     start: usize,
@@ -3378,6 +3398,7 @@ fn parse_transaction(
     source_name: &str,
     source_file: &Path,
     naming: &AccountNaming,
+    gain_accounts: &[String],
 ) -> Result<(Transaction, usize), ParseError> {
     let default_year = amt.default_year;
     let header_no = to_u32(start + 1);
@@ -3433,7 +3454,8 @@ fn parse_transaction(
     // An expression's `*`/`/` result rounds to the ENTRY's places.
     round_expressions(&mut raw_postings, ExprScope::Entry);
 
-    let postings = balance_postings(raw_postings, header_no)
+    let set_aside = amountless_gains(&raw_postings, gain_accounts);
+    let postings = balance_postings_setting_aside(raw_postings, header_no, &set_aside)
         .map_err(|e| locate(source_name, header_no, lines[start], e))?;
     let source_span = (
         SourcePos {
@@ -3665,15 +3687,74 @@ fn lot_subaccount(
             amount.lot = Some(Box::new(lot));
             Ok(parent.to_string())
         }
-        Some(_) => Ok(account),
+        // Written both ways, the two merge (hledger 2's
+        // `journalInferBasisFromAccountNames`): the subaccount fills in what
+        // the annotation leaves out, and what both say must agree. The line
+        // keeps its spelling ([`Posting::account_as_written`]).
+        Some(named) => match merge_lot(amount.lot.as_deref_mut(), named) {
+            Ok(()) => {
+                // Both said the same: the subaccount alone holds it all.
+                if let Some(lot) = amount.lot.as_deref_mut() {
+                    lot.notation = LotNotation::Subaccount;
+                }
+                Ok(parent.to_string())
+            }
+            Err(problem) => {
+                amt.note(problem);
+                Ok(account)
+            }
+        },
         None => {
             amt.note(format!(
-                "account name \"{account}\" ends in a lot subaccount that is not a complete cost \
-                 basis {{DATE, \"LABEL\", COST}} (hledger 2 refuses this)."
+                "{}\nA final account name part enclosed in {{ }} must be a valid lot subaccount \
+                 name.\n(account name \"{account}\"; hledger 2 refuses this)",
+                lots::subaccount_problem(inner)
             ));
             Ok(account)
         }
     }
+}
+
+/// Fill `annotation`'s missing parts from a lot subaccount's, or say which
+/// part they disagree on, in hledger 2's words.
+fn merge_lot(annotation: Option<&mut Lot>, named: Lot) -> Result<(), String> {
+    let Some(annotation) = annotation else {
+        return Ok(());
+    };
+    let conflict = |part: &str, from_name: &str, from_amount: &str| {
+        format!(
+            "conflicting cost basis {part}: account name has {from_name} but amount has {from_amount}\nThe lot subaccount name and the amount's lot annotation must agree."
+        )
+    };
+    if let (Some(a), Some(b)) = (&named.date, &annotation.date)
+        && a != b
+    {
+        return Err(conflict("date", a, b));
+    }
+    if let (Some(a), Some(b)) = (&named.label, &annotation.label)
+        && a != b
+    {
+        return Err(conflict("label", a, b));
+    }
+    if let (Some(a), Some(b)) = (&named.cost, &annotation.cost)
+        && (a.basis.commodity != b.basis.commodity || a.basis.quantity != b.basis.quantity)
+    {
+        return Err(conflict(
+            "cost",
+            &crate::lots::show_amount(&a.amount),
+            &crate::lots::show_amount(&b.amount),
+        ));
+    }
+    if annotation.date.is_none() {
+        annotation.date = named.date;
+    }
+    if annotation.label.is_none() {
+        annotation.label = named.label;
+    }
+    if annotation.cost.is_none() {
+        annotation.cost = named.cost;
+    }
+    Ok(())
 }
 
 /// Classify a posting's account field by its wrapping brackets and return the
@@ -4170,6 +4251,74 @@ struct CommoditySum {
 /// Real and balanced-virtual (`[a]`) postings balance within their own separate
 /// groups; an unbalanced virtual (`(a)`) posting is excluded from balancing (and
 /// only ever keeps an explicit amount here).
+/// The amountless real postings hledger 2 would set aside as a disposal's
+/// gain postings, when there is more than one amountless posting: those on a
+/// Gain-typed account (declared, or named like `revenues:gain`), in an entry
+/// with a lot annotation or a priced amount. hledger fills them in after lot
+/// matching ([`crate::lots`]); with any other amountless posting left over the
+/// entry is refused as before.
+fn amountless_gains(raw: &[RawPosting], gain_accounts: &[String]) -> Vec<bool> {
+    let amountless = |p: &RawPosting| p.ptype == PostingType::Regular && p.amount.is_none();
+    let none = vec![false; raw.len()];
+    if raw.iter().filter(|p| amountless(p)).count() < 2 {
+        return none;
+    }
+    let lotish = raw
+        .iter()
+        .filter_map(|p| p.amount.as_ref())
+        .any(|a| a.lot.is_some() || a.cost.is_some());
+    if !lotish {
+        return none;
+    }
+    let gain = |account: &str| {
+        crate::lots::is_gain_account_name(account)
+            || gain_accounts.iter().any(|declared| {
+                account == declared
+                    || account
+                        .strip_prefix(declared.as_str())
+                        .is_some_and(|rest| rest.starts_with(':'))
+            })
+    };
+    let marks: Vec<bool> = raw
+        .iter()
+        .map(|p| amountless(p) && gain(&p.account))
+        .collect();
+    let left = raw
+        .iter()
+        .zip(&marks)
+        .filter(|(p, marked)| amountless(p) && !**marked)
+        .count();
+    if left <= 1 { marks } else { none }
+}
+
+fn balance_postings_setting_aside(
+    raw: Vec<RawPosting>,
+    line_no: u32,
+    set_aside: &[bool],
+) -> Result<Vec<Posting>, ParseError> {
+    if !set_aside.contains(&true) {
+        return balance_postings(raw, line_no);
+    }
+    let (aside, rest): (Vec<_>, Vec<_>) = raw
+        .into_iter()
+        .zip(set_aside.iter().copied())
+        .enumerate()
+        .partition(|(_, (_, aside))| *aside);
+    let order: Vec<usize> = rest.iter().map(|(at, _)| *at).collect();
+    let mut balanced: Vec<(usize, Posting)> = order
+        .into_iter()
+        .zip(balance_postings(
+            rest.into_iter().map(|(_, (p, _))| p).collect(),
+            line_no,
+        )?)
+        .collect();
+    for (at, (posting, _)) in aside {
+        balanced.push((at, finalize_posting(posting, &[])?));
+    }
+    balanced.sort_by_key(|(at, _)| *at);
+    Ok(balanced.into_iter().map(|(_, posting)| posting).collect())
+}
+
 fn balance_postings(raw: Vec<RawPosting>, line_no: u32) -> Result<Vec<Posting>, ParseError> {
     let regular_sums = group_sums(&raw, PostingType::Regular, line_no)?;
     let balanced_virtual_sums = group_sums(&raw, PostingType::BalancedVirtual, line_no)?;
@@ -4355,6 +4504,7 @@ fn finalize_posting(raw: RawPosting, sums: &[CommoditySum]) -> Result<Posting, P
         tags: raw.tags,
         generated: None,
         elided,
+        lot: None,
     })
 }
 
@@ -4514,6 +4664,16 @@ fn unbalanced_where(
     let styles = crate::assertions::display_styles(journal);
     let mut failures = Vec::new();
     for (transaction_index, transaction) in journal.transactions.iter().enumerate() {
+        // An entry hledger 2's lot tracking processed was balanced the lot
+        // way (a disposal at its basis, its gain set aside) by that pass,
+        // which reports its own failures ([`crate::lots`]).
+        if transaction
+            .postings
+            .iter()
+            .any(|posting| posting.lot.is_some())
+        {
+            continue;
+        }
         for group in BALANCED_GROUPS {
             let sums = group_residual(transaction, group, keep, cost_value)?;
             let residual: Vec<Amount> = sums

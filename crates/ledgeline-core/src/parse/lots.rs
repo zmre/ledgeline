@@ -169,6 +169,10 @@ fn trailing_note(text: &str) -> (String, Option<String>) {
         Some(at) => (&text[..at], &text[at..]),
         None => (text, ""),
     };
+    // After the cost, as Ledger also allows: `10 AAPL @ $100 (lot A)`.
+    if let Some((cost, note)) = note_at_end(cost_side) {
+        return (format!("{amount_side}{cost}"), Some(note));
+    }
     let trimmed = amount_side.trim_end();
     if !trimmed.ends_with(')') {
         return (text.to_string(), None);
@@ -187,6 +191,27 @@ fn trailing_note(text: &str) -> (String, Option<String>) {
         .and_then(|rest| rest.strip_suffix('"'))
         .unwrap_or(inner);
     (format!("{before} {cost_side}"), Some(label.to_string()))
+}
+
+/// A `(NOTE)` ending a cost (`@ $100 (lot A)`): the cost without it, and the
+/// note. Not a parenthesised cost expression (`@ ($1 + $2)`).
+fn note_at_end(cost_side: &str) -> Option<(String, String)> {
+    let trimmed = cost_side.trim_end();
+    if !trimmed.ends_with(')') {
+        return None;
+    }
+    let open = matching_open(trimmed)?;
+    let before = trimmed[..open].trim_end();
+    let amount = before.trim_start_matches('@').trim();
+    if amount.is_empty() || before.ends_with(['+', '-', '*', '/', '(', '@']) {
+        return None;
+    }
+    let inner = trimmed[open + 1..trimmed.len() - 1].trim();
+    let label = inner
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or(inner);
+    Some((before.to_string(), label.to_string()))
 }
 
 /// The byte offset of the `(` matching the `)` that ends `text`.
@@ -247,7 +272,8 @@ pub(super) fn build_lot(text: LotText, quantity: Dec, amt: AmountCtx) -> Result<
             Some(rest) => (true, rest.trim()),
             None => (false, inner.as_str()),
         };
-        let cost_text = if *total || fixed {
+        // hledger 2 reads a date and label in `{{DATE, "LABEL", TOTAL}}` too.
+        let cost_text = if fixed {
             inner
         } else {
             let (parsed_date, parsed_label, rest) = basis_parts(inner)?;
@@ -307,10 +333,19 @@ fn basis_parts(inner: &str) -> Result<(Option<String>, Option<String>, &str), Pa
             let end = after
                 .find('"')
                 .ok_or_else(|| ParseError::MalformedAmount(inner.to_string()))?;
-            let label = after[..end].to_string();
             let tail = after[end + 1..].trim_start();
-            rest = tail.strip_prefix(',').unwrap_or(tail).trim();
-            Some(label)
+            // A quoted string followed by a number is the cost's commodity
+            // symbol (`{2026-01-01, "an, odd, commodity" 1,5}`), not a label.
+            let symbol = tail
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '.'));
+            if symbol {
+                None
+            } else {
+                rest = tail.strip_prefix(',').unwrap_or(tail).trim();
+                Some(after[..end].to_string())
+            }
         }
         None => None,
     };
@@ -372,4 +407,67 @@ fn literal_style(text: &str, amt: AmountCtx, precision: u32) -> Result<AmountSty
         digit_groups: groups,
         precision,
     })
+}
+
+/// Why `inner` (a lot subaccount's text inside its braces) is not a complete
+/// lot name, in hledger 2's words (`parseLotName`).
+pub(super) fn subaccount_problem(inner: &str) -> String {
+    let text = format!("{{{inner}}}");
+    let looks_dated = |part: &str| {
+        part.len() >= 10
+            && part.is_char_boundary(10)
+            && part[..10].chars().all(|c| c.is_ascii_digit() || c == '-')
+    };
+    let mut rest = inner.trim();
+    let mut date = None;
+    if looks_dated(rest) {
+        let (candidate, after) = rest.split_at(10);
+        let after = after.trim_start();
+        if after.is_empty() || after.starts_with(',') {
+            if !is_iso_date(candidate) || crate::parse::normalize_date(candidate, None).is_err() {
+                return format!("invalid date in lot name: {candidate}");
+            }
+            date = Some(candidate);
+            rest = after.strip_prefix(',').unwrap_or(after).trim_start();
+        } else {
+            return format!(
+                "Missing comma in lot name: {rest}\nDid you mean:              {candidate}, {after} ?"
+            );
+        }
+    }
+    let mut label = None;
+    if let Some(after) = rest.strip_prefix('"')
+        && let Some(end) = after.find('"')
+    {
+        let tail = after[end + 1..].trim_start();
+        let costlike = tail
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '.'));
+        if !costlike {
+            label = Some(&after[..end]);
+            rest = tail.strip_prefix(',').unwrap_or(tail).trim_start();
+        }
+    }
+    let cost = rest.trim();
+    if !cost.is_empty() {
+        let out_of_order = looks_dated(cost)
+            || cost.match_indices(',').any(|(at, _)| {
+                let next = cost[at + 1..].trim_start();
+                next.starts_with('"') || looks_dated(next)
+            });
+        if out_of_order {
+            return format!(
+                "lot name parts must be in this order (if present): {{DATE, \"LABEL\", COST}}: {text}"
+            );
+        }
+        if !cost.chars().any(|c| c.is_ascii_digit()) {
+            return format!("invalid lot name: {cost}");
+        }
+    }
+    let _ = label;
+    if date.is_none() || cost.is_empty() {
+        return format!("lot subaccount name must contain a date and cost: {text}");
+    }
+    format!("invalid lot name: {cost}")
 }
