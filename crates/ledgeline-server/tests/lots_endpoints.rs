@@ -297,3 +297,52 @@ commodity VTI
     let file = std::fs::read_to_string(&path).expect("read back");
     assert!(file.starts_with("commodity VTI\n"), "{file}");
 }
+
+/// The book `web/e2e/lots.e2e.ts` runs on: the figures that spec asserts.
+#[tokio::test]
+async fn the_lots_e2e_book_reads_as_its_spec_expects() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/lots-e2e/books.journal"),
+    )
+    .expect("the fixture");
+    let (state, _) = state_for(&text);
+    let (status, body, text) =
+        request(&state, "GET", "/api/holdings/lots?asOf=2026-04-01", None).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let lots = body["lots"].as_array().expect("lots");
+    assert_eq!(lots.len(), 1, "{body:#}");
+    assert_eq!(lots[0]["date"], "2026-02-02");
+    assert_eq!(lots[0]["units"]["mantissa"], "5");
+    assert_eq!(
+        lots[0]["unrealised"],
+        json!({"mantissa": "100", "places": 0}),
+        "{body:#}"
+    );
+    assert_eq!(
+        body["realised"][0]["gain"],
+        json!({"mantissa": "250", "places": 0}),
+        "{body:#}"
+    );
+
+    let rows = rows(&state).await;
+    let sale = row(&rows, "Sell some Apple");
+    let gain = sale["postings"]
+        .as_array()
+        .expect("postings")
+        .iter()
+        .find(|p| p["account"] == "revenues:gain")
+        .expect("the inferred gain");
+    assert_eq!(gain["lot"]["generated"], true);
+    assert_eq!(
+        sale["postings"][0]["lot"]["lots"].as_array().map(Vec::len),
+        Some(2)
+    );
+
+    let (_, status_body, _) = request(&state, "GET", "/api/lots/status", None).await;
+    assert_eq!(status_body["usesLots"], true);
+    assert_eq!(
+        status_body["tracked"],
+        json!([{"commodity": "AAPL", "method": "FIFO"}])
+    );
+}

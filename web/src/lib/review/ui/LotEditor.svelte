@@ -81,8 +81,8 @@
         `${lot.date}${lot.label === null ? "" : ` "${lot.label}"`} · ${plain(lot.units)} ${lot.commodity} @ ${lot.costCommodity}${plain(lot.unitCost)}`;
 
     function pick(event: Event): void {
-        const index = Number((event.currentTarget as HTMLSelectElement).value);
-        const chosen = held?.[index];
+        const value = (event.currentTarget as HTMLSelectElement).value;
+        const chosen = value === "" ? undefined : held?.[Number(value)];
         if (chosen === undefined) return;
         lot = {date: chosen.date, label: chosen.label ?? "", cost: decToInput(chosen.unitCost), costCommodity: chosen.costCommodity, total: false};
         (event.currentTarget as HTMLSelectElement).value = "";
