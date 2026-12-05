@@ -29,6 +29,47 @@ export interface Amount {
      * consumers apply the posting amount's sign themselves.
      */
     cost?: {commodity: string; qty: Dec; per: boolean};
+    /**
+     * A lot annotation (`{2026-01-15, "L1", $50}`, plan 55): every part
+     * optional, `{}` has none. On a served amount lot tracking may have
+     * inferred it (the lot a sale took); on a posting's `written` amounts it
+     * is exactly what the file says. `cost.per` false is a `{{TOTAL}}`.
+     */
+    lot?: AmountLot;
+}
+
+/** A lot annotation's parts ({@link Amount.lot}). */
+export interface AmountLot {
+    date?: ISODate;
+    label?: string;
+    cost?: {commodity: string; qty: Dec; per: boolean};
+}
+
+/** How hledger 2's lot tracking read a posting (its `_ptype`). */
+export type LotRole = "acquire" | "dispose" | "transfer-from" | "transfer-to" | "gain";
+
+/** One lot a posting acquired, disposed of or moved. */
+export interface LotFragment {
+    /** The lot subaccount, `assets:broker:{2026-01-15, $50}`. */
+    account: string;
+    date?: ISODate;
+    label?: string;
+    /** The quantity this lot moved, signed as posted. */
+    amount: Amount;
+    /** The lot's per-unit cost basis. */
+    basis?: Amount;
+}
+
+/** What lot tracking made of a posting (plan 55 WP5/WP6). */
+export interface PostingLot {
+    role: LotRole;
+    /**
+     * Lot tracking GENERATED the posting (an inferred realised gain, or the
+     * fee part of a lot transfer): the file does not write it, it is never
+     * edited, and a save leaves it out.
+     */
+    generated?: true;
+    lots: LotFragment[];
 }
 
 /**
@@ -77,6 +118,15 @@ export interface Posting {
      * from an engine that predates the marker, which reads as "written".
      */
     elided?: true;
+    /** How hledger 2's lot tracking read this posting; absent when it moves no lot. */
+    lot?: PostingLot;
+    /**
+     * The amounts as the FILE writes them, when they may differ from
+     * `amounts` (a lot posting: an inferred basis or `@`, a transfer's fee
+     * split off). An editor shows and sends back these. Each `cost` is the
+     * written one, never one derived from a lot. Absent elsewhere.
+     */
+    written?: Amount[];
 }
 
 /** The `=` auto-posting rule that generated a posting. */

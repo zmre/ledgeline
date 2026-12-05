@@ -10,6 +10,8 @@
     import AssistantPanel from "#lib/assistant/ui/AssistantPanel.svelte";
     import ProblemsBadge from "#lib/checks/ProblemsBadge.svelte";
     import ProblemsDrawer from "#lib/checks/ProblemsDrawer.svelte";
+    import LotsNotice from "#lib/holdings/ui/LotsNotice.svelte";
+    import {lotsStatus} from "#lib/stores/lots.svelte.js";
     import {syncStore} from "#lib/sync/syncStore.svelte.js";
     import SyncStatusDot from "#lib/sync/ui/SyncStatusDot.svelte";
     import ServerSetupModal from "#lib/components/ServerSetupModal.svelte";
@@ -192,6 +194,17 @@
         const generation = journal.generation;
         if (serverUrl === null || generation === null) return;
         void problems.load(serverUrl, generation, localToday());
+    });
+
+    // Lots (plan 55 WP6): whether the book uses them and how the configured
+    // hledger reads them, once per journal generation, for the one-time
+    // notice and the Problems badge's hledger 1.x warning.
+    $effect(() => {
+        const serverUrl = settings.serverUrl;
+        const generation = journal.generation;
+        if (serverUrl === null || generation === null) return;
+        if (lotsStatus.query?.generation === generation) return;
+        void lotsStatus.load(serverUrl, {generation});
     });
 
     // The accrual helpers' gate and badge counts (plan 45), once per journal
@@ -500,6 +513,8 @@
         </div>
     </div>
 {/if}
+
+<LotsNotice />
 
 {#if !native}
     <UpdatePrompts checker={updates} {ledgerOpen} settingsPlace="Settings → General" />

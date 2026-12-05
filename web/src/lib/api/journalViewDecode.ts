@@ -8,7 +8,7 @@
 import type {Problem, Severity} from "#lib/checks/engine.js";
 import type {RootCategory} from "#lib/domain/accounts.js";
 import type {Dec} from "#lib/domain/money.js";
-import type {Amount, AmountStyle, Posting, PostingType, Transaction, TxnStatus} from "#lib/domain/types.js";
+import type {Amount, AmountLot, AmountStyle, LotFragment, LotRole, Posting, PostingLot, PostingType, Transaction, TxnStatus} from "#lib/domain/types.js";
 import type {
     BalanceRow,
     BalanceSummary,
@@ -240,15 +240,50 @@ function decodeAmount(raw: unknown, context: string): Amount {
         qty: decodeViewDec(value.qty, `${context}.qty`),
         style: decodeViewStyle(value.style, `${context}.style`),
     };
-    if (value.cost !== undefined) {
-        const cost = obj(value.cost, `${context}.cost`);
-        amount.cost = Object.freeze({
-            commodity: str(cost.commodity, `${context}.cost.commodity`),
-            qty: decodeViewDec(cost.qty, `${context}.cost.qty`),
-            per: bool(cost.per, `${context}.cost.per`),
-        });
+    if (value.cost !== undefined) amount.cost = decodeCost(value.cost, `${context}.cost`);
+    if (value.lot !== undefined) {
+        const lot = obj(value.lot, `${context}.lot`);
+        const decoded: AmountLot = {};
+        if (lot.date !== undefined) decoded.date = str(lot.date, `${context}.lot.date`);
+        if (lot.label !== undefined) decoded.label = str(lot.label, `${context}.lot.label`);
+        if (lot.cost !== undefined) decoded.cost = decodeCost(lot.cost, `${context}.lot.cost`);
+        amount.lot = Object.freeze(decoded);
     }
     return Object.freeze(amount);
+}
+
+function decodeCost(raw: unknown, context: string): {commodity: string; qty: Dec; per: boolean} {
+    const cost = obj(raw, context);
+    return Object.freeze({
+        commodity: str(cost.commodity, `${context}.commodity`),
+        qty: decodeViewDec(cost.qty, `${context}.qty`),
+        per: bool(cost.per, `${context}.per`),
+    });
+}
+
+const LOT_ROLES: ReadonlySet<string> = new Set<LotRole>(["acquire", "dispose", "transfer-from", "transfer-to", "gain"]);
+
+function decodePostingLot(raw: unknown, context: string): PostingLot {
+    const value = obj(raw, context);
+    const role = str(value.role, `${context}.role`);
+    if (!LOT_ROLES.has(role)) throw new ApiShapeError(`${context}: unknown lot role ${JSON.stringify(role)}`);
+    const lots = value.lots === undefined ? [] : arr(value.lots, `${context}.lots`);
+    const decoded: PostingLot = {
+        role: role as LotRole,
+        lots: Object.freeze(
+            lots.map((rawFragment, i) => {
+                const at = `${context}.lots[${i}]`;
+                const fragment = obj(rawFragment, at);
+                const out: LotFragment = {account: str(fragment.account, `${at}.account`), amount: decodeAmount(fragment.amount, `${at}.amount`)};
+                if (fragment.date !== undefined) out.date = str(fragment.date, `${at}.date`);
+                if (fragment.label !== undefined) out.label = str(fragment.label, `${at}.label`);
+                if (fragment.basis !== undefined) out.basis = decodeAmount(fragment.basis, `${at}.basis`);
+                return Object.freeze(out);
+            })
+        ) as LotFragment[],
+    };
+    if (value.generated !== undefined && bool(value.generated, `${context}.generated`)) decoded.generated = true;
+    return Object.freeze(decoded);
 }
 
 function decodePosting(raw: unknown, context: string): Posting {
@@ -275,6 +310,10 @@ function decodePosting(raw: unknown, context: string): Posting {
         posting.generated = Object.freeze({rule, query: str(generated.query, `${context}.generated.query`)});
     }
     if (value.elided !== undefined && bool(value.elided, `${context}.elided`)) posting.elided = true;
+    if (value.lot !== undefined) posting.lot = decodePostingLot(value.lot, `${context}.lot`);
+    if (value.written !== undefined) {
+        posting.written = Object.freeze(arr(value.written, `${context}.written`).map((a, i) => decodeAmount(a, `${context}.written[${i}]`))) as Amount[];
+    }
     if (value.balanceAssertion !== undefined) {
         const assertion = obj(value.balanceAssertion, `${context}.balanceAssertion`);
         posting.balanceAssertion = Object.freeze({

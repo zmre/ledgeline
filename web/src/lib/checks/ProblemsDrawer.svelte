@@ -20,6 +20,9 @@
     import {problems} from "#lib/stores/problems.svelte.js";
     import SyncProblemsGroup from "#lib/sync/ui/SyncProblemsGroup.svelte";
     import {syncStore} from "#lib/sync/syncStore.svelte.js";
+    import {hledger1Warning} from "#lib/holdings/lots.js";
+    import {lotsStatus} from "#lib/stores/lots.svelte.js";
+    import LotsProblemsGroup from "./LotsProblemsGroup.svelte";
 
     const RULE_LABELS: Record<string, string> = {
         unbalanced: "Unbalanced",
@@ -29,6 +32,14 @@
         // account nothing else names (anchored to that account, likely a typo).
         "auto-rule": "Automatic posting rule",
         "auto-account": "Unknown account in a rule",
+        // Plan 55: what hledger 2 checks that 1.x did not. An `assert`
+        // directive that failed (or that Ledgeline can't check), syntax
+        // hledger 2 refuses, CSV data included into the journal that
+        // Ledgeline doesn't convert, and lot tracking's own errors.
+        "assert-rule": "Assert directive",
+        "strict-syntax": "Syntax hledger 2 refuses",
+        "csv-include": "Included CSV not read",
+        lots: "Lot tracking",
         pending: "Pending",
         uncategorized: "Uncategorized",
         // Account-anchored like "account-tag" below: the running balance is at
@@ -72,7 +83,8 @@
     let armedUnlink = $state<number | null>(null);
     let fixFailure = $state<{txnIndex: number; message: string} | null>(null);
 
-    const total = $derived(problems.count + syncStore.problems.length);
+    const lotsWarnings = $derived(hledger1Warning(lotsStatus.value) === null ? 0 : 1);
+    const total = $derived(problems.count + syncStore.problems.length + lotsWarnings);
 
     const SEVERITY_BADGE: Record<Severity, string> = {error: "badge-error", warning: "badge-warning", info: "badge-info"};
 
@@ -201,8 +213,10 @@
 
             <!-- Bank sync (plan 43): its own group, first — a broken connection is the most time-sensitive thing here. -->
             <SyncProblemsGroup />
+            <!-- Plan 55 D10: hledger 1.x on a book with lots. -->
+            <LotsProblemsGroup />
 
-            {#if problems.count === 0 && syncStore.problems.length > 0}
+            {#if problems.count === 0 && (syncStore.problems.length > 0 || lotsWarnings > 0)}
                 <!-- Only bank sync has something: no "all checks pass" under it. -->
             {:else if problems.count === 0}
                 <p class="text-sm text-muted">No problems found. All checks pass.</p>
