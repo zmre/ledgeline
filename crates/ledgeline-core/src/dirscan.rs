@@ -399,6 +399,9 @@ where
             Err(VaultError::HiddenTarget { .. }) => Err(format!(
                 "{id} is a symbolic link into a hidden location and was skipped"
             )),
+            Err(VaultError::SystemTarget { .. }) => Err(format!(
+                "{id} is a symbolic link into a system location and was skipped"
+            )),
             // A link inside the tree (its target is listed by its own id), a
             // broken one, or a vault that does not follow links out.
             _ => Err(skipped()),

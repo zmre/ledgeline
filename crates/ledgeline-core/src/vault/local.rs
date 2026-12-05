@@ -200,6 +200,15 @@ impl LocalVault {
                 path: path.to_string(),
             });
         }
+        if super::system_location(&target)
+            || super::link_hops(&self.native(path))
+                .iter()
+                .any(|hop| super::system_location(hop))
+        {
+            return Err(VaultError::SystemTarget {
+                path: path.to_string(),
+            });
+        }
         Ok(Some(target))
     }
 
@@ -219,7 +228,9 @@ impl LocalVault {
         }
         match self.link_out_target(path) {
             Ok(Some(target)) => Ok(target),
-            Err(hidden @ VaultError::HiddenTarget { .. }) => Err(hidden),
+            Err(refused @ (VaultError::HiddenTarget { .. } | VaultError::SystemTarget { .. })) => {
+                Err(refused)
+            }
             Ok(None) | Err(_) => Ok(self.native(path)),
         }
     }
