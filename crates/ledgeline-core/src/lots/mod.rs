@@ -42,6 +42,7 @@ mod calc;
 mod classify;
 mod config;
 mod gain;
+pub mod holdings;
 mod work;
 
 use crate::model::{
@@ -77,7 +78,7 @@ pub fn uses_lots(journal: &Journal) -> bool {
 #[must_use]
 pub fn apply_journal(journal: &Journal) -> Journal {
     let cfg = Config::new(journal);
-    if !cfg.has_lot_features(journal) {
+    if !cfg.has_lot_features(journal) || already_applied(journal) {
         return journal.clone();
     }
     let mut out = journal.clone();
@@ -248,10 +249,21 @@ fn lot_subaccount_assertions(raw: &Journal, served: &mut Journal) -> Vec<ParseFi
     findings
 }
 
+/// Has lot tracking already run over `journal` (a posting carries its
+/// result)? [`apply_journal`] is then the identity, so a caller handed the
+/// served journal can apply it again safely.
+fn already_applied(journal: &Journal) -> bool {
+    journal.transactions.iter().any(|txn| {
+        txn.postings.iter().any(|posting| {
+            posting.lot.is_some() || matches!(posting.generated.as_deref(), Some(Generated::Lots))
+        })
+    })
+}
+
 /// [`apply_journal`], sharing the journal when it uses no lots.
 #[must_use]
 pub fn apply_shared(journal: &Arc<Journal>) -> Arc<Journal> {
-    if uses_lots(journal) {
+    if uses_lots(journal) && !already_applied(journal) {
         Arc::new(apply_journal(journal))
     } else {
         Arc::clone(journal)
@@ -458,6 +470,10 @@ fn merge_amounts(run: &[work::Work]) -> Vec<Amount> {
         .flat_map(|w| w.amounts())
         .filter_map(|a| a.lot.as_deref().map(work::Basis::of))
         .collect();
+    // hledger compares the lots' costs with their styles: an AVERAGE pool's
+    // rewritten cost and a newly styled one never agree, equal or not.
+    let lineages: std::collections::BTreeSet<Option<bool>> =
+        run.iter().map(|w| w.basis_styled).collect();
     let agreed = |f: &dyn Fn(&work::Basis) -> Option<String>| {
         let first = bases.first().and_then(f);
         bases
@@ -471,16 +487,16 @@ fn merge_amounts(run: &[work::Work]) -> Vec<Amount> {
         label: agreed(&|b| b.label.clone()),
         cost: {
             let first = bases.first().and_then(|b| b.cost.clone());
-            bases
-                .iter()
-                .all(|b| match (&b.cost, &first) {
+            (lineages.len() <= 1
+                && bases.iter().all(|b| match (&b.cost, &first) {
                     (Some(x), Some(y)) => x.commodity == y.commodity && x.quantity == y.quantity,
                     (None, None) => true,
                     _ => false,
-                })
-                .then_some(first)
-                .flatten()
+                }))
+            .then_some(first)
+            .flatten()
         },
+        styled: false,
     };
     sum.all()
         .into_iter()

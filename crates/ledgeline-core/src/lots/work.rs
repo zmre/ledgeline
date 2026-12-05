@@ -42,6 +42,11 @@ pub(crate) struct Basis {
     pub(crate) label: Option<String>,
     /// The per-unit cost, styled as it will be shown.
     pub(crate) cost: Option<Amount>,
+    /// The cost was restyled as a lot name's (`styleLotCbCost`) rather than
+    /// rewritten by an AVERAGE pool update. hledger compares merged lots'
+    /// costs with their styles, so two equal costs of different lineage do
+    /// not agree; see `merge_amounts`.
+    pub(crate) styled: bool,
 }
 
 impl Basis {
@@ -55,6 +60,7 @@ impl Basis {
                 style: cost.basis_literal_style.clone(),
                 ..cost.basis.clone()
             }),
+            styled: false,
         }
     }
 
@@ -124,6 +130,8 @@ pub(crate) struct Work {
     pub(crate) feesplit: bool,
     /// Lot tracking added this posting (`_generated-posting`).
     pub(crate) generated: bool,
+    /// For a lot fragment: its lot's [`Basis::styled`].
+    pub(crate) basis_styled: Option<bool>,
     /// One of several per-lot fragments of the written posting at this
     /// index (`_lotsplit-posting`, with `poriginal` naming the posting).
     pub(crate) split_of: Option<usize>,
@@ -157,6 +165,7 @@ impl Work {
             role: None,
             feesplit: false,
             generated: false,
+            basis_styled: None,
             split_of: None,
             origin,
             parent_assertion: false,

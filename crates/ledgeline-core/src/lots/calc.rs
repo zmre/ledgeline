@@ -116,6 +116,7 @@ pub(crate) fn duplicate_user_label(txns: &[WorkTxn]) -> Option<(usize, String)> 
 fn styled(cfg: &Config, basis: &Basis) -> Basis {
     Basis {
         cost: basis.cost.as_ref().map(|cost| restyle(cfg, cost)),
+        styled: true,
         ..basis.clone()
     }
 }
@@ -562,6 +563,7 @@ fn update_pool(
     commodity: &Commodity,
     quantity: Dec,
     cost: &Amount,
+    styled: bool,
 ) -> Result<Amount> {
     let entries: Vec<(Dec, Amount)> = state
         .get(commodity)
@@ -595,6 +597,7 @@ fn update_pool(
             for (account, held) in accounts.iter_mut() {
                 if in_pool(account) && held.basis.cost.is_some() {
                     held.basis.cost = Some(average.clone());
+                    held.basis.styled = styled;
                 }
             }
         }
@@ -723,10 +726,11 @@ pub(crate) fn unclassified_message(cfg: &Config, w: &Work) -> String {
 
 /// A fragment of `w`: the same posting, now on a lot subaccount with one
 /// amount.
-fn fragment(w: &Work, lot_account: String, amount: Amount) -> Work {
+fn fragment(w: &Work, lot_account: String, amount: Amount, styled: bool) -> Work {
     let mut part = w.clone();
     part.posting.amounts = vec![amount];
     part.lot_account = Some(lot_account);
+    part.basis_styled = Some(styled);
     part
 }
 
@@ -865,6 +869,7 @@ fn acquire(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Wo
             &commodity,
             lot_amount.quantity.abs()?,
             &lot_basis,
+            false,
         )?
     } else {
         lot_basis.clone()
@@ -882,6 +887,7 @@ fn acquire(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Wo
             date: Some(date.clone()),
             label: label.clone(),
             cost: Some(stored),
+            styled: true,
         },
     ));
     let lot_name = name_for(method, &full);
@@ -928,7 +934,7 @@ fn acquire(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Wo
             template: lot_amount.clone(),
         },
     );
-    Ok(fragment(w, expected, posting_amount))
+    Ok(fragment(w, expected, posting_amount, true))
 }
 
 /// `basis` as a model lot, in the written lot's notation when there is one.
@@ -1038,6 +1044,7 @@ fn dispose(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Ve
             date: Some(id.date.clone()),
             label: id.label.clone(),
             cost: Some(cost),
+            styled: held.basis.styled,
         };
         let lot_name = name_for(method, &styled(cfg, &basis));
         let expected = format!("{account}:{lot_name}");
@@ -1061,7 +1068,7 @@ fn dispose(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Ve
             })),
             Some(cost) => Some(Box::new(cost.clone())),
         };
-        parts.push(fragment(w, expected, amount));
+        parts.push(fragment(w, expected, amount, held.basis.styled));
     }
     let consumed: Vec<(LotId, Dec)> = selected
         .iter()
@@ -1121,6 +1128,7 @@ fn to_equity(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<
             date: Some(id.date.clone()),
             label: id.label.clone(),
             cost: Some(cost),
+            styled: held.basis.styled,
         };
         let lot_name = name_for(method, &styled(cfg, &basis));
         let quantity =
@@ -1129,7 +1137,12 @@ fn to_equity(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<
             lot: Some(Box::new(keep_notation(lot_amount, &basis))),
             ..with_quantity(lot_amount, quantity)
         };
-        parts.push(fragment(w, format!("{account}:{lot_name}"), amount));
+        parts.push(fragment(
+            w,
+            format!("{account}:{lot_name}"),
+            amount,
+            held.basis.styled,
+        ));
     }
     let consumed: Vec<(LotId, Dec)> = selected
         .iter()
@@ -1359,6 +1372,7 @@ fn transfer(
                 date: Some(id.date.clone()),
                 label: id.label.clone(),
                 cost: Some(cost),
+                styled: held.basis.styled,
             };
             if let Some(to_basis) = &to_basis {
                 let date = to_basis
@@ -1389,7 +1403,12 @@ fn transfer(
                 lot: Some(Box::new(keep_notation(from_amount, &basis))),
                 ..with_quantity(from_amount, *quantity)
             };
-            parts.push(fragment(w, format!("{}:{lot_name}", w.account()), amount));
+            parts.push(fragment(
+                w,
+                format!("{}:{lot_name}", w.account()),
+                amount,
+                held.basis.styled,
+            ));
             // Re-add the lot under the destination, re-averaging its pool.
             let held_basis = if method.is_average() {
                 let in_pool = |other: &str| {
@@ -1400,7 +1419,14 @@ fn transfer(
                     }
                 };
                 let carried = basis.cost.clone().unwrap_or_else(|| from_amount.clone());
-                let average = update_pool(state, &in_pool, commodity, *quantity, &carried)?;
+                let average = update_pool(
+                    state,
+                    &in_pool,
+                    commodity,
+                    *quantity,
+                    &carried,
+                    basis.styled,
+                )?;
                 Basis {
                     cost: Some(average),
                     ..basis.clone()
@@ -1434,13 +1460,19 @@ fn transfer(
                 date: Some(id.date.clone()),
                 label: id.label.clone(),
                 cost: held.basis.cost.clone(),
+                styled: held.basis.styled,
             };
             let lot_name = name_for(method, &styled(cfg, &basis));
             let amount = Amount {
                 lot: Some(Box::new(keep_notation(&amount, &basis))),
                 ..with_quantity(&amount, quantity.neg()?)
             };
-            parts.push(fragment(w, format!("{}:{lot_name}", w.account()), amount));
+            parts.push(fragment(
+                w,
+                format!("{}:{lot_name}", w.account()),
+                amount,
+                held.basis.styled,
+            ));
         }
         out.insert(at, finish_fragments(w, parts, false));
     }

@@ -26,18 +26,23 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Pre-existing, not lots: Ledgeline does not resolve a balance assignment
+/// (`acct  = AMOUNT` with no amount); the leg reads as an inferred amount.
+const ASSIGNMENTS: &str = "pre-existing: balance assignments are not resolved";
+
+/// Pre-existing, not lots: equity conversion postings (hledger's
+/// `_cost-posting`/`_conversion-posting` pairing) are not modelled.
+const CONVERSIONS: &str = "pre-existing: equity conversion postings are not modelled";
+
 /// Fixture stem → why Ledgeline differs from hledger 2. Each must still
 /// differ.
 const DIVERGENCES: &[(&str, &str)] = &[
+    ("lots-16", ASSIGNMENTS),
     (
-        "example-average",
-        "hledger quirk, not copied: a multi-lot AVERAGE transfer shows the pooled cost all its \
-         lots agree on; hledger 2 drops it because the lots' stored costs differ in internal \
-         style only",
-    ),
-    (
-        "lots-16",
-        "pre-existing: balance assignments (`acct  = AMOUNT` with no amount) are not resolved, so the leg reads as an inferred amount",
+        "lots-19",
+        "hledger bug, not copied: `holdings` reads the cost back out of the lot name \
+         `{2026-01-01, $1,500}` without the commodity's style, as $1.50; Ledgeline \
+         reports the lot's $1,500",
     ),
     (
         "lots-acquire-09",
@@ -45,55 +50,22 @@ const DIVERGENCES: &[(&str, &str)] = &[
          subaccount from hledger's lot-subaccount test, so its collapsed view keeps the lot \
          name in the account",
     ),
-    (
-        "lots-acquire-35",
-        "pre-existing: balance assignments (`acct  = AMOUNT` with no amount) are not resolved, so the leg reads as an inferred amount",
-    ),
+    ("lots-acquire-35", ASSIGNMENTS),
     (
         "lots-acquire-entries-01",
         "pre-existing: hledger infers a `@@` conversion cost on a plain two-commodity entry; \
          Ledgeline accepts the entry without writing one onto the amount",
     ),
-    (
-        "lots-dispose-35",
-        "pre-existing: balance assignments (`acct  = AMOUNT` with no amount) are not resolved, so the leg reads as an inferred amount",
-    ),
-    (
-        "lots-dispose-63",
-        "pre-existing: equity conversion postings (`_cost-posting`/`_conversion-posting`) are not modelled",
-    ),
-    (
-        "lots-dispose-65",
-        "pre-existing: equity conversion postings (`_cost-posting`/`_conversion-posting`) are not modelled",
-    ),
-    (
-        "lots-dispose-66",
-        "pre-existing: equity conversion postings (`_cost-posting`/`_conversion-posting`) are not modelled",
-    ),
-    (
-        "lots-errors-04",
-        "pre-existing: balance assignments (`acct  = AMOUNT` with no amount) are not resolved, so the leg reads as an inferred amount",
-    ),
-    (
-        "lots-errors-13",
-        "pre-existing: balance assignments (`acct  = AMOUNT` with no amount) are not resolved, so the leg reads as an inferred amount",
-    ),
-    (
-        "lots-transfer-29",
-        "pre-existing: balance assignments (`acct  = AMOUNT` with no amount) are not resolved, so the leg reads as an inferred amount",
-    ),
-    (
-        "lots-transfer-30",
-        "pre-existing: balance assignments (`acct  = AMOUNT` with no amount) are not resolved, so the leg reads as an inferred amount",
-    ),
-    (
-        "lots-transfer-33",
-        "pre-existing: balance assignments (`acct  = AMOUNT` with no amount) are not resolved, so the leg reads as an inferred amount",
-    ),
-    (
-        "lots-transfer-35",
-        "pre-existing: balance assignments (`acct  = AMOUNT` with no amount) are not resolved, so the leg reads as an inferred amount",
-    ),
+    ("lots-dispose-35", ASSIGNMENTS),
+    ("lots-dispose-63", CONVERSIONS),
+    ("lots-dispose-65", CONVERSIONS),
+    ("lots-dispose-66", CONVERSIONS),
+    ("lots-errors-04", ASSIGNMENTS),
+    ("lots-errors-13", ASSIGNMENTS),
+    ("lots-transfer-29", ASSIGNMENTS),
+    ("lots-transfer-30", ASSIGNMENTS),
+    ("lots-transfer-33", ASSIGNMENTS),
+    ("lots-transfer-35", ASSIGNMENTS),
 ];
 
 /// Refused fixtures Ledgeline also flags, in other words than hledger's:
@@ -346,6 +318,93 @@ fn lots_parity(path: &Path, journal: &Journal) -> Result<(), String> {
     ))
 }
 
+/// The number in one of hledger's display strings (`"$1,980.78"`, `"2,25
+/// €"`), read as an amount in the journal it came from (so its commodity
+/// styles decide the decimal mark); `None` for a null one.
+fn shown_number(value: &Value, journal: &Journal) -> Option<Dec> {
+    let text = value.as_str()?;
+    let styles = ledgeline_core::parse::JournalStyles::of(journal);
+    let entry = format!("2000-01-01\n    a  {text}\n    b\n");
+    let parsed = ledgeline_core::parse::parse_journal_under(&entry, "shown", &styles).ok()?;
+    parsed
+        .transactions
+        .first()?
+        .postings
+        .first()?
+        .amounts
+        .first()
+        .map(|amount| amount.quantity)
+}
+
+/// `holdings --lots` parity: each held lot's units, unit cost, total cost and
+/// realised gain, at hledger's display precision.
+fn holdings_parity(path: &Path, journal: &Journal) -> Result<(), String> {
+    let Ok(text) = std::fs::read_to_string(path.with_extension("holdings-2.json")) else {
+        return Ok(());
+    };
+    let golden: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let rows = golden.as_array().cloned().unwrap_or_default();
+    let held = lots::holdings::held_lots(journal, "2099-12-31").map_err(|e| e.to_string())?;
+    let close = |shown: Option<Dec>, ours: Option<Dec>| match (shown, ours) {
+        (None, None) => true,
+        (Some(shown), Some(ours)) => ours.rounded_even(shown.places) == shown,
+        (Some(shown), None) => shown.is_zero(),
+        (None, Some(_)) => false,
+    };
+    let mut problems = Vec::new();
+    for row in &rows {
+        let account = row[0].as_str().unwrap_or_default();
+        let units = Dec::new(
+            i128::from(row[2].as_i64().unwrap_or_default()),
+            u32::try_from(row[3].as_u64().unwrap_or_default()).unwrap_or_default(),
+        );
+        let Some(lot) = held.iter().find(|lot| lot.lot_account == account) else {
+            problems.push(format!("{account}: not held"));
+            continue;
+        };
+        if lot.units != units {
+            problems.push(format!(
+                "{account}: units {} vs {:?}",
+                units.floating_point(),
+                lot.units
+            ));
+        }
+        if !close(shown_number(&row[4], journal), Some(lot.unit_cost.quantity)) {
+            problems.push(format!(
+                "{account}: unit cost {} vs {:?}",
+                row[4], lot.unit_cost.quantity
+            ));
+        }
+        if !close(shown_number(&row[5], journal), Some(lot.cost)) {
+            problems.push(format!(
+                "{account}: total cost {} vs {:?}",
+                row[5], lot.cost
+            ));
+        }
+        if !close(
+            shown_number(&row[6], journal),
+            lot.realised.as_ref().map(|gain| gain.quantity),
+        ) {
+            problems.push(format!(
+                "{account}: realised {} vs {:?}",
+                row[6], lot.realised
+            ));
+        }
+    }
+    if held.len() != rows.len() {
+        problems.push(format!(
+            "{} lots held, hledger shows {}",
+            held.len(),
+            rows.len()
+        ));
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("holdings --lots differs: {}", problems.join("; ")))
+    }
+}
+
 /// A refused journal: Ledgeline must refuse it too (a parse error, for a
 /// syntax error), or open it with an error diagnostic (a `lots` or
 /// `strict-syntax` finding, or an unbalanced entry) whose first line
@@ -425,7 +484,8 @@ fn case(path: &Path) -> Result<(), String> {
         ));
     }
     print_parity(path, &journal)?;
-    lots_parity(path, &journal)
+    lots_parity(path, &journal)?;
+    holdings_parity(path, &journal)
 }
 
 #[test]

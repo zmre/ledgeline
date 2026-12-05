@@ -13,7 +13,11 @@
 #                       stripped from `sourceName`;
 #   FILE.lots-2.json    `bal --lots -N --flat -O json`, reduced to
 #                       [[lot account, [[commodity, mantissa, places], ...]], ...];
-#   FILE.error-2.txt    instead of both, when hledger 2 refuses the journal:
+#   FILE.holdings-2.json `holdings --lots -e 2100-01-01 -O json`, reduced to
+#                       [[lot account, commodity, units mantissa, places,
+#                       unit cost, total cost, realised gain], ...] (hledger's
+#                       display strings for the money);
+#   FILE.error-2.txt    instead of all three, when hledger 2 refuses the journal:
 #                       its error message, paths stripped.
 #
 # crates/ledgeline-core/tests/lots_corpus.rs compares Ledgeline against these
@@ -35,13 +39,17 @@ accepted=0
 refused=0
 for f in "$dir"/*.journal; do
     base="${f%.journal}"
-    rm -f "$base.print-2.json" "$base.lots-2.json" "$base.error-2.txt"
+    rm -f "$base.print-2.json" "$base.lots-2.json" "$base.holdings-2.json" "$base.error-2.txt"
     if "$HLEDGER2" -f "$f" print -O json > "$base.tmp" 2> "$base.err"; then
         jq -c 'walk(if type == "object" then del(.floatingPoint) else . end)' "$base.tmp" \
             | sed "s#\"$root#\"#g" > "$base.print-2.json"
         "$HLEDGER2" -f "$f" bal --lots -N --flat -O json \
             | jq -c '[.[0][] | [.[0], [.[3][] | [.acommodity, .aquantity.decimalMantissa, .aquantity.decimalPlaces]]]]' \
             > "$base.lots-2.json"
+        if "$HLEDGER2" -f "$f" holdings --lots -e 2100-01-01 -O json > "$base.tmp" 2> /dev/null; then
+            jq -c '[.[] | [.account, .commodity, .units.decimalMantissa, .units.decimalPlaces, .unitcost, .totalcost, .rgain]]' \
+                "$base.tmp" > "$base.holdings-2.json"
+        fi
         accepted=$((accepted + 1))
     else
         sed -e "s#$root##g" -e 's#^hledger2\?: Error: ##' "$base.err" > "$base.error-2.txt"
