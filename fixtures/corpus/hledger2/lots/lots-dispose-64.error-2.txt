@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-dispose-64.journal:9-14:
+9 | 2026-01-03 sell
+  |     assets:stock                                  -4 AAPL {2026-01-02, $100} @@ $600
+  |     equity:conversion:$-AAPL:AAPL                  4 AAPL
+  |     equity:conversion:$-AAPL:$                 $-450
+  |     assets:cash                                 $600
+  |     revenues:gain                              $-200
+
+This multi-commodity transaction is unbalanced.
+The real postings' sum should be 0 but is $-650, 4 AAPL
+  $-600  +  4 AAPL  +  $-450  +  $600  +  $-200  =  $-650, 4 AAPL

@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 24: 24. plain print with --lots shows the full split form for transactions
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity A  ; lots:
+2026-01-15 buy
+    assets:x1    1 A {$100}
+    assets:cash
+
+2026-02-17 transfer with priced fee
+    assets:x1     -1 A
+    expenses:fees  0.05 A @ $150
+    assets:x2      0.95 A

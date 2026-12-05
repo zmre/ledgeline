@@ -1,0 +1,6 @@
+fixtures/corpus/hledger2/lots/lots-errors-23.journal:7:
+7 | 2026-01-02 buy
+  |     assets:stocks                                 10 AAPL {2026-01-01, "a", $60} @ $60
+  |     assets:checking                            $-600
+
+lot id is not unique: commodity AAPL, date 2026-01-01, label "a"

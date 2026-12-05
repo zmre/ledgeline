@@ -1988,6 +1988,7 @@ pub fn virtual_posting(account: AccountName, amount: Amount) -> Posting {
         tags: Vec::new(),
         generated: None,
         elided: false,
+        lot: None,
     }
 }
 

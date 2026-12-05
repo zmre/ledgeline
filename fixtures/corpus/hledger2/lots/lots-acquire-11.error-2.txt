@@ -1,0 +1,6 @@
+fixtures/corpus/hledger2/lots/lots-acquire-11.journal:7:
+7 | 2026-01-15 buy second
+  |     assets:stocks                                  5 AAPL {"mybuy", $55} @ $55
+  |     assets:checking                            $-275
+
+lot id is not unique: commodity AAPL, date 2026-01-15, label "mybuy"

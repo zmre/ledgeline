@@ -1,0 +1,8 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 4: 4. Cash accounts are recognised as asset accounts for lot classification.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity USDC  ; lots:
+account assets:usdc  ; type: Cash
+
+2026-01-06 Buy USDC
+    assets:usdc       1000 USDC {$1}
+    assets:cash     -$1000

@@ -1,0 +1,14 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 43: 43. A split-destination transfer with a priced fee posting: sum-based
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity A  ; lots:
+
+2026-01-15 buy
+    assets:a    1.02 A {$100} @ $100
+    assets:cash
+
+2026-02-17 transfer with fee, split destinations
+    assets:a       -1 A {$100}
+    assets:b      0.6 A {$100}
+    assets:c      0.4 A {$100}
+    assets:a    -0.02 A {$100} @ $100
+    expenses:fees   $2

@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-dispose-31.journal:10:
+10 | 2026-02-15 sell
+   |     assets:savings                            Rs1500
+   |     assets:fund                                  -10 FUND {Rs100} @@ Rs1500
+   |     income:capital                            Rs-400
+
+This disposal's realised gain amount is wrong.
+  written:    Rs-400
+  calculated: Rs-500
+
+Postings were read as: unclassified, dispose, gain.

@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/lots-short.test, input 25: 25. Transferring a short position between liability accounts is not supported yet.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity XYZ  ; lots:
+
+2026-01-02 short 10 at 100
+    liabilities:broker1:XYZ   -10 XYZ @ $100
+    assets:broker:cash
+
+2026-02-02 move the short position to another broker
+    liabilities:broker1:XYZ    10 XYZ
+    liabilities:broker2:XYZ   -10 XYZ

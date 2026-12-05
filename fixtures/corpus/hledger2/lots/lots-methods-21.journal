@@ -1,0 +1,18 @@
+; hledger 2.0 hledger/test/journal/lots-methods.test, input 21: 21. AVERAGEALL: pool spans accounts; both disposals show the global
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots: AVERAGEALL
+2026-01-15 buy in broker1
+    assets:broker1   10 AAPL {$40}
+    assets:checking
+
+2026-02-01 buy in broker2
+    assets:broker2   10 AAPL {$80}
+    assets:checking
+
+2026-03-01 sell from broker1
+    assets:broker1   -10 AAPL {} @ $100
+    assets:cash        $1000
+
+2026-04-01 sell from broker2
+    assets:broker2   -10 AAPL {} @ $100
+    assets:cash        $1000

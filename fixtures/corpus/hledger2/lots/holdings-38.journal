@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/holdings.test, input 38: 92. Lots transferred in count as invested on their acquisition date, not the transfer date,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity BTC  ; lots:
+P 2026-11-01 BTC $70000
+
+2026-06-29 buy at an exchange
+    assets:exchange      0.0164022 BTC @ $60967.43
+    assets:cash
+
+2026-10-01 transfer to a wallet
+    assets:exchange     -0.0164022 BTC
+    assets:wallet        0.0164022 BTC

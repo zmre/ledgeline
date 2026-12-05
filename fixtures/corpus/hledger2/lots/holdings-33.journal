@@ -1,0 +1,9 @@
+; hledger 2.0 hledger/test/holdings.test, input 33: 66. A holding bought on the report date at its market price has an XIRR of 0% (no time has passed).
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity F  ; lots:
+
+2025-06-01 buy
+    assets:broker    10 F @ $10
+    assets:cash
+
+P 2025-06-01 F $10

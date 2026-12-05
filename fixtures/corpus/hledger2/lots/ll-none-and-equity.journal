@@ -1,0 +1,17 @@
+; Ledgeline plan 55 WP5: invented. An IRA opts out with lots: NONE; opening balances come
+; from equity with dated lots and keep them.
+commodity VTI  ; lots:
+account assets:ira  ; lots: NONE
+
+2025-01-01 opening balances
+    assets:taxable    10 VTI {2020-06-01, $150}
+    assets:taxable     5 VTI {2022-02-01, $210}
+    equity:opening
+
+2025-01-15 ira buys, no lots
+    assets:ira        20 VTI @ $230
+    assets:cash
+
+2025-07-01 sell from taxable, LIFO by date selector
+    assets:taxable   -5 VTI {2022-02-01} @ $240
+    assets:cash

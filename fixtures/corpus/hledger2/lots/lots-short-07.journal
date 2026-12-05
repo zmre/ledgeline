@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/journal/lots-short.test, input 7: 7. Covering with LIFO.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity XYZ  ; lots: LIFO
+
+2026-01-02 short 10 at 100
+    liabilities:broker:XYZ   -10 XYZ @ $100
+    assets:broker:cash
+
+2026-01-03 short 10 at 120
+    liabilities:broker:XYZ   -10 XYZ @ $120
+    assets:broker:cash
+
+2026-02-02 cover 15 at 90
+    liabilities:broker:XYZ    15 XYZ @ $90
+    assets:broker:cash

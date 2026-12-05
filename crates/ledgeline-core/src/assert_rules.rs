@@ -496,7 +496,15 @@ fn select<'j>(plan: &Plan, context: &Context<'j>) -> Vec<Selected<'j>> {
         .transactions
         .iter()
         .flat_map(|txn| txn.postings.iter().map(move |posting| (txn, posting)))
-        .filter(|(_, posting)| posting.generated.is_none())
+        // An `=` rule's output is not checked (hledger's `check` runs without
+        // `--auto`); lot tracking's gain legs are, as hledger 2 makes them on
+        // every read (plan 55 WP5).
+        .filter(|(_, posting)| {
+            posting
+                .generated
+                .as_deref()
+                .is_none_or(|generated| generated.rule().is_none())
+        })
         .filter(|(txn, posting)| {
             let inherited =
                 crate::wire::inherited_account_tags(&posting.account, &context.account_tags);

@@ -60,6 +60,7 @@ fn posting(account: &str, amounts: Vec<Amount>) -> Posting {
         tags: Vec::new(),
         generated: None,
         elided: false,
+        lot: None,
     }
 }
 

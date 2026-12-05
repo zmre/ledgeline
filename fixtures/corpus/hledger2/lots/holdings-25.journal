@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/holdings.test, input 25: 50. RGain is shown with the cost commodity's display style, even when
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA ; lots:
+commodity $1,000.00
+
+2026-01-01 buy, with an inferred per-unit cost of $33.33333333
+    assets:broker   3 AAA @@ $100
+    assets:cash
+
+2026-02-01 sell
+    assets:broker  -1 AAA {} @ $50
+    assets:cash

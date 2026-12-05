@@ -30,7 +30,7 @@
 use crate::decimal::{Dec, DecError};
 use crate::model::{
     AccountName, Amount, AmountStyle, AutoAmount, AutoPosting, AutoPostingRule, Commodity,
-    CostKind, Journal, Posting, PostingType, RuleRef, Transaction,
+    CostKind, Generated, Journal, Posting, PostingType, RuleRef, Transaction,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -80,7 +80,12 @@ fn apply_counted_with(
     for (index, rule) in rules.iter().enumerate() {
         // A rule that matches nothing here (the common case, over a whole
         // journal) costs one scan and no copy.
-        let matches = |posting: &Posting| rule.query.matches(txn, posting, &inherited(posting));
+        // A posting lot tracking generated did not exist when hledger ran the
+        // rules (it adds auto postings first), so no rule sees it.
+        let matches = |posting: &Posting| {
+            !matches!(posting.generated.as_deref(), Some(Generated::Lots))
+                && rule.query.matches(txn, posting, &inherited(posting))
+        };
         if rule.query.unsupported().is_some() || !postings.iter().any(matches) {
             continue;
         }
@@ -154,17 +159,20 @@ pub fn apply_journal(journal: &Journal) -> Journal {
             // Idempotent: a journal handed back in after an earlier
             // application has its generated postings dropped first, so a rule
             // never fires on its own output a second time.
+            // A rule's output only: lot tracking's generated legs stay.
+            let by_rule = |posting: &Posting| {
+                posting
+                    .generated
+                    .as_deref()
+                    .is_some_and(|g| g.rule().is_some())
+            };
             let written;
-            let txn = if txn
-                .postings
-                .iter()
-                .any(|posting| posting.generated.is_some())
-            {
+            let txn = if txn.postings.iter().any(by_rule) {
                 written = Transaction {
                     postings: txn
                         .postings
                         .iter()
-                        .filter(|posting| posting.generated.is_none())
+                        .filter(|posting| !by_rule(posting))
                         .cloned()
                         .collect(),
                     ..txn.clone()
@@ -219,6 +227,7 @@ pub fn generated_counts(journal: &Journal) -> Vec<usize> {
         if let Some(slot) = posting
             .generated
             .as_ref()
+            .and_then(|origin| origin.rule())
             .and_then(|origin| counts.get_mut(origin.rule))
         {
             *slot += 1;
@@ -236,6 +245,7 @@ pub fn firings(rules: &[AutoPostingRule], txn: &Transaction) -> Vec<usize> {
         if let Some(slot) = posting
             .generated
             .as_ref()
+            .and_then(|origin| origin.rule())
             .and_then(|origin| counts.get_mut(origin.rule))
         {
             *slot += 1;
@@ -370,7 +380,8 @@ pub fn rule_findings(journal: &Journal) -> Vec<RuleFinding> {
             .postings
             .iter()
             .filter(|posting| posting.ptype == failure.group)
-            .filter_map(|posting| posting.generated.as_ref().map(|origin| origin.rule))
+            .filter_map(|posting| posting.generated.as_ref().and_then(|origin| origin.rule()))
+            .map(|origin| origin.rule)
             .collect();
         rules.sort_unstable();
         rules.dedup();
@@ -453,12 +464,12 @@ fn generate(
     matched: &Posting,
 ) -> Result<Vec<Posting>, DecError> {
     let marker = format!("= {}", rule.query.raw());
-    let origin = Arc::new(RuleRef {
+    let origin = Arc::new(Generated::Rule(RuleRef {
         rule: index,
         source_file: rule.source_file.clone(),
         line: rule.source_span.0.line,
         query: rule.query.raw().to_string(),
-    });
+    }));
     let mut generated = rule
         .postings
         .iter()
@@ -479,6 +490,7 @@ fn generate(
                 tags,
                 generated: Some(Arc::clone(&origin)),
                 elided: false,
+                lot: None,
             })
         })
         .collect::<Result<Vec<_>, DecError>>()?;

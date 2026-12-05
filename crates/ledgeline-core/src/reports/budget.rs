@@ -982,6 +982,7 @@ mod tests {
             tags: Vec::new(),
             generated: None,
             elided: false,
+            lot: None,
         }
     }
 

@@ -1,0 +1,16 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 52: 52. A transfer through a clearing account whose other side is written
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity 1.00 TESTCUR  ; lots:
+
+2026-01-01 opening balance
+    assets:WalletB       1 TESTCUR {1.00 USD}
+    equity:opening-closing
+
+2026-01-03 Transfer from WalletB
+    assets:WalletA       0.10 TESTCUR
+    assets:transfers    -0.10 TESTCUR
+
+2026-01-03 Transfer to WalletA
+    assets:WalletB      -0.11 TESTCUR
+    assets:transfers     0.10 TESTCUR
+    expenses:fees        0.01 TESTCUR

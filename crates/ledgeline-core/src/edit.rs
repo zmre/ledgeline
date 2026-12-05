@@ -3863,6 +3863,7 @@ fn locate_in_file<'a>(
 ///     tags: vec![],
 ///     generated: None,
 ///     elided: false,
+///     lot: None,
 /// };
 /// let txn = Transaction {
 ///     index: Tindex(1),
@@ -6835,6 +6836,7 @@ mod tests {
             tags: vec![],
             generated: None,
             elided: false,
+            lot: None,
         }
     }
 

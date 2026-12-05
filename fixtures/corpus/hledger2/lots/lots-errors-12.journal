@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 12: 12. The unclassified-posting error shows the entry as written in the
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2021-03-08 gift received
+     revenues:gifts
+     assets:broker1    = 2.3 ABC

@@ -1,0 +1,10 @@
+fixtures/corpus/hledger2/lots/lots-errors-22.journal:4:
+  | 2026-01-01 buy
+4 |     assets:stocks:{2026-02-30, $50}               10 AAPL
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     assets:checking
+
+invalid date in lot name: 2026-02-30
+
+A final account name part enclosed in { } must be a valid lot subaccount name.
+Please adjust the account name, or use --ignore-lots/-I.

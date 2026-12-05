@@ -57,6 +57,7 @@ fn leg(account: &str, amount: Option<Amount>) -> Posting {
         tags: vec![],
         generated: None,
         elided: false,
+        lot: None,
     }
 }
 

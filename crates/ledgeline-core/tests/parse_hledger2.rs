@@ -312,6 +312,9 @@ fn strict_syntax_is_read_the_hledger_1_way() {
 #[test]
 fn the_wire_carries_preal_and_the_lot_basis() {
     let journal = parse("2026-01-15 buy\n    b  10 AAPL {2026-01-10, $50.00}\n    c  $-500.00\n");
+    // The `@` is hledger 2's lot tracking's, which the served journal has
+    // (plan 55 WP5).
+    let journal = ledgeline_core::lots::apply_journal(&journal);
     let value = wire::journal_to_value(&journal).unwrap();
     let posting = &value[0]["tpostings"][0];
     assert_eq!(posting["preal"], "RealPosting");

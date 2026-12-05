@@ -429,7 +429,7 @@ WP0 and WP1 are done (§11). The rest are integration-branch PRs (D13), and 0.5.
 | WP2 | **Parser accepts the 2.0 grammar.** `Lot` in the model (date, label, cost; unit/total/empty; hledger and Ledger forms, `{{}}`, `{=}`); amount expressions; `_`/`'` groups; `assert` (parsed, stored); `apply year`/`end apply year`, `apply account`/`end apply account`, alias ordering; account alias subdirectives and tags; commodity alias tags; `include` of CSV/rules (native conversion if the rules engine suffices, else a clear diagnostic); preceding comments in the model (D7); `G`/`M`/`U` account types. 2.0 strictness errors become diagnostics. Corpus: one fixture per §3.2 row with a 2.0 `print -O json` golden. | L    | —       |
 | WP3 | **Lossless writers.** `render_amount` emits lots exactly as parsed; `costs_equivalent` compares them; edits never downgrade `{}` to `@@` (fixes today's latent lot-loss bug). Minimal-syntax rules of §5.1 for any lot the writer *creates*. Preceding comments travel on delete/move (D7). Round trips checked with `hledger2 check` + `print -O json`. | M    | WP2     |
 | WP4 | **2.0 semantics that aren't lots.** Commodity alias canonicalisation (and alias-as-rate fallback in valuation); commodity declaration merging and last-file style; inferred-amount precision rule; timedot fixes (D11); assert rules evaluated as diagnostics (reusing `query.rs`); CSV export column order follows 2.0. Parity goldens from 2.0 for each. | M–L  | WP2     |
-| WP5 | **Lot tracking.** Posting classification (acquire/dispose/transfer/gain); reduction methods from `lots:` tags (FIFO/LIFO/HIFO/AVERAGE, `…ALL`, `SPECIFIC`, `NONE`); inferred gain postings (marked generated, like auto postings); transfers keeping lots; AVERAGE pools; shorts; `lots` check errors; `--value=cost` semantics. Holdings: per-lot basis, realised/unrealised gain; plan 48's Gain-% reuses it. Parity vs `print -a -O json`, `bal --lots -O json`, `holdings -O json` on `examples/lots/` + our fixtures. | XL   | WP2–WP4 |
+| WP5 | *Built 2026-12-04 (§11, WP5 build log).* **Lot tracking.** Posting classification (acquire/dispose/transfer/gain); reduction methods from `lots:` tags (FIFO/LIFO/HIFO/AVERAGE, `…ALL`, `SPECIFIC`, `NONE`); inferred gain postings (marked generated, like auto postings); transfers keeping lots; AVERAGE pools; shorts; `lots` check errors; `--value=cost` semantics. Holdings: per-lot basis, realised/unrealised gain; plan 48's Gain-% reuses it. Parity vs `print -a -O json`, `bal --lots -O json`, `holdings -O json` on `examples/lots/` + our fixtures. | XL   | WP2–WP4 |
 | WP6 | **UI.** Journal shows lot annotations and generated gain legs (italic, like inferred amounts); holdings per-lot view (`L` toggles, as hledger-ui); **lot editing**: add/edit/split lots on a posting (opening balances especially), pick a specific lot on a sale, label a lot, and a "track lots" action on a commodity that writes the `lots:` tag; the one-time lots notice and the 1.x-hledger diagnostic (D1/D10); diagnostics list assert-rule, lot and strictness failures. Keyboard-first throughout. | M–L  | WP3, WP5 |
 | WP7a | **Investigate building hledger 2 ourselves (flake target).** The nixpkgs bump comes from automation (hackage2nix / haskell-updates), so a manual PR isn't possible, and the bump may take about a month. Try a `hledger2` flake package: `haskellPackages` override with `callHackageDirect` (or `callCabal2nix` on the `hledgerorg/hledger` 2.0 tag) for `hledger-lib`, `hledger` and any bumped deps, with `doCheck = false` where tests need the network. Baseline fact (2026-12-04): nixpkgs' 1.52.4 build is **minos 14.0** (sdk 14.4) and links five nix dylibs (`libz`, `libncursesw`, `libiconv`, `libgmp`, `libffi`), with everything else from the system. To bundle it, copy those dylibs into `Contents/Frameworks`, rewrite their paths with `install_name_tool` to `@executable_path/../Frameworks/…`, re-sign, and widen the flake's `otool` assertion to allow `@executable_path` paths. (Linking gmp/libffi statically is the alternative.) Questions to answer: does the 2.0 dependency set build against our pinned nixpkgs Haskell set? What is the build time, and does cachix cache it? Does the minos stay 14? Do `just hledger-checks` and the goldens pass with it? Windows and Linux keep the release binaries (no OS-floor problem). If it works, D2 reverses and the dev shell's `hledger` can become this build without waiting for nixpkgs. | M | — |
 | WP7 | **Ship 2.0.** *Done 2026-12-04 except the last two items:* `macApp` bundles `bundledHledger` (our build + `Contents/Frameworks`); the minimum macOS stays 14; Windows pins are 2.0 on `hledgerorg`; `hledger2` is pushed to cachix with the deps layers (PRs too) and with the main pins; the dev shell's `hledger` is 2.0 (`hledger1` = 1.52); the baked path and nix tests use 2.0; releasing.md and building.md are updated. **Left:** regenerate goldens as primary-2 (after WP2), and `wire.rs` per D6 (WP2). | S | WP1 |
@@ -881,3 +881,165 @@ records the facts instead, and the inference is gone.
   another account and is refused on every path.
 - **Tests:** `tests/edit_spelling.rs` (12). `writer_roundtrip` now also
   compares the three spellings, so the corpus round trip proves they survive.
+
+### WP5 build log (2026-12-04)
+
+Built on `2026-12-04-hledger2-wp5-lots`. hledger 2's lot tracking runs
+natively: `crates/ledgeline-core/src/lots/` is a port of hledger 2.0's
+`Hledger.Data.Lots` (and the lot rules of its balancer), stage for stage, with
+hledger's function names in the docs.
+
+**Where it runs (a decision).** `lots::apply_journal` is a pass over a parsed
+journal, like `auto::apply_journal`, not part of the parser. The parser's
+journal stays as the files write it; the editor holds that one, so every
+guard, `restore_lots` and the verbatim-line rule are untouched and nothing
+inferred can be written back. The server's snapshot serves the processed
+journal (`lots::apply_shared`, then `--auto`); a book without lots is shared
+as-is. Applying it twice is the identity. The served journal is hledger's
+view without `--lots`, exactly what `print -O json` shows: inferred cost
+bases and `@`s, collapsed multi-lot postings, generated gain legs.
+
+**What was built:**
+- **Model (additive).** `Posting.lot: Option<Arc<PostingLot>>` (role and
+  per-lot `LotFragment`s, each with its `--lots` subaccount and full basis);
+  `Posting.generated` is now `Option<Arc<Generated>>` (`Rule(RuleRef)` or
+  `Lots`), so gain legs and transfer-fee splits are generated postings
+  everywhere the auto-posting rule already applies; `FindingKind::Lots`;
+  `LotRole`. `Amount::at_cost_basis` is hledger's `-B` (basis first);
+  `at_cost` stays the balancing value. `Posting::amounts_at_cost` values a
+  multi-lot posting through its fragments, as hledger converts fragments
+  before collapsing them.
+- **Pipeline** (per hledger's `journalFinalise`): lot-aware rebalancing of
+  an entry's amountless legs (gain postings set aside, `@` inferred from an
+  acquisition's basis but not a transfer's, so an amountless **equity** leg
+  beside a lot absorbs the units and an asset leg the cost (the WP3 parser
+  divergence, closed), conversion costs attached to the lot side and vetoed on
+  a lot quantity mismatch, the transfer-fee auto-split tried first); the
+  acquire basis check; gain-posting tagging (Gain type, else hledger's
+  heuristic); classification; `lots:` tag value checks and `*ALL` coherence;
+  lot calculation in date order (FIFO, LIFO, HIFO, AVERAGE, SPECID, the four
+  `*ALL` variants with their global check, transfers with source/destination
+  groups, equity transfers both ways, AVERAGE and AVERAGEALL pools with
+  re-averaging on transfer in, short positions in liability accounts,
+  generated `0001` labels and tombstones, `lots: NONE` opt-out); gains added,
+  filled or checked and made exact; balancer-copied bases stripped; the
+  collapse. Gain account: first declared `type: G`, else the first account
+  hledger infers as Gain, else `revenues:gain` (lot tracking uses hledger's
+  own account-type map, including Gain/Conversion/Unrealised inference).
+- **Errors.** Each lot error is a `lots` finding (error) with hledger's
+  message and its "Postings were read as" line; the failing entry is served
+  as written, and later entries continue with the lots as they stood.
+  hledger refuses the whole journal. An unbalanced lot entry is reported by
+  lot tracking in hledger's words, and `check_transaction_balances` leaves
+  lot-processed entries alone.
+- **Parser.** An amountless gain posting beside another amountless leg is set
+  aside (hledger fills it after matching) instead of refusing the entry; a
+  lot subaccount written beside an annotation merges with it (agreeing parts,
+  else hledger's "conflicting cost basis" finding), and a merged lot is kept in
+  the subaccount notation; a malformed lot subaccount gets hledger 2's message;
+  a Ledger `(NOTE)` after the cost, a quoted cost commodity followed by its
+  number (`"an, odd, commodity" 1,5`) and `{{DATE, "LABEL", TOTAL}}` read.
+- **Wire.** `_ptype`, `_generated-posting` and `_feesplit-posting` hidden
+  tags in `ptags` (after the posting's and account's tags, before the
+  commodity's; a generated gain leg inherits neither); `acost` is the cost lot
+  tracking left (no longer derived from a basis); a `@@` total is signed like
+  its amount (hledger 1.52 and 2.0 alike; the model keeps the magnitude);
+  quantities are rounded to hledger's ten JSON places; a commodity's tags are
+  added unless the posting has that exact tag (both versions; the old
+  same-name rule was wrong). Rows gain an additive `lot` field (role,
+  `generated`, fragments with account, date, label, amount, basis).
+- **Holdings.** `lots::holdings::held_lots` (units, per-lot or AVERAGE-pooled
+  cost, per-lot realised gain) and `realised_gains`, read off the fragments.
+  The holdings engine takes a sale's basis from the lots it sold, so the
+  basis left and plan 48's Gain % follow the lots (FIFO selling 15 of
+  10@$50/10@$60/10@$70 leaves $1,000, not the average $900). New
+  `GET /api/holdings/lots` (scope and `valueIn` as `/api/holdings`): lots with
+  cost, realised, price, value and unrealised gain, plus realised gains per
+  account. Additive; WP6 renders it.
+- **Editing.** A served position past a generated lot leg maps to the written
+  one (from the snapshot's served entry); an edit aimed at a generated leg is
+  a 409; a replace body that echoes a leg with `lot.generated` drops it.
+- **Import/sync.** Verified on 2.0: `hledger import` of a statement selling a
+  lot-tracked commodity appends lot subaccounts, written-out selections and
+  the inferred `revenues:gain` leg. On hledger 2 the import, preview and sync
+  calls pass `--ignore-lots` (`Hledger::as_written`), which prints entries as
+  the rules wrote them. 1.x rejects the flag and tracks no lots.
+- **Elsewhere.** Assert rules see lot tracking's gain legs (verified: `assert
+  none revenues:gain balance:<-50` fails on a $-80 inferred gain, word for
+  word); `=` rules neither match them nor strip them; reports at cost
+  (`-B`) value a lot posting at its basis, so a balance sheet at cost
+  balances through a disposal; CSV export applies lot tracking, and shows a
+  generated gain at its display precision, as `print -O csv` does.
+
+**Parity.** `fixtures/corpus/hledger2/lots/` holds the 418 input journals of
+hledger 2.0's own lot shelltests (`hledger/test/journal/lots*.test`,
+`check-lots.test`, `holdings.test`), its six `examples/lots/` journals
+(GPL-3.0-or-later, provenance header on each) and eight invented `ll-*`
+fixtures (methods side by side, AVERAGE/AVERAGEALL pools, SPECID with
+generated labels, a priced transfer fee and a short, `lots: NONE` with dated
+equity openings, three lot errors). `scripts/gen-lots-corpus.sh` captures
+`print -O json`, `bal --lots -N --flat -O json` and `holdings --lots -O json`
+for the 336 hledger accepts, and the error text for the 96 it refuses.
+`tests/lots_corpus.rs` holds the served journal to all three goldens (and to
+no diagnostics), and each refusal to a matching finding: **417 of 432 match,
+15 known divergences**, each asserted to still diverge:
+- 9 balance assignments (`acct  = AMOUNT`, no amount): pre-existing, not
+  lots. Ledgeline never resolved assignments; the leg reads as an inferred
+  amount.
+- 3 equity conversion postings (`_cost-posting`/`_conversion-posting`):
+  pre-existing, not modelled.
+- 1 plain two-commodity entry where hledger writes an inferred `@@` onto the
+  amount: pre-existing.
+- 2 hledger bugs, **not copied**: a lot label containing a colon (`"12:05"`,
+  the manual's own example) defeats hledger's lot-subaccount test, so its
+  collapsed view keeps the lot name in the account; and `holdings` reads a
+  lot's cost back out of the lot name `{2026-01-01, $1,500}` without the
+  commodity's style, as $1.50.
+`just hledger-checks` now also compares the 321 accepted, non-divergent
+fixtures with the live hledger (`LEDGELINE_HLEDGER_LOTS_CHECK`; skipped
+under 1.x, which tracks no lots), and its CSV export sweep covers the lot
+corpus. `tests/corpus.rs` compares the served view: `lot-empty-selector-sale`,
+`lots-tag` and `sale-explicit-gain` leave `DIVERGENCES_2`, and the export
+sweep's two WP5 entries go too.
+
+**Deviations and decisions:**
+- **NaturalPrecision.** hledger shows a computed amount (a dispose fragment's
+  quantity) with `asprecision: null`, "every digit". The model has no such
+  state; the wire gives the quantity's own places, and the comparators read
+  null that way.
+- **Precision.** hledger keeps a derived cost at 255 places; Ledgeline at 20
+  (`QUOTIENT_PLACES`, overflow-safe division falling back toward ten), and its
+  JSON rounds to ten as hledger's does. Every gain in the corpus agrees at
+  ten places.
+- **Copied, deliberately:** hledger compares merged AVERAGE lots' costs with
+  their styles, so a multi-lot AVERAGE transfer shows `{date}` without the
+  shared cost when the lots' costs differ in lineage. Matched (display only).
+- **Assertions and lots.** An assertion on an explicitly written lot
+  subaccount is checked by lot tracking against the postings that write that
+  subaccount (as hledger does, before lots) and leaves the served posting, as
+  hledger's JSON drops it. One lot tracking moves off a split posting rides
+  on a zero generated carrier at the end of the served entry, inclusive, so
+  Ledgeline's assertion check still sees it; the wire and rows hide it.
+- **QIF export** does not apply lot tracking (no gain legs in QIF yet).
+- **Auto postings** run after lot tracking here (hledger runs them before);
+  rules never see the generated legs, which is what hledger's order gives.
+
+**Left for WP6/WP8:**
+- WP6: render `RowPosting.lot` (roles, fragments, generated legs in italics)
+  and `/api/holdings/lots`; the edit body's `lot` field for explicit lot
+  edits (the server already drops an echoed generated leg); the lots notice
+  and the 1.x diagnostic; a label for the `lots` diagnostic rule. A transfer
+  whose fee was split shows the split form; a replace sends the transfer
+  portion's reduced quantity back unless the SPA uses the written one.
+- WP6: `LotTracking` for writers can now come from the `lots:` tags
+  (`lots::config` resolves them; a public accessor is a small step).
+- WP8: document lot books, the holdings lots view, `--ignore-lots` on imports.
+- Balance assignments and equity conversion postings remain pre-existing gaps
+  (they show up in 12 lot fixtures).
+
+**Checks:** `cargo test --workspace --no-fail-fast` shows 5,672 passed, 0
+failed and 24 ignored (`tests/lots_corpus.rs`: 417 of 432 fixtures match, 15
+known divergences; `tests/lots.rs`: 10). `just hledger-checks` passes every
+suite under 2.0 (the live lot check compares 321 fixtures) and under 1.52.
+`just test` shows 6,034 passed (web 4,645, ui 568, invoicer 821), and `just
+test-integration` 4,726. clippy `-D warnings` and fmt are clean.

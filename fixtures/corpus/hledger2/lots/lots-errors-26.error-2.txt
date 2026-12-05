@@ -1,0 +1,10 @@
+fixtures/corpus/hledger2/lots/lots-errors-26.journal:4:
+  | 2026-01-01 gift
+4 |     assets:a                                      10 AAPL {2026-01-01}
+  |     equity:x                                     -10 AAPL
+
+This posting creates a new AAPL lot, but its lot annotation {2026-01-01} has no cost,
+and there is no price (@ or @@) to infer one from.
+Please add a per-unit cost to the annotation, eg {2026-01-01, $50}.
+
+Postings were read as: transfer-to, unclassified.

@@ -1,0 +1,10 @@
+fixtures/corpus/hledger2/lots/lots-acquire-23.journal:6:
+  | 2026-01-15 buy
+6 |     assets:stocks:{2026-01-15, $50}               10 AAPL {$99}
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     assets:cash
+
+conflicting cost basis cost: account name has $50 but amount has $99
+
+The lot subaccount name and the amount's lot annotation must agree.
+Please make them match, or remove one of them.

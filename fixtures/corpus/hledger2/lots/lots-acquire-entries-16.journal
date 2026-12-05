@@ -1,0 +1,6 @@
+; hledger 2.0 hledger/test/journal/lots-acquire-entries.test, input 16: 16. acquire: {{$53}} divided by 7. Non-terminating unit basis is capped at
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+2026-01-01 buy
+    assets:broker    7 AAPL {{$53}}
+    assets:cash     -$53

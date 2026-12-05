@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 26: 26. An acquire writing both a cost basis and a transacted cost which
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 weird buy with basis typo
+    assets:broker    100 AAPL {$60} @ $50
+    assets:cash     -$5000

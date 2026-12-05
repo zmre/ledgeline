@@ -249,9 +249,10 @@ pub use sync::{
 /// serialized once at build time, and `Bytes::clone` is a refcount bump.
 pub(crate) struct Snapshot {
     /// The journal every READ serves — reports, views, insights, holdings,
-    /// checks. With `--auto` in force ([`Self::auto`]) it is the journal with
-    /// its `=` rules applied ([`ledgeline_core::auto::apply_journal`]);
-    /// otherwise it is [`Self::raw`] itself, the same `Arc`.
+    /// checks: [`Self::raw`] with hledger 2's lot tracking applied
+    /// ([`ledgeline_core::lots::apply_journal`]; the same `Arc` when the book
+    /// uses no lots), then, with `--auto` in force ([`Self::auto`]), its `=`
+    /// rules ([`ledgeline_core::auto::apply_journal`]).
     pub(crate) journal: Arc<Journal>,
     /// The journal as its files spell it, without generated postings — what
     /// the [`JournalEditor`] holds. Read it for anything that maps a posting
@@ -374,10 +375,14 @@ impl Snapshot {
             .clone()
             .or_else(|| JournalLocation::of_parsed(&raw).map(Arc::new));
         let auto = auto_api::auto_setting(storage.as_deref(), user);
+        // hledger 2 tracks lots on every read (plan 55 WP5): the served
+        // journal has its lot processing, generated gain legs included. A
+        // journal without lots is shared as it is.
+        let lotted = ledgeline_core::lots::apply_shared(&raw);
         let journal = if auto.in_force && !raw.auto_rules.is_empty() {
-            Arc::new(ledgeline_core::auto::apply_journal(&raw))
+            Arc::new(ledgeline_core::auto::apply_journal(&lotted))
         } else {
-            Arc::clone(&raw)
+            lotted
         };
         let rest = (
             json_bytes(&wire::version_value()),
@@ -1779,6 +1784,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
                 )),
         )
         .route("/api/holdings", get(reports_api::holdings))
+        .route("/api/holdings/lots", get(reports_api::holdings_lots))
         .route("/api/holdings/profiles", get(profiles_api::profiles))
         .route(
             "/api/holdings/series",

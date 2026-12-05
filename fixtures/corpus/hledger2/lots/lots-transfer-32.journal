@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 32: 32. The mirror case: explicit destination amount, source amount
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2021-03-08 stake
+     income:staking      -$10
+     assets:broker1      2.3 ABC
+
+2021-03-09 move
+     assets:broker2      2.3 ABC
+     assets:broker1      = 0 ABC

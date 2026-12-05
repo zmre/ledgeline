@@ -1,0 +1,27 @@
+; Ledgeline plan 55 WP5: invented. AVERAGE re-averages on each buy and on a transfer in;
+; AVERAGEALL keeps one pool over both accounts.
+commodity FUND  ; lots: AVERAGE
+commodity IDX   ; lots: AVERAGEALL
+
+2025-01-02 buy
+    assets:a    10 FUND @ $10
+    assets:a    10 IDX @ $100
+    assets:cash
+
+2025-02-02 buy more
+    assets:a    30 FUND @ $14
+    assets:b    10 IDX @ $120
+    assets:cash
+
+2025-03-02 move some
+    assets:a   -20 FUND
+    assets:b    20 FUND
+
+2025-04-02 buy in b
+    assets:b    20 FUND @ $16
+    assets:cash
+
+2025-05-02 sell
+    assets:b   -25 FUND @ $18
+    assets:a    -5 IDX @ $130
+    assets:cash

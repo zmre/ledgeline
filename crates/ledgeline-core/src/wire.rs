@@ -12,7 +12,7 @@ use crate::holdings::{
 use crate::journal_meta;
 use crate::model::{
     AccountDeclaration, AccountName, Amount, AmountStyle, CommoditySide, CostKind, FindingKind,
-    Journal, Posting, PostingType, PriceDirective, SourcePos, Status, Transaction,
+    Generated, Journal, Posting, PostingType, PriceDirective, SourcePos, Status, Transaction,
 };
 use crate::reports::account_types::{declared_descendant_types, infer_account_type, root_type};
 use crate::reports::{
@@ -113,6 +113,28 @@ pub struct WireQuantity {
     floating_point: f64,
 }
 
+/// The most places hledger's JSON gives a quantity (`decimalKV`): more are
+/// rounded half to even.
+const JSON_MAX_PLACES: u32 = 10;
+
+impl WireQuantity {
+    /// `quantity` as hledger's JSON encodes it: at most ten places. Only a
+    /// computed quantity (a lot's averaged or derived cost, a gain) has more;
+    /// the parser keeps at most ten.
+    fn of(quantity: crate::decimal::Dec) -> Self {
+        let quantity = if quantity.places > JSON_MAX_PLACES {
+            quantity.rounded_even(JSON_MAX_PLACES)
+        } else {
+            quantity
+        };
+        Self {
+            decimal_mantissa: quantity.mantissa,
+            decimal_places: quantity.places,
+            floating_point: quantity.floating_point(),
+        }
+    }
+}
+
 /// A serialized amount style.
 #[derive(Debug, Serialize)]
 pub struct WireStyle {
@@ -197,6 +219,7 @@ fn transaction_to_wire(
         tpostings: transaction
             .postings
             .iter()
+            .filter(|posting| !crate::lots::is_assertion_carrier(posting))
             .map(|posting| {
                 posting_to_wire(posting, tindex, account_tags, commodity_tags, &source_name)
             })
@@ -235,7 +258,12 @@ fn posting_to_wire(
         // native row instead (`view::rows`, `Posting::elided`, plan 32 D35).
         poriginal: None,
         pstatus: status_str(posting.status),
-        ptags: posting_tags(posting, account_tags, commodity_tags),
+        ptags: posting_tags_with(
+            posting,
+            account_tags,
+            commodity_tags,
+            lot_hidden_tags(posting),
+        ),
         ptransaction_: tindex.to_string(),
         ptype: ptype_str(posting.ptype),
         preal: preal_str(posting.ptype),
@@ -262,10 +290,11 @@ fn preal_str(ptype: PostingType) -> &'static str {
 fn amount_to_wire(amount: &Amount) -> WireAmount {
     WireAmount {
         acommodity: amount.commodity.0.clone(),
-        // The written `@`/`@@`, or the per-unit cost hledger 2 derives from a
-        // lot basis when there is none (it reports both on a lot posting).
-        acost: amount.effective_cost().map(|cost| WireCost {
-            contents: Box::new(amount_to_wire(cost.amount)),
+        // The `@`/`@@` as written, or as hledger 2's lot tracking inferred it
+        // (`crate::lots` puts an acquisition's basis there, as hledger does;
+        // a lot transfer has none).
+        acost: amount.cost.as_deref().map(|cost| WireCost {
+            contents: Box::new(cost_to_wire(amount, cost)),
             tag: match cost.kind {
                 CostKind::Unit => "UnitCost",
                 CostKind::Total => "TotalCost",
@@ -283,13 +312,24 @@ fn amount_to_wire(amount: &Amount) -> WireAmount {
             cb_date: lot.date.clone(),
             cb_label: lot.label.clone(),
         }),
-        aquantity: WireQuantity {
-            decimal_mantissa: amount.quantity.mantissa,
-            decimal_places: amount.quantity.places,
-            floating_point: amount.quantity.floating_point(),
-        },
+        aquantity: WireQuantity::of(amount.quantity),
         astyle: style_to_wire(&amount.style),
     }
+}
+
+/// A cost as hledger's JSON shows it: a `@@` total carries the sign of the
+/// amount it annotates (`-3 AAPL @@ $600` is `TotalCost $-600`, 1.52 and 2.0
+/// alike), where the model keeps its magnitude.
+fn cost_to_wire(amount: &Amount, cost: &crate::model::Cost) -> WireAmount {
+    let mut wire = amount_to_wire(&cost.amount);
+    if cost.kind == CostKind::Total
+        && (amount.quantity.mantissa < 0) != (cost.amount.quantity.mantissa < 0)
+        && cost.amount.quantity.mantissa != 0
+    {
+        wire.aquantity.decimal_mantissa = -wire.aquantity.decimal_mantissa;
+        wire.aquantity.floating_point = -wire.aquantity.floating_point;
+    }
+    wire
 }
 
 /// Serialize an amount style in hledger's `astyle` shape.
@@ -349,28 +389,75 @@ pub(crate) fn posting_tags(
     account_tags: &HashMap<&str, &[(String, String)]>,
     commodity_tags: &HashMap<&str, &[(String, String)]>,
 ) -> Vec<(String, String)> {
+    posting_tags_with(posting, account_tags, commodity_tags, Vec::new())
+}
+
+/// The hidden tags hledger 2's lot tracking puts on a posting
+/// (`_generated-posting` on one it generated, then `_ptype` with the
+/// posting's classification), which its JSON shows in `ptags`.
+fn lot_hidden_tags(posting: &Posting) -> Vec<(String, String)> {
+    let mut tags = Vec::new();
+    if matches!(posting.generated.as_deref(), Some(Generated::Lots)) {
+        tags.push(("_generated-posting".to_string(), String::new()));
+        if !is_generated_gain(posting) {
+            tags.push(("_feesplit-posting".to_string(), String::new()));
+        }
+    }
+    if let Some(lot) = posting.lot.as_deref() {
+        tags.push(("_ptype".to_string(), lot.role.code().to_string()));
+    }
+    tags
+}
+
+/// [`posting_tags`], with `hidden` tags after the posting's and its
+/// account's, before the commodity's (hledger's order).
+fn posting_tags_with(
+    posting: &Posting,
+    account_tags: &HashMap<&str, &[(String, String)]>,
+    commodity_tags: &HashMap<&str, &[(String, String)]>,
+    hidden: Vec<(String, String)>,
+) -> Vec<(String, String)> {
     let mut tags: Vec<(String, String)> = posting.tags.clone();
-    tags.extend(inherited_account_tags(&posting.account, account_tags));
+    // A gain posting lot tracking generated comes after hledger propagated
+    // account and commodity tags, so it carries neither.
+    let inherits = !is_generated_gain(posting);
+    if inherits {
+        tags.extend(inherited_account_tags(&posting.account, account_tags));
+    }
+    tags.extend(hidden);
 
     let mut seen: HashSet<(String, String)> = HashSet::new();
     let mut result: Vec<(String, String)> = tags
         .into_iter()
         .filter(|pair| seen.insert(pair.clone()))
         .collect();
+    if !inherits {
+        return result;
+    }
 
-    let existing_names: HashSet<String> = result.iter().map(|(name, _)| name.clone()).collect();
-    let mut added: HashSet<(String, String)> = HashSet::new();
+    // A commodity's tags follow, each unless the posting already has that
+    // exact tag (hledger 1.52 and 2.0 alike: `note: y` on the posting and
+    // `note: x` on the commodity both show).
     for amount in &posting.amounts {
         let Some(declared) = commodity_tags.get(amount.commodity.0.as_str()) else {
             continue;
         };
         for pair in declared.iter() {
-            if !existing_names.contains(&pair.0) && added.insert(pair.clone()) {
+            if seen.insert(pair.clone()) {
                 result.push(pair.clone());
             }
         }
     }
     result
+}
+
+/// A gain posting hledger 2's lot tracking inferred.
+fn is_generated_gain(posting: &Posting) -> bool {
+    matches!(posting.generated.as_deref(), Some(Generated::Lots))
+        && posting
+            .lot
+            .as_deref()
+            .is_some_and(|lot| lot.role == crate::model::LotRole::Gain)
 }
 
 /// The `sourceName` to report for a position in a given source file.
@@ -619,6 +706,7 @@ pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
             let (rule, severity) = match finding.kind {
                 FindingKind::Strict => ("strict-syntax", DIAGNOSTIC_ERROR),
                 FindingKind::CsvInclude => ("csv-include", DIAGNOSTIC_WARNING),
+                FindingKind::Lots => ("lots", DIAGNOSTIC_ERROR),
             };
             WireDiagnostic {
                 txn_index: finding.transaction,

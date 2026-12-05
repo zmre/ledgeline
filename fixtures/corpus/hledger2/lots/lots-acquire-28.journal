@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 28: 29. A total cost that divides non-terminatingly is accepted —
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAAA  ; lots:
+
+2025-05-24
+    assets       -850897.32 CNY
+    assets        813244.1200 AAAA

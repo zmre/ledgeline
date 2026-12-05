@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/check-lots.test, input 11: 14. With --ignore-lots, a transfer whose lot commodity quantities don't
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2021-01-01 buy
+    equity:opening   $-50
+    assets:broker1    5 ABC {$10}
+
+2021-06-01 transfer with unrecorded fee
+    assets:broker1   -5 ABC
+    assets:broker2   4.9 ABC
+    expenses:fees    $1

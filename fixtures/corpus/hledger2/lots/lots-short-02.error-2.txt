@@ -1,0 +1,12 @@
+fixtures/corpus/hledger2/lots/lots-short-02.journal:4:
+  | 2026-01-02 short sale
+4 |     liabilities:broker:XYZ                       -10 XYZ {$100} @@ $900
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+  |     assets:broker:cash
+
+This acquire posting's cost basis ($100) differs from its transacted cost ($90).
+Options:
+  - drop {} or {{}} so basis is inferred from the transacted cost
+  - drop @ or @@ so transacted cost is inferred from the basis
+  - use {{TotalCost}} or write the per-unit basis at higher precision
+  - if the difference is real (gift, NSO, RSU, etc.), fund it via a separate posting

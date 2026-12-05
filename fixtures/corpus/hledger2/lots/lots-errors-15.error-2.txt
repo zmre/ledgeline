@@ -1,0 +1,17 @@
+fixtures/corpus/hledger2/lots/lots-errors-15.journal:9-12:
+9 | 2020-04-05 transfer, quantities mismatched
+  |     assets:broker1                                -5 ABC
+  |     assets:broker2                                 4.9 ABC
+  |     expenses:fees                                 $1
+
+This multi-commodity transaction is unbalanced.
+The real postings' sum should be 0 but is $1, -0.1 ABC
+  -5 ABC  +  4.9 ABC  +  $1  =  $1, -0.1 ABC
+Note, ABC is a lot-tracked commodity being transferred between accounts,
+so no balancing conversion cost was inferred; its quantities are expected
+to add up. If the difference is a fee, you can either
+- record the fee expense in the lot-tracked commodity, with posting(s)
+  adding up to the missing quantity
+- or split the sending posting into a transfer part and fee part(s)
+  matching the fee expense(s).
+(With --ignore-lots, a balancing conversion cost is inferred instead.)

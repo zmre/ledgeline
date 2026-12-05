@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-display-mode.test, input 1: 1. balance without --lots collapses lot subaccounts to the parent account.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-01 buy
+    assets:stocks    10 AAPL {$50} @ $50
+    assets:cash     $-500

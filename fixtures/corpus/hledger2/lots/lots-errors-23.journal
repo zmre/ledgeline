@@ -1,0 +1,9 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 23: 24. Two lots of a commodity with the same date and user-written label are an error.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    assets:stocks    10 AAPL {2026-01-01, "a", $50}
+    assets:checking
+
+2026-01-02 buy
+    assets:stocks    10 AAPL {2026-01-01, "a", $60}
+    assets:checking

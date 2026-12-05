@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-display-mode.test, input 4: 5. But a balance assertion written on a lot subaccount itself asserts
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    assets:cash     $-500
+    assets:stocks:{2026-01-01, $50}    10 AAPL {$50} = 10 AAPL

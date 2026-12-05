@@ -1,0 +1,21 @@
+; Ledgeline plan 55 WP5: invented. Same-day lots get generated labels; a sale names one
+; lot by date and label; an explicit gain posting is checked.
+commodity ACME  ; lots: SPECID
+account income:gains  ; type: G
+
+2025-03-03 morning
+    assets:broker    5 ACME {$41.10}
+    assets:cash
+
+2025-03-03 afternoon
+    assets:broker    5 ACME {$42.30}
+    assets:cash
+
+2025-03-03 late, labelled
+    assets:broker    5 ACME {2025-03-03, "late", $43.00}
+    assets:cash
+
+2025-09-09 sell the afternoon lot
+    assets:broker   -3 ACME {2025-03-03, "0002"} @ $50
+    assets:cash      $150
+    income:gains    $-23.10

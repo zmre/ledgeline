@@ -63,20 +63,8 @@ const DIVERGENCES_2: &[(&str, &str)] = &[
         "decision: Ledgeline does not convert an included CSV (csv-include diagnostic instead)",
     ),
     (
-        "lot-empty-selector-sale",
-        "WP5: `{}` selects the lot (FIFO) and hledger 2 infers the gain posting",
-    ),
-    (
-        "lots-tag",
-        "WP5: `lots:` makes plain `@` buys lots and sales FIFO disposals with an inferred gain",
-    ),
-    (
         "precision",
         "GAP: asdecimalmark is '.' for a no-decimal commodity where hledger emits null",
-    ),
-    (
-        "sale-explicit-gain",
-        "WP5: hledger 2 fills the disposed lot (date, basis style) from the selected lot",
     ),
 ];
 
@@ -212,24 +200,32 @@ fn corpus_matches_hledger_print() {
     );
 }
 
-/// Parse + serialize `journal_path` and semantic-diff against its hledger 2
-/// golden (`*.print-2.json`).
+/// Parse + serialize `journal_path` as Ledgeline serves it (with hledger 2's
+/// lot tracking, plan 55 WP5) and semantic-diff against its hledger 2 golden
+/// (`*.print-2.json`).
 ///
 /// hledger 1.52's `ptype` is ignored (the wire keeps it beside `preal`, plan 55
-/// D6), and hidden tags (`_ptype`, `_generated-posting`) are dropped from the
-/// golden: they are hledger 2's lot classification, which is WP5's.
+/// D6). Of hledger's hidden tags only lot tracking's (`_ptype`,
+/// `_generated-posting`, `_feesplit-posting`) are served; the rest (equity
+/// conversion tagging) are dropped from the golden.
 fn print2_case_result(journal_path: &Path) -> Result<(), String> {
     let golden_path = journal_path.with_extension("print-2.json");
     let text = std::fs::read_to_string(journal_path)
         .map_err(|e| format!("read {}: {e}", journal_path.display()))?;
     let source_name = journal_path.to_string_lossy().to_string();
     let journal = parse_journal(&text, &source_name).map_err(|e| format!("parse error: {e}"))?;
+    // As served: with hledger 2's lot tracking (plan 55 WP5).
+    let journal = ledgeline_core::lots::apply_journal(&journal);
     let actual = wire::journal_to_value(&journal).map_err(|e| format!("serialize error: {e}"))?;
     let golden = std::fs::read_to_string(&golden_path)
         .map_err(|e| format!("read {}: {e}", golden_path.display()))?;
     let mut expected: Value =
         serde_json::from_str(&golden).map_err(|e| format!("golden parse error: {e}"))?;
-    drop_hidden_tags(&mut expected);
+    drop_hidden_tags(
+        &mut expected,
+        &["_ptype", "_generated-posting", "_feesplit-posting"],
+    );
+    naturalise(&mut expected);
     compare_with(
         "$",
         &expected,
@@ -238,8 +234,31 @@ fn print2_case_result(journal_path: &Path) -> Result<(), String> {
     )
 }
 
-/// Remove `_`-prefixed (hidden) tags from every `ptags` list in `value`.
-fn drop_hidden_tags(value: &mut Value) {
+/// hledger's `NaturalPrecision` (`asprecision: null`, an amount lot
+/// processing computed) shows every digit: the quantity's own places, which
+/// is how Ledgeline serves it.
+fn naturalise(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            let places = map
+                .get("aquantity")
+                .and_then(|q| q.get("decimalPlaces"))
+                .cloned();
+            if let (Some(places), Some(Value::Object(style))) = (places, map.get_mut("astyle"))
+                && style.get("asprecision").is_some_and(Value::is_null)
+            {
+                style.insert("asprecision".to_string(), places);
+            }
+            map.values_mut().for_each(naturalise);
+        }
+        Value::Array(items) => items.iter_mut().for_each(naturalise),
+        _ => {}
+    }
+}
+
+/// Remove `_`-prefixed (hidden) tags from every `ptags` list in `value`,
+/// except the lot-tracking ones Ledgeline serves (`keep`).
+fn drop_hidden_tags(value: &mut Value, keep: &[&str]) {
     match value {
         Value::Object(map) => {
             for (key, child) in map.iter_mut() {
@@ -247,16 +266,18 @@ fn drop_hidden_tags(value: &mut Value) {
                     && let Value::Array(tags) = child
                 {
                     tags.retain(|tag| {
-                        !tag.get(0)
+                        tag.get(0)
                             .and_then(Value::as_str)
-                            .is_some_and(|name| name.starts_with('_'))
+                            .is_none_or(|name| !name.starts_with('_') || keep.contains(&name))
                     });
                 } else {
-                    drop_hidden_tags(child);
+                    drop_hidden_tags(child, keep);
                 }
             }
         }
-        Value::Array(items) => items.iter_mut().for_each(drop_hidden_tags),
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|item| drop_hidden_tags(item, keep)),
         _ => {}
     }
 }

@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/journal/lots-none.test, input 2: 2. Moving units in kind from a tracked account into an opted-out
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+account assets:ira  ; lots: NONE
+
+2026-01-15 buy in taxable account
+    assets:broker    10 AAPL {$50}
+    assets:checking
+
+2026-02-01 move in kind to the IRA
+    assets:broker   -10 AAPL
+    assets:ira       10 AAPL

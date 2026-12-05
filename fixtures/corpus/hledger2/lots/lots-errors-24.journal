@@ -1,0 +1,13 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 24: 25. So is a user-written label that collides with an automatically generated one.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    assets:stocks    10 AAPL {$50}
+    assets:checking
+
+2026-01-01 buy
+    assets:stocks    10 AAPL {$60}
+    assets:checking
+
+2026-01-05 buy
+    assets:stocks    10 AAPL {2026-01-01, "0001", $70}
+    assets:checking

@@ -1,0 +1,9 @@
+; hledger 2.0 hledger/test/journal/lots-transfer-entries.test, input 1: 1. transfer: from {$50}, to costless basisless amount. Lot transfer detected.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    assets:broker1    10 AAPL {$50}
+    assets:cash      -$500
+
+2026-02-01 transfer
+    assets:broker1   -10 AAPL {$50}
+    assets:broker2    10 AAPL

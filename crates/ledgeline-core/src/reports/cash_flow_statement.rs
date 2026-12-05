@@ -620,8 +620,8 @@ impl CfAccumulator {
                 }
             };
             let column = bucket_of(&self.buckets, date);
-            for amount in &posting.amounts {
-                let (commodity, quantity) = amount.at_cost()?;
+            for amount in posting.amounts_at_cost() {
+                let (commodity, quantity) = amount.at_cost_basis()?;
                 match (class, column) {
                     (CfClass::Cash, None) => self
                         .opening

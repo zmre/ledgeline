@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots.test, input 2: 2. hledger consolidated lot syntax {DATE, COST} is accepted in input.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01
+    assets:investment    10 AAPL {2026-01-01, $100}
+    assets:cash

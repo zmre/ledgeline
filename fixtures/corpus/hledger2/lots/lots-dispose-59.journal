@@ -1,0 +1,10 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 59: 62. A purchase with a cash fee, and a fee paid in the lot commodity,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity A  ; lots:
+
+2026-01-01 buy A, paying fees in $ and A
+    assets:cc       10 A
+    assets:cc     -0.1 A
+    expenses:fees  0.1 A
+    expenses:fees   $2
+    assets:cash   $-102

@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/check-lots.test, input 10: 13. With --ignore-lots, an acquisition with a cost basis and an elided
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity gold ; lots:
+
+2026-04-25 buy gold
+    assets:cash
+    assets:gold   5 gold {$10.6}

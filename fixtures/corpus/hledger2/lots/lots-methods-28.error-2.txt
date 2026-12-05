@@ -1,0 +1,8 @@
+fixtures/corpus/hledger2/lots/lots-methods-28.journal:3:
+3 | commodity AAPL  ; lots: FIFOALL
+
+AAPL uses the global method FIFOALL (from commodity tag on AAPL) in assets:a,
+but a different method elsewhere:
+  assets:b uses LIFO (from account tag on assets:b)
+A global (*ALL) method must be used by every account holding the commodity.
+Declare it once on the commodity declaration, and remove conflicting account lots: tags.

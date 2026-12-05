@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-acquire-entries.test, input 3: 3. acquire: {$50}, non-lotful commodity/account, non-asset. Cost basis forces acquisition even from non-asset account.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    equity:opening    10 AAPL {$50}
+    assets:cash      -$500

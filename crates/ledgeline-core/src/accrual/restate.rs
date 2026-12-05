@@ -232,6 +232,7 @@ fn adjustment_postings(
             comment,
             generated: None,
             elided: false,
+            lot: None,
         }
     };
     let mut out = Vec::new();

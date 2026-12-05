@@ -80,7 +80,7 @@ fn journals(dir: &Path) -> Vec<PathBuf> {
 /// Fixtures (relative to `fixtures/`) whose export is KNOWN to differ from
 /// hledger's, each with the reason. Every entry is a gap to close, not a
 /// difference to keep; delete the entry when it closes.
-const KNOWN_DIVERGENCES: [(&str, &str); 4] = [
+const KNOWN_DIVERGENCES: [(&str, &str); 9] = [
     (
         "crypto/crypto.journal",
         "18-decimal ETH quantities: `Dec::parse` keeps at most MAX_PARSE_PLACES (10) \
@@ -93,13 +93,35 @@ const KNOWN_DIVERGENCES: [(&str, &str); 4] = [
         "corpus/hledger2/include-csv.journal",
         "decision: Ledgeline does not convert an included CSV",
     ),
+    // Plan 55 WP5: lot fixtures `tests/lots_corpus.rs` lists in `DIVERGENCES`,
+    // for the same reasons.
     (
-        "corpus/hledger2/lot-empty-selector-sale.journal",
-        "WP5: hledger 2 selects the lot and infers the gain posting",
+        "corpus/hledger2/lots/lots-acquire-09.journal",
+        "hledger bug: a colon in a lot label hides the lot subaccount",
     ),
     (
-        "corpus/hledger2/lots-tag.journal",
-        "WP5: hledger 2 tracks lots from the `lots:` tag and infers the gain posting",
+        "corpus/hledger2/lots/lots-acquire-35.journal",
+        "pre-existing: balance assignments are not resolved",
+    ),
+    (
+        "corpus/hledger2/lots/lots-dispose-35.journal",
+        "pre-existing: balance assignments are not resolved",
+    ),
+    (
+        "corpus/hledger2/lots/lots-errors-13.journal",
+        "pre-existing: balance assignments are not resolved",
+    ),
+    (
+        "corpus/hledger2/lots/lots-transfer-30.journal",
+        "pre-existing: balance assignments are not resolved",
+    ),
+    (
+        "corpus/hledger2/lots/lots-dispose-65.journal",
+        "pre-existing: equity conversion postings are not modelled",
+    ),
+    (
+        "corpus/hledger2/lots/lots-dispose-66.journal",
+        "pre-existing: equity conversion postings are not modelled",
     ),
 ];
 

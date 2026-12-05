@@ -623,6 +623,7 @@ mod tests {
             tags: vec![],
             generated: None,
             elided: false,
+            lot: None,
         }
     }
 

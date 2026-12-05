@@ -1,0 +1,8 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 7: 7. Bare acquire with no inferable cost errors with --lots.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity T  ; lots:
+
+2026-01-17 buy
+    assets:wj       -52 A
+    assets:broker    2220 T  ; @ $0.01
+    equity:conversion

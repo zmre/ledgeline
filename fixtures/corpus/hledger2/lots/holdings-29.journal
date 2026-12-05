@@ -1,0 +1,24 @@
+; hledger 2.0 hledger/test/holdings.test, input 29: 55. Likewise in tree mode (where the fully disposed sibling also
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA  ; lots:
+commodity BBB  ; lots:
+P 2026-02-01 AAA $12.00
+
+2026-01-01 buy one
+    assets:broker    2 AAA @ $10.00
+    assets:cash    $-20.00
+
+2026-01-01 buy two
+    assets:broker    3 AAA @ $11.00
+    assets:cash    $-33.00
+
+2026-01-02 buy bbb
+    assets:other:broker2    1 BBB @ $2.00
+    assets:cash    $-2.00
+
+2026-01-20 sell bbb
+    assets:other:broker2    -1 BBB @ $3.00
+    assets:cash    $3.00
+
+# ** 56. Tree mode with market prices: headings also total the value,
+# weight, and gain columns, computed like the totals row.
