@@ -967,6 +967,7 @@ describe("UNIT export/xlsx", () => {
             marketValue: dec(210000n, 2),
             gain: dec(110000n, 2),
             gainPct: 110,
+            realised: dec(5000n, 2), // $50 realised by an earlier sale
         };
         const gld: Holding = {
             symbol: "GLD",
@@ -979,13 +980,16 @@ describe("UNIT export/xlsx", () => {
             marketValue: null,
             gain: null,
             gainPct: null,
+            realised: null,
         };
         const report: HoldingsReport = {
             asOf: "2026-07-08",
             base: "$",
             holdings: [aapl, gld],
+            closed: [],
             accounts: [], // the scope chooser's options; the workbook does not read them
-            totals: {marketValue: dec(210000n, 2), basis: null, gain: null, gainPct: null}, // honest: GLD is tainted/unpriced
+            // honest: GLD is tainted/unpriced; the realised total also counts a closed position's $30
+            totals: {marketValue: dec(210000n, 2), basis: null, gain: null, gainPct: null, realised: dec(8000n, 2)},
             topGainers: [],
             topLosers: [],
             warnings: [],
@@ -995,8 +999,8 @@ describe("UNIT export/xlsx", () => {
 
         expect(ws.getCell("A1").value).toBe("Holdings");
         expect(ws.getCell("A2").value).toBe("As of 2026-07-08");
-        const headers = Array.from({length: 10}, (_, i) => ws.getCell(4, i + 1).value);
-        expect(headers).toEqual(["Name", "Symbol", "Shares", "Basis", "First basis", "Price", "Price date", "Market value", "Gain", "Gain %"]);
+        const headers = Array.from({length: 11}, (_, i) => ws.getCell(4, i + 1).value);
+        expect(headers).toEqual(["Name", "Symbol", "Shares", "Basis", "First basis", "Price", "Price date", "Market value", "Unrealized", "Gain %", "Realized"]);
 
         // AAPL data row: shares numFmt from its own precision, money via the base commodity, dates as text.
         expect(ws.getCell("A5").value).toBe("Apple Inc.");
@@ -1012,17 +1016,20 @@ describe("UNIT export/xlsx", () => {
         expect(ws.getCell("I5").value).toBe(1100);
         expect(ws.getCell("J5").value).toBeCloseTo(1.1, 12); // 110% stored as a real ratio; Excel's % format ×100s it back
         expect(ws.getCell("J5").numFmt).toBe("+0.0%;-0.0%");
+        expect(ws.getCell("K5").value).toBe(50);
 
         // GLD row: every null field is an empty cell, not 0 or an em-dash.
         expect(ws.getCell("A6").value).toBe("GLD");
         expect(ws.getCell("C6").value).toBe(5);
-        for (const col of ["D", "E", "F", "G", "H", "I", "J"]) expect(ws.getCell(`${col}6`).value, `${col}6`).toBeNull();
+        for (const col of ["D", "E", "F", "G", "H", "I", "J", "K"]) expect(ws.getCell(`${col}6`).value, `${col}6`).toBeNull();
 
-        // Totals row: bold label, values ONLY in Basis and Market value — and the null basis stays blank.
+        // Totals row: bold label, values ONLY in Basis, Market value and Realized — and the null basis stays blank.
         expect(ws.getCell("A7").value).toBe("Total (2 holdings)");
         expect(ws.getCell("A7").font.bold).toBe(true);
         expect(ws.getCell("H7").value).toBe(2100);
         expect(ws.getCell("H7").font.bold).toBe(true);
+        expect(ws.getCell("K7").value).toBe(80); // the closed position's $30 included
+        expect(ws.getCell("K7").font.bold).toBe(true);
         for (const col of ["B", "C", "D", "E", "F", "G", "I", "J"]) expect(ws.getCell(`${col}7`).value, `${col}7`).toBeNull();
     });
 
@@ -1041,13 +1048,15 @@ describe("UNIT export/xlsx", () => {
             marketValue: dec(1005n, 3), // shares.p + price.p → 3 places; 1.005 → screen "1.01"
             gain: dec(-1015n, 3), // −1.015 → screen "-1.02"
             gainPct: null,
+            realised: null,
         };
         const report: HoldingsReport = {
             asOf: "2026-07-08",
             base: "$",
             holdings: [btc],
+            closed: [],
             accounts: [],
-            totals: {marketValue: dec(1005n, 3), basis: dec(7000n, 2), gain: dec(-1015n, 3), gainPct: null},
+            totals: {marketValue: dec(1005n, 3), basis: dec(7000n, 2), gain: dec(-1015n, 3), gainPct: null, realised: null},
             topGainers: [],
             topLosers: [],
             warnings: [],

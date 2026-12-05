@@ -1,0 +1,53 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 28,
+  "title": "28. Ages of a year or more are shown in years with one decimal digit.",
+  "journal": "holdings-28.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01"
+  ],
+  "output": [
+    {
+      "account": "assets",
+      "age": 2267,
+      "commodity": "AAPL",
+      "date": "2020-01-15",
+      "rgain": null,
+      "totalcost": "$500",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$50",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets",
+      "age": 2267,
+      "commodity": "AAPL",
+      "date": "2020-01-15",
+      "rgain": null,
+      "totalcost": "$500",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$50",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

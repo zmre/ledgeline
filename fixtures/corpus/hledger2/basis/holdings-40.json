@@ -1,0 +1,55 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 40,
+  "title": "40. So values and value totals do not depend on how lots are",
+  "journal": "holdings-39.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01",
+    "--depth",
+    "1"
+  ],
+  "output": [
+    {
+      "account": "assets",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$500, €450",
+      "totalvalue": "$720, €600",
+      "ugain": "$220, €150",
+      "ugainpct": null,
+      "unitcost": null,
+      "unitprice": "$72, €60",
+      "units": {
+        "decimalMantissa": 20,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$500, €450",
+      "totalvalue": "$720, €600",
+      "ugain": "$220, €150",
+      "ugainpct": null,
+      "unitcost": null,
+      "unitprice": "$72, €60",
+      "units": {
+        "decimalMantissa": 20,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

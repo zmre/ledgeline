@@ -33,6 +33,7 @@ import type {AccountClass, AccountClasses, AccountType} from "#lib/domain/accoun
 import {toNumber, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {ISODate} from "#lib/domain/types.js";
 import type {
+    ClosedPosition,
     Holding,
     HoldingsPoint,
     HoldingsReport,
@@ -781,6 +782,7 @@ interface RawHolding {
     marketValue?: RawDec | null;
     gain?: RawDec | null;
     gainPct?: number | null;
+    realised?: RawDec | null;
 }
 
 interface RawHoldingsTotals {
@@ -788,6 +790,13 @@ interface RawHoldingsTotals {
     basis?: RawDec | null;
     gain?: RawDec | null;
     gainPct?: number | null;
+    realised?: RawDec | null;
+}
+
+interface RawClosedPosition {
+    symbol?: string;
+    name?: string;
+    realised?: RawDec | null;
 }
 
 interface RawWarning {
@@ -800,6 +809,7 @@ interface RawHoldingsReport {
     asOf?: string;
     base?: string;
     holdings?: RawHolding[];
+    closed?: RawClosedPosition[];
     accounts?: unknown[];
     totals?: RawHoldingsTotals;
     topGainers?: RawHolding[];
@@ -3303,7 +3313,16 @@ function decodeHolding(raw: RawHolding | undefined, context: string): Holding {
         marketValue: decodeOptDec(raw.marketValue, `${context} marketValue`),
         gain: decodeOptDec(raw.gain, `${context} gain`),
         gainPct: typeof raw.gainPct === "number" ? raw.gainPct : null,
+        // Absent on an engine from before basis parity (plan 55): unknown.
+        realised: decodeOptDec(raw.realised, `${context} realised`),
     });
+}
+
+function decodeClosedPosition(raw: RawClosedPosition | undefined, context: string): ClosedPosition {
+    if (raw === undefined || typeof raw.symbol !== "string" || typeof raw.name !== "string") {
+        throw new ApiShapeError(`${context}: missing symbol/name`);
+    }
+    return Object.freeze({symbol: raw.symbol, name: raw.name, realised: decodeOptDec(raw.realised, `${context} realised`)});
 }
 
 function decodeWarning(raw: RawWarning | undefined, context: string): HoldingsWarning {
@@ -3323,6 +3342,8 @@ function decodeHoldingsTotals(raw: RawHoldingsTotals | undefined, context: strin
         basis: decodeOptDec(raw.basis, `${context} basis`),
         gain: decodeOptDec(raw.gain, `${context} gain`),
         gainPct: typeof raw.gainPct === "number" ? raw.gainPct : null,
+        // Absent on an engine from before basis parity (plan 55): unknown.
+        realised: decodeOptDec(raw.realised, `${context} realised`),
     });
 }
 
@@ -3345,6 +3366,7 @@ export function decodeHoldingsReport(raw: unknown): HoldingsReport {
         asOf: report.asOf as ISODate,
         base: report.base,
         holdings: frozen(report.holdings.map((holding, i) => decodeHolding(holding, `holding #${i}`))),
+        closed: frozen((report.closed ?? []).map((position, i) => decodeClosedPosition(position, `closed #${i}`))),
         accounts: frozen(decodeStrings(report.accounts, "holdings accounts")),
         totals: decodeHoldingsTotals(report.totals, "holdings totals"),
         topGainers: frozen((report.topGainers ?? []).map((holding, i) => decodeHolding(holding, `topGainer #${i}`))),

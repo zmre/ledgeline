@@ -339,12 +339,22 @@ fn gain_since_nets_out_a_mid_window_sale() {
     //    8 sh × ($301.55 − $298.40) =  $25.20   (sold on the way up)
     //  + 17 sh × ($310.75 − $298.40) = $209.95
     //                                 = $235.15
+    //
+    // The report splits that total as hledger 2's `holdings -b` does: what the
+    // sale realised (its proceeds less the average cost of the 8 shares) and
+    // the change in the unrealised gain of what is left.
     let report = windowed_report();
     let vti = holding(&report, "VTI");
     assert_eq!(vti.market_value, Some(Dec::new(528_275, 2)));
-    assert_eq!(vti.gain, Some(Dec::new(23515, 2)), "windowed gain");
+    let (gain, realised) = (vti.gain.expect("gain"), vti.realised.expect("realised"));
+    assert_eq!(
+        gain.add(realised).expect("sum").normalized(),
+        Dec::new(23515, 2),
+        "windowed total"
+    );
+    assert!(realised.mantissa > 0, "sold above its average cost");
     assert!(
-        vti.gain_pct.is_some_and(|pct| pct > 0.0),
+        gain.add(realised).expect("sum").mantissa > 0,
         "a rising price cannot report a loss"
     );
 }

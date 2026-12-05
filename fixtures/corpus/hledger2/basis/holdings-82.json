@@ -1,0 +1,65 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 82,
+  "title": "82. A one-day period (-p DATE) shows that day's gains, relative to the previous day's prices.",
+  "journal": "holdings-79.journal",
+  "args": [
+    "holdings",
+    "-p",
+    "2026-02-28"
+  ],
+  "output": [
+    {
+      "account": "assets:inv",
+      "age": null,
+      "commodity": "A",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$45",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$11.67",
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:inv",
+      "age": null,
+      "commodity": "A",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$45",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$11.67",
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": null
+    }
+  ]
+}

@@ -17,6 +17,7 @@ import {dec, formatDec, type Dec} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import type {Holding, HoldingsReport} from "#lib/holdings/types.js";
 import {keymap} from "#ui/keys/keymap.svelte.js";
+import {gainWindowSuffix} from "./gainPeriod";
 import HoldingsTable from "./HoldingsTable.svelte";
 
 // Enter drills into the journal; a router is neither available nor the subject.
@@ -36,6 +37,7 @@ const AAPL: Holding = {
     marketValue: dec(200000, 2),
     gain: dec(50000, 2),
     gainPct: 33.33,
+    realised: null,
 };
 
 // Unpriced, so the table's null branches render too — the header claims must
@@ -51,9 +53,10 @@ const GLD: Holding = {
     marketValue: null,
     gain: null,
     gainPct: null,
+    realised: null,
 };
 
-const TOTALS: HoldingsReport["totals"] = {marketValue: dec(200000, 2), basis: null, gain: null, gainPct: null};
+const TOTALS: HoldingsReport["totals"] = {marketValue: dec(200000, 2), basis: null, gain: null, gainPct: null, realised: null};
 
 const mount = () => render(HoldingsTable, {holdings: [AAPL, GLD], totals: TOTALS, format});
 
@@ -62,14 +65,14 @@ afterEach(() => {
 });
 
 describe("COMPONENT HoldingsTable", () => {
-    it("puts all nine headers in <th scope='col'> cells, in the contracted order", () => {
+    it("puts all ten headers in <th scope='col'> cells, in the contracted order", () => {
         mount();
         const cells = [...screen.getByTestId("holdings-table").querySelectorAll("thead tr > *")];
 
         // A <td> here is a defect even when it renders identically: aria-sort is
         // undefined on it, and the column loses its header association.
-        expect(cells.map((cell) => cell.tagName)).toEqual(Array(9).fill("TH"));
-        expect(cells.map((cell) => cell.getAttribute("scope"))).toEqual(Array(9).fill("col"));
+        expect(cells.map((cell) => cell.tagName)).toEqual(Array(10).fill("TH"));
+        expect(cells.map((cell) => cell.getAttribute("scope"))).toEqual(Array(10).fill("col"));
         expect(cells.map((cell) => cell.textContent?.trim())).toEqual([
             "Name",
             "Symbol",
@@ -78,8 +81,31 @@ describe("COMPONENT HoldingsTable", () => {
             "Price",
             "Price date",
             "Market value",
-            "Gain",
+            "Unrealized",
             "Gain %",
+            "Realized",
+        ]);
+    });
+
+    it("shows each row's realized gain and the engine's realized total, closed positions included", () => {
+        // The total ($80) is more than the rows' $50: $30 came from a position
+        // sold out over the period, which has no row (basis parity, plan 55).
+        render(HoldingsTable, {
+            holdings: [{...AAPL, realised: dec(5000, 2)}, GLD],
+            totals: {...TOTALS, realised: dec(8000, 2)},
+            format,
+        });
+        expect(screen.getByTestId("realised-AAPL").textContent?.trim()).toBe("$50.00");
+        expect(screen.getByTestId("realised-GLD").textContent?.trim()).toBe("—");
+        expect(screen.getByTestId("realised-total").textContent?.trim()).toBe("$80.00");
+    });
+
+    it("tags both gain headers with the gain window", () => {
+        render(HoldingsTable, {holdings: [AAPL], totals: TOTALS, format, gainPeriod: "ytd"});
+        const headers = [...screen.getByTestId("holdings-table").querySelectorAll("thead th")].map((cell) => cell.textContent?.trim() ?? "");
+        expect(headers.filter((text) => text.startsWith("Unrealized") || text.startsWith("Realized"))).toEqual([
+            `Unrealized${gainWindowSuffix("ytd")}`,
+            `Realized${gainWindowSuffix("ytd")}`,
         ]);
     });
 

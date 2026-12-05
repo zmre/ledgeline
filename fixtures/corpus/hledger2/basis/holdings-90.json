@@ -1,0 +1,31 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 90,
+  "title": "90. The Units, Avg cost and Unit price columns are omitted when no period has a single commodity.",
+  "journal": "holdings-79.journal",
+  "args": [
+    "holdings",
+    "-M",
+    "-e",
+    "2026-02-01"
+  ],
+  "output": [
+    {
+      "avgcost": null,
+      "date": "2026-01-31",
+      "rgain": null,
+      "totalcost": "$200",
+      "totalvalue": "$220",
+      "ugain": "$20",
+      "ugainpct": {
+        "decimalMantissa": 100,
+        "decimalPlaces": 1
+      },
+      "unitprice": null,
+      "units": null,
+      "unpriced": [],
+      "xirr": 219.12123860930967
+    }
+  ],
+  "output_e": null
+}

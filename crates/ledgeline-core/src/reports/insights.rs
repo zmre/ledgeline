@@ -41,7 +41,7 @@ use crate::decimal::Dec;
 use crate::holdings::engine::{
     HoldingsInputs, SoleFacts, holdings_report_with, holdings_window_pair,
 };
-use crate::holdings::{HoldingsReport, HoldingsScope, PriceSource, ScopeMode};
+use crate::holdings::{Holding, HoldingsReport, HoldingsScope, PriceSource, ScopeMode};
 use crate::model::{Commodity, Journal, PriceDirective, Transaction};
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -609,12 +609,43 @@ fn whole_portfolio(as_of: &str, base: &Commodity) -> HoldingsScope {
     }
 }
 
+/// One holding's windowed TOTAL return and the capital it was earned on:
+/// `gain + realised` (the holdings report splits the two, as hledger does)
+/// over `market_value − that`, the value at the window start plus the net
+/// contributions. `None` without a gain or a value.
+fn total_return(holding: &Holding) -> Option<(Dec, Dec)> {
+    let (gain, value) = (holding.gain?, holding.market_value?);
+    let total = gain.add(holding.realised.unwrap_or_else(Dec::zero)).ok()?;
+    Some((total, value.sub(total).ok()?))
+}
+
 /// Box 5's figure for one window: the windowed holdings gain,
-/// `marketValue(as_of) − marketValue(since)`, in the base commodity.
+/// `marketValue(as_of) − marketValue(since)` less money in and out, in the
+/// base commodity — the TOTAL return on what is held. The holdings report
+/// splits a window's gain into unrealised (`gain`) and realised, so each
+/// priced row's two are added back together here, over the capital the
+/// return was earned on (`reference − realised`: the value at the start plus
+/// the net contributions).
 fn perf_of(report: &HoldingsReport) -> PerfPoint {
+    let rows: Vec<(Dec, Dec)> = report.holdings.iter().filter_map(total_return).collect();
+    if rows.is_empty() {
+        return PerfPoint {
+            gain: report.holdings.is_empty().then(Dec::zero),
+            gain_pct: None,
+        };
+    }
+    let sum = |pick: fn(&(Dec, Dec)) -> Dec| {
+        rows.iter()
+            .map(pick)
+            .try_fold(Dec::zero(), |total, value| total.add(value).ok())
+    };
+    let gain = sum(|(gain, _)| *gain);
+    let capital = sum(|(_, capital)| *capital);
     PerfPoint {
-        gain: report.totals.gain,
-        gain_pct: report.totals.gain_pct,
+        gain,
+        gain_pct: gain
+            .zip(capital)
+            .and_then(|(gain, capital)| crate::holdings::engine::gain_pct(gain, capital)),
     }
 }
 
@@ -829,13 +860,16 @@ fn movers(
     let mut rows: Vec<MoverRow> = report
         .holdings
         .iter()
-        .filter(|holding| holding.gain_pct.is_some())
-        .map(|holding| MoverRow {
-            symbol: holding.symbol.clone(),
-            name: holding.name.clone(),
-            gain: holding.gain,
-            gain_pct: holding.gain_pct,
-            start_estimated: estimated.contains(&holding.symbol),
+        .filter_map(|holding| {
+            let (gain, capital) = total_return(holding)?;
+            let gain_pct = crate::holdings::engine::gain_pct(gain, capital)?;
+            Some(MoverRow {
+                symbol: holding.symbol.clone(),
+                name: holding.name.clone(),
+                gain: Some(gain),
+                gain_pct: Some(gain_pct),
+                start_estimated: estimated.contains(&holding.symbol),
+            })
         })
         .collect();
     rows.sort_by(|a, b| {

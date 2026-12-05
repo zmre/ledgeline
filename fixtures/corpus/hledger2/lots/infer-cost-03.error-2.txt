@@ -1,0 +1,8 @@
+fixtures/corpus/hledger2/lots/infer-cost-03.journal:4:
+  | 2024-01-01 sell stock
+4 |     assets:brokerage                             -10 AAPL {$100}
+  |     assets:cash
+
+no AAPL lots available for transfer from account assets:brokerage on 2024-01-01
+
+Postings were read as: transfer-from, transfer-to.

@@ -1,0 +1,115 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 49,
+  "title": "49. When lots are held in both an account and its subaccount, list",
+  "journal": "holdings-49.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01"
+  ],
+  "output": [
+    {
+      "account": "assets:broker",
+      "age": 89,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$20",
+      "totalvalue": "$50",
+      "ugain": "$30",
+      "ugainpct": {
+        "decimalMantissa": 1500,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$25",
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 500,
+        "decimalPlaces": 1
+      },
+      "xirr": 4196.541076615883
+    },
+    {
+      "account": "assets:broker:sub",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-02-01",
+      "rgain": "$10",
+      "totalcost": "$40",
+      "totalvalue": "$50",
+      "ugain": "$10",
+      "ugainpct": {
+        "decimalMantissa": 250,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$20",
+      "unitprice": "$25",
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 500,
+        "decimalPlaces": 1
+      },
+      "xirr": 877.8513617362185
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker",
+      "age": 89,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$20",
+      "totalvalue": "$50",
+      "ugain": "$30",
+      "ugainpct": {
+        "decimalMantissa": 1500,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$25",
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 500,
+        "decimalPlaces": 1
+      },
+      "xirr": 4196.541076615883
+    },
+    {
+      "account": "assets:broker:sub",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-02-01",
+      "rgain": "$10",
+      "totalcost": "$40",
+      "totalvalue": "$50",
+      "ugain": "$10",
+      "ugainpct": {
+        "decimalMantissa": 250,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$20",
+      "unitprice": "$25",
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 500,
+        "decimalPlaces": 1
+      },
+      "xirr": 877.8513617362185
+    }
+  ]
+}

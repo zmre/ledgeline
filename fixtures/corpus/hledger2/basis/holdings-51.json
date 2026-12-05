@@ -1,0 +1,55 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 51,
+  "title": "51. --round=none keeps the unrounded RGain, like the other cost columns.",
+  "journal": "holdings-50.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-03-01",
+    "--lots",
+    "--round=none"
+  ],
+  "output": [
+    {
+      "account": "assets:broker:{2026-01-01, $33.33333333}",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": "$16.66666667",
+      "totalcost": "$66.66666666",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$33.33333333",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker:{2026-01-01, $33.33333333}",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": "$16.66666667",
+      "totalcost": "$66.66666666",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$33.33333333",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

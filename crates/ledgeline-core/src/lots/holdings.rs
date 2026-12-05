@@ -94,8 +94,28 @@ struct Running {
 /// # Errors
 /// [`crate::decimal::DecError`] on overflow.
 pub fn held_lots(journal: &Journal, as_of: &str) -> Result<Vec<HeldLot>, crate::decimal::DecError> {
-    let cfg = super::config::Config::new(journal);
-    let txns = &journal.transactions;
+    held_lots_with(
+        &super::config::Config::from_parts(
+            &journal.transactions,
+            &journal.accounts,
+            &journal.commodity_tags,
+        ),
+        &journal.transactions,
+        as_of,
+    )
+}
+
+/// [`held_lots`] over a lot-processed journal's transactions, with its lot
+/// configuration already built (the Holdings page builds it once per report
+/// and asks for many dates).
+///
+/// # Errors
+/// [`crate::decimal::DecError`] on overflow.
+pub(crate) fn held_lots_with(
+    cfg: &super::config::Config,
+    txns: &[Transaction],
+    as_of: &str,
+) -> Result<Vec<HeldLot>, crate::decimal::DecError> {
     let mut lots: BTreeMap<(String, Commodity), Running> = BTreeMap::new();
     for txn in txns {
         for posting in &txn.postings {

@@ -1,0 +1,91 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 9,
+  "title": "9. Same, aggregated: Avg cost also uses the display precision.",
+  "journal": "holdings-08.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01"
+  ],
+  "output": [
+    {
+      "account": "assets:fund",
+      "age": null,
+      "commodity": "FUND",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$31600.00",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$1859.59",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 16993,
+        "decimalPlaces": 3
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:gold",
+      "age": 30,
+      "commodity": "GOLD",
+      "date": "2026-03-01",
+      "rgain": null,
+      "totalcost": "$3000.33",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$2000.22",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 1
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:fund",
+      "age": null,
+      "commodity": "FUND",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$31600.00",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$1859.59",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 16993,
+        "decimalPlaces": 3
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:gold",
+      "age": 30,
+      "commodity": "GOLD",
+      "date": "2026-03-01",
+      "rgain": null,
+      "totalcost": "$3000.33",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$2000.22",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 1
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

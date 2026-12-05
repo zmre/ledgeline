@@ -1,0 +1,73 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 29,
+  "title": "29. Realised gains of fully disposed lots have no row of their own",
+  "journal": "holdings-29.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01",
+    "--lots"
+  ],
+  "output": [
+    {
+      "account": "assets:stocks:{2026-02-01, $60}",
+      "age": 58,
+      "commodity": "AAPL",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "$600",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$60",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:stocks:{2026-01-15, $50}",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": "$200",
+      "totalcost": "0",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": null,
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:stocks:{2026-02-01, $60}",
+      "age": 58,
+      "commodity": "AAPL",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "$600",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$60",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

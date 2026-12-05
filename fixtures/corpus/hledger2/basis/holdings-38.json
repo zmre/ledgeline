@@ -1,0 +1,62 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 38,
+  "title": "38. -E shows the fully disposed account as a zero-units row, and the",
+  "journal": "holdings-37.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-07-01",
+    "-E"
+  ],
+  "output": [
+    {
+      "account": "assets:broker1",
+      "age": 2372,
+      "commodity": "ABC",
+      "date": "2020-01-01",
+      "rgain": null,
+      "totalcost": "$10",
+      "totalvalue": "$15",
+      "ugain": "$5",
+      "ugainpct": {
+        "decimalMantissa": 500,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$15",
+      "units": {
+        "decimalMantissa": 1,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 6.442417216506691
+    },
+    {
+      "account": "assets:broker2",
+      "age": null,
+      "commodity": "DEF",
+      "date": null,
+      "rgain": "$20",
+      "totalcost": "0",
+      "totalvalue": "0",
+      "ugain": "0",
+      "ugainpct": null,
+      "unitcost": null,
+      "unitprice": "$30",
+      "units": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 1
+      },
+      "xirr": 1209.5015434843644
+    }
+  ],
+  "output_e": null
+}

@@ -1,0 +1,166 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 13,
+  "title": "13. Same with --lots: per-lot values and gains.",
+  "journal": "holdings-12.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01",
+    "--lots"
+  ],
+  "output": [
+    {
+      "account": "assets:broker:funds:{2026-02-15, $400}",
+      "age": 44,
+      "commodity": "MSFT",
+      "date": "2026-02-15",
+      "rgain": null,
+      "totalcost": "$2000",
+      "totalvalue": "$2050",
+      "ugain": "$50",
+      "ugainpct": {
+        "decimalMantissa": 25,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$400",
+      "unitprice": "$410",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 655,
+        "decimalPlaces": 1
+      },
+      "xirr": 22.749651832464735
+    },
+    {
+      "account": "assets:broker:stocks:{2026-01-15, $50}",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": "$100",
+      "totalcost": "$250",
+      "totalvalue": "$360",
+      "ugain": "$110",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 115,
+        "decimalPlaces": 1
+      },
+      "xirr": 759.1569056450991
+    },
+    {
+      "account": "assets:broker:stocks:{2026-02-01, $60}",
+      "age": 58,
+      "commodity": "AAPL",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "$600",
+      "totalvalue": "$720",
+      "ugain": "$120",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$60",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 230,
+        "decimalPlaces": 1
+      },
+      "xirr": 215.23684533715678
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker:funds:{2026-02-15, $400}",
+      "age": 44,
+      "commodity": "MSFT",
+      "date": "2026-02-15",
+      "rgain": null,
+      "totalcost": "$2000",
+      "totalvalue": "$2050",
+      "ugain": "$50",
+      "ugainpct": {
+        "decimalMantissa": 25,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$400",
+      "unitprice": "$410",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 655,
+        "decimalPlaces": 1
+      },
+      "xirr": 22.749651832464735
+    },
+    {
+      "account": "assets:broker:stocks:{2026-01-15, $50}",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": "$100",
+      "totalcost": "$250",
+      "totalvalue": "$360",
+      "ugain": "$110",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 115,
+        "decimalPlaces": 1
+      },
+      "xirr": 759.1569056450991
+    },
+    {
+      "account": "assets:broker:stocks:{2026-02-01, $60}",
+      "age": 58,
+      "commodity": "AAPL",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "$600",
+      "totalvalue": "$720",
+      "ugain": "$120",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$60",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 230,
+        "decimalPlaces": 1
+      },
+      "xirr": 215.23684533715678
+    }
+  ]
+}

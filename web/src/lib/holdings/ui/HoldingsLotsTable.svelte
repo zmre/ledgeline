@@ -1,7 +1,7 @@
 <!-- The holdings per-lot view (plan 55 WP6; `L` toggles it, as in
      hledger-ui): one row per lot held on the scope's date, from
      `/api/holdings/lots`. Columns: Account, Symbol, Acquired (the lot's date
-     and label), Units, Cost each, Cost, Value, Unrealised, and Realised (what
+     and label), Units, Cost each, Cost, Value, Unrealized, and Realized (what
      disposals from the lot have made so far). Below it, the gains realised per
      account and commodity. Same keys as the holdings table: j/k (arrows) move,
      Enter opens the journal on the lot's account, `T` tracks the cursor
@@ -112,8 +112,8 @@
                     <th scope="col" class="text-right">Cost each</th>
                     <th scope="col" class="text-right">Cost</th>
                     <th scope="col" class="text-right">Value</th>
-                    <th scope="col" class="text-right">Unrealised</th>
-                    <th scope="col" class="text-right">Realised</th>
+                    <th scope="col" class="text-right">Unrealized</th>
+                    <th scope="col" class="text-right">Realized</th>
                 </tr>
             </thead>
             <tbody>
@@ -150,7 +150,7 @@
 
 {#if realised.length > 0}
     <section class="rounded-box border border-base-content/10 p-3" data-testid="holdings-realised">
-        <h3 class="mb-1 text-sm font-semibold">Realised gains to {report.asOf}</h3>
+        <h3 class="mb-1 text-sm font-semibold">Realized gains to {report.asOf}</h3>
         <ul class="flex flex-col gap-0.5 text-sm">
             {#each realised as gain (`${gain.account}\u0000${gain.commodity}\u0000${gain.gainCommodity}`)}
                 <li class="flex flex-wrap items-baseline justify-between gap-x-3">

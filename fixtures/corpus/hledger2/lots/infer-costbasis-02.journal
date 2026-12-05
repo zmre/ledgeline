@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/infer-costbasis.test, input 2: 2. Cost basis is not inferred without lots: tag.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL
+
+2024-01-01 buy stock
+    assets:brokerage    10 AAPL @ $100
+    assets:cash

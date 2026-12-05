@@ -1,0 +1,116 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 18,
+  "title": "18. -S/--sort-amount sorts the lines by value, largest first.",
+  "journal": "holdings-18.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01",
+    "-S"
+  ],
+  "output": [
+    {
+      "account": "assets:msoft",
+      "age": 44,
+      "commodity": "MSFT",
+      "date": "2026-02-15",
+      "rgain": null,
+      "totalcost": "$2000",
+      "totalvalue": "$2050",
+      "ugain": "$50",
+      "ugainpct": {
+        "decimalMantissa": 25,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$400",
+      "unitprice": "$410",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 740,
+        "decimalPlaces": 1
+      },
+      "xirr": 22.749651832464735
+    },
+    {
+      "account": "assets:apples",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": null,
+      "totalcost": "$500",
+      "totalvalue": "$720",
+      "ugain": "$220",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 260,
+        "decimalPlaces": 1
+      },
+      "xirr": 490.50704695367943
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:msoft",
+      "age": 44,
+      "commodity": "MSFT",
+      "date": "2026-02-15",
+      "rgain": null,
+      "totalcost": "$2000",
+      "totalvalue": "$2050",
+      "ugain": "$50",
+      "ugainpct": {
+        "decimalMantissa": 25,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$400",
+      "unitprice": "$410",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 740,
+        "decimalPlaces": 1
+      },
+      "xirr": 22.749651832464735
+    },
+    {
+      "account": "assets:apples",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": null,
+      "totalcost": "$500",
+      "totalvalue": "$720",
+      "ugain": "$220",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 260,
+        "decimalPlaces": 1
+      },
+      "xirr": 490.50704695367943
+    }
+  ]
+}

@@ -3,7 +3,9 @@
 #
 # fixtures/corpus/hledger2/lots/*.journal are the input journals of hledger
 # 2.0's own lot tests (hledger/test/journal/lots*.test, check-lots.test,
-# holdings.test) and its examples/lots/ journals, copied verbatim under
+# holdings.test; and, for cost-basis inference, journal/infer-costbasis.test,
+# journal/infer-cost.test, errors/basis.j and query-amt.test #6) and its
+# examples/lots/ journals, copied verbatim under
 # hledger's licence (GPL-3.0-or-later) with a two-line provenance header, plus
 # Ledgeline's own `ll-*.journal` fixtures. For each journal this captures, with
 # hledger 2.0 ($HLEDGER2, default `hledger`, which is 2.0 in the dev shell):

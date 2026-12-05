@@ -1,0 +1,67 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 85,
+  "title": "85. A start date after the last posting, with no end date, still shows the holdings.",
+  "journal": "holdings-79.journal",
+  "args": [
+    "holdings",
+    "--today",
+    "2026-03-06",
+    "-b",
+    "lastweek"
+  ],
+  "output": [
+    {
+      "account": "assets:inv",
+      "age": null,
+      "commodity": "A",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$45",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$11.67",
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 25608.644364002237
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:inv",
+      "age": null,
+      "commodity": "A",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$45",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$11.67",
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 25608.644364002237
+    }
+  ]
+}

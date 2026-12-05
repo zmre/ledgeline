@@ -1,0 +1,51 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 87,
+  "title": "87. With a report interval, --change shows each period's gains (which add up: $20 + $75 = the $95 of test 84).",
+  "journal": "holdings-79.journal",
+  "args": [
+    "holdings",
+    "-M",
+    "-e",
+    "2026-03-01",
+    "--change"
+  ],
+  "output": [
+    {
+      "avgcost": null,
+      "date": "2026-01-31",
+      "rgain": null,
+      "totalcost": "$200",
+      "totalvalue": "$220",
+      "ugain": "$20",
+      "ugainpct": {
+        "decimalMantissa": 100,
+        "decimalPlaces": 1
+      },
+      "unitprice": null,
+      "units": null,
+      "unpriced": [],
+      "xirr": 219.12123860930967
+    },
+    {
+      "avgcost": "$11.67",
+      "date": "2026-02-28",
+      "rgain": "$5",
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$75",
+      "ugainpct": {
+        "decimalMantissa": 385,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": 5362.1047831378955
+    }
+  ],
+  "output_e": null
+}

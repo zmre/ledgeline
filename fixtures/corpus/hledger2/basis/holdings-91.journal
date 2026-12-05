@@ -1,0 +1,8 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 91: 91. A chart shows cost and value as of the report date, also when the period's gains are unknown (no price at the start).
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity X  ; lots:
+P 2026-02-01 X $15
+
+2026-01-01 buy
+    assets:cash
+    assets:inv        10 X {$10}

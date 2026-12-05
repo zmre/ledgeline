@@ -1,0 +1,91 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 45,
+  "title": "45. An AVERAGEALL pool spans all accounts holding the commodity:",
+  "journal": "holdings-45.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-03-01"
+  ],
+  "output": [
+    {
+      "account": "assets:broker1",
+      "age": 58,
+      "commodity": "AAPL",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$200",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$20",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:broker2",
+      "age": 27,
+      "commodity": "AAPL",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "$200",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$20",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker1",
+      "age": 58,
+      "commodity": "AAPL",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$200",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$20",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:broker2",
+      "age": 27,
+      "commodity": "AAPL",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "$200",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$20",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

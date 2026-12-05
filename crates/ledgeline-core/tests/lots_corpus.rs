@@ -1,7 +1,9 @@
 //! hledger 2 lot-tracking parity (plan 55 WP5).
 //!
 //! `fixtures/corpus/hledger2/lots/*.journal` are the input journals of
-//! hledger 2.0's own lot tests and its `examples/lots/` journals (copied under
+//! hledger 2.0's own lot tests (and of its cost-basis inference tests:
+//! `infer-costbasis`, `infer-cost`, `errors/basis.j`, `query-amt` #6) and its
+//! `examples/lots/` journals (copied under
 //! hledger's GPL-3.0-or-later licence, each with a provenance header), plus
 //! Ledgeline's own `ll-*.journal` fixtures. `scripts/gen-lots-corpus.sh`
 //! captured, with hledger 2.0:

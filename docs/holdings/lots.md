@@ -59,7 +59,7 @@ A sale of a tracked commodity gets a gain posting that isn't in the file. hledge
 
 ![A sale's posting lines in the journal: the broker posting names the two lots it took, and the inferred gain posting is in italic](../journal/images/lot-postings.png)
 
-On the Stocks tab, a tracked holding's **Basis** is the cost of the lots it still holds, and **Gain** and **Gain %** are measured from it. For example, with three lots of 10 shares bought at $50, $60 and $70, FIFO selling 15 leaves a basis of $1,000 (5 at $60 and 10 at $70), where average cost would say $900. Holdings that aren't tracked keep using average cost.
+On the Stocks tab, a tracked holding's **Basis** is the cost of the lots it still holds, as the lots view and `hledger holdings` show it (an `AVERAGEALL` pool's average included, even when the account chooser shows only some of its accounts), and **Unrealized** and **Gain %** are measured from it. **Realized** is what sales made over the cost of the lots they took. For example, with three lots of 10 shares bought at $50, $60 and $70, FIFO selling 15 leaves a basis of $1,000 (5 at $60 and 10 at $70), where average cost would say $900. Holdings that aren't tracked keep using average cost.
 
 ## The lots view
 
@@ -76,10 +76,10 @@ Press <kbd>Shift</kbd>+<kbd>L</kbd> on **Holdings → Stocks**, or click **Lots*
 | Cost each | The lot's cost per unit |
 | Cost | The cost of the units still held |
 | Value | Their market value on the as-of date, in the base currency. A dash when there is no price |
-| Unrealised | Value minus cost |
-| Realised | The gain already taken on units sold from this lot |
+| Unrealized | Value minus cost |
+| Realized | The gain already taken on units sold from this lot |
 
-Below the table, **Realised gains to** the as-of date lists the total realised gain for each commodity in each account, including lots that have been sold in full.
+Below the table, **Realized gains to** the as-of date lists the total realised gain for each commodity in each account, including lots that have been sold in full.
 
 The view follows the account chooser and the as-of date. Under `AVERAGE` and `AVERAGEALL` each lot keeps its own row, and the cost shown is the pool's average.
 

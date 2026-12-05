@@ -1,0 +1,53 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 86,
+  "title": "86. With a report interval and no end date, the periods continue up to today, after the last transaction, and the current one ends today.",
+  "journal": "holdings-79.journal",
+  "args": [
+    "holdings",
+    "--today",
+    "2026-05-20",
+    "-Q"
+  ],
+  "output": [
+    {
+      "avgcost": "$11.67",
+      "date": "2026-03-31",
+      "rgain": "$5",
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$95",
+      "ugainpct": {
+        "decimalMantissa": 543,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": 459.9255777807901
+    },
+    {
+      "avgcost": "$11.67",
+      "date": "2026-05-20",
+      "rgain": "$5",
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$95",
+      "ugainpct": {
+        "decimalMantissa": 543,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": 211.86439849922215
+    }
+  ],
+  "output_e": null
+}

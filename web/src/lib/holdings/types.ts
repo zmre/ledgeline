@@ -52,10 +52,26 @@ export interface Holding {
     price: {qty: Dec; date: ISODate; source: "directive" | "cost"} | null;
     /** shares × price, null when unpriced. */
     marketValue: Dec | null;
-    /** marketValue − basis, null when either is missing. */
+    /**
+     * The UNREALIZED gain: marketValue − basis, or under a gain window its change
+     * over the window (hledger 2's `holdings -b` UGain). Null when an input is missing.
+     */
     gain: Dec | null;
-    /** Display-boundary number; null when basis missing/zero. */
+    /** Display-boundary number: `gain` over the basis, or over the window's start value plus the net cost added; null when that is not positive. */
     gainPct: number | null;
+    /**
+     * The gain realized by sales (proceeds less the cost of the shares sold: their
+     * average cost, or on a lot book the lots' own), all time or in the gain window.
+     * Null when unknowable. `gain + realised` is hledger's `bal --gain`.
+     */
+    realised: Dec | null;
+}
+
+/** A position sold out over the period whose sales realized a gain: no row, but counted in `totals.realised`. */
+export interface ClosedPosition {
+    symbol: string;
+    name: string;
+    realised: Dec | null;
 }
 
 export interface HoldingsWarning {
@@ -89,7 +105,9 @@ export interface HoldingsReport {
      */
     accounts: string[];
     /** `marketValue` sums every priced row, net-short rows included (negatively), so it reconciles with net worth. */
-    totals: {marketValue: Dec; basis: Dec | null; gain: Dec | null; gainPct: number | null};
+    totals: {marketValue: Dec; basis: Dec | null; gain: Dec | null; gainPct: number | null; realised: Dec | null};
+    /** Positions closed over the period with a realized gain (their gain is in `totals.realised`). */
+    closed: ClosedPosition[];
     /** gainPct > 0 only, sorted desc, ≤ 5. */
     topGainers: Holding[];
     /** gainPct < 0 only, sorted asc, ≤ 5 (zero-gain holdings in neither list). */

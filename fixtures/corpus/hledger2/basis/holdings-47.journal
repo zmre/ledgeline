@@ -1,0 +1,9 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 47: 47. Assets held in a lots:NONE account do not appear in the holdings report,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA ; lots:
+account assets:ira  ; lots: NONE
+
+2026-01-01 buy in taxable and tax-sheltered accounts
+    assets:cash      $-200
+    assets:broker    10 AAA {$10}
+    assets:ira       10 AAA @ $10
