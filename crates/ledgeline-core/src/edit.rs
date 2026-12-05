@@ -6551,17 +6551,26 @@ fn is_balanced(postings: &[Posting]) -> Result<bool, DecError> {
 /// [`is_balanced`], saying what is off when the postings don't balance: the
 /// group's elided postings when there are several, else each commodity's
 /// non-zero sum (in the style of the first amount that contributed to it).
+///
+/// An amountless posting with a balance assertion is a balance ASSIGNMENT
+/// ([`crate::assignments`]): it is not an elided leg, and its amount depends on
+/// the running balance, so a group holding one is not summed here — whether it
+/// balances is the reparsed journal's to say ([`check_transaction_balances`]).
 fn imbalance(postings: &[Posting]) -> Result<Option<Imbalance>, DecError> {
+    let assignment = |p: &Posting| p.amounts.is_empty() && p.balance_assertion.is_some();
     for ptype in [PostingType::Regular, PostingType::BalancedVirtual] {
         let group: Vec<&Posting> = postings.iter().filter(|p| p.ptype == ptype).collect();
-        let elided = group.iter().filter(|p| p.amounts.is_empty()).count();
+        let elided = group
+            .iter()
+            .filter(|p| p.amounts.is_empty() && !assignment(p))
+            .count();
         if elided > 1 {
             return Ok(Some(Imbalance {
                 elided,
                 ..Imbalance::default()
             }));
         }
-        if elided == 1 {
+        if elided == 1 || group.iter().any(|p| assignment(p)) {
             continue;
         }
         let residual = group_residual(&group, crate::parse::cost_value)?;

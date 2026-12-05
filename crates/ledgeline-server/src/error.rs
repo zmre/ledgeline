@@ -192,12 +192,16 @@ impl IntoResponse for AppError {
 /// is a `400` because its cause really is the REQUEST — an `interval` or period
 /// the caller sent — and [`ReportError::Decimal`] is a `500` because its cause is
 /// an arithmetic invariant of ours; `500` is reserved here for "our bug, nothing
-/// you can do".
+/// you can do". [`ReportError::BalanceAssignment`] — a `~` rule's assignment
+/// hledger refuses to expand — is the journal's to fix, so a `400` with
+/// hledger's sentence.
 impl From<ReportError> for AppError {
     fn from(error: ReportError) -> Self {
         let message = error.to_string();
         match error {
-            ReportError::InvalidBucketKey(_) => Self::BadRequest(message),
+            ReportError::InvalidBucketKey(_) | ReportError::BalanceAssignment(_) => {
+                Self::BadRequest(message)
+            }
             ReportError::Decimal(_) => Self::Internal(message),
         }
     }

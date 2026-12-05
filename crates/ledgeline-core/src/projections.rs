@@ -1662,9 +1662,12 @@ pub fn seed_scenario(
     let rules = &*crate::accrual::without_recognition_rules(rules);
     // --- What the journal already says. ---
     let types = AccountTypes::from_declared(opts.declared.clone());
+    // A rule holding a balance assignment has no fixed amount to seed a line
+    // with (a scenario file cannot hold one either: `serialize` refuses it).
     let mut lines: Vec<ScenarioLine> = rules
         .iter()
         .enumerate()
+        .filter(|(_, rule)| !rule.has_balance_assignments())
         .flat_map(|(rule_index, rule)| lines_from_rule(&format!("rule:{rule_index}"), rule, &types))
         .collect();
 

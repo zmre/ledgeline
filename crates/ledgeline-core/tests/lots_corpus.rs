@@ -28,10 +28,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Pre-existing, not lots: Ledgeline does not resolve a balance assignment
-/// (`acct  = AMOUNT` with no amount); the leg reads as an inferred amount.
-const ASSIGNMENTS: &str = "pre-existing: balance assignments are not resolved";
-
 /// Pre-existing, not lots: equity conversion postings (hledger's
 /// `_cost-posting`/`_conversion-posting` pairing) are not modelled.
 const CONVERSIONS: &str = "pre-existing: equity conversion postings are not modelled";
@@ -39,7 +35,6 @@ const CONVERSIONS: &str = "pre-existing: equity conversion postings are not mode
 /// Fixture stem → why Ledgeline differs from hledger 2. Each must still
 /// differ.
 const DIVERGENCES: &[(&str, &str)] = &[
-    ("lots-16", ASSIGNMENTS),
     (
         "lots-19",
         "hledger bug, not copied: `holdings` reads the cost back out of the lot name \
@@ -52,22 +47,20 @@ const DIVERGENCES: &[(&str, &str)] = &[
          subaccount from hledger's lot-subaccount test, so its collapsed view keeps the lot \
          name in the account",
     ),
-    ("lots-acquire-35", ASSIGNMENTS),
     (
         "lots-acquire-entries-01",
         "pre-existing: hledger infers a `@@` conversion cost on a plain two-commodity entry; \
          Ledgeline accepts the entry without writing one onto the amount",
     ),
-    ("lots-dispose-35", ASSIGNMENTS),
+    (
+        "lots-dispose-35",
+        "pre-existing, not the balance assignment: a gain over a non-terminating unit cost \
+         ($10 / 2.3 ABC) comes out a 21-place hair off hledger's exact $-15; the same entry \
+         with the disposal written out (`-2.3 ABC = 0 ABC`) does too",
+    ),
     ("lots-dispose-63", CONVERSIONS),
     ("lots-dispose-65", CONVERSIONS),
     ("lots-dispose-66", CONVERSIONS),
-    ("lots-errors-04", ASSIGNMENTS),
-    ("lots-errors-13", ASSIGNMENTS),
-    ("lots-transfer-29", ASSIGNMENTS),
-    ("lots-transfer-30", ASSIGNMENTS),
-    ("lots-transfer-33", ASSIGNMENTS),
-    ("lots-transfer-35", ASSIGNMENTS),
 ];
 
 /// Refused fixtures Ledgeline also flags, in other words than hledger's:

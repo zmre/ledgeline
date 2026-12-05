@@ -150,4 +150,21 @@ pub enum ReportError {
     /// from `bucketStart`/`bucketEnd`).
     #[error("unrecognized bucket key: '{0}'")]
     InvalidBucketKey(String),
+    /// A `~` rule's balance assignment that hledger refuses once the rule
+    /// generates a transaction ([`crate::assignments`]), with hledger's
+    /// message.
+    #[error("{0}")]
+    BalanceAssignment(String),
+}
+
+impl From<crate::parse::ParseError> for ReportError {
+    /// Resolving a `~` rule's balance assignments
+    /// ([`crate::assignments::resolve_occurrences`]) fails only on a refused
+    /// assignment or on overflow.
+    fn from(error: crate::parse::ParseError) -> Self {
+        match error {
+            crate::parse::ParseError::Decimal(error) => Self::Decimal(error),
+            other => Self::BalanceAssignment(other.to_string()),
+        }
+    }
 }

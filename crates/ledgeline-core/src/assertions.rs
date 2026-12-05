@@ -22,6 +22,11 @@
 //! tags, and will interleave postings from different transactions. `date2` never
 //! participates.
 //!
+//! The one exception is a transaction holding a balance ASSIGNMENT
+//! ([`crate::assignments`]): hledger processes it whole, at its own date, so a
+//! `date:` tag on one of its other postings does not move that posting
+//! (verified on hledger 2.0 and 1.52, 2026-12-04).
+//!
 //! **Scope.** An assertion is evaluated against the running balance *after* its
 //! own posting has been added. Real, virtual (`(a)`) and balanced-virtual
 //! (`[a]`) postings all contribute. Costs (`@`/`@@`) are ignored entirely — the
@@ -69,13 +74,30 @@ use std::path::PathBuf;
 /// pruning — an unstated property of a type whose stated contract is the
 /// opposite — and would also invert the layering, since this is a parse-time
 /// check and `reports` consumes an already-checked journal.
-type AccountBalance = BTreeMap<Commodity, Dec>;
+pub(crate) type AccountBalance = BTreeMap<Commodity, Dec>;
 
 /// Every account's running balance, keyed by full account name.
 ///
 /// A `BTreeMap` so the subaccount scan and the `==` commodity iteration are
 /// deterministic.
-type Balances = BTreeMap<String, AccountBalance>;
+pub(crate) type Balances = BTreeMap<String, AccountBalance>;
+
+/// Add `amounts` to `account`'s running balance. Costs are deliberately
+/// untouched: assertions (and assignments) ignore them.
+pub(crate) fn post(
+    balances: &mut Balances,
+    account: &str,
+    amounts: &[crate::model::Amount],
+) -> Result<(), DecError> {
+    let own = balances.entry(account.to_owned()).or_default();
+    for amount in amounts {
+        let running = own
+            .entry(amount.commodity.clone())
+            .or_insert_with(Dec::zero);
+        *running = running.add(amount.quantity)?;
+    }
+    Ok(())
+}
 
 /// A balance assertion that did not hold.
 ///
@@ -323,24 +345,39 @@ impl PostingRef {
 /// docs): effective date, ties in file read order — transaction order, then
 /// posting order within the transaction.
 ///
-/// The one definition of that order, shared by [`check_balance_assertions`]
-/// and the journal view's running balance (`view::running`), so a balance
-/// column can never contradict an assertion mark on the same row.
+/// The one definition of that order, shared by [`check_balance_assertions`],
+/// the balance-assignment pass ([`crate::assignments`]) and the journal
+/// view's running balance (`view::running`), so a balance column can never
+/// contradict an assertion mark on the same row.
 #[must_use]
 pub fn posting_order(journal: &Journal) -> Vec<PostingRef> {
-    let mut keyed: Vec<(&str, PostingRef)> = journal
-        .transactions
+    posting_order_of(&journal.transactions)
+}
+
+/// [`posting_order`] over a bare list of transactions.
+///
+/// A transaction holding a balance assignment keeps every posting at its own
+/// date, so its postings stay together: hledger evaluates it as one unit.
+pub(crate) fn posting_order_of(transactions: &[Transaction]) -> Vec<PostingRef> {
+    let mut keyed: Vec<(&str, PostingRef)> = transactions
         .iter()
         .enumerate()
         .flat_map(|(position, transaction)| {
             let position = u32::try_from(position).unwrap_or(u32::MAX);
+            let whole = transaction
+                .postings
+                .iter()
+                .any(Posting::is_balance_assignment);
             transaction
                 .postings
                 .iter()
                 .enumerate()
                 .map(move |(posting_index, posting)| {
                     (
-                        posting.date.as_deref().unwrap_or(&transaction.date),
+                        match &posting.date {
+                            Some(date) if !whole => date.as_str(),
+                            _ => transaction.date.as_str(),
+                        },
                         PostingRef {
                             position,
                             posting: u32::try_from(posting_index).unwrap_or(u32::MAX),
@@ -414,17 +451,11 @@ pub fn check_balance_assertions(journal: &Journal) -> Result<Vec<AssertionFailur
     let mut balances = Balances::new();
     let mut failures = Vec::new();
     for entry in entries {
-        let account = &entry.posting.account;
-        {
-            let own = balances.entry(account.0.clone()).or_default();
-            for amount in &entry.posting.amounts {
-                // `amount.cost` is deliberately untouched: assertions ignore costs.
-                let running = own
-                    .entry(amount.commodity.clone())
-                    .or_insert_with(Dec::zero);
-                *running = running.add(amount.quantity)?;
-            }
-        }
+        post(
+            &mut balances,
+            &entry.posting.account.0,
+            &entry.posting.amounts,
+        )?;
         if let Some(assertion) = &entry.posting.balance_assertion {
             check_one(&balances, &entry, assertion, &styles, &mut failures)?;
         }
@@ -515,7 +546,10 @@ fn check_one(
 /// `a` but `ab` does not. A full scan rather than a `BTreeMap` range: keys that
 /// share a prefix with `account` are not contiguous after it (`a`, `a0`, `a:x`
 /// sort in that order, so a range would stop short at `a0`).
-fn inclusive_balance(balances: &Balances, account: &str) -> Result<AccountBalance, DecError> {
+pub(crate) fn inclusive_balance(
+    balances: &Balances,
+    account: &str,
+) -> Result<AccountBalance, DecError> {
     let prefix = format!("{account}:");
     balances
         .iter()
