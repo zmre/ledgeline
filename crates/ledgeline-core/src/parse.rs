@@ -2425,6 +2425,10 @@ fn admit_linked_out(
              starts with '.'), which includes may not read; a hidden location is not a \
              journal file"
         ))),
+        Err(VaultError::SystemTarget { .. }) => Err(ParseError::Include(format!(
+            "'{as_written}' is a link into a system location (such as /etc, /usr or \
+             C:\\Windows), which includes may not read; a system location is not a journal file"
+        ))),
         Err(_) => Err(ParseError::Include(format!(
             "'{as_written}' is a link to a file outside the journal folder, and linked files \
              outside the shared folder can't be read on this device; move the file into the \

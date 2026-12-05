@@ -69,6 +69,7 @@ A symbolic link in the folder is the way to bring in a file kept somewhere else.
 There are limits:
 
 - Ledgeline won't follow a link into a hidden folder or file, one whose name starts with a dot, such as `~/.ssh` or a `.git` folder. A dot folder that your journal's folder is itself inside doesn't count, so books in `~/.finance/books` can link to `~/.finance/shared`.
+- Ledgeline won't follow a link into a system folder: `/etc`, `/usr`, `/var`, `/bin`, `/sbin`, `/System`, `/Library` and the like on a Mac or Linux, and `Windows`, `Program Files` and `ProgramData` on Windows. Every step of a chain of links is checked, so a link that passes through a system folder on its way somewhere else is refused too. Temporary folders (`/var/folders`, `/var/tmp`) are allowed.
 - An `include` inside a linked file is read from the folder that file is really in, as hledger reads it. Ledgeline reads it only if it can also reach it from your journal's folder. If it can't, link that file (or its folder) into your journal's folder too.
 - When a linked file outside the folder can't be read, the error gives the file and line number but not the line's text.
 - Ledgeline doesn't create new files through a link.

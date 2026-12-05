@@ -56,6 +56,10 @@
 //!   below the deepest directory the target shares with the root (see
 //!   [`hidden_beyond`]), so books kept in `~/.finance` may still link to
 //!   `~/.finance/shared/`.
+//! - **Never into a system location.** A link whose resolved target is under
+//!   `/etc`, `/usr`, `/var`, `/System`, `C:\Windows` and the like is refused
+//!   ([`VaultError::SystemTarget`]; the list is [`system_location`]). Links are
+//!   otherwise trusted — the user usually made them, to join separate books.
 //! - **Creates never follow.** [`Vault::create_new`], [`Vault::write_atomic`]
 //!   and [`Vault::remove_file`] behave exactly as before: a new file is never
 //!   made through a link, and an app-owned file is never written through one.
@@ -259,6 +263,13 @@ pub enum VaultError {
     #[error("links into a hidden location: {path}")]
     HiddenTarget { path: String },
 
+    /// The path leads, through a symlink, into a system location (`/etc`,
+    /// `/usr`, `C:\Windows`, …; see [`system_location`]), which no vault
+    /// follows a link into. `path` names what the caller asked for, never the
+    /// resolved target.
+    #[error("links into a system location: {path}")]
+    SystemTarget { path: String },
+
     /// The vault (or this part of it) cannot be written.
     #[error("read-only: {path}")]
     ReadOnly { path: String },
@@ -327,6 +338,7 @@ impl VaultError {
             Self::PermissionDenied { .. }
             | Self::OutsideRoot { .. }
             | Self::HiddenTarget { .. }
+            | Self::SystemTarget { .. }
             | Self::ReadOnly { .. } => io::ErrorKind::PermissionDenied,
             Self::NotDownloaded { .. } => io::ErrorKind::WouldBlock,
             Self::InvalidPath(_) => io::ErrorKind::InvalidInput,
@@ -569,6 +581,142 @@ pub fn hidden_beyond(root: &Path, target: &Path) -> Option<String> {
     })
 }
 
+/// Unix system directories a link out may not lead into, as canonical
+/// prefixes. They hold configuration, credentials and system databases
+/// (`/etc/master.passwd`, `/var/db`, `/private/var/root`), never books.
+/// macOS spells several of them under `/private`, which is what a canonical
+/// path shows.
+const SYSTEM_DIRS: &[&str] = &[
+    "/etc",
+    "/private/etc",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib64",
+    "/boot",
+    "/dev",
+    "/proc",
+    "/sys",
+    "/root",
+    "/run",
+    "/var",
+    "/private/var",
+    "/System",
+    "/Library",
+    "/Network",
+    "/cores",
+];
+
+/// Exceptions inside [`SYSTEM_DIRS`]: the per-user and shared temporary
+/// folders (`$TMPDIR` on macOS is under `/var/folders`). Scratch space, not
+/// secrets, and where a downloaded or unpacked set of books may well sit.
+const SYSTEM_DIR_EXCEPTIONS: &[&str] = &[
+    "/var/folders",
+    "/private/var/folders",
+    "/var/tmp",
+    "/private/var/tmp",
+];
+
+/// Windows directories a link out may not lead into, compared without case
+/// below the drive (`C:\Windows`, `D:\ProgramData`, …).
+const WINDOWS_SYSTEM_DIRS: &[&str] = &[
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+];
+
+/// Whether `target`, a canonical path, lies in a system location a link out
+/// of the journal folder may not lead into (see the [module docs](self)).
+///
+/// A deny list rather than an allow list on purpose: links are trusted —
+/// the user usually made them, to join separate books — so anything not
+/// plainly a system location is followed. Judged by path components, so
+/// `/etcetera` is not `/etc`; on Windows the drive prefix (including a
+/// verbatim `\\?\C:`) is skipped and the first component compared without case.
+#[must_use]
+pub fn system_location(target: &Path) -> bool {
+    use std::path::Component;
+    let under = |prefix: &str| target.starts_with(prefix);
+    if SYSTEM_DIRS.iter().any(|dir| under(dir))
+        && !SYSTEM_DIR_EXCEPTIONS.iter().any(|dir| under(dir))
+    {
+        return true;
+    }
+    let mut components = target.components();
+    match components.next() {
+        Some(Component::Prefix(_)) => {
+            let _root = components.next();
+            components.next().is_some_and(|first| {
+                let name = first.as_os_str().to_string_lossy().to_lowercase();
+                WINDOWS_SYSTEM_DIRS.contains(&name.as_str())
+            })
+        }
+        _ => false,
+    }
+}
+
+/// Every path a symlink on the way to `path` turns it into, in order: each
+/// link's target made absolute, with the rest of the path still to resolve
+/// appended, normalized, before it is itself resolved further. Directory
+/// links part-way down count as well as a link at the end.
+///
+/// For [`system_location`], which must judge the whole chain and not only
+/// where it ends: on nix-darwin `/etc/hosts` is itself a link into
+/// `/nix/store`, so a link to `/etc/hosts` canonicalizes to somewhere no
+/// list names. Stops after 40 links (the kernel's own `ELOOP` bound), and at
+/// the first component that cannot be read — what was seen so far is still
+/// judged, and the read that follows reports the rest.
+#[must_use]
+pub fn link_hops(path: &Path) -> Vec<PathBuf> {
+    use std::path::Component;
+    const MAX_LINKS: usize = 40;
+    let mut hops = Vec::new();
+    let mut pending: Vec<std::ffi::OsString> = path
+        .components()
+        .rev()
+        .map(|component| component.as_os_str().to_os_string())
+        .collect();
+    let mut resolved = PathBuf::new();
+    while let Some(part) = pending.pop() {
+        let next = resolved.join(&part);
+        let Ok(metadata) = std::fs::symlink_metadata(&next) else {
+            break;
+        };
+        if !metadata.file_type().is_symlink() {
+            resolved = lexically_normalize(&next);
+            continue;
+        }
+        if hops.len() == MAX_LINKS {
+            break;
+        }
+        let Ok(target) = std::fs::read_link(&next) else {
+            break;
+        };
+        let absolute = lexically_normalize(&resolved.join(&target));
+        // Judged as the whole path it now names — the link's target plus
+        // what is left to resolve — so macOS's `/var -> private/var` is
+        // `/private/var/folders/…/books`, not the bare `/private/var`.
+        hops.push(lexically_normalize(
+            &pending
+                .iter()
+                .rev()
+                .fold(absolute.clone(), |path, part| path.join(part)),
+        ));
+        // Resolve the link's target from the top, then the rest of the path.
+        resolved = PathBuf::new();
+        pending.extend(
+            absolute
+                .components()
+                .rev()
+                .filter(|component| !matches!(component, Component::CurDir))
+                .map(|component| component.as_os_str().to_os_string()),
+        );
+    }
+    hops
+}
+
 /// Places a native, absolute path inside `vault`, or `None` when it lands
 /// nowhere in it.
 ///
@@ -675,6 +823,62 @@ pub fn canonicalize_existing_prefix(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_locations_are_refused_and_everything_else_is_trusted() {
+        let system = |path: &str| system_location(Path::new(path));
+        for refused in [
+            "/etc/hosts",
+            "/private/etc/master.passwd",
+            "/usr/share/dict/words",
+            "/var/db/x",
+            "/private/var/root/x",
+            "/System/Library/x",
+            "/Library/Keychains/System.keychain",
+        ] {
+            assert!(system(refused), "{refused}");
+        }
+        for followed in [
+            "/Users/me/books/shared.journal",
+            "/home/me/books/shared.journal",
+            "/Users/me/Library/Mobile Documents/com~apple~CloudDocs/books/x.journal",
+            "/private/var/folders/ab/T/books/x.journal",
+            "/var/tmp/books/x.journal",
+            "/private/tmp/books/x.journal",
+            "/etcetera/x.journal",
+            "/Volumes/Backup/books/x.journal",
+        ] {
+            assert!(!system(followed), "{followed}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_hops_records_every_link_on_the_way_including_directory_links() {
+        let base = std::env::temp_dir().join(format!("ledgeline_link_hops_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("real/dir")).unwrap();
+        std::fs::write(base.join("real/dir/f"), "x").unwrap();
+        let base = base.canonicalize().unwrap();
+        std::os::unix::fs::symlink(base.join("real"), base.join("dirlink")).unwrap();
+        std::os::unix::fs::symlink("dirlink/dir/f", base.join("filelink")).unwrap();
+        assert_eq!(
+            link_hops(&base.join("filelink")),
+            vec![base.join("dirlink/dir/f"), base.join("real/dir/f")]
+        );
+        assert!(link_hops(&base.join("real/dir/f")).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_system_folders_are_refused_on_any_drive_and_case() {
+        let system = |path: &str| system_location(Path::new(path));
+        assert!(system(r"C:\Windows\System32\config\SAM"));
+        assert!(system(r"\\?\D:\program files\x.journal"));
+        assert!(system(r"C:\ProgramData\x.journal"));
+        assert!(!system(r"C:\Users\me\books\x.journal"));
+    }
 
     #[test]
     fn io_errors_are_classified() {

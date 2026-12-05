@@ -314,6 +314,24 @@ fn a_link_into_a_hidden_location_is_refused_without_naming_it() {
 }
 
 #[test]
+fn a_link_into_a_system_location_is_refused_without_naming_it() {
+    // Real system paths, present on every Unix this runs on: a file under
+    // /etc and a directory link to /usr.
+    let layout = Layout::new("system_target");
+    symlink("/etc/hosts", layout.books().join("hosts.journal")).expect("link to /etc");
+    symlink("/usr", layout.books().join("usr")).expect("link to /usr");
+    for include in ["hosts.journal", "usr/bin/env"] {
+        let main = layout.main(&format!("include {include}\n"));
+        let err = parse(&main).expect_err("system locations are never followed");
+        assert!(err.contains("is a link into a system location"), "{err}");
+        assert!(
+            !err.contains("/etc/") && !err.contains("localhost"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn hidden_is_measured_below_the_directory_the_target_shares_with_the_folder() {
     // Books kept in a hidden folder may link to a sibling in it, but not into
     // a hidden entry beside them.
