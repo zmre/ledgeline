@@ -73,8 +73,13 @@ test("lots: T tracks a holding's lots by the chosen method", async ({page}) => {
     // Put the cursor on VTI, then T.
     for (let tries = 0; tries < 4 && (await vti.getAttribute("aria-current")) !== "true"; tries += 1) await page.keyboard.press("j");
     await expect(vti).toHaveAttribute("aria-current", "true");
-    await page.keyboard.press("Shift+T");
+    // `T` is live once the engine's write probe has answered (layout, async);
+    // under a loaded run that can land after the cursor does, so retry the key.
     const dialog = page.getByTestId("track-lots-dialog");
+    await expect(async () => {
+        await page.keyboard.press("Shift+T");
+        await expect(dialog).toBeVisible({timeout: 500});
+    }).toPass({timeout: 10_000});
     await expect(dialog.getByTestId("track-lots-commodity")).toHaveValue("VTI");
     await dialog.getByTestId("track-lots-method").selectOption("HIFO");
     await dialog.getByTestId("track-lots-save").click();
