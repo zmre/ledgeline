@@ -172,9 +172,10 @@ The choice is part of the URL (`?view=perf`). The Other tab has only Value.
 two different questions, and agree only when no money moved in or out during
 the period.
 
-- **Gain %** (the box above the chart) is *money-weighted*: the period's
-  change in unrealized gain divided by the value at the start plus the net cost
-  you added during the period (purchases, less the cost of the shares you sold).
+- **Gain %** (the box above the chart, marked *vs. start value + cost
+  added*) is the period's change in unrealized gain divided by the value at
+  the start plus the net cost you added during the period (purchases, less
+  the cost of the shares you sold).
   Money that arrived last week counts as if it had been invested all period.
   What sales made is in **Realized gain** beside it.
 - **Performance** is *time-weighted*: each step's return is measured against

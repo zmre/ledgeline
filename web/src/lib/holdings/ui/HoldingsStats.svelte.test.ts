@@ -1,4 +1,4 @@
-// The stat tiles: a windowed Gain % says it is money-weighted (so it is not
+// The stat tiles: a windowed Gain % says what it is measured against (so it is not
 // mistaken for the time-weighted Performance line); the all-time figure, a gain
 // over cost, does not.
 
@@ -19,10 +19,10 @@ const totals: HoldingsReport["totals"] = {
 };
 
 describe("COMPONENT HoldingsStats", () => {
-    it("marks a windowed Gain % as money-weighted, and explains it", () => {
+    it("marks a windowed Gain % with what it is measured against, and explains it", () => {
         render(HoldingsStats, {totals, holdings: [], format, gainPeriod: "12mo"});
         const note = screen.getByTestId("gain-pct-note");
-        expect(note.textContent).toBe("money-weighted");
+        expect(note.textContent).toBe("vs. start value + cost added");
         expect(note.parentElement?.getAttribute("data-tip")).toContain("time-weighted");
     });
 

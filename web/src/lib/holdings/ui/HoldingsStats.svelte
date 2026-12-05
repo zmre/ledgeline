@@ -62,12 +62,13 @@
         note?: {text: string; tip: string};
     }
 
-    // A windowed Gain % is money-weighted (gain over the start value plus net
-    // money in), the Performance line time-weighted: they differ whenever
-    // money moved during the period, so the tile says which it is. The
-    // all-time figure is gain over cost and needs no such note.
-    const MONEY_WEIGHTED = {
-        text: "money-weighted",
+    // A windowed Gain % is the change in UNREALIZED gain over the start value
+    // plus the net cost added (hledger's UGain%), not a total return: sales are
+    // in Realized gain, and the Performance line is time-weighted. The tile
+    // says what it is measured against. The all-time figure is gain over cost
+    // and needs no such note.
+    const WINDOWED_GAIN_PCT = {
+        text: "vs. start value + cost added",
         tip:
             "The change in unrealized gain over the value at the start plus the net cost you added during the period " +
             "(purchases, less the cost of what you sold). What sales made is in Realized gain. " +
@@ -89,7 +90,7 @@
             label: gainPctLabel,
             value: formatGainPct(totals.gainPct),
             valueClass: signClass(totals.gainPct),
-            ...(gainPeriod === "all" ? {} : {note: MONEY_WEIGHTED}),
+            ...(gainPeriod === "all" ? {} : {note: WINDOWED_GAIN_PCT}),
         },
         {
             label: realisedLabel,
@@ -127,7 +128,7 @@
                 {#if stat.note}
                     <div class="stat-desc">
                         <span class="tooltip tooltip-bottom" data-tip={stat.note.tip}>
-                            <button type="button" class="cursor-help" data-testid={stat.note === MONEY_WEIGHTED ? "gain-pct-note" : "realised-note"}>
+                            <button type="button" class="cursor-help" data-testid={stat.note === WINDOWED_GAIN_PCT ? "gain-pct-note" : "realised-note"}>
                                 {stat.note.text}
                             </button>
                         </span>
