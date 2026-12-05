@@ -125,13 +125,15 @@ fn accumulate_posting(
     posting: &Posting,
     at_cost: bool,
 ) -> Result<(), DecError> {
-    for amount in &posting.amounts {
-        let (commodity, quantity) = if at_cost {
-            amount.at_cost()?
-        } else {
-            (&amount.commodity, amount.quantity)
-        };
-        entry.accumulate(commodity, quantity)?;
+    if at_cost {
+        for amount in posting.amounts_at_cost() {
+            let (commodity, quantity) = amount.at_cost_basis()?;
+            entry.accumulate(commodity, quantity)?;
+        }
+    } else {
+        for amount in &posting.amounts {
+            entry.accumulate(&amount.commodity, amount.quantity)?;
+        }
     }
     Ok(())
 }

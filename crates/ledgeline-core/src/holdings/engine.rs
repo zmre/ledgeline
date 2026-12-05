@@ -230,6 +230,32 @@ impl SymbolPool {
 struct LotEntry {
     qty: Dec,
     cost: Option<Cost>,
+    /// For a leg that sends lots away (a disposal, a transfer out), the basis
+    /// that leaves with them, in the base commodity: the selected lots' own
+    /// cost, as hledger 2's lot tracking picked them ([`lot_basis_leaving`]).
+    /// `None` without lot tracking, where the average cost applies.
+    lot_basis: Option<Dec>,
+}
+
+/// The cost basis of the lots a posting sends away, `Σ quantity × basis`
+/// over its lot fragments (negative), when lot tracking selected them and
+/// every basis is in `base` (plan 55 WP5). The per-lot basis replaces the
+/// average cost a sale would otherwise take with it, so the basis left
+/// behind — and the Gain % built on it (plan 48) — is the lots still held.
+fn lot_basis_leaving(posting: &crate::model::Posting, base: &Commodity) -> Option<Dec> {
+    use crate::model::LotRole;
+    let lot = posting.lot.as_deref()?;
+    if !matches!(lot.role, LotRole::Dispose | LotRole::TransferFrom) || lot.fragments.is_empty() {
+        return None;
+    }
+    lot.fragments.iter().try_fold(Dec::zero(), |sum, fragment| {
+        let basis = &fragment.amount.lot_cost()?.basis;
+        if &basis.commodity != base {
+            return None;
+        }
+        sum.add(mul_raw(fragment.amount.quantity, basis.quantity).ok()?)
+            .ok()
+    })
 }
 
 /// The value of the first `name` tag in `tags`, if present.
@@ -1172,8 +1198,10 @@ fn replay_pools(
                 by_symbol.entry(symbol.clone()).or_default().push(LotEntry {
                     qty: amount.quantity,
                     // A lot basis counts as the cost hledger 2 derives from it.
-                    // WP5: track lots individually instead of pooling them.
                     cost: amount.effective_cost().map(crate::model::CostView::to_cost),
+                    lot_basis: (posting.amounts.len() == 1)
+                        .then(|| lot_basis_leaving(posting, base))
+                        .flatten(),
                 });
 
                 // Ensure the pool exists; update its name, latest-touch anchor
@@ -1252,6 +1280,7 @@ fn replay_pools(
                 leaked = LotEntry {
                     qty: net,
                     cost: None,
+                    lot_basis: None,
                 };
                 std::slice::from_ref(&leaked)
             } else {
@@ -1325,10 +1354,13 @@ fn replay_pools(
                         Some(lot_cost) => pool.basis = pool.basis.add(lot_cost)?,
                     }
                 } else if entry.qty.mantissa < 0 && leg_before.mantissa > 0 {
-                    pool.basis = if leg_after.mantissa >= 0 {
-                        reduce_basis(pool.basis, leg_after, leg_before)?
-                    } else {
-                        Dec::new(0, pool.basis.places)
+                    pool.basis = match entry.lot_basis {
+                        // The lots that left, at their own cost (plan 55 WP5).
+                        Some(leaving) if leg_after.mantissa > 0 => pool.basis.add(leaving)?,
+                        _ if leg_after.mantissa >= 0 => {
+                            reduce_basis(pool.basis, leg_after, leg_before)?
+                        }
+                        _ => Dec::new(0, pool.basis.places),
                     };
                 }
                 if leg_after.mantissa < 0 {

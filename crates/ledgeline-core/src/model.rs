@@ -241,9 +241,9 @@ impl Amount {
     /// `$-600.00`.
     ///
     /// With no `@`/`@@`, a lot annotation's cost stands in for it, as hledger 2
-    /// does: `10 AAPL {$50}` is worth `$500`. A written `@` always wins.
-    // WP5: a disposal balances at its lot BASIS, not at the `@` price, once
-    // lots are selected and gains inferred.
+    /// does: `10 AAPL {$50}` is worth `$500`. A written `@` always wins: this
+    /// is the value a posting BALANCES at. A report valuing at cost wants
+    /// [`Self::at_cost_basis`].
     ///
     /// # Errors
     /// Returns [`DecError`] on decimal overflow.
@@ -258,6 +258,23 @@ impl Amount {
         match self.lot_cost() {
             Some(lot) => Ok((&lot.basis.commodity, self.lot_basis_value(lot)?)),
             None => Ok((&self.commodity, self.quantity)),
+        }
+    }
+
+    /// What this amount is worth at cost in a REPORT — hledger 2's
+    /// `-B`/`--value=cost` (`amountCostBasis`): its lot basis when it has one,
+    /// else its transacted cost, else itself. A disposal (`-5 AAPL {$50} @
+    /// $70`) counts at what the units cost, `$-250`; lot tracking's gain
+    /// posting carries the `$-100` difference from the proceeds, so a balance
+    /// sheet at cost still balances ([`crate::lots`]). On an acquisition the
+    /// two agree.
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow.
+    pub fn at_cost_basis(&self) -> Result<(&Commodity, Dec), DecError> {
+        match self.lot_cost() {
+            Some(lot) => Ok((&lot.basis.commodity, self.lot_basis_value(lot)?)),
+            None => self.at_cost(),
         }
     }
 
@@ -440,6 +457,26 @@ pub struct Posting {
     /// journal lot tracking has not run over (the editor's model, a
     /// request body). Behind an [`Arc`] so a cloned posting costs a pointer.
     pub lot: Option<Arc<PostingLot>>,
+}
+
+impl Posting {
+    /// The amounts to value this posting AT COST by ([`Amount::at_cost_basis`]):
+    /// its lot fragments when lot tracking split it across lots (a multi-lot
+    /// disposal's single amount carries only the basis fields its lots agree
+    /// on, often none), else its own amounts. hledger converts the fragments
+    /// to cost before collapsing them, for the same reason.
+    pub fn amounts_at_cost(&self) -> impl Iterator<Item = &Amount> {
+        let fragments = self
+            .lot
+            .as_deref()
+            .filter(|lot| lot.fragments.len() > 1)
+            .map(|lot| lot.fragments.iter().map(|fragment| &fragment.amount));
+        let own = fragments.is_none().then(|| self.amounts.iter());
+        fragments
+            .into_iter()
+            .flatten()
+            .chain(own.into_iter().flatten())
+    }
 }
 
 /// What produced a posting the file does not write ([`Posting::generated`]).

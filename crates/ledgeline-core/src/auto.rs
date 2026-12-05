@@ -80,7 +80,12 @@ fn apply_counted_with(
     for (index, rule) in rules.iter().enumerate() {
         // A rule that matches nothing here (the common case, over a whole
         // journal) costs one scan and no copy.
-        let matches = |posting: &Posting| rule.query.matches(txn, posting, &inherited(posting));
+        // A posting lot tracking generated did not exist when hledger ran the
+        // rules (it adds auto postings first), so no rule sees it.
+        let matches = |posting: &Posting| {
+            !matches!(posting.generated.as_deref(), Some(Generated::Lots))
+                && rule.query.matches(txn, posting, &inherited(posting))
+        };
         if rule.query.unsupported().is_some() || !postings.iter().any(matches) {
             continue;
         }
@@ -154,17 +159,20 @@ pub fn apply_journal(journal: &Journal) -> Journal {
             // Idempotent: a journal handed back in after an earlier
             // application has its generated postings dropped first, so a rule
             // never fires on its own output a second time.
+            // A rule's output only: lot tracking's generated legs stay.
+            let by_rule = |posting: &Posting| {
+                posting
+                    .generated
+                    .as_deref()
+                    .is_some_and(|g| g.rule().is_some())
+            };
             let written;
-            let txn = if txn
-                .postings
-                .iter()
-                .any(|posting| posting.generated.is_some())
-            {
+            let txn = if txn.postings.iter().any(by_rule) {
                 written = Transaction {
                     postings: txn
                         .postings
                         .iter()
-                        .filter(|posting| posting.generated.is_none())
+                        .filter(|posting| !by_rule(posting))
                         .cloned()
                         .collect(),
                     ..txn.clone()
