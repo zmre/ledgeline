@@ -1,0 +1,14 @@
+fixtures/corpus/hledger2/lots/lots-methods-16.journal:12:
+12 | 2026-03-01 sell from broker2 (but broker1 has older lot)
+   |     assets:broker2                                -5 AAPL {} @ $55
+   |     assets:cash                                 $275
+   |     revenue:gains                               $-25
+
+FIFOALL: lot(s) on other account(s) have higher priority than the lots in assets:broker2:
+  assets:broker1: {2026-01-15, $50}  10
+Selected from assets:broker2:
+  {2026-02-01, $50}  5
+Consider disposing from the account(s) listed above first, or use FIFO for per-account scope.
+Using FIFOALL (from commodity tag on AAPL).
+
+Postings were read as: dispose, unclassified, gain.

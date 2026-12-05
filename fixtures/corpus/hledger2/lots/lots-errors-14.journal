@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 14: 14. Referencing a lot that doesn't exist (here, a label the lot doesn't
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2021-03-08 buy
+     equity:open-close   -$10
+     assets:broker1      2 ABC
+
+2026-08-10 closing balances
+    assets:broker1:{2021-03-08, "0001", $5}  -2 ABC
+    equity:opening/closing balances

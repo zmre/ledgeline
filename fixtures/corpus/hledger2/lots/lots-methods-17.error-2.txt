@@ -1,0 +1,14 @@
+fixtures/corpus/hledger2/lots/lots-methods-17.journal:12:
+12 | 2026-03-01 sell from broker1 (but broker2 has newer lot under LIFO)
+   |     assets:broker1                                -5 AAPL {} @ $55
+   |     assets:cash                                 $275
+   |     revenue:gains                               $-25
+
+LIFOALL: lot(s) on other account(s) have higher priority than the lots in assets:broker1:
+  assets:broker2: {2026-02-01, $50}  5
+Selected from assets:broker1:
+  {2026-01-15, $50}  5
+Consider disposing from the account(s) listed above first, or use LIFO for per-account scope.
+Using LIFOALL (from commodity tag on AAPL).
+
+Postings were read as: dispose, unclassified, gain.

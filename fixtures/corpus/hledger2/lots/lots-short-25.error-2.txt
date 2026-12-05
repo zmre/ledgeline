@@ -1,0 +1,14 @@
+fixtures/corpus/hledger2/lots/lots-short-25.journal:11:
+   | 2026-02-02 move the short position to another broker
+   |     liabilities:broker1:XYZ                       10 XYZ
+11 |     liabilities:broker2:XYZ                      -10 XYZ
+
+XYZ is declared lotful (commodity lots: tag) but this posting was not classified as
+acquire, dispose, or transfer. Lot state will not be updated.
+Possible fixes: add a cost basis ({$X}), a price (@ $X),
+or check the account type declaration.
+(Liability accounts hold short positions, and transferring those between
+accounts is not supported yet: cover the position in one account and
+open it in the other, with prices.)
+
+Postings were read as: dispose, unclassified.

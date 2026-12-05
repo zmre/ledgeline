@@ -1,0 +1,9 @@
+fixtures/corpus/hledger2/lots/lots-dispose-78.journal:5:
+5 | 2026-01-03 sell
+  |     assets:broker                                 -5 AAPL @ $60
+  |     assets:cash
+
+no AAPL lots available for disposal from account assets:broker on 2026-01-03
+(To record a short position, use a liability account.)
+
+Postings were read as: dispose, unclassified.

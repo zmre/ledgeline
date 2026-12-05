@@ -920,9 +920,10 @@ fn no_shipped_fixture_has_a_failing_assertion() {
     collect_journals(&fixtures, &mut journals);
     journals.sort();
 
+    // As served: with hledger 2's lot tracking applied (plan 55 WP5).
     let parsed: Vec<(&PathBuf, Journal)> = journals
         .iter()
-        .map(|path| (path, journal_at(path)))
+        .map(|path| (path, ledgeline_core::lots::apply_journal(&journal_at(path))))
         .collect();
     // Every file reached through somebody else's `include`. `source_files` is
     // the parse's own record of what it read, so this needs no second opinion
@@ -1033,7 +1034,12 @@ fn collect_journals(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in entries.filter_map(Result::ok) {
         let path = entry.path();
         if path.is_dir() {
-            if path.file_name().is_some_and(|name| name == "errors") {
+            // `errors/` are refused journals; `corpus/hledger2/lots/` is checked,
+            // as served, by `tests/lots_corpus.rs` (plan 55 WP5).
+            if path
+                .file_name()
+                .is_some_and(|name| name == "errors" || name == "lots")
+            {
                 continue;
             }
             collect_journals(&path, out);

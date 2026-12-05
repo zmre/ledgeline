@@ -1,0 +1,13 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 18: 20. A balance assertion on a dispose posting is moved to a generated parent-account
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-15 buy lot1
+    assets:stocks    10 AAPL {$50}
+    assets:checking
+
+2026-02-01 buy lot2
+    assets:stocks    10 AAPL {$60}
+    assets:checking
+
+2026-03-01 sell lot1
+    assets:stocks    -10 AAPL {} @ $70 = 10 AAPL
+    assets:cash       $700

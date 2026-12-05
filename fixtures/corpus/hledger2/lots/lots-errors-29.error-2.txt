@@ -1,0 +1,5 @@
+fixtures/corpus/hledger2/lots/lots-errors-29.journal:4:55:
+  |
+4 |     assets:a    10 AAPL {2026-01-01, $50} [2026-01-01]
+  |                                                       ^
+hledger lot syntax {...} cannot be combined with ledger-style [DATE] or (NOTE)

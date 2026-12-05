@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-errors-30.journal:12:
+   | 2026-01-02 move account contents back
+   |     assets:b                                      10 AAPL
+   |     assets:b                                      $5
+12 |     assets:a
+
+This transfer-from posting has amounts in several commodities ($-5, -10 AAPL).
+In a lot transfer, each posting should have just one commodity;
+please write these amounts on separate postings.
+
+Postings were read as: transfer-to, transfer-to, transfer-from.

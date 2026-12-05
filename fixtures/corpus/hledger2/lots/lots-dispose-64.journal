@@ -1,0 +1,14 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 64: 67. A wrong conversion amount is not matched, and the entry is reported as unbalanced.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-02 buy
+    assets:stock    10 AAPL @@ $1000
+    assets:cash
+
+2026-01-03 sell
+    assets:stock                                  -4 AAPL {2026-01-02, $100} @@ $600
+    equity:conversion:$-AAPL:AAPL                  4 AAPL
+    equity:conversion:$-AAPL:$                 $-450
+    assets:cash                                 $600
+    revenues:gain                              $-200

@@ -1,0 +1,9 @@
+fixtures/corpus/hledger2/lots/lots-errors-27.journal:9:
+9 | 2026-01-02 sell
+  |     assets:a                                      -5 AAPL @ $60
+  |     assets:checking                             $300
+
+SPECID requires a lot selector on dispose postings
+Using SPECID (from commodity tag on AAPL).
+
+Postings were read as: dispose, unclassified.

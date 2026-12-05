@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/journal/lots-methods.test, input 28: 28. A global (*ALL) method mixed with a different method for the same
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots: FIFOALL
+account assets:b  ; lots: LIFO
+
+2026-01-15 buy
+    assets:a    10 AAPL {$50}
+    assets:checking
+
+2026-02-01 buy
+    assets:b    10 AAPL {$60}
+    assets:checking

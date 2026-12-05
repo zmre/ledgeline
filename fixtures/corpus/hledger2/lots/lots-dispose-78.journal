@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 78: 85. A purchase on a later date gets no such hint.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-03 sell
+    assets:broker   -5 AAPL @ $60
+    assets:cash
+
+2026-01-04 buy
+    assets:broker   10 AAPL {$50}
+    assets:cash

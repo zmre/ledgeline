@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/check-lots.test, input 3: 3. fails with invalid lots: tag value on commodity declaration
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL ; lots: BADMETHOD
+
+2026-01-15 buy
+    assets:stocks    10 AAPL {$50}
+    assets:checking

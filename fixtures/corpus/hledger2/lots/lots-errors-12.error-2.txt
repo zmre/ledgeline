@@ -1,0 +1,9 @@
+fixtures/corpus/hledger2/lots/lots-errors-12.journal:7:
+  | 2021-03-08 gift received
+  |     revenues:gifts
+7 |     assets:broker1                                   = 2.3 ABC
+
+ABC is declared lotful (commodity lots: tag) but this posting (with inferred amount 2.3 ABC) was not classified as
+acquire, dispose, or transfer. Lot state will not be updated.
+Possible fixes: add a cost basis ({$X}), a price (@ $X),
+or check the account type declaration.

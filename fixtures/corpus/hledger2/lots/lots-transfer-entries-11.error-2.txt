@@ -1,0 +1,10 @@
+fixtures/corpus/hledger2/lots/lots-transfer-entries-11.journal:9:
+9 | 2026-02-01 transfer
+  |     assets:broker1                               -10 AAPL {}
+  |     assets:broker2                                10 AAPL {2026-02-01}
+
+Destination lot info {2026-02-01} does not match the source lot {2026-01-01, $50}.
+Transfers must preserve the source lot's identity.
+Remove the destination lot annotation, or make it match the source lot's info.
+
+Postings were read as: transfer-from, transfer-to.

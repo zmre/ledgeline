@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-short.test, input 2: 2. A short open whose basis and price disagree is an error, like any acquisition.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-02 short sale
+    liabilities:broker:XYZ   -10 XYZ {$100} @@ $900
+    assets:broker:cash

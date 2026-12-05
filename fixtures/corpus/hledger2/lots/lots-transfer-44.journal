@@ -1,0 +1,13 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 44: 44. An explicit priced fee disposal written alongside a matched
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2020-03-08 buy
+     assets:cash        -$10
+     assets:broker1      5 ABC @ $2
+
+2020-04-05 transfer, with fee disposed at a price
+     assets:broker1     -4.9 ABC
+     assets:broker2      4.9 ABC
+     assets:broker1      -0.1 ABC @@ $1
+     expenses:fees       $1

@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 11: 11. Lot subaccount comparison ignores commodity-style whitespace.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity $ 0.00
+
+2022-09-22 buy
+    assets:broker        5 AAPL {$60.82}
+    assets:cash    $-304.10
+
+2022-12-01 sell
+    assets:broker:{2022-09-22, $60.82}    -5 AAPL @ $70
+    assets:cash     $350

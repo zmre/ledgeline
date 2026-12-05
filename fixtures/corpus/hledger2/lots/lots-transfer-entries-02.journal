@@ -1,0 +1,9 @@
+; hledger 2.0 hledger/test/journal/lots-transfer-entries.test, input 2: 2. transfer: from {$50}, to {$50}, non-lotful commodity/account, non-asset. Not an asset, but we'll allow it here.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    assets:broker    10 AAPL {$50}
+    assets:cash     -$500
+
+2026-02-01 transfer
+    assets:broker    -10 AAPL {$50}
+    equity:opening    10 AAPL {$50}

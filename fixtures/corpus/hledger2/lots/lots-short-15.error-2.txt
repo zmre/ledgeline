@@ -1,0 +1,9 @@
+fixtures/corpus/hledger2/lots/lots-short-15.journal:5:
+5 | 2026-01-02 short sale, in an asset account
+  |     assets:broker:XYZ                            -10 XYZ @ $100
+  |     assets:broker:cash
+
+no XYZ lots available for disposal from account assets:broker:XYZ on 2026-01-02
+(To record a short position, use a liability account.)
+
+Postings were read as: dispose, unclassified.

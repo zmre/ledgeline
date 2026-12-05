@@ -1,0 +1,14 @@
+; hledger 2.0 hledger/test/journal/lots-short.test, input 18: 18. bal --gain shows a short's unrealised gain (positive when the price has fallen).
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity XYZ  ; lots:
+
+2026-01-02 short 10 at 100
+    liabilities:broker:XYZ   -10 XYZ @ $100
+    assets:broker:cash
+
+P 2026-01-31 XYZ $90
+
+2026-02-02 cover at 90
+    liabilities:broker:XYZ    10 XYZ @ $90
+    assets:broker:cash
+    revenues:gain

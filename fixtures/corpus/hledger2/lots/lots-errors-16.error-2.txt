@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-errors-16.journal:9:
+9 | 2020-04-05 transfer, more received than sent
+  |     assets:broker1                                -4.9 ABC
+  |     expenses:fees                                 -0.1 ABC
+  |     assets:broker2                                 5 ABC
+
+Mismatched transfer quantities for lot-tracked commodity ABC: 4.9 transferred out but 5 received.
+More was received than sent, which a fee can't explain;
+check the entry for sign errors or rounding adjustments.
+
+Postings were read as: transfer-from, unclassified, transfer-to.

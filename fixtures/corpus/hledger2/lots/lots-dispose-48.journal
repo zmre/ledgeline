@@ -1,0 +1,19 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 48: 50. print shows the cost basis annotations inferred by lot processing,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    assets:cash                                $-500
+    assets:stocks                                 10 AAPL {$50} @ $50
+
+2026-01-02 buy
+    assets:cash                                $-600
+    assets:stocks                                 10 AAPL {$60} @ $60
+
+2026-02-01 sell
+    assets:stocks                                 -5 AAPL {2026-01-01, $50} @ $70
+    assets:cash                                 $350
+    revenues:gain                              $-100
+
+2026-03-01 sell more
+    assets:stocks                                -10 AAPL {} @ $70
+    assets:cash                                 $700
+    revenues:gain                              $-150

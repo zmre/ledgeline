@@ -1,0 +1,14 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 21: 21. When a journal has both a lot error and a failing balance
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ADA ; lots:
+
+2026-01-01 buy
+    assets:wallet    2 ADA @ $1
+    assets:cash     -$2
+
+2026-01-02 wrong assertion
+    assets:cash      $0 = $-5
+
+2026-01-03 sell too much
+    assets:wallet   -5 ADA @ $1
+    assets:cash      $5

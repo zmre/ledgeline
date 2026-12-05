@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-dispose-10.journal:8:
+8 | 2026-02-01 sell
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     assets:stocks:{2026-02-01, $99}               -5 AAPL {2026-01-15, $50} @ $60
+  |     assets:cash                                 $300
+  |     revenue:gains                               $-50
+
+conflicting cost basis date: account name has 2026-02-01 but amount has 2026-01-15
+
+The lot subaccount name and the amount's lot annotation must agree.
+Please make them match, or remove one of them.

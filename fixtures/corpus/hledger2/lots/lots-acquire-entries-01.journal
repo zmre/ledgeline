@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-acquire-entries.test, input 1: 1. acquire: implicit cost, non-lotful commmodity/account, asset. No lot posting detected.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    assets:cash     -$500
+    assets:broker    10 AAPL

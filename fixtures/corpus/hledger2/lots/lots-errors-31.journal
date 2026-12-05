@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 31: 32. Cost basis annotation parts must be in date, label, cost order.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    assets:a    10 AAPL {$50, "lot 1"}
+    assets:checking

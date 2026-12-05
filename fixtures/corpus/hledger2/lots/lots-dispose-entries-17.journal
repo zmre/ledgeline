@@ -1,0 +1,18 @@
+; hledger 2.0 hledger/test/journal/lots-dispose-entries.test, input 17: 17. multi-lot dispose with per-lot gains postings.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-01 buy lot1
+    assets:broker     5 AAPL {$50}
+    assets:cash    -$250
+
+2026-01-15 buy lot2
+    assets:broker     3 AAPL {$55}
+    assets:cash    -$165
+
+2026-02-01 sell some of each
+    assets:broker    -5 AAPL {$50} @ $60
+    assets:broker    -3 AAPL {$55} @ $60
+    assets:cash     $480
+    revenues:gain   $-50         ; gain on lot1
+    revenues:gain   $-15         ; gain on lot2

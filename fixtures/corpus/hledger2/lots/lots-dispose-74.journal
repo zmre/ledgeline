@@ -1,0 +1,16 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 74: 77. A disposal written with {} and a total price (@@) which spans several lots
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+account revenues:gain  ; type: G
+
+2026-01-01 buy low
+    assets:stocks      10 AAPL @ $50
+    assets:cash       $-500
+
+2026-02-01 buy high
+    assets:stocks      10 AAPL @ $60
+    assets:cash       $-600
+
+2026-03-01 sell
+    assets:stocks    -15 AAPL {} @@ $1050
+    assets:cash      $1050

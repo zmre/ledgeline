@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 33: 34. Lot subaccount names must use the same order; out of order parts get the same hint.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL ; lots:
+
+2026-01-01 buy
+    assets:a:AAPL:{$50, "lot 1"}    10 AAPL
+    assets:checking

@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots.test, input 16: 16. In beancount output, balance assignment amounts are always made explicit.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 * opening balances
+    equity:opening
+    assets:cash    = 2000 USD

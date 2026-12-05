@@ -1,0 +1,14 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 25: 26. Transferring two lotful commodities with one amountless receiving posting
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL ; lots:
+commodity MSFT ; lots:
+
+2026-01-01 buy
+    assets:a    10 AAPL {$50}
+    assets:a     5 MSFT {$60}
+    assets:checking
+
+2026-01-02 move
+    assets:a   -10 AAPL
+    assets:a    -5 MSFT
+    assets:b

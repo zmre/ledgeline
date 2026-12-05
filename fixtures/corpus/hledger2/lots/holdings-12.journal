@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/holdings.test, input 12: 28. Ages of a year or more are shown in years with one decimal digit.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL ; lots:
+
+2020-01-15 buy
+    assets  10 AAPL @ $50
+    assets:cash

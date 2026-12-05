@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-dispose-05.journal:8:
+  | 2026-02-01 sell too many
+8 |     assets:stocks                                -15 AAPL {$50} @ $55
+  |     assets:cash                                 $825
+
+Insufficient lots for commodity AAPL in account assets:stocks: need 15 but only 10 available
+Lots matching {$50}:
+  {2026-01-15, $50}  10
+  Total: 10 AAPL
+
+Postings were read as: dispose, unclassified.

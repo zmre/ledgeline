@@ -1,0 +1,19 @@
+; hledger 2.0 hledger/test/journal/lots-clopen.test, input 6: 6. Lot subaccounts emptied by transfers are excluded from close's output.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2021-03-08 buy
+     equity:open-close   -$10
+     assets:broker1      2 ABC
+
+2021-03-08 buy
+     equity:open-close   -$10
+     assets:broker1      3 ABC
+
+2021-03-09 move
+     assets:broker1      -5 ABC
+     assets:broker2      5 ABC
+
+2021-03-10 move
+     assets:broker2      -5 ABC
+     assets:broker3      5 ABC

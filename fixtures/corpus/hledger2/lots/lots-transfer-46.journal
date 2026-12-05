@@ -1,0 +1,13 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 46: 46. A zero-amount posting beside a transfer (eg a balance assertion
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity A  ; lots:
+
+2021-09-01 buy
+    assets:cash    $-200
+    assets:a        A 100
+
+2021-09-02 transfer with in-kind fee and a zero posting
+    assets:a         A -50.176105
+    expenses:fees      A 0.176105
+    assets:b          A 50.000000
+    assets:b           A 0 = A 50.000000

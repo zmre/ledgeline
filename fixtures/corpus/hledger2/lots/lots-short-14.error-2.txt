@@ -1,0 +1,8 @@
+fixtures/corpus/hledger2/lots/lots-short-14.journal:9:
+9 | 2026-02-02 cover 15 at 90
+  |     liabilities:broker:XYZ                        15 XYZ @ $90
+  |     assets:broker:cash
+
+Insufficient lots for commodity XYZ in account liabilities:broker:XYZ: need 15 but only 10 available
+
+Postings were read as: dispose, unclassified.

@@ -1,0 +1,9 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 1: 1. Simple dispose - negative amount to Asset account with cost basis - gets ptype:dispose tag
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 Buy stock
+    assets:broker    5 AAPL {$100} @ $100
+    assets:cash
+
+2026-01-02 Sell stock
+    assets:broker    -5 AAPL {$100} @ $100
+    assets:cash       $500

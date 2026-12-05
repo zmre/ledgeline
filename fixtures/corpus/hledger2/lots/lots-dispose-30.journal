@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 30: 32. Equity conversion amounts are rounded to the transaction's local display precision.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2017-04-09 buy
+    assets:fund    9.216 FUND @ Rs1801.215277778
+    assets:cash                       Rs-16600.00

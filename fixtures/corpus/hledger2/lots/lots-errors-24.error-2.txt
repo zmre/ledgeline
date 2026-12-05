@@ -1,0 +1,8 @@
+fixtures/corpus/hledger2/lots/lots-errors-24.journal:12:
+   | 2026-01-05 buy
+12 |     assets:stocks                                 10 AAPL {2026-01-01, "0001", $70}
+   |     assets:checking
+
+duplicate lot id: {2026-01-01, "0001", $70} for commodity AAPL
+
+Postings were read as: acquire, unclassified.

@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 20: 20. Transfer+fee: subsequent disposal from destination works.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity A  ; lots:
+2026-01-15 buy
+    assets:x1    2 A {$100}
+    assets:cash
+
+2026-02-17 transfer with fee
+    assets:x1     -1.05 A
+    expenses:fees  0.05 A
+    assets:x2      1.00 A
+
+2026-03-01 sell
+    assets:x2    -1.00 A @ $150
+    assets:cash

@@ -1,0 +1,13 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 52: 54. With several gain postings, one may be amountless; it receives the
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-02-01 buy
+    assets:cash     $-500
+    assets:stocks      10 AAPL @ $50
+
+2026-03-01 sell
+    assets:stocks  -5 AAPL @ $70
+    assets:cash  $350
+    revenues:gain  $-60
+    revenues:gain:rest

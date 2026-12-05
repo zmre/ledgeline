@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-errors-19.journal:53:
+53 | 2026-02-01 sell from the wrong account
+   |     assets:exchange                               -1 ADA @ $0.50
+   |     assets:cash                                   $0.50
+
+no ADA lots available for disposal from account assets:exchange on 2026-02-01
+Lots of ADA in other accounts:
+  assets:wallet: 24 ADA in 12 lots
+(To record a short position, use a liability account.)
+
+Postings were read as: dispose, unclassified.

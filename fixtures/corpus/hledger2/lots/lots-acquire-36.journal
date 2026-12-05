@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 36: 37. An auto-generated label is not reused after its lot is fully
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2026-01-01 buy
+    assets:cash    $-10
+    assets:broker   2 ABC {$5}
+
+2026-02-01 sell all
+    assets:broker  -2 ABC @ $6
+    assets:cash    $12
+
+2026-03-01 buy again with the same basis date
+    assets:cash    $-10
+    assets:broker   2 ABC {2026-01-01, $5}

@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-short.test, input 15: 15. A short sale in an asset account is still an error, with a hint.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity XYZ  ; lots:
+
+2026-01-02 short sale, in an asset account
+    assets:broker:XYZ   -10 XYZ @ $100
+    assets:broker:cash

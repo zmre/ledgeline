@@ -1,0 +1,9 @@
+fixtures/corpus/hledger2/lots/lots-acquire-20.journal:10:
+   | 2026-02-01 gift received
+10 |     assets:stocks                                  5 AAPL
+   |     equity:opening
+
+AAPL is declared lotful (commodity lots: tag) but this posting was not classified as
+acquire, dispose, or transfer. Lot state will not be updated.
+Possible fixes: add a cost basis ({$X}), a price (@ $X),
+or check the account type declaration.

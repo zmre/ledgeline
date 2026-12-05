@@ -1,0 +1,15 @@
+fixtures/corpus/hledger2/lots/lots-errors-17.journal:9:
+9 | 2020-04-05 transfer, fees don't match the missing quantity
+  |     assets:broker1                                -5 ABC
+  |     assets:broker2                                 4.9 ABC
+  |     expenses:fees                                  0.15 ABC
+  |     revenues:rebate                               -0.05 ABC
+
+Mismatched transfer quantities for lot-tracked commodity ABC: 5 transferred out but 4.9 received.
+If the difference is a fee, you can either
+- record the fee expense in the lot-tracked commodity, with posting(s)
+  adding up to the missing quantity
+- or split the sending posting into a transfer part and fee part(s)
+  matching the fee expense(s).
+
+Postings were read as: transfer-from, transfer-to, unclassified, unclassified.

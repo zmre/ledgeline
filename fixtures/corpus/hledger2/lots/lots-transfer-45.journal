@@ -1,0 +1,13 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 45: 45. The same entry with the fee disposal's price elided: the balancer
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2020-03-08 buy
+     assets:cash        -$10
+     assets:broker1      5 ABC @ $2
+
+2020-04-05 transfer, with fee disposed at an inferred price
+     assets:broker1     -4.9 ABC
+     assets:broker2      4.9 ABC
+     assets:broker1      -0.1 ABC
+     expenses:fees       $1
