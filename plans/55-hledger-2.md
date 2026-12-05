@@ -430,7 +430,7 @@ WP0 and WP1 are done (§11). The rest are integration-branch PRs (D13), and 0.5.
 | WP3 | **Lossless writers.** `render_amount` emits lots exactly as parsed; `costs_equivalent` compares them; edits never downgrade `{}` to `@@` (fixes today's latent lot-loss bug). Minimal-syntax rules of §5.1 for any lot the writer *creates*. Preceding comments travel on delete/move (D7). Round trips checked with `hledger2 check` + `print -O json`. | M    | WP2     |
 | WP4 | **2.0 semantics that aren't lots.** Commodity alias canonicalisation (and alias-as-rate fallback in valuation); commodity declaration merging and last-file style; inferred-amount precision rule; timedot fixes (D11); assert rules evaluated as diagnostics (reusing `query.rs`); CSV export column order follows 2.0. Parity goldens from 2.0 for each. | M–L  | WP2     |
 | WP5 | *Built 2026-12-04 (§11, WP5 build log).* **Lot tracking.** Posting classification (acquire/dispose/transfer/gain); reduction methods from `lots:` tags (FIFO/LIFO/HIFO/AVERAGE, `…ALL`, `SPECIFIC`, `NONE`); inferred gain postings (marked generated, like auto postings); transfers keeping lots; AVERAGE pools; shorts; `lots` check errors; `--value=cost` semantics. Holdings: per-lot basis, realised/unrealised gain; plan 48's Gain-% reuses it. Parity vs `print -a -O json`, `bal --lots -O json`, `holdings -O json` on `examples/lots/` + our fixtures. | XL   | WP2–WP4 |
-| WP6 | **UI.** Journal shows lot annotations and generated gain legs (italic, like inferred amounts); holdings per-lot view (`L` toggles, as hledger-ui); **lot editing**: add/edit/split lots on a posting (opening balances especially), pick a specific lot on a sale, label a lot, and a "track lots" action on a commodity that writes the `lots:` tag; the one-time lots notice and the 1.x-hledger diagnostic (D1/D10); diagnostics list assert-rule, lot and strictness failures. Keyboard-first throughout. | M–L  | WP3, WP5 |
+| WP6 | *Built 2026-12-04 (§11, WP6 build log).* **UI.** Journal shows lot annotations and generated gain legs (italic, like inferred amounts); holdings per-lot view (`L` toggles, as hledger-ui); **lot editing**: add/edit/split lots on a posting (opening balances especially), pick a specific lot on a sale, label a lot, and a "track lots" action on a commodity that writes the `lots:` tag; the one-time lots notice and the 1.x-hledger diagnostic (D1/D10); diagnostics list assert-rule, lot and strictness failures. Keyboard-first throughout. | M–L  | WP3, WP5 |
 | WP7a | **Investigate building hledger 2 ourselves (flake target).** The nixpkgs bump comes from automation (hackage2nix / haskell-updates), so a manual PR isn't possible, and the bump may take about a month. Try a `hledger2` flake package: `haskellPackages` override with `callHackageDirect` (or `callCabal2nix` on the `hledgerorg/hledger` 2.0 tag) for `hledger-lib`, `hledger` and any bumped deps, with `doCheck = false` where tests need the network. Baseline fact (2026-12-04): nixpkgs' 1.52.4 build is **minos 14.0** (sdk 14.4) and links five nix dylibs (`libz`, `libncursesw`, `libiconv`, `libgmp`, `libffi`), with everything else from the system. To bundle it, copy those dylibs into `Contents/Frameworks`, rewrite their paths with `install_name_tool` to `@executable_path/../Frameworks/…`, re-sign, and widen the flake's `otool` assertion to allow `@executable_path` paths. (Linking gmp/libffi statically is the alternative.) Questions to answer: does the 2.0 dependency set build against our pinned nixpkgs Haskell set? What is the build time, and does cachix cache it? Does the minos stay 14? Do `just hledger-checks` and the goldens pass with it? Windows and Linux keep the release binaries (no OS-floor problem). If it works, D2 reverses and the dev shell's `hledger` can become this build without waiting for nixpkgs. | M | — |
 | WP7 | **Ship 2.0.** *Done 2026-12-04 except the last two items:* `macApp` bundles `bundledHledger` (our build + `Contents/Frameworks`); the minimum macOS stays 14; Windows pins are 2.0 on `hledgerorg`; `hledger2` is pushed to cachix with the deps layers (PRs too) and with the main pins; the dev shell's `hledger` is 2.0 (`hledger1` = 1.52); the baked path and nix tests use 2.0; releasing.md and building.md are updated. **Left:** regenerate goldens as primary-2 (after WP2), and `wire.rs` per D6 (WP2). | S | WP1 |
 | WP8 | **Docs.** "hledger 2" page (what changed for lot books, the notice, 1.x subprocess caveat); "verified against 1.52" notes; releasing.md bump procedure (two pins + minos check); investments docs for lots and lot editing; holdings per-lot gains; macOS 26 requirement in install docs and release notes. Screenshots after WP6. | S–M  | per WP  |
@@ -1043,3 +1043,134 @@ known divergences; `tests/lots.rs`: 10). `just hledger-checks` passes every
 suite under 2.0 (the live lot check compares 321 fixtures) and under 1.52.
 `just test` shows 6,034 passed (web 4,645, ui 568, invoicer 821), and `just
 test-integration` 4,726. clippy `-D warnings` and fmt are clean.
+
+### WP6 build log (2026-12-04)
+
+Built on `2026-12-04-hledger2-wp6-ui`. The lot UI, on WP5's wire and WP3's
+lot writer.
+
+**Wire (all additive).**
+- Rows: an amount may carry `lot` (`{date?, label?, cost?: {commodity, qty,
+  per}}`, `per: false` a `{{TOTAL}}`), for the served lot (which lot tracking
+  may have inferred: the lot a sale took) and for a written one. A written
+  posting that carries a lot or that lot tracking processed also carries
+  `written`: its amounts as the FILE writes them, each `cost` the written one
+  (never derived from a lot). That closes WP5's fee-split trap: the SPA edits
+  and sends `written`, so a transfer whose fee was split off goes back as
+  `-2 BTC`, not the served `-1.9`. The model keeps them on
+  `PostingLot::written`, set by `lots::collapse`.
+- Edit wire: `amount.lot` (`{date?, label?, cost?: {kind, amount}}`, every part
+  optional, `{}` for none) and the body's `lotsAsSent`. Without `lotsAsSent`
+  the body's lots are not read and a replace restores the file's lots as
+  before (old clients cannot lose one). With it, each lot is what the client
+  wants and an amount without one has none. The SPA sends it only when the
+  form holds a lot (or held one the user removed), so every other body is
+  byte-identical to before.
+- `GET /api/lots/status`: `{usesLots, tracked: [{commodity, method}],
+  hledger?: {version, readsLots}, editable, methods}`. hledger is probed only
+  for a book that uses lots (it spawns the binary).
+- `POST /api/lots/track` `{commodity, method | null}` → `{changed, method?}`.
+- `lots` joins `DIAGNOSTIC_RULES` (after `csv-include`); the `lotsNoticeSeen`
+  ui pref (global, default false).
+
+**Engine.**
+- `lot_writer::settle_lots(journal, existing, txn)`: a lot equal to one the
+  entry already writes (date, label, cost kind and value; notation and
+  `{=…}` not compared) keeps its parsed spelling, a lot subaccount included;
+  any other is written by `lot_amount` (D9) with `lots::Tracking` saying how
+  the posting's account tracks the commodity (Tagged / Annotated / Off). A
+  total cost (`{{$500}}`) is kept as given (a per-unit cost may not
+  terminate). When any lot was written anew, `with_explicit_balancing_leg`
+  writes the amountless leg out. `described_lot` builds and checks a client's
+  lot (calendar date, one-line quote-free label, plain non-negative cost;
+  total basis derived as the parser does).
+- `EditOp::ReplaceWithLots` and `JournalEditor::replace_transaction_with_lots`:
+  a replace that settles its lots against the existing entry and skips
+  `restore_lots`/`refuse_lot_loss`, so a removed lot stays removed. `POST`
+  settles with no existing entry before `add_transaction`.
+- `lots::track` (pure planner) and `JournalEditor::set_commodity_lots`:
+  rewrite a `lots:` tag where it is written (the directive's line or an
+  indented comment under it), else append `, lots: M` / `  ; lots: M` to the
+  first `commodity` directive for the symbol, else append `commodity SYM  ;
+  lots: M` to the main file. Every transaction stays byte for byte
+  (`apply_untouched`), and the result is re-read to prove the tag now says
+  that method. `None` removes the tag (and an indented comment it leaves
+  empty). Verified on hledger 2.0: the written syntax reads back; the opening
+  balance `10 AAPL {2024-03-01, "first", $50.00}` / `equity:opening
+  $-500.00` and a sale naming its lot both print.
+
+**SPA.**
+- Journal: posting lines and the detail sheet name the lot (`{2026-01-15,
+  "L1", $50.00}`, or `2 lots: {…} -10 AAPL, {…} -5 AAPL` for a sale that took
+  several). A leg lot tracking generated is drawn as inferred (italic account
+  and amount, an `inferred` badge, its own tooltip) and is never a written
+  posting: `isGeneratedPosting`/`writtenPostings` leave it out of the flow
+  chips, the displayed amount, every edit position and every form.
+- Editor (review card / transaction editor): a posting's lot is its own line
+  under the row (`LotEditor`): date (`DateInput`), label, cost and its
+  commodity. On a sale, "Pick a held lot" lists the account's lots of that
+  commodity held the day before the entry (`/api/holdings/lots`) and fills
+  the three parts in; blank lets the method choose. Split adds another
+  posting of the same holding below for a second lot (opening balances).
+  Remove takes the lot off. The `{…}` button shows on rows in a commodity
+  other than the journal's own. Lot tracking's generated legs are listed
+  read-only beside the rules' ones ("realised gain, inferred by lot
+  tracking"). Client checks: a lot needs an amount, a real date, a label
+  without quotes or line breaks, a non-negative cost.
+- Holdings: `L` toggles the per-lot view (memory only, like the holdings
+  filter): symbol, account, acquired date and label, units, cost each, cost,
+  value, unrealised and realised per lot, then realised gains per account.
+  `T` (or "Track lots…") opens the track dialog on the cursor's symbol:
+  method select (FIFO for a new one, the current one otherwise), Stop
+  tracking for a tracked one; the holdings row shows the method as a badge.
+- The one-time notice (a toast, "Got it" sets `lotsNoticeSeen`), and the
+  hledger 1.x warning: a "hledger 1.x and lots" group in Problems, counted in
+  the badge, from `/api/lots/status`.
+- Problems labels: `assert-rule` "Assert directive", `strict-syntax` "Syntax
+  hledger 2 refuses", `csv-include` "Included CSV not read", `lots` "Lot
+  tracking".
+
+**Keys** (registered, so `?` lists them; also in
+`docs/journal/keyboard.md`): `L` on the review card and in the transaction
+editor (add or edit the lot on the focused posting, else the first holding
+row, caret in the date); `L` on Holdings › Stocks (lots view); `T` on a
+holding or a lot (track lots). In the lots view `j`/`k`/`g g`/`G`/`Esc` move
+and `Enter` opens the journal on the lot's account.
+
+**Decisions to review.**
+- The lots notice is once for every book (a global pref), not per book.
+- The 1.x warning lives in the Problems drawer as its own group (from
+  `/api/lots/status`), not in `/api/diagnostics`: the hledger binary is the
+  app's, and the diagnostics body is cached per snapshot with an ETag that a
+  Settings change of the hledger path would not invalidate.
+- Lot removal is offered (Remove), and a lot that says nothing a `lots:` tag
+  doesn't already imply goes back to a plain `@` (D9), even if the file wrote
+  `{}` braces for it, when the user edits that lot. An unchanged lot is
+  never respelled.
+- A sale's lot picker lists the lots held the day BEFORE the entry, so a lot
+  bought and sold on the same day is not offered.
+- Track lots offers all nine methods; NONE (an account-level opt-out) is not
+  offered.
+
+**e2e (written, not run here):** `web/e2e/lots.e2e.ts` on a new engine
+(`playwright.config.ts`, port 5089) over a scratch copy of
+`fixtures/lots-e2e/books.journal` (invented; its figures are pinned by
+`crates/ledgeline-server/tests/lots_endpoints.rs`). Four tests: the notice
+once and the inferred gain in the journal; `L` on Holdings; `T` tracking VTI
+by HIFO; `L` in the editor dating the opening balance's lot.
+
+**Left for WP8:** document lot editing (the lot line, Split, picking a lot,
+Remove, what D9 writes), the holdings lots view and Track lots, the notice
+and the 1.x warning; screenshots of the lot line, the lots view and the
+track dialog (from the `lots-e2e` book).
+
+**Also:** `tests/export_csv.rs`'s live sweep skips any lot book under hledger
+1.x (it tracks no lots, so infers no gain legs), not only `corpus/hledger2/`;
+the native ui-prefs golden gains `lotsNoticeSeen`.
+
+**Checks:** `cargo test --workspace --no-fail-fast` 5,695 passed, 0 failed,
+24 ignored (new: `tests/edit_lot_ui.rs` 11, `tests/lots_endpoints.rs` 7,
+`lots::track` 4). `just hledger-checks` passes under 2.0 and under 1.52.
+`just test` 6,057 passed (web 4,668, ui 568, invoicer 821); `just
+test-integration` 4,749. clippy `-D warnings`, fmt and `just lint` are clean;
+svelte-check 0 errors. Playwright not run: `web/e2e/lots.e2e.ts` needs a run.
