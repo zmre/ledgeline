@@ -4,6 +4,7 @@
 //! UniFFI's), over a private copy of the accrual fixture written through a
 //! [`FileCoordinator`], as the app's `NSFileCoordinator` would.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -186,6 +187,7 @@ fn fixture_with(host: Option<Arc<dyn InvoicerHost>>) -> Fixture {
         Some(dir.path().join("config").to_string_lossy().into_owned()),
         Some(Arc::clone(&coordinator) as Arc<dyn FileCoordinator>),
         host,
+        HashMap::new(),
     )
     .expect("opens");
     Fixture {
@@ -614,6 +616,7 @@ fn opening_what_is_not_there_is_an_open_error() {
         None,
         None,
         None,
+        HashMap::new(),
     );
     assert!(matches!(missing, Err(MobileError::Open { .. })));
     let no_journal = InvoicerApp::open(
@@ -623,8 +626,58 @@ fn opening_what_is_not_there_is_an_open_error() {
         None,
         None,
         None,
+        HashMap::new(),
     );
     assert!(matches!(no_journal, Err(MobileError::Open { .. })));
+}
+
+/// The books include a file through a link out of the granted folder: the
+/// invoicer asks for it as Ledgeline's app does (the picks are shared on the
+/// books entry), and opens once it is located.
+#[cfg(unix)]
+#[test]
+fn an_include_outside_the_folder_is_asked_for_then_served_once_located() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let root = base.join("books");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(base.join("elsewhere")).unwrap();
+    std::fs::write(root.join("books.journal"), "include shared.journal\n").unwrap();
+    std::fs::write(
+        base.join("elsewhere/shared.journal"),
+        "2026-01-02 rent\n    expenses:rent    $900.00\n    assets:checking\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        base.join("elsewhere/shared.journal"),
+        root.join("shared.journal"),
+    )
+    .unwrap();
+    let open = |located: HashMap<String, String>| {
+        InvoicerApp::open(
+            root.to_string_lossy().into_owned(),
+            "books.journal".to_string(),
+            Some(base.join("cache").to_string_lossy().into_owned()),
+            None,
+            None,
+            None,
+            located,
+        )
+    };
+    let Err(MobileError::NeedsLocate { items, .. }) = open(HashMap::new()) else {
+        panic!("expected NeedsLocate");
+    };
+    assert_eq!(
+        items.iter().map(|i| i.path.as_str()).collect::<Vec<_>>(),
+        vec!["shared.journal"]
+    );
+    let located = HashMap::from([(
+        "shared.journal".to_string(),
+        base.join("elsewhere/shared.journal")
+            .to_string_lossy()
+            .into_owned(),
+    )]);
+    assert!(open(located).is_ok());
 }
 
 /// The sample books (plan 51) as the Swift shell opens them: written into
@@ -649,6 +702,7 @@ fn the_sample_books_open_and_serve_the_dashboard() {
             None,
             None,
             None,
+            HashMap::new(),
         )
         .expect("opens")
     };

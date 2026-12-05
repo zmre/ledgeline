@@ -41,6 +41,12 @@
 //!   ([`ledgeline::Security::in_process`]). The app hands it to its own pages
 //!   with [`LedgelineApp::token_init_script`] as a document-start
 //!   `WKUserScript`, exactly as the desktop WebView gets it.
+//! - **Files outside the folder**: an include that leads out of the granted
+//!   folder (a symlink, a broken one, or a file iCloud did not sync) cannot be
+//!   read. The open fails with [`MobileError::NeedsLocate`] listing each one
+//!   by its in-folder name ([`locate`]); the app has the user pick them, keeps
+//!   the picks, and passes them to the next [`LedgelineApp::open`] as
+//!   `located` ([`CoordinatedVault::with_located`]).
 //! - **Freshness**: no watcher. [`LedgelineApp::refresh`] re-checks the
 //!   journal's files and reloads only when one changed; the app calls it on
 //!   foreground and pull-to-refresh. The SPA's own 30 s poll then picks the
@@ -49,10 +55,13 @@
 //! Everything compiles on every platform with the `mobile` feature; the
 //! UniFFI exports and the dataless-file handling are Apple-only.
 
+pub mod locate;
 pub mod runtime;
 pub mod tracking;
 pub mod transport;
 
+#[cfg(feature = "mobile")]
+use std::collections::HashMap;
 use std::path::Path;
 #[cfg(feature = "mobile")]
 use std::sync::Arc;
@@ -69,6 +78,8 @@ use ledgeline_core::EditError;
 use ledgeline_core::vault::{Availability, Vault, VaultPath};
 
 pub use transport::{Header, LedgelineResponse};
+
+use crate::located::LocateItem;
 
 #[cfg(feature = "mobile")]
 use crate::coordinated_vault::CoordinatedVault;
@@ -98,6 +109,23 @@ pub enum MobileError {
     /// grant. Ask the user for the folder and [`LedgelineApp::open`] it.
     #[error("{message}")]
     NeedsFolder { message: String },
+    /// A folder's journal includes files outside the folder — a link out of
+    /// it, a broken link, or a file that is not there (a link iCloud did not
+    /// sync) — so this device cannot read them. Ask the user to locate each
+    /// `item` (a file or a folder, named by its place in the folder) and open
+    /// again with the picks as `located`. See [`locate`].
+    ///
+    /// Precedence, when an open fails for several reasons at once:
+    /// [`Self::NotDownloaded`] first (it clears up by itself, and a file
+    /// still downloading may be the one that made the rest look missing),
+    /// then [`Self::NeedsFolder`] for a file opened on its own (granting its
+    /// folder is the answer there, and only then can a link out be told from
+    /// a sibling), then this.
+    #[error("{message}")]
+    NeedsLocate {
+        items: Vec<LocateItem>,
+        message: String,
+    },
     /// The request could not be turned into an HTTP request.
     #[error("invalid request: {message}")]
     InvalidRequest { message: String },
@@ -230,6 +258,11 @@ pub struct RefreshSummary {
     /// Whether the write endpoints are live after this refresh.
     pub editable: bool,
     pub duration_ms: u64,
+    /// For [`RefreshOutcome::Failed`]: the includes outside the folder the
+    /// journal now needs and cannot read (a new link out, a located file that
+    /// is gone), as [`MobileError::NeedsLocate`] lists them. Opening again
+    /// asks for them.
+    pub needs_locate: Vec<LocateItem>,
 }
 
 /// An open journal. See the [module docs](self).
@@ -240,6 +273,9 @@ pub struct LedgelineApp {
     router: Router,
     token: AccessToken,
     vault: Arc<TrackingVault>,
+    /// The folder's own vault, which judges what to ask the user to locate;
+    /// `None` for a single file or a vault the tests built.
+    locator: Option<Arc<CoordinatedVault>>,
     main: VaultPath,
     single_file: bool,
     /// Declared last so it is dropped last: the router's tasks run on it.
@@ -264,11 +300,16 @@ impl LedgelineApp {
     ///   view settings in memory only (the SPA says so).
     /// - `coordinator`: performs writes and downloads; `None` writes with
     ///   plain `std::fs` (only right for the app's own container).
+    /// - `located`: the includes the user located outside the folder, after
+    ///   a [`MobileError::NeedsLocate`]: in-folder name (an item's `path`) →
+    ///   the native path of the file or folder picked for it, accessed for as
+    ///   long as this lives. Empty for none.
     ///
     /// # Errors
     /// [`MobileError::NotDownloaded`] when a file the journal needs is not on
-    /// the device (its download is requested); [`MobileError::Open`] for any
-    /// other failure.
+    /// the device (its download is requested); [`MobileError::NeedsLocate`]
+    /// when it includes files outside the folder that this device cannot
+    /// read; [`MobileError::Open`] for any other failure.
     #[cfg_attr(target_vendor = "apple", uniffi::constructor)]
     pub fn open(
         root_path: String,
@@ -276,13 +317,19 @@ impl LedgelineApp {
         cache_dir: Option<String>,
         config_dir: Option<String>,
         coordinator: Option<Arc<dyn FileCoordinator>>,
+        located: HashMap<String, String>,
     ) -> Result<Arc<Self>, MobileError> {
         let root = canonical_dir(Path::new(&root_path))?;
         let main = VaultPath::new(main_file.trim_start_matches('/'))
             .map_err(|e| open_error(format!("{main_file}: {e}")))?;
-        let vault: Arc<dyn Vault> = Arc::new(CoordinatedVault::new(root, coordinator));
+        let folder = Arc::new(
+            CoordinatedVault::new(root, coordinator)
+                .with_located(&located)
+                .map_err(|e| open_error(format!("a located file: {e}")))?,
+        );
+        let vault: Arc<dyn Vault> = Arc::clone(&folder) as Arc<dyn Vault>;
         let dirs = mobile_dirs(cache_dir.as_deref(), config_dir.as_deref());
-        Self::with_vault(vault, main, dirs, false)
+        Self::with_parts(vault, Some(folder), main, dirs, false)
     }
 
     /// Open one journal file in place — what iOS grants for a file opened
@@ -312,7 +359,7 @@ impl LedgelineApp {
             .map_err(open_error)?;
         let main = single.file().clone();
         let dirs = mobile_dirs(None, config_dir.as_deref());
-        Self::with_vault(Arc::new(single), main, dirs, true)
+        Self::with_parts(Arc::new(single), None, main, dirs, true)
     }
 
     /// The vault's root folder (canonical).
@@ -415,9 +462,13 @@ impl LedgelineApp {
     pub async fn refresh(&self) -> Result<RefreshSummary, MobileError> {
         let state = self.state.clone();
         let vault = Arc::clone(&self.vault);
+        let locator = self.locator.clone();
         let main = self.main.clone();
         self.on_runtime(async move {
-            tokio::task::spawn_blocking(move || refresh_now(&state, &vault, &main)).await
+            tokio::task::spawn_blocking(move || {
+                refresh_now(&state, &vault, locator.as_deref(), &main)
+            })
+            .await
         })
         .await?
         .map_err(internal)
@@ -440,6 +491,19 @@ impl LedgelineApp {
         app_dirs: AppDirs,
         single_file: bool,
     ) -> Result<Arc<Self>, MobileError> {
+        Self::with_parts(vault, None, main, app_dirs, single_file)
+    }
+
+    /// [`Self::with_vault`], with the folder's own vault as `locator` when
+    /// there is one: what turns a failed open into
+    /// [`MobileError::NeedsLocate`].
+    fn with_parts(
+        vault: Arc<dyn Vault>,
+        locator: Option<Arc<CoordinatedVault>>,
+        main: VaultPath,
+        app_dirs: AppDirs,
+        single_file: bool,
+    ) -> Result<Arc<Self>, MobileError> {
         let runtime = runtime::build().map_err(|e| open_error(format!("tokio runtime: {e}")))?;
         let tracking = Arc::new(TrackingVault::new(vault));
         // The parse reads the whole journal, so it runs on a runtime thread:
@@ -455,7 +519,15 @@ impl LedgelineApp {
         let state = match opened {
             // Nothing serves a model on the phone's own loopback (plan 49 on iOS).
             Ok(state) => state.with_app_dirs(app_dirs).without_loopback_ai(),
-            Err(error) => return Err(open_failure(&tracking, &main, &error, single_file)),
+            Err(error) => {
+                return Err(open_failure(
+                    &tracking,
+                    locator.as_deref(),
+                    &main,
+                    &error,
+                    single_file,
+                ));
+            }
         };
         tracking.reset();
         let token = AccessToken::generate().map_err(open_error)?;
@@ -465,6 +537,7 @@ impl LedgelineApp {
             router,
             token,
             vault: tracking,
+            locator,
             main,
             single_file,
             runtime: BackgroundRuntime::new(runtime),
@@ -491,10 +564,12 @@ impl LedgelineApp {
     }
 }
 
-/// Why an open failed, in the terms the app acts on.
+/// Why an open failed, in the terms the app acts on — in the precedence
+/// [`MobileError::NeedsLocate`] documents.
 #[cfg(feature = "mobile")]
 fn open_failure(
-    tracking: &TrackingVault,
+    tracking: &Arc<TrackingVault>,
+    locator: Option<&CoordinatedVault>,
     main: &VaultPath,
     error: &EditError,
     single_file: bool,
@@ -505,11 +580,12 @@ fn open_failure(
             paths: not_downloaded.iter().map(ToString::to_string).collect(),
         };
     }
-    let missing_includes = tracking
-        .take_missing()
-        .into_iter()
-        .any(|path| path != *main);
-    if single_file && missing_includes {
+    if single_file
+        && tracking
+            .take_missing()
+            .into_iter()
+            .any(|path| path != *main)
+    {
         return MobileError::NeedsFolder {
             message: format!(
                 "{main} includes other files, which opening it on its own cannot reach. Open \
@@ -517,12 +593,26 @@ fn open_failure(
             ),
         };
     }
+    if let Some(locator) = locator {
+        let items = locate::unreachable_includes(tracking, locator, main);
+        if !items.is_empty() {
+            return MobileError::NeedsLocate {
+                message: locate::needs_locate_message(&items),
+                items,
+            };
+        }
+    }
     open_error(error)
 }
 
 /// The body of [`LedgelineApp::refresh`], on a blocking thread.
 #[cfg(feature = "mobile")]
-fn refresh_now(state: &AppState, vault: &TrackingVault, main: &VaultPath) -> RefreshSummary {
+fn refresh_now(
+    state: &AppState,
+    vault: &Arc<TrackingVault>,
+    locator: Option<&CoordinatedVault>,
+    main: &VaultPath,
+) -> RefreshSummary {
     let started = Instant::now();
     vault.reset();
     let summary = |outcome, not_downloaded: Vec<VaultPath>, message| RefreshSummary {
@@ -531,6 +621,7 @@ fn refresh_now(state: &AppState, vault: &TrackingVault, main: &VaultPath) -> Ref
         message,
         editable: state.editing_enabled(),
         duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        needs_locate: Vec::new(),
     };
 
     // Evicted files first: a reload that tripped over one would unbind the
@@ -563,11 +654,20 @@ fn refresh_now(state: &AppState, vault: &TrackingVault, main: &VaultPath) -> Ref
         Err(_) if !not_downloaded.is_empty() => {
             summary(RefreshOutcome::Pending, not_downloaded, None)
         }
-        Err(error) => summary(
-            RefreshOutcome::Failed,
-            not_downloaded,
-            Some(error.to_string()),
-        ),
+        Err(error) => {
+            let needs_locate = locator
+                .map(|locator| locate::unreachable_includes(vault, locator, main))
+                .unwrap_or_default();
+            let message = if needs_locate.is_empty() {
+                error.to_string()
+            } else {
+                locate::needs_locate_message(&needs_locate)
+            };
+            RefreshSummary {
+                needs_locate,
+                ..summary(RefreshOutcome::Failed, not_downloaded, Some(message))
+            }
+        }
     }
 }
 

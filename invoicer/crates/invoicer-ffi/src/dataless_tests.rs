@@ -249,6 +249,7 @@ impl Sample {
     fn open(&self, vault: &Arc<EvictableVault>) -> Result<Arc<InvoicerApp>, MobileError> {
         InvoicerApp::with_vault_probed(
             Arc::clone(vault) as Arc<dyn Vault>,
+            None,
             VaultPath::new("books.journal").unwrap(),
             ledgeline_ffi::mobile::mobile_dirs(None, None),
             None,
