@@ -1,0 +1,101 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2017-01-01",
+    "tdate2": null,
+    "tdescription": "",
+    "tindex": 1,
+    "tpostings": [
+      {
+        "paccount": "a",
+        "pamount": [
+          {
+            "acommodity": "EUR",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 100000,
+              "decimalPlaces": 2,
+              "floatingPoint": 1000
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "b",
+        "pamount": [
+          {
+            "acommodity": "EUR",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -100000,
+              "decimalPlaces": 2,
+              "floatingPoint": -1000
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      }
+    ],
+    "tprecedingcomment": "; hledger test/journal/numbers.test case 1: comma digit groups + period\n; decimal, right-side EUR commodity. Real postings so it is self-contained.\n",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 3,
+        "sourceName": "fixtures/corpus/numbers.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 6,
+        "sourceName": "fixtures/corpus/numbers.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  }
+]

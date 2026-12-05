@@ -1,0 +1,8 @@
+fixtures/corpus/hledger2/lots/lots-errors-28.journal:10:
+   | 2026-01-02 buy
+10 |     assets:a                                      10 AAPL {€40}
+   |     assets:checking
+
+cannot average lots with different cost commodities
+
+Postings were read as: acquire, unclassified.

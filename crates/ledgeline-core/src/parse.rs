@@ -32,29 +32,28 @@
 //! `Y` sets the default year for yearless dates; every transaction/`P` date is
 //! normalized to ISO `YYYY-MM-DD` (accepting `-`/`/`/`.` separators) and
 //! validated against the calendar, leap years included. Directives that would
-//! silently change results if ignored (`apply account`, and anything else
-//! unrecognized) are still rejected with a clear error rather than misparsed.
+//! silently change results if ignored (anything unrecognized) are still
+//! rejected with a clear error rather than misparsed.
 //!
-//! # `alias` is read but NOT applied
+//! # `alias` is applied, as hledger 2 applies it
 //!
 //! `alias`/`end aliases` are parsed into [`model::AliasDirective`]s on
-//! `Journal.aliases`, in file order, with their scope resolved — and that is
-//! all. Ledgeline does not rewrite account names when it reads a journal.
+//! `Journal.aliases`, in file order, with their scope resolved, and they are
+//! APPLIED to every account name read while they are in force, as hledger 2.0
+//! applies them (plan 55 D1/WP4): newest first, before the `apply account`
+//! parent, account `alias:` tags included. [`account_aliases`] holds the rules
+//! and the one place the regex form's dialect differs from hledger's.
 //!
-//! This is a narrowing of the rule above, made deliberately and for two reasons.
-//! The first is that until now an `alias` line failed the WHOLE journal, so a
-//! user who has one could not open their books here at all — and the import
-//! pipeline, which is the thing that needs these directives, cannot import into
-//! a journal that will not parse. The second is that applying the `/REGEX/` form
-//! means reproducing hledger's regex dialect (Haskell `regex-tdfa`, POSIX ERE,
-//! case-insensitive, `\1` backreferences in the replacement) over every account
-//! name in someone's books. Rust's `regex` crate is a different dialect with
-//! different replacement syntax and no backtracking, so a near-miss
-//! reimplementation would be exactly the silent wrong answer this parser refuses
-//! elsewhere. Declining to apply is visible — the account tree shows the names
-//! as written — where a subtly different regex engine would not be.
+//! Until plan 55, Ledgeline declined to apply them: the `/REGEX/` form is
+//! POSIX ERE in hledger and Rust's `regex` is a different dialect, and a
+//! near-miss reimplementation would be a silent wrong answer. Every book being
+//! read the way hledger 2 reads it (D1) reversed that, so the differences are
+//! bridged where they can be and reported where they can't: a pattern
+//! Ledgeline cannot compile, or an alias that cannot be applied, is a
+//! strict-syntax finding and the name stays as written.
 //!
-//! See [`crate::aliases`] for what is done with them instead.
+//! [`crate::aliases`] still forwards the directives to `hledger import`, which
+//! does not apply a journal's aliases to a CSV by itself.
 //!
 //! # What is an error, and what is a diagnostic
 //!
@@ -73,15 +72,25 @@
 //! make a journal hledger loads refuse to open — see the parity test in
 //! `tests/parse_fixes.rs`.
 
+mod account_aliases;
+mod directives;
+mod expr;
+mod lots;
+mod semantics;
+
+use account_aliases::AliasRule;
+
 use crate::decimal::{Dec, DecError, MAX_PARSE_PLACES};
 use crate::model::{
-    AccountDeclaration, AccountName, AliasDirective, Amount, AmountStyle, Anchor, AutoAmount,
-    AutoPosting, AutoPostingRule, BalanceAssertion, Commodity, CommoditySide, Cost, CostKind,
-    DigitGroups, Journal, PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Posting,
-    PostingType, PriceDirective, SourcePos, Status, Tindex, Transaction,
+    AccountDeclaration, AccountName, AliasDirective, Amount, AmountStyle, Anchor, AssertRule,
+    AutoAmount, AutoPosting, AutoPostingRule, BalanceAssertion, Commodity, CommodityAlias,
+    CommoditySide, Cost, CostKind, DigitGroups, FindingKind, Journal, Lot, LotNotation,
+    ParseFinding, PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Posting, PostingType,
+    PriceDirective, SourcePos, Status, Tindex, Transaction,
 };
 use crate::time::{TimeFormat, timeclock, timedot};
 use crate::vault::{EntryKind, LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
+use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -177,6 +186,67 @@ struct AmountCtx<'a> {
     /// after the text's own declarations and only when it sets no
     /// `decimal-mark` of its own. See [`parse_journal_with_styles`].
     inherited: &'a Styles,
+    /// The `Y`/`apply year` default year, for a yearless Ledger lot date.
+    default_year: Option<i32>,
+    /// Where amount-level [`Note`]s go (a decimal mark hledger 2 would refuse,
+    /// say); the line is stamped by whoever knows it.
+    notes: &'a RefCell<Vec<Note>>,
+}
+
+/// A finding noticed while reading one line, before it is placed: see
+/// [`ParseFinding`], which it becomes.
+#[derive(Debug)]
+struct Note {
+    /// The 1-based line, once a caller that knows it has stamped it.
+    line: Option<u32>,
+    kind: FindingKind,
+    message: String,
+}
+
+impl AmountCtx<'_> {
+    /// Record a strict-syntax finding on the line being read.
+    fn note(&self, message: String) {
+        self.notes.borrow_mut().push(Note {
+            line: None,
+            kind: FindingKind::Strict,
+            message,
+        });
+    }
+
+    /// Stamp `line` on every note recorded since `from` that has no line yet.
+    fn stamp(&self, from: usize, line: u32) {
+        for note in self.notes.borrow_mut().iter_mut().skip(from) {
+            note.line.get_or_insert(line);
+        }
+    }
+
+    fn note_count(&self) -> usize {
+        self.notes.borrow().len()
+    }
+}
+
+/// How an account name read on the current line becomes the journal's
+/// account: the aliases in force, then the `apply account` parent (hledger 2's
+/// order; [`account_aliases`]).
+struct AccountNaming<'a> {
+    aliases: &'a [AliasRule],
+    prefix: Option<String>,
+}
+
+impl AccountNaming<'_> {
+    /// `written` as the journal names it. An alias that can't be applied
+    /// (hledger 2 refuses the journal) leaves the name unaliased, with why.
+    fn name(&self, written: &str) -> (String, Option<String>) {
+        let (aliased, problem) = match account_aliases::apply(self.aliases, written) {
+            Ok(aliased) => (aliased, None),
+            Err(problem) => (written.to_string(), Some(problem)),
+        };
+        let named = match &self.prefix {
+            Some(prefix) => format!("{prefix}:{aliased}"),
+            None => aliased,
+        };
+        (named, problem)
+    }
 }
 
 /// Mutable accumulators shared across the top-level file and any `include`d
@@ -213,6 +283,10 @@ struct Ctx<'v> {
     /// (they never flow back out). `end aliases` clears it. Verified against
     /// hledger 1.52 in all three directions.
     alias_scope: Vec<usize>,
+    /// The aliases in force right here, compiled, in declaration order: the
+    /// `alias` directives of [`Self::alias_scope`] plus every account `alias:`
+    /// tag, with the same scope ([`account_aliases`]).
+    alias_rules: Vec<AliasRule>,
     prices: Vec<PriceDirective>,
     transactions: Vec<Transaction>,
     /// Transactions from timedot/timeclock sources: see
@@ -246,6 +320,16 @@ struct Ctx<'v> {
     /// time book's own read ([`parse_time_rollup`]), which parses every time
     /// file losslessly itself and wants each one recorded, not refused.
     build_time: bool,
+    commodity_aliases: Vec<CommodityAlias>,
+    assert_rules: Vec<AssertRule>,
+    findings: Vec<ParseFinding>,
+    /// Amount-level notes not yet placed as findings.
+    notes: RefCell<Vec<Note>>,
+    /// For each open `apply year`, the default year it replaced (hledger 2
+    /// restores it at `end apply year`).
+    apply_years: Vec<Option<i32>>,
+    /// Each open `apply account`'s parent, outermost first.
+    account_prefixes: Vec<String>,
 }
 
 impl<'v> Ctx<'v> {
@@ -272,6 +356,7 @@ impl<'v> Ctx<'v> {
             accounts: Vec::new(),
             aliases: Vec::new(),
             alias_scope: Vec::new(),
+            alias_rules: Vec::new(),
             prices: Vec::new(),
             transactions: Vec::new(),
             time_transactions: Vec::new(),
@@ -284,11 +369,19 @@ impl<'v> Ctx<'v> {
             tindex: 0,
             time_tindex: 0,
             build_time: true,
+            commodity_aliases: Vec::new(),
+            assert_rules: Vec::new(),
+            findings: Vec::new(),
+            notes: RefCell::new(Vec::new()),
+            apply_years: Vec::new(),
+            account_prefixes: Vec::new(),
         }
     }
 
-    fn into_journal(self, source_name: &str) -> Journal {
-        Journal {
+    /// The journal read, with hledger 2's journal-wide commodity semantics
+    /// applied ([`semantics`]).
+    fn into_journal(self, source_name: &str) -> Result<Journal, ParseError> {
+        let mut journal = Journal {
             source_name: source_name.to_string(),
             source_files: self.source_files,
             transactions: self.transactions,
@@ -299,11 +392,83 @@ impl<'v> Ctx<'v> {
             aliases: self.aliases,
             commodity_styles: self.commodity_styles,
             commodity_tags: self.commodity_tags,
+            commodity_aliases: self.commodity_aliases,
+            assert_rules: self.assert_rules,
+            findings: self.findings,
             prices: self.prices,
             default_commodity: self.default_commodity.map(|(commodity, _style)| commodity),
             decimal_mark: self.default_decimal_mark,
             leading_comment: self.leading_comment,
+        };
+        semantics::finish(&mut journal)?;
+        Ok(journal)
+    }
+
+    /// The accounts declared `type: G` so far, which hledger 2 sets aside
+    /// when balancing a disposal ([`balance_postings`]).
+    fn declared_gain_accounts(&self) -> Vec<String> {
+        self.accounts
+            .iter()
+            .filter(|decl| {
+                decl.tags.iter().any(|(name, value)| {
+                    name == "type"
+                        && matches!(value.trim().to_lowercase().as_str(), "g" | "gain" | "gains")
+                })
+            })
+            .map(|decl| decl.name.0.clone())
+            .collect()
+    }
+
+    /// The context an amount on the current line is read in.
+    fn amount_ctx(&self) -> AmountCtx<'_> {
+        AmountCtx {
+            styles: &self.styles,
+            default_mark: self.default_decimal_mark,
+            default_commodity: self.default_commodity.as_ref(),
+            inherited: &self.inherited,
+            default_year: self.default_year,
+            notes: &self.notes,
         }
+    }
+
+    /// The `apply account` parent in force, if any (`a:b` for nested blocks).
+    fn account_prefix(&self) -> Option<String> {
+        (!self.account_prefixes.is_empty()).then(|| self.account_prefixes.join(":"))
+    }
+
+    /// How an account name read here becomes the journal's.
+    fn naming(&self) -> AccountNaming<'_> {
+        AccountNaming {
+            aliases: &self.alias_rules,
+            prefix: self.account_prefix(),
+        }
+    }
+
+    /// Turn every note recorded so far into a [`ParseFinding`] in
+    /// `source_file`, unstamped ones at `line`, attached to `transaction`.
+    fn place_notes(&mut self, source_file: &Path, line: u32, transaction: Option<usize>) {
+        let notes = std::mem::take(&mut *self.notes.borrow_mut());
+        self.findings
+            .extend(notes.into_iter().map(|note| ParseFinding {
+                kind: note.kind,
+                source_file: source_file.to_path_buf(),
+                line: note.line.unwrap_or(line),
+                transaction,
+                account: None,
+                message: note.message,
+            }));
+    }
+
+    /// Record a finding directly (one not raised while reading an amount).
+    fn find(&mut self, kind: FindingKind, source_file: &Path, line: u32, message: String) {
+        self.findings.push(ParseFinding {
+            kind,
+            source_file: source_file.to_path_buf(),
+            line,
+            transaction: None,
+            account: None,
+            message,
+        });
     }
 }
 
@@ -402,7 +567,7 @@ pub(crate) fn parse_in(
     .chain(std::mem::take(&mut ctx.sources))
     .collect();
     Ok(ParsedJournal {
-        journal: ctx.into_journal(source_name),
+        journal: ctx.into_journal(source_name)?,
         sources,
     })
 }
@@ -432,7 +597,7 @@ pub(crate) fn parse_time_rollup(
     .chain(std::mem::take(&mut ctx.sources))
     .collect();
     Ok(ParsedJournal {
-        journal: ctx.into_journal(&source_name),
+        journal: ctx.into_journal(&source_name)?,
         sources,
     })
 }
@@ -510,7 +675,7 @@ fn parse_seeded(
     let mut ctx = Ctx::new(&*vault, &main, resolve_source_file(source_name), None);
     seed(&mut ctx);
     parse_source(text, source_name, &main, &mut ctx)?;
-    Ok(ctx.into_journal(source_name))
+    ctx.into_journal(source_name)
 }
 
 /// [`parse_journal`], with `inherited` commodity styles in force as though a
@@ -727,6 +892,13 @@ fn parse_journal_source(
         ctx.leading_comment = leading_comment(text);
     }
     let lines: Vec<&str> = text.lines().collect();
+    // `apply` blocks are file-scoped: whatever this file leaves open closes
+    // when it ends (hledger 2), so remember how deep the stacks were.
+    let apply_years_depth = ctx.apply_years.len();
+    let prefixes_depth = ctx.account_prefixes.len();
+    // The run of comment lines directly above the next transaction (D7): its
+    // first line, while nothing but comment lines has followed it.
+    let mut comment_run: Option<usize> = None;
 
     let mut i = 0;
     while i < lines.len() {
@@ -735,6 +907,7 @@ fn parse_journal_source(
         let trimmed = line.trim_start();
 
         if trimmed.is_empty() {
+            comment_run = None;
             i += 1;
             continue;
         }
@@ -745,9 +918,11 @@ fn parse_journal_source(
         if matches!(first, ';' | '#' | '*') {
             // A comment line (`;`/`#`/`*`); hledger allows these to be indented,
             // so this check must precede the stray-indent guard below.
+            comment_run.get_or_insert(i);
             i += 1;
             continue;
         }
+        let preceding = comment_run.take();
         if line.starts_with([' ', '\t']) {
             // A non-comment indented line only ever appears inside a transaction
             // or block directive (both consumed wholesale); reaching here means a
@@ -761,21 +936,23 @@ fn parse_journal_source(
         }
         if first.is_ascii_digit() {
             ctx.tindex += 1;
-            let amt = AmountCtx {
-                styles: &ctx.styles,
-                default_mark: ctx.default_decimal_mark,
-                default_commodity: ctx.default_commodity.as_ref(),
-                inherited: &ctx.inherited,
-            };
-            let (txn, next) = parse_transaction(
+            let gain_accounts = ctx.declared_gain_accounts();
+            let (mut txn, next) = parse_transaction(
                 &lines,
                 i,
                 ctx.tindex,
-                amt,
+                ctx.amount_ctx(),
                 source_name,
                 &source_file,
-                ctx.default_year,
+                &ctx.naming(),
+                &gain_accounts,
             )?;
+            // hledger 2 attaches the comment lines directly above, as written.
+            txn.preceding_comment = preceding
+                .map(|from| lines[from..i].iter().map(|l| format!("{l}\n")).collect())
+                .unwrap_or_default();
+            let index = ctx.transactions.len();
+            ctx.place_notes(&source_file, line_no, Some(index));
             ctx.transactions.push(txn);
             i = next;
             continue;
@@ -792,13 +969,57 @@ fn parse_journal_source(
         };
         match keyword {
             "account" => {
-                let decl = parse_account_directive(trimmed, line_no, &source_file)
+                let mut decl = parse_account_directive(trimmed, line_no, &source_file)
                     .map_err(|e| locate(source_name, line_no, line, e))?;
+                // Ledger-style subdirectives: `alias NAME` is hledger 2's
+                // alias tag; the rest (`note`, `default`, comments) are read
+                // and ignored, as hledger does.
+                let tagged = decl.aliases.len();
+                let next = directives::account_subdirectives(&lines, i, &mut decl.aliases);
+                // hledger 2 reads an `alias NAME` subdirective as an `alias:`
+                // tag, inherited by the account's postings like any other.
+                let from_subdirectives: Vec<(String, String)> = decl.aliases[tagged..]
+                    .iter()
+                    .map(|alias| ("alias".to_string(), alias.clone()))
+                    .collect();
+                decl.tags.extend(from_subdirectives);
+                if let Some(problem) = empty_account_part(&decl.name.0) {
+                    ctx.findings.push(ParseFinding {
+                        kind: FindingKind::Strict,
+                        source_file: source_file.clone(),
+                        line: line_no,
+                        transaction: None,
+                        account: Some(decl.name.0.clone()),
+                        message: problem,
+                    });
+                }
+                // The account's own `alias:` names stand for it as written,
+                // before any alias or parent applies (hledger 2).
+                let written = decl.name.0.clone();
+                let (name, problem) = ctx.naming().name(&written);
+                if let Some(problem) = problem {
+                    ctx.find(FindingKind::Strict, &source_file, line_no, problem);
+                }
+                decl.name = AccountName(name);
+                ctx.alias_rules.extend(
+                    decl.aliases
+                        .iter()
+                        .map(|alias| AliasRule::plain(alias, &written)),
+                );
                 ctx.accounts.push(decl);
+                i = next;
+                continue;
             }
             "commodity" => {
                 let (commodity, style, tags) = parse_commodity_directive(trimmed)
                     .map_err(|e| locate(source_name, line_no, line, e))?;
+                for alias in directives::commodity_aliases(&commodity, &tags) {
+                    if let Some(problem) = semantics::alias_problem(&ctx.commodity_aliases, &alias)
+                    {
+                        ctx.find(FindingKind::Strict, &source_file, line_no, problem);
+                    }
+                    ctx.commodity_aliases.push(alias);
+                }
                 // A symbol-only `commodity $` declares no style (its amounts
                 // style themselves); a full spec establishes the canonical style.
                 if let Some(style) = style {
@@ -816,14 +1037,13 @@ fn parse_journal_source(
                 );
             }
             "P" => {
-                let amt = AmountCtx {
-                    styles: &ctx.styles,
-                    default_mark: ctx.default_decimal_mark,
-                    default_commodity: ctx.default_commodity.as_ref(),
-                    inherited: &ctx.inherited,
-                };
-                let price = parse_price_directive(trimmed, amt, ctx.default_year, &source_file)
-                    .map_err(|e| locate(source_name, line_no, line, e))?;
+                let price = parse_price_directive(
+                    trimmed,
+                    ctx.amount_ctx(),
+                    ctx.default_year,
+                    &source_file,
+                )
+                .map_err(|e| locate(source_name, line_no, line, e))?;
                 ctx.prices.push(price);
             }
             // `D AMOUNT` declares the default commodity + its style; bare-number
@@ -840,6 +1060,13 @@ fn parse_journal_source(
             "include" => {
                 let target =
                     include_target(trimmed).map_err(|e| locate(source_name, line_no, line, e))?;
+                // CSV data and rules files are hledger 2 input that Ledgeline
+                // does not convert (plan 55 WP2): say so, and read on.
+                if let Some(message) = directives::data_include(&target.path) {
+                    ctx.find(FindingKind::CsvInclude, &source_file, line_no, message);
+                    i += 1;
+                    continue;
+                }
                 // Confinement, cycle and budget checks all run BEFORE a file is
                 // read, so a rejected include never has its contents echoed back
                 // through a parse error (SEC-6's read oracle).
@@ -860,36 +1087,100 @@ fn parse_journal_source(
             "alias" => {
                 let alias = parse_alias_directive(trimmed, line_no, &source_file)
                     .map_err(|e| locate(source_name, line_no, line, e))?;
+                let rule = if alias.regex {
+                    AliasRule::regex(&alias.pattern, &alias.replacement)
+                } else {
+                    Ok(AliasRule::plain(&alias.pattern, &alias.replacement))
+                };
+                match rule {
+                    Ok(rule) => ctx.alias_rules.push(rule),
+                    // hledger refuses the journal; Ledgeline reads on without it.
+                    Err(problem) => ctx.find(FindingKind::Strict, &source_file, line_no, problem),
+                }
                 ctx.alias_scope.push(ctx.aliases.len());
                 ctx.aliases.push(alias);
             }
-            // `end aliases` — and nothing else. `end apply account` and any
-            // other `end` form stays an unsupported directive, so a construct
-            // whose effect we do not model still fails loudly.
-            "end" => {
-                end_aliases_keyword(trimmed).map_err(|e| locate(source_name, line_no, line, e))?;
-                close_alias_scope(ctx, &source_file);
+            "apply" => {
+                match directives::apply_directive(trimmed)
+                    .map_err(|e| locate(source_name, line_no, line, e))?
+                {
+                    directives::Apply::Year(year) => {
+                        ctx.apply_years.push(ctx.default_year);
+                        ctx.default_year = Some(year);
+                    }
+                    directives::Apply::Account(parent) => ctx.account_prefixes.push(parent),
+                    directives::Apply::Ignored => {}
+                }
+            }
+            // `end aliases`, `end apply account|year|fixed|tag`, `end tag` —
+            // and nothing else; a bare `end` or `end apply` is an error in
+            // hledger 2 as well.
+            "end" => match directives::end_directive(trimmed)
+                .map_err(|e| locate(source_name, line_no, line, e))?
+            {
+                directives::End::Aliases => close_alias_scope(ctx, &source_file),
+                directives::End::ApplyYear => match ctx.apply_years.pop() {
+                    Some(year) if ctx.apply_years.len() >= apply_years_depth => {
+                        ctx.default_year = year;
+                    }
+                    popped => {
+                        // Opened by an including file: not this file's to close.
+                        if let Some(year) = popped {
+                            ctx.apply_years.push(year);
+                        }
+                        ctx.find(
+                            FindingKind::Strict,
+                            &source_file,
+                            line_no,
+                            "end apply year has no matching apply year (hledger 2 refuses this)"
+                                .to_string(),
+                        );
+                    }
+                },
+                directives::End::ApplyAccount => {
+                    if ctx.account_prefixes.len() > prefixes_depth {
+                        ctx.account_prefixes.pop();
+                    } else {
+                        ctx.find(
+                            FindingKind::Strict,
+                            &source_file,
+                            line_no,
+                            "end apply account has no matching apply account (hledger 2 \
+                             refuses this)"
+                                .to_string(),
+                        );
+                    }
+                }
+                directives::End::Ignored => {}
+            },
+            "assert" => {
+                let (rule, next) = directives::assert_rule(&lines, i, &source_file)
+                    .map_err(|e| locate(source_name, line_no, line, e))?;
+                ctx.assert_rules.push(rule);
+                i = next;
+                continue;
             }
             // Declarations with no effect on transaction parsing.
             "payee" | "tag" => {}
+            // Ledger directives hledger reads and ignores (its manual's "Other
+            // Ledger directives"); `python` takes an indented block with it.
+            k if directives::is_ignored_ledger_directive(k) => {
+                i = directives::skip_indented_block(&lines, i);
+                continue;
+            }
             // A periodic (`~`) rule: parse it into `periodic_transactions` (for
             // the budget report) but keep it out of `transactions`/`jtxns`.
             "~" => {
-                let amt = AmountCtx {
-                    styles: &ctx.styles,
-                    default_mark: ctx.default_decimal_mark,
-                    default_commodity: ctx.default_commodity.as_ref(),
-                    inherited: &ctx.inherited,
-                };
                 let (periodic, next) = parse_periodic_transaction(
                     &lines,
                     i,
-                    amt,
+                    ctx.amount_ctx(),
                     source_name,
                     &source_file,
-                    ctx.default_year,
+                    &ctx.naming(),
                 )?;
                 ctx.periodic_transactions.push(periodic);
+                ctx.place_notes(&source_file, line_no, None);
                 i = next;
                 continue;
             }
@@ -898,14 +1189,16 @@ fn parse_journal_source(
             // too). Where a rule applies is the caller's business — see
             // `AutoPostingRule`.
             "=" => {
-                let amt = AmountCtx {
-                    styles: &ctx.styles,
-                    default_mark: ctx.default_decimal_mark,
-                    default_commodity: ctx.default_commodity.as_ref(),
-                    inherited: &ctx.inherited,
-                };
-                let (rule, next) = parse_auto_rule(&lines, i, amt, source_name, &source_file)?;
+                let (rule, next) = parse_auto_rule(
+                    &lines,
+                    i,
+                    ctx.amount_ctx(),
+                    source_name,
+                    &source_file,
+                    &ctx.naming(),
+                )?;
                 ctx.auto_rules.push(rule);
+                ctx.place_notes(&source_file, line_no, None);
                 i = next;
                 continue;
             }
@@ -927,8 +1220,17 @@ fn parse_journal_source(
                 ));
             }
         }
+        // A directive line may have raised amount notes (`P`, say).
+        ctx.place_notes(&source_file, line_no, None);
         i += 1;
     }
+    // Close what this file left open, restoring the year in force before its
+    // outermost open `apply year`.
+    if ctx.apply_years.len() > apply_years_depth {
+        ctx.default_year = ctx.apply_years[apply_years_depth];
+        ctx.apply_years.truncate(apply_years_depth);
+    }
+    ctx.account_prefixes.truncate(prefixes_depth);
     Ok(())
 }
 
@@ -1066,10 +1368,17 @@ fn parse_account_directive(
     let (name, comment, _tail) = split_account_name(after)
         .ok_or_else(|| ParseError::MalformedDirective(line.to_string()))?;
     let (comment_text, tags) = build_comment(comment);
+    // hledger 2's `alias:` tag: another name for this account.
+    let aliases = tags
+        .iter()
+        .filter(|(key, value)| key == "alias" && !value.is_empty())
+        .map(|(_, value)| value.clone())
+        .collect();
     Ok(AccountDeclaration {
         name: AccountName(name),
         tags,
         comment: comment_text,
+        aliases,
         // `account` directives are always top-level, so the keyword sits at
         // column 1 (hledger reports the same).
         position: SourcePos {
@@ -1155,21 +1464,6 @@ pub(crate) fn unescaped_slash(text: &str) -> Option<usize> {
     None
 }
 
-/// Accept exactly `end aliases`, with an optional trailing comment.
-///
-/// hledger 1.52 rejects the singular `end alias` and accepts `end aliases ; x`;
-/// both were checked against the binary.
-fn end_aliases_keyword(line: &str) -> Result<(), ParseError> {
-    let (main, _comment) = split_comment(line);
-    let mut tokens = main.split_whitespace();
-    match (tokens.next(), tokens.next(), tokens.next()) {
-        (Some("end"), Some("aliases"), None) => Ok(()),
-        // Anything else beginning `end` is a directive we do not model, and it
-        // is reported as one rather than silently ignored.
-        _ => Err(ParseError::UnsupportedDirective("end".to_string())),
-    }
-}
-
 /// Apply an `end aliases`: every alias in force is out of scope from here.
 ///
 /// Only the ones declared in **this** file are marked
@@ -1177,6 +1471,7 @@ fn end_aliases_keyword(line: &str) -> Result<(), ParseError> {
 /// is merely out of scope for the rest of this file — it resumes in its own file
 /// after the `include` returns, which the caller restores.
 fn close_alias_scope(ctx: &mut Ctx, source_file: &Path) {
+    ctx.alias_rules.clear();
     for index in ctx.alias_scope.drain(..) {
         if let Some(alias) = ctx.aliases.get_mut(index)
             && alias.source_file == source_file
@@ -1184,6 +1479,14 @@ fn close_alias_scope(ctx: &mut Ctx, source_file: &Path) {
             alias.ended = true;
         }
     }
+}
+
+/// The commodity a `commodity` directive line declares, if it is one.
+#[must_use]
+pub fn commodity_directive_symbol(line: &str) -> Option<Commodity> {
+    parse_commodity_directive(line.trim_end())
+        .ok()
+        .map(|(commodity, _, _)| commodity)
 }
 
 /// Parse a `commodity` directive into its commodity, optional style (absent for
@@ -1346,12 +1649,14 @@ fn include_file(
     // restored whatever it did with it — including an `end aliases`, which kills
     // the parent's aliases only within the child.
     let outer_scope = ctx.alias_scope.clone();
+    let outer_rules = ctx.alias_rules.clone();
     let key_name = key.to_string_lossy();
     let nested = match format {
         Some(format) => parse_time_source(&included, &key_name, path, format, ctx),
         None => parse_journal_source(&included, &key_name, path, ctx),
     };
     ctx.alias_scope = outer_scope;
+    ctx.alias_rules = outer_rules;
     ctx.include_stack.pop();
     if let (Some(slot), std::borrow::Cow::Owned(text), Some(revision)) = (slot, included, revision)
     {
@@ -1887,7 +2192,8 @@ fn admit_placed(
 /// commodity — or the `D` default commodity in force, as hledger applies it;
 /// a transaction per day of each closed timeclock session, in `h`.
 ///
-/// The quantities are exact: hledger 1.52's 0.01 h rounding is not applied.
+/// The quantities are exact, as hledger 2 reads them (1.52 rounded them to
+/// 0.01 h), and the account aliases in force apply to their accounts.
 /// A timeclock session still open at the end of the file is left out (hledger
 /// clocks it to now; a journal parse has no clock). A line hledger refuses
 /// fails the parse, as it fails hledger's.
@@ -1915,23 +2221,43 @@ fn parse_time_source(
             (Commodity("h".to_string()), time_style(CommoditySide::Right))
         }
     };
-    let posting = |account: &str, hours: Dec, comment: &str, tags: Vec<(String, String)>| Posting {
-        status: Status::Unmarked,
-        ptype: PostingType::Virtual,
-        account: AccountName(account.to_string()),
-        amounts: vec![Amount {
-            commodity: commodity.clone(),
-            quantity: hours,
-            style: style.clone(),
-            cost: None,
-        }],
-        balance_assertion: None,
-        date: None,
-        date2: None,
-        comment: stored_comment(comment),
-        tags,
-        generated: None,
-        elided: false,
+    let aliases = ctx.alias_rules.clone();
+    // hledger 2 keeps a duration exact and styles it by its own places
+    // ([`crate::time::TimeQty::hledger_hours`]; plan 55 D11).
+    let posting = |account: &str,
+                   quantity: crate::time::TimeQty,
+                   comment: &str,
+                   tags: Vec<(String, String)>| {
+        let (hours, precision) = quantity.hledger_hours();
+        // The aliases in force reach time entries too (hledger 2); one that
+        // can't apply leaves the name as written.
+        let aliased =
+            account_aliases::apply(&aliases, account).unwrap_or_else(|_| account.to_string());
+        Posting {
+            account_as_written: (aliased != account).then(|| account.to_string()),
+            status: Status::Unmarked,
+            ptype: PostingType::Virtual,
+            account: AccountName(aliased),
+            amounts: vec![Amount {
+                commodity_as_written: None,
+                commodity: commodity.clone(),
+                quantity: hours,
+                style: AmountStyle {
+                    precision,
+                    ..style.clone()
+                },
+                cost: None,
+                lot: None,
+            }],
+            balance_assertion: None,
+            date: None,
+            date2: None,
+            comment: stored_comment(comment),
+            tags,
+            generated: None,
+            elided: false,
+            lot: None,
+        }
     };
     match format {
         TimeFormat::Timedot => {
@@ -1976,7 +2302,7 @@ fn parse_time_source(
                             comment.push_str(&format!("t:{letter}"));
                             tags.push(("t".to_string(), letter.to_string()));
                         }
-                        posting(&p.entry.account, p.quantity.hours(), &comment, tags)
+                        posting(&p.entry.account, p.quantity, &comment, tags)
                     })
                     .collect();
                 if postings.is_empty() {
@@ -1985,6 +2311,7 @@ fn parse_time_source(
                 ctx.time_tindex += 1;
                 let last = end.saturating_sub(1).min(file.lines.len() - 1);
                 ctx.time_transactions.push(Transaction {
+                    account_prefix: None,
                     index: Tindex(ctx.time_tindex),
                     date: day.date.clone(),
                     date2: None,
@@ -2033,6 +2360,7 @@ fn parse_time_source(
                 for (date, quantity) in session.segments(None) {
                     ctx.time_tindex += 1;
                     ctx.time_transactions.push(Transaction {
+                        account_prefix: None,
                         index: Tindex(ctx.time_tindex),
                         date,
                         date2: None,
@@ -2042,7 +2370,7 @@ fn parse_time_source(
                         comment: stored_comment(&session.comments.join("\n")),
                         preceding_comment: String::new(),
                         tags: session.tags.clone(),
-                        postings: vec![posting(&session.account, quantity.hours(), "", Vec::new())],
+                        postings: vec![posting(&session.account, quantity, "", Vec::new())],
                         source_span: (
                             SourcePos {
                                 line: first,
@@ -2062,8 +2390,9 @@ fn parse_time_source(
     Ok(())
 }
 
-/// The style hledger shows time in: two places, the commodity (if any) on
-/// `side` with no space.
+/// The style hledger shows time in: the commodity (if any) on `side` with no
+/// space. Two places here; each amount takes its own from
+/// [`crate::time::TimeQty::hledger_hours`].
 fn time_style(side: CommoditySide) -> AmountStyle {
     AmountStyle {
         side,
@@ -2273,8 +2602,9 @@ fn parse_periodic_transaction(
     amt: AmountCtx,
     source_name: &str,
     source_file: &Path,
-    default_year: Option<i32>,
+    naming: &AccountNaming,
 ) -> Result<(PeriodicTransaction, usize), ParseError> {
+    let default_year = amt.default_year;
     let header_no = to_u32(start + 1);
     let header_line = lines[start];
     let after_tilde = header_line
@@ -2315,7 +2645,7 @@ fn parse_periodic_transaction(
             continue;
         }
         let posting_no = to_u32(j + 1);
-        let posting = parse_posting(line, posting_no, amt)
+        let posting = parse_posting(line, posting_no, amt, naming)
             .map_err(|e| locate(source_name, posting_no, line, e))?;
         raw_postings.push(posting);
         j += 1;
@@ -2323,6 +2653,8 @@ fn parse_periodic_transaction(
     // A periodic rule's postings carry no transaction date, so a yearless
     // `date:` posting tag inherits only the `Y` default year.
     resolve_posting_dates(&mut raw_postings, default_year, lines, source_name)?;
+    // hledger 2 rounds a rule's expression to its own places.
+    round_expressions(&mut raw_postings, ExprScope::Own);
 
     // Recorded BEFORE balancing fills it in (see `PeriodicTransaction::elided`).
     let elided = raw_postings
@@ -2372,6 +2704,7 @@ fn parse_auto_rule(
     amt: AmountCtx,
     source_name: &str,
     source_file: &Path,
+    naming: &AccountNaming,
 ) -> Result<(AutoPostingRule, usize), ParseError> {
     let header_no = to_u32(start + 1);
     let header = lines[start].trim_start();
@@ -2396,10 +2729,15 @@ fn parse_auto_rule(
             continue;
         }
         let line_no = to_u32(j + 1);
-        postings.push(
-            parse_auto_posting(line, line_no, amt)
-                .map_err(|e| locate(source_name, line_no, line, e))?,
-        );
+        let mut posting = parse_auto_posting(line, line_no, amt)
+            .map_err(|e| locate(source_name, line_no, line, e))?;
+        let (account, problem) = naming.name(&posting.account);
+        if let Some(problem) = problem {
+            amt.note(problem);
+            amt.stamp(amt.note_count() - 1, line_no);
+        }
+        posting.account = account;
+        postings.push(posting);
         j += 1;
     }
     let raw: String = lines[start..j]
@@ -2448,7 +2786,7 @@ fn parse_auto_posting(line: &str, line_no: u32, amt: AmountCtx) -> Result<AutoPo
     let read =
         |text: &str, amt: AmountCtx| -> Result<(Amount, Option<BalanceAssertion>), ParseError> {
             match parse_amount_and_assertion(text, main, line_no, amt)? {
-                (Some(amount), assertion) => Ok((amount, assertion)),
+                (Some(amount), assertion) => Ok((amount.finish_own(), assertion)),
                 (None, _) => Err(ParseError::MalformedAmount(text.to_string())),
             }
         };
@@ -3040,6 +3378,9 @@ struct RawPosting {
     status: Status,
     ptype: PostingType,
     account: String,
+    /// The account as the line writes it, when aliases or the `apply
+    /// account` parent changed it ([`Posting::account_as_written`]).
+    account_as_written: Option<String>,
     amount: Option<Amount>,
     balance_assertion: Option<BalanceAssertion>,
     date: Option<String>,
@@ -3050,8 +3391,13 @@ struct RawPosting {
     /// can only be resolved once every following continuation comment line has
     /// been merged (PARSE-7), by which point the line is no longer in hand.
     line: u32,
+    /// Set when the amount was an expression: its result is rounded once the
+    /// whole entry has been read ([`round_expressions`]).
+    expr: Option<ExprFacts>,
 }
 
+// The declared gain accounts are the one input not about the text itself.
+#[allow(clippy::too_many_arguments)]
 fn parse_transaction(
     lines: &[&str],
     start: usize,
@@ -3059,8 +3405,10 @@ fn parse_transaction(
     amt: AmountCtx,
     source_name: &str,
     source_file: &Path,
-    default_year: Option<i32>,
+    naming: &AccountNaming,
+    gain_accounts: &[String],
 ) -> Result<(Transaction, usize), ParseError> {
+    let default_year = amt.default_year;
     let header_no = to_u32(start + 1);
     let header =
         parse_header(lines[start]).map_err(|e| locate(source_name, header_no, lines[start], e))?;
@@ -3102,7 +3450,7 @@ fn parse_transaction(
             continue;
         }
         let posting_no = last_body_line;
-        let posting = parse_posting(line, posting_no, amt)
+        let posting = parse_posting(line, posting_no, amt, naming)
             .map_err(|e| locate(source_name, posting_no, line, e))?;
         raw_postings.push(posting);
         j += 1;
@@ -3111,8 +3459,11 @@ fn parse_transaction(
     // `date2:` tags and `[DATE=DATE2]` brackets be read (either may be written
     // on a continuation line).
     resolve_posting_dates(&mut raw_postings, txn_year, lines, source_name)?;
+    // An expression's `*`/`/` result rounds to the ENTRY's places.
+    round_expressions(&mut raw_postings, ExprScope::Entry);
 
-    let postings = balance_postings(raw_postings, header_no)
+    let set_aside = amountless_gains(&raw_postings, gain_accounts);
+    let postings = balance_postings_setting_aside(raw_postings, header_no, &set_aside)
         .map_err(|e| locate(source_name, header_no, lines[start], e))?;
     let source_span = (
         SourcePos {
@@ -3138,6 +3489,7 @@ fn parse_transaction(
         preceding_comment: String::new(),
         tags: header.tags,
         postings,
+        account_prefix: naming.prefix.clone(),
         source_span,
         source_file: source_file.to_path_buf(),
     };
@@ -3241,7 +3593,17 @@ fn split_date(token: &str) -> (String, Option<String>) {
 /// Parse one posting line. Its `date`/`date2` are left unresolved — see
 /// [`resolve_posting_dates`], which fills them in once any continuation comment
 /// lines have been merged.
-fn parse_posting(line: &str, line_no: u32, amt: AmountCtx) -> Result<RawPosting, ParseError> {
+///
+/// `naming` applies the aliases in force, then the `apply account` parent, to
+/// the account, as hledger 2 does. The name as written is kept beside it when the two differ
+/// ([`Posting::account_as_written`]), so an editor can write it back.
+fn parse_posting(
+    line: &str,
+    line_no: u32,
+    amt: AmountCtx,
+    naming: &AccountNaming,
+) -> Result<RawPosting, ParseError> {
+    let notes_from = amt.note_count();
     let (main, comment) = split_comment(line);
     let (comment_text, tags) = build_comment(comment);
 
@@ -3255,19 +3617,37 @@ fn parse_posting(line: &str, line_no: u32, amt: AmountCtx) -> Result<RawPosting,
     };
 
     let (account_part, amount_part) = split_account_amount(after_status);
-    let (ptype, account) = posting_type_and_account(account_part.trim());
+    let (ptype, written_account) = posting_type_and_account(account_part.trim());
+    if let Some(problem) = empty_account_part(&written_account) {
+        amt.note(problem);
+    }
     let amount_expr = amount_part.trim();
 
-    let (amount, balance_assertion) = if amount_expr.is_empty() {
+    let (read, balance_assertion) = if amount_expr.is_empty() {
         (None, None)
     } else {
         parse_amount_and_assertion(amount_expr, main, line_no, amt)?
     };
+    let (mut amount, expr) = match read {
+        Some(read) => (Some(read.amount), read.expr),
+        None => (None, None),
+    };
+    // hledger 2 reads a final `{…}` account part as the posting's lot.
+    let account = match amount.as_mut() {
+        Some(amount) => lot_subaccount(written_account, amount, amt)?,
+        None => written_account,
+    };
+    let (named, problem) = naming.name(&account);
+    if let Some(problem) = problem {
+        amt.note(problem);
+    }
+    amt.stamp(notes_from, line_no);
 
     Ok(RawPosting {
         status,
         ptype,
-        account,
+        account_as_written: (named != account).then_some(account),
+        account: named,
         amount,
         balance_assertion,
         date: None,
@@ -3275,7 +3655,114 @@ fn parse_posting(line: &str, line_no: u32, amt: AmountCtx) -> Result<RawPosting,
         comment: comment_text,
         tags,
         line: line_no,
+        expr,
     })
+}
+
+/// hledger 2's complaint about an account name with an empty part (`a::b`,
+/// `:a`, `b:`), or `None` when it has none. Ledgeline still reads the name.
+fn empty_account_part(name: &str) -> Option<String> {
+    (!name.is_empty() && name.split(':').any(str::is_empty)).then(|| {
+        format!(
+            "account name \"{name}\" has an empty part. Account names can't begin or end with \
+             :, or contain :: (hledger 2 refuses this)."
+        )
+    })
+}
+
+/// A lot subaccount (`assets:broker:{2026-01-15, $50}`), which hledger 2
+/// reads as the annotation `10 AAPL {2026-01-15, $50}` on the parent account:
+/// the lot moves onto `amount` and the parent is returned. A name whose final
+/// `{…}` part is not a complete lot (date and cost, label if any) stays as
+/// written, with a finding, since hledger 2 refuses it.
+fn lot_subaccount(
+    account: String,
+    amount: &mut Amount,
+    amt: AmountCtx,
+) -> Result<String, ParseError> {
+    let Some((parent, inner)) = account
+        .strip_suffix('}')
+        .and_then(|rest| rest.rsplit_once(":{"))
+    else {
+        return Ok(account);
+    };
+    let complete = lots::LotText::braces(inner)
+        .and_then(|text| lots::build_lot(text, amount.quantity, amt).ok())
+        .filter(|lot| lot.date.is_some() && lot.cost.is_some());
+    match complete {
+        Some(mut lot) if amount.lot.is_none() => {
+            lot.notation = LotNotation::Subaccount;
+            amount.lot = Some(Box::new(lot));
+            Ok(parent.to_string())
+        }
+        // Written both ways, the two merge (hledger 2's
+        // `journalInferBasisFromAccountNames`): the subaccount fills in what
+        // the annotation leaves out, and what both say must agree. The line
+        // keeps its spelling ([`Posting::account_as_written`]).
+        Some(named) => match merge_lot(amount.lot.as_deref_mut(), named) {
+            Ok(()) => {
+                // Both said the same: the subaccount alone holds it all.
+                if let Some(lot) = amount.lot.as_deref_mut() {
+                    lot.notation = LotNotation::Subaccount;
+                }
+                Ok(parent.to_string())
+            }
+            Err(problem) => {
+                amt.note(problem);
+                Ok(account)
+            }
+        },
+        None => {
+            amt.note(format!(
+                "{}\nA final account name part enclosed in {{ }} must be a valid lot subaccount \
+                 name.\n(account name \"{account}\"; hledger 2 refuses this)",
+                lots::subaccount_problem(inner)
+            ));
+            Ok(account)
+        }
+    }
+}
+
+/// Fill `annotation`'s missing parts from a lot subaccount's, or say which
+/// part they disagree on, in hledger 2's words.
+fn merge_lot(annotation: Option<&mut Lot>, named: Lot) -> Result<(), String> {
+    let Some(annotation) = annotation else {
+        return Ok(());
+    };
+    let conflict = |part: &str, from_name: &str, from_amount: &str| {
+        format!(
+            "conflicting cost basis {part}: account name has {from_name} but amount has {from_amount}\nThe lot subaccount name and the amount's lot annotation must agree."
+        )
+    };
+    if let (Some(a), Some(b)) = (&named.date, &annotation.date)
+        && a != b
+    {
+        return Err(conflict("date", a, b));
+    }
+    if let (Some(a), Some(b)) = (&named.label, &annotation.label)
+        && a != b
+    {
+        return Err(conflict("label", a, b));
+    }
+    if let (Some(a), Some(b)) = (&named.cost, &annotation.cost)
+        && (a.basis.commodity != b.basis.commodity || a.basis.quantity != b.basis.quantity)
+    {
+        return Err(conflict(
+            "cost",
+            &crate::lots::show_amount(&a.amount),
+            &crate::lots::show_amount(&b.amount),
+        ));
+    }
+    if annotation.date.is_none() {
+        annotation.date = named.date;
+    }
+    if annotation.label.is_none() {
+        annotation.label = named.label;
+    }
+    if annotation.cost.is_none() {
+        annotation.cost = named.cost;
+    }
+    Ok(())
 }
 
 /// Classify a posting's account field by its wrapping brackets and return the
@@ -3378,160 +3865,265 @@ fn parse_amount_and_assertion(
     main: &str,
     line_no: u32,
     amt: AmountCtx,
-) -> Result<(Option<Amount>, Option<BalanceAssertion>), ParseError> {
-    if let Some(eq) = expr.find('=') {
-        let amount_str = expr[..eq].trim();
-        let after = &expr[eq..]; // starts with '='
-        let total = after.starts_with("==");
-        let after = after.trim_start_matches('=');
-        let inclusive = after.starts_with('*');
-        let assertion_str = after.trim_start_matches('*').trim();
+) -> Result<(Option<ReadAmount>, Option<BalanceAssertion>), ParseError> {
+    let Some(eq) = assertion_start(expr) else {
+        return Ok((Some(read_amount(expr, amt)?), None));
+    };
+    let amount_str = expr[..eq].trim();
+    let after = &expr[eq..]; // starts with '='
+    let total = after.starts_with("==");
+    let after = after.trim_start_matches('=');
+    let inclusive = after.starts_with('*');
+    let assertion_str = after.trim_start_matches('*').trim();
 
-        // PARSE-9: an asserted amount may carry a cost (`= 10 AAA @ $5.00`),
-        // which hledger accepts and records on `baamount.acost`. Routing the
-        // assertion text through `parse_amount` instead rejected the whole
-        // journal with `malformed amount: '10 AAA @ $5.00'`. (The cost plays no
-        // part in evaluating the assertion — see `crate::assertions`.)
-        let assertion_amount = parse_primary_and_cost(assertion_str, amt)?;
-        let column = main
-            .chars()
-            .position(|c| c == '=')
-            .map_or(1, |p| to_u32(p + 1));
-        // PARSE-9: `    a       = $150.00` — the reconcile-to-statement idiom —
-        // is a posting with NO amount, only an assertion. It used to fail the
-        // whole journal with `malformed amount: ''`; it is an elided posting,
-        // and the balancing pass infers its amount like any other.
-        let amount = if amount_str.is_empty() {
-            None
-        } else {
-            Some(parse_primary_and_cost(amount_str, amt)?)
-        };
-        let assertion = BalanceAssertion {
-            amount: assertion_amount,
-            inclusive,
-            total,
-            position: SourcePos {
-                line: line_no,
-                column,
-            },
-        };
-        Ok((amount, Some(assertion)))
+    // PARSE-9: an asserted amount may carry a cost (`= 10 AAA @ $5.00`),
+    // which hledger accepts and records on `baamount.acost`. Routing the
+    // assertion text through `parse_amount` instead rejected the whole
+    // journal with `malformed amount: '10 AAA @ $5.00'`. (The cost plays no
+    // part in evaluating the assertion — see `crate::assertions`.)
+    let assertion_amount = read_amount(assertion_str, amt)?.finish_own();
+    // The `=`'s column in the whole posting line. `expr` is a slice of
+    // `main`, so its offset is plain pointer arithmetic.
+    let offset = (expr.as_ptr() as usize).saturating_sub(main.as_ptr() as usize);
+    let column = main
+        .get(..offset + eq)
+        .map_or(1, |before| to_u32(before.chars().count() + 1));
+    // PARSE-9: `    a       = $150.00` — the reconcile-to-statement idiom —
+    // is a posting with NO amount, only an assertion. It used to fail the
+    // whole journal with `malformed amount: ''`; it is an elided posting,
+    // and the balancing pass infers its amount like any other.
+    let amount = if amount_str.is_empty() {
+        None
     } else {
-        Ok((Some(parse_primary_and_cost(expr, amt)?), None))
-    }
+        Some(read_amount(amount_str, amt)?)
+    };
+    let assertion = BalanceAssertion {
+        amount: assertion_amount,
+        inclusive,
+        total,
+        position: SourcePos {
+            line: line_no,
+            column,
+        },
+    };
+    Ok((amount, Some(assertion)))
 }
 
-/// A lot cost annotation: `{UNITPRICE}` or `{{TOTALPRICE}}`.
-struct LotCost {
-    price: String,
-    total: bool,
-}
-
-/// Split a trailing lot annotation off an amount expression (PARSE-5).
-///
-/// Recognises `{UNITPRICE}` / `{{TOTALPRICE}}` written after the quantity and
-/// before any `@`/`@@` cost, plus an optional following lot date `[DATE]`
-/// (which hledger accepts and ignores for valuation, as we do). Returns the
-/// expression with the annotation removed, plus the lot price if one was given.
-///
-/// Without this the whole annotation fell into the commodity name, so
-/// `10 AAPL {$5.00}` became 10 of the commodity `AAPL {$5.00}` — a second,
-/// bogus position alongside any plain `AAPL` holding.
-fn split_lot_notation(expr: &str) -> Result<(String, Option<LotCost>), ParseError> {
-    let malformed = || ParseError::MalformedAmount(expr.trim().to_string());
-    let Some(open) = expr.find('{') else {
-        // A closing brace with nothing to close is malformed, not a commodity.
-        if expr.contains('}') {
-            return Err(malformed());
+/// The byte offset of the `=` that starts a balance assertion: the first one
+/// outside a lot annotation (`{=$50}` is Ledger's fixed lot price) and quotes.
+fn assertion_start(expr: &str) -> Option<usize> {
+    let mut in_quote = false;
+    let mut depth = 0usize;
+    for (at, ch) in expr.char_indices() {
+        match ch {
+            '"' => in_quote = !in_quote,
+            '{' if !in_quote => depth += 1,
+            '}' if !in_quote => depth = depth.saturating_sub(1),
+            '=' if !in_quote && depth == 0 => return Some(at),
+            _ => {}
         }
-        return Ok((expr.to_string(), None));
-    };
-    let total = expr[open + 1..].starts_with('{');
-    let (inner_start, closer) = if total {
-        (open + 2, "}}")
-    } else {
-        (open + 1, "}")
-    };
-    let close = expr
-        .get(inner_start..)
-        .and_then(|rest| rest.find(closer))
-        .ok_or_else(malformed)?
-        + inner_start;
-    let price = expr[inner_start..close].trim().to_string();
-
-    let mut rest = expr[close + closer.len()..].trim_start();
-    if let Some(after_open) = rest.strip_prefix('[') {
-        let end = after_open.find(']').ok_or_else(malformed)?;
-        rest = after_open[end + 1..].trim_start();
     }
-    // Only one annotation is allowed, and a lot label (`"lot1"`) is a parse
-    // error in hledger 1.52 — anything else left over is malformed.
-    if rest.contains(['{', '}', '[', ']', '"']) {
-        return Err(malformed());
-    }
-
-    // `{}` is an empty lot: hledger accepts it and records no cost.
-    let lot = (!price.is_empty()).then_some(LotCost { price, total });
-    Ok((format!("{} {rest}", &expr[..open]).trim().to_string(), lot))
+    None
 }
 
-/// The cost hledger derives from a lot annotation: always a **total** cost, and
-/// deliberately *not* normalized (`10 AAPL {$5.00}` yields `$50.00` at scale 2,
-/// where `@@ $50.00` yields `$50` at scale 0).
-fn cost_from_lot(quantity: Dec, lot: &LotCost, amt: AmountCtx) -> Result<Cost, ParseError> {
-    let mut price = parse_amount(lot.price.trim(), amt)?;
-    if !lot.total {
-        // Scale the unit lot price by the quantity, keeping both scales (so the
-        // written precision survives) rather than using `Dec::mul`, which
-        // normalizes trailing zeros away.
-        let mantissa = quantity
-            .mantissa
-            .checked_mul(price.quantity.mantissa)
-            .ok_or(DecError::Overflow)?;
-        let places = quantity
-            .places
-            .checked_add(price.quantity.places)
-            .ok_or(DecError::Overflow)?;
-        price.quantity = Dec::new(mantissa, places);
+/// A posting amount as read, before an expression's result is rounded.
+struct ReadAmount {
+    amount: Amount,
+    /// Set when it was written as an amount expression.
+    expr: Option<ExprFacts>,
+}
+
+/// What [`round_expressions`] needs to know about an amount expression.
+#[derive(Debug)]
+struct ExprFacts {
+    /// A `*` or `/` was applied, so the result rounds to the entry's places.
+    rounds: bool,
+    /// Each amount literal's commodity and written places.
+    literals: Vec<(Commodity, u32)>,
+}
+
+impl ReadAmount {
+    /// The amount, an expression's result rounded to its OWN places — how
+    /// hledger 2 rounds in periodic and auto-posting rules, and in an
+    /// assertion, where there is no entry to take places from.
+    fn finish_own(self) -> Amount {
+        let mut amount = self.amount;
+        if let Some(facts) = self.expr.filter(|facts| facts.rounds) {
+            let places = own_places(&facts, &amount.commodity);
+            round_to(&mut amount, places);
+        }
+        amount
     }
-    Ok(Cost {
-        kind: CostKind::Total,
-        amount: price,
+}
+
+/// The most places `facts` wrote in `commodity` (0 for none).
+fn own_places(facts: &ExprFacts, commodity: &Commodity) -> u32 {
+    facts
+        .literals
+        .iter()
+        .filter(|(written, _)| written == commodity)
+        .map(|(_, places)| *places)
+        .max()
+        .unwrap_or(0)
+}
+
+/// Round an expression result half-to-even to `places` (never padding) and
+/// show it at `places`, as hledger 2 does.
+fn round_to(amount: &mut Amount, places: u32) {
+    amount.quantity = amount.quantity.rounded_even(places);
+    amount.style.precision = places;
+}
+
+/// Where an expression's `*`/`/` result takes its places from.
+#[derive(Clone, Copy)]
+enum ExprScope {
+    /// A transaction: the most places written in that commodity anywhere in
+    /// the entry (expression literals and balance assignments included, costs
+    /// and plain numbers not).
+    Entry,
+    /// A periodic or auto-posting rule: the expression's own places.
+    Own,
+}
+
+/// Round every expression posting in one entry, per `scope`.
+fn round_expressions(postings: &mut [RawPosting], scope: ExprScope) {
+    if postings
+        .iter()
+        .all(|posting| posting.expr.as_ref().is_none_or(|facts| !facts.rounds))
+    {
+        return;
+    }
+    let mut entry: HashMap<Commodity, u32> = HashMap::new();
+    if matches!(scope, ExprScope::Entry) {
+        let mut widen = |commodity: &Commodity, places: u32| {
+            let slot = entry.entry(commodity.clone()).or_insert(places);
+            *slot = (*slot).max(places);
+        };
+        for posting in postings.iter() {
+            match (&posting.expr, &posting.amount, &posting.balance_assertion) {
+                (Some(facts), _, _) => {
+                    for (commodity, places) in &facts.literals {
+                        widen(commodity, *places);
+                    }
+                }
+                (None, Some(amount), _) => widen(&amount.commodity, amount.style.precision),
+                (None, None, Some(assignment)) => {
+                    widen(
+                        &assignment.amount.commodity,
+                        assignment.amount.style.precision,
+                    );
+                }
+                (None, None, None) => {}
+            }
+        }
+    }
+    for posting in postings.iter_mut() {
+        let (Some(facts), Some(amount)) = (&posting.expr, posting.amount.as_mut()) else {
+            continue;
+        };
+        if !facts.rounds {
+            continue;
+        }
+        let places = entry
+            .get(&amount.commodity)
+            .copied()
+            .unwrap_or_else(|| own_places(facts, &amount.commodity));
+        round_to(amount, places);
+    }
+}
+
+/// Read a posting amount: `AMOUNT [LOT] [@ COST | @@ COST]`, where AMOUNT and
+/// COST may be expressions and LOT is any of hledger's or Ledger's lot
+/// annotations (see [`lots`]). The lot is kept as a [`crate::model::Lot`],
+/// separate from the cost: `10 AAPL {$5.00}` has a lot and NO cost, and a
+/// written `@` is kept as written beside it.
+fn read_amount(text: &str, amt: AmountCtx) -> Result<ReadAmount, ParseError> {
+    let (rest, lot_text) = lots::split_lot_text(text)?;
+    let (primary_text, cost) = match lots::top_level_at(&rest) {
+        Some(at) => {
+            let after = &rest[at + 1..];
+            match after.strip_prefix('@') {
+                Some(total) => (&rest[..at], Some((CostKind::Total, total))),
+                None => (&rest[..at], Some((CostKind::Unit, after))),
+            }
+        }
+        None => (rest.as_str(), None),
+    };
+    let primary = read_value(primary_text.trim(), amt)?;
+    let mut amount = primary.amount;
+    if let Some((kind, cost_text)) = cost {
+        let mut cost_amount = read_cost_value(cost_text.trim(), amt)?;
+        if kind == CostKind::Total {
+            // hledger stores a total-cost (@@) amount at its natural scale
+            // (trailing zeros stripped), while keeping the as-written display
+            // precision.
+            cost_amount.quantity = cost_amount.quantity.normalized();
+        }
+        amount.cost = Some(Box::new(Cost {
+            kind,
+            amount: cost_amount,
+        }));
+    }
+    if !lot_text.is_empty() {
+        amount.lot = Some(Box::new(lots::build_lot(lot_text, amount.quantity, amt)?));
+    }
+    Ok(ReadAmount {
+        amount,
+        expr: primary.expr,
     })
 }
 
-/// Parse `AMOUNT [{LOTPRICE}] [@ PRICE | @@ PRICE]` into an amount with an
-/// optional cost. An explicit `@`/`@@` cost overrides the lot price, matching
-/// hledger.
-fn parse_primary_and_cost(expr: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
-    let (without_lot, lot) = split_lot_notation(expr)?;
-    let expr = without_lot.as_str();
-    if let Some((primary, price)) = expr.split_once("@@") {
-        let mut amount = parse_amount(primary.trim(), amt)?;
-        let mut cost_amount = parse_amount(price.trim(), amt)?;
-        // hledger stores a total-cost (@@) amount at its natural scale (trailing
-        // zeros stripped), while keeping the as-written display precision.
-        cost_amount.quantity = cost_amount.quantity.normalized();
-        amount.cost = Some(Box::new(Cost {
-            kind: CostKind::Total,
-            amount: cost_amount,
-        }));
-        Ok(amount)
-    } else if let Some((primary, price)) = expr.split_once('@') {
-        let mut amount = parse_amount(primary.trim(), amt)?;
-        let cost_amount = parse_amount(price.trim(), amt)?;
-        amount.cost = Some(Box::new(Cost {
-            kind: CostKind::Unit,
-            amount: cost_amount,
-        }));
-        Ok(amount)
-    } else {
-        let mut amount = parse_amount(expr.trim(), amt)?;
-        if let Some(lot) = &lot {
-            amount.cost = Some(Box::new(cost_from_lot(amount.quantity, lot, amt)?));
-        }
-        Ok(amount)
+/// One amount, or an amount expression when it is not one: a plain amount is
+/// always tried first, so every amount that parsed before hledger 2 parses
+/// exactly as it did.
+fn read_value(text: &str, amt: AmountCtx) -> Result<ReadAmount, ParseError> {
+    let notes_from = amt.note_count();
+    let plain_error = match parse_amount(text, amt) {
+        Ok(amount) => return Ok(ReadAmount { amount, expr: None }),
+        Err(error) => error,
+    };
+    // Whatever the failed attempt noted, the next one notes again.
+    amt.notes.borrow_mut().truncate(notes_from);
+    if let Ok(evaluated) = expr::evaluate(text, amt) {
+        return Ok(ReadAmount {
+            amount: evaluated.amount,
+            expr: Some(ExprFacts {
+                rounds: evaluated.rounds,
+                literals: evaluated.literals,
+            }),
+        });
     }
+    amt.notes.borrow_mut().truncate(notes_from);
+    paren_commodity(text, amt)
+        .map(|amount| ReadAmount { amount, expr: None })
+        .ok_or(plain_error)
+}
+
+/// A cost: one amount, or an exact expression ([`expr::evaluate_cost`]).
+fn read_cost_value(text: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
+    let notes_from = amt.note_count();
+    parse_amount(text, amt).or_else(|plain_error| {
+        amt.notes.borrow_mut().truncate(notes_from);
+        expr::evaluate_cost(text, amt).map_err(|_| plain_error)
+    })
+}
+
+/// hledger 1's reading of `(A) 10`, an unquoted commodity symbol in
+/// parentheses, which hledger 2 refuses because `(` opens an amount
+/// expression. Read the hledger 1 way, with a finding.
+fn paren_commodity(text: &str, amt: AmountCtx) -> Option<Amount> {
+    let close = text.strip_prefix('(')?.find(')')? + 1;
+    let (symbol, rest) = (&text[..=close], &text[close + 1..]);
+    if symbol.contains(char::is_whitespace) || rest.trim().is_empty() {
+        return None;
+    }
+    let amount = parse_amount(&format!("\"{symbol}\"{rest}"), amt).ok()?;
+    amt.note(format!(
+        "hledger 2 reads `(` as the start of an amount expression, so it refuses `{}`; \
+         quote the commodity: \"{symbol}\"{rest}",
+        text.trim()
+    ));
+    Some(amount)
 }
 
 /// Parse a single commodity+quantity token, applying the commodity's canonical
@@ -3539,6 +4131,12 @@ fn parse_primary_and_cost(expr: &str, amt: AmountCtx) -> Result<Amount, ParseErr
 /// `decimal-mark` default before falling back to literal inference.
 fn parse_amount(token: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
     let (symbol, number, side, spaced) = split_commodity_number(token)?;
+    if let Some(problem) = amt
+        .default_mark
+        .and_then(|mark| decimal_mark_problem(&number, mark))
+    {
+        amt.note(problem);
+    }
 
     // A bare number adopts the default commodity and its full style (including
     // its precision) from a `D` directive, if one is in effect.
@@ -3547,10 +4145,12 @@ fn parse_amount(token: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
     {
         let quantity = Dec::parse(&number, style.decimal_mark.unwrap_or('.'))?;
         return Ok(Amount {
+            commodity_as_written: None,
             commodity: commodity.clone(),
             quantity,
             style: style.clone(),
             cost: None,
+            lot: None,
         });
     }
 
@@ -3606,11 +4206,35 @@ fn parse_amount(token: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
     };
 
     Ok(Amount {
+        commodity_as_written: None,
         commodity,
         quantity,
         style,
         cost: None,
+        lot: None,
     })
+}
+
+/// hledger 2's complaint about a number that contradicts the `decimal-mark`
+/// directive in force, or `None`. hledger 1 read these silently (`1.2.34` as
+/// `1234`); hledger 2 refuses the journal. Ledgeline reads them the hledger 1
+/// way and reports this instead.
+fn decimal_mark_problem(number: &str, mark: char) -> Option<String> {
+    let other = if mark == '.' { ',' } else { '.' };
+    let marks = number.matches(mark).count();
+    if marks > 1 {
+        return Some(format!(
+            "invalid number {number}: the decimal mark is declared to be '{mark}', so it can \
+             appear only once (hledger 2 refuses this)"
+        ));
+    }
+    match (number.rfind(mark), number.rfind(other)) {
+        (Some(at), Some(other_at)) if other_at > at => Some(format!(
+            "invalid number {number}: the decimal mark is declared to be '{mark}', but this \
+             number's decimal mark is '{other}' (hledger 2 refuses this)"
+        )),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3635,6 +4259,74 @@ struct CommoditySum {
 /// Real and balanced-virtual (`[a]`) postings balance within their own separate
 /// groups; an unbalanced virtual (`(a)`) posting is excluded from balancing (and
 /// only ever keeps an explicit amount here).
+/// The amountless real postings hledger 2 would set aside as a disposal's
+/// gain postings, when there is more than one amountless posting: those on a
+/// Gain-typed account (declared, or named like `revenues:gain`), in an entry
+/// with a lot annotation or a priced amount. hledger fills them in after lot
+/// matching ([`crate::lots`]); with any other amountless posting left over the
+/// entry is refused as before.
+fn amountless_gains(raw: &[RawPosting], gain_accounts: &[String]) -> Vec<bool> {
+    let amountless = |p: &RawPosting| p.ptype == PostingType::Regular && p.amount.is_none();
+    let none = vec![false; raw.len()];
+    if raw.iter().filter(|p| amountless(p)).count() < 2 {
+        return none;
+    }
+    let lotish = raw
+        .iter()
+        .filter_map(|p| p.amount.as_ref())
+        .any(|a| a.lot.is_some() || a.cost.is_some());
+    if !lotish {
+        return none;
+    }
+    let gain = |account: &str| {
+        crate::lots::is_gain_account_name(account)
+            || gain_accounts.iter().any(|declared| {
+                account == declared
+                    || account
+                        .strip_prefix(declared.as_str())
+                        .is_some_and(|rest| rest.starts_with(':'))
+            })
+    };
+    let marks: Vec<bool> = raw
+        .iter()
+        .map(|p| amountless(p) && gain(&p.account))
+        .collect();
+    let left = raw
+        .iter()
+        .zip(&marks)
+        .filter(|(p, marked)| amountless(p) && !**marked)
+        .count();
+    if left <= 1 { marks } else { none }
+}
+
+fn balance_postings_setting_aside(
+    raw: Vec<RawPosting>,
+    line_no: u32,
+    set_aside: &[bool],
+) -> Result<Vec<Posting>, ParseError> {
+    if !set_aside.contains(&true) {
+        return balance_postings(raw, line_no);
+    }
+    let (aside, rest): (Vec<_>, Vec<_>) = raw
+        .into_iter()
+        .zip(set_aside.iter().copied())
+        .enumerate()
+        .partition(|(_, (_, aside))| *aside);
+    let order: Vec<usize> = rest.iter().map(|(at, _)| *at).collect();
+    let mut balanced: Vec<(usize, Posting)> = order
+        .into_iter()
+        .zip(balance_postings(
+            rest.into_iter().map(|(_, (p, _))| p).collect(),
+            line_no,
+        )?)
+        .collect();
+    for (at, (posting, _)) in aside {
+        balanced.push((at, finalize_posting(posting, &[])?));
+    }
+    balanced.sort_by_key(|(at, _)| *at);
+    Ok(balanced.into_iter().map(|(_, posting)| posting).collect())
+}
+
 fn balance_postings(raw: Vec<RawPosting>, line_no: u32) -> Result<Vec<Posting>, ParseError> {
     let regular_sums = group_sums(&raw, PostingType::Regular, line_no)?;
     let balanced_virtual_sums = group_sums(&raw, PostingType::BalancedVirtual, line_no)?;
@@ -3673,33 +4365,51 @@ fn group_sums(
     ptype: PostingType,
     line_no: u32,
 ) -> Result<Vec<CommoditySum>, ParseError> {
-    let group = || raw.iter().filter(|posting| posting.ptype == ptype);
-    if group().filter(|posting| posting.amount.is_none()).count() > 1 {
+    group_sums_of(
+        raw.iter().map(|posting| {
+            (
+                posting.ptype,
+                posting.amount.as_ref().map(std::slice::from_ref),
+            )
+        }),
+        ptype,
+        line_no,
+    )
+}
+
+/// [`group_sums`] over `(type, amounts)` pairs, `None` for an elided posting:
+/// shared with [`semantics`], which re-infers an entry whose amounts it
+/// converted.
+fn group_sums_of<'a>(
+    postings: impl Iterator<Item = (PostingType, Option<&'a [Amount]>)> + Clone,
+    ptype: PostingType,
+    line_no: u32,
+) -> Result<Vec<CommoditySum>, ParseError> {
+    let group = || postings.clone().filter(|(kind, _)| *kind == ptype);
+    if group().filter(|(_, amounts)| amounts.is_none()).count() > 1 {
         return Err(ParseError::MultipleElidedPostings(line_no));
     }
 
     let mut sums: Vec<CommoditySum> = Vec::new();
     let mut index: BTreeMap<Commodity, usize> = BTreeMap::new();
-    for posting in group() {
-        if let Some(amount) = &posting.amount {
-            let (commodity, quantity, precision, style) = cost_contribution(amount)?;
-            match index.get(&commodity).copied() {
-                Some(at) => {
-                    let entry = &mut sums[at];
-                    entry.total = entry.total.add(quantity)?;
-                    entry.precision = entry.precision.max(precision);
-                }
-                None => {
-                    // Cloned only on first sight, so this is one extra clone per
-                    // distinct commodity, not per posting.
-                    index.insert(commodity.clone(), sums.len());
-                    sums.push(CommoditySum {
-                        commodity,
-                        total: quantity,
-                        precision,
-                        style,
-                    });
-                }
+    for amount in group().filter_map(|(_, amounts)| amounts).flatten() {
+        let (commodity, quantity, precision, style) = cost_contribution(amount)?;
+        match index.get(&commodity).copied() {
+            Some(at) => {
+                let entry = &mut sums[at];
+                entry.total = entry.total.add(quantity)?;
+                entry.precision = entry.precision.max(precision);
+            }
+            None => {
+                // Cloned only on first sight, so this is one extra clone per
+                // distinct commodity, not per posting.
+                index.insert(commodity.clone(), sums.len());
+                sums.push(CommoditySum {
+                    commodity,
+                    total: quantity,
+                    precision,
+                    style,
+                });
             }
         }
     }
@@ -3726,11 +4436,58 @@ fn cost_contribution(amount: &Amount) -> Result<(Commodity, Dec, u32, AmountStyl
 /// rule's amountless posting is inferred through it too ([`crate::auto`]).
 pub(crate) fn cost_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountStyle), DecError> {
     let (commodity, quantity) = amount.at_cost()?;
-    let style = match &amount.cost {
-        None => &amount.style,
-        Some(cost) => &cost.amount.style,
+    let style = match (&amount.cost, amount.lot_cost()) {
+        (Some(cost), _) => &cost.amount.style,
+        (None, Some(lot)) => &lot.basis.style,
+        (None, None) => &amount.style,
     };
     Ok((commodity, quantity, style))
+}
+
+/// [`cost_value`], except that a DISPOSAL carrying both a lot basis and a
+/// transacted price (`-5 AAPL {$50} @ $70`) is valued at its basis — hledger
+/// 2's view of a sale whose gain is written out explicitly.
+// MERGE SEAM (WP3/WP4): `edit::imbalance` values amounts through this and
+// `cost_value`, so the editor balances exactly as the parser does.
+pub(crate) fn basis_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountStyle), DecError> {
+    match amount.lot_cost() {
+        Some(lot) if amount.cost.is_some() && amount.quantity.mantissa < 0 => Ok((
+            &lot.basis.commodity,
+            amount.lot_basis_value(lot)?,
+            &lot.basis.style,
+        )),
+        _ => cost_value(amount),
+    }
+}
+
+/// The amount an elided posting is inferred as: the negated residual, one
+/// amount per commodity in first-seen order.
+///
+/// hledger 2 drops a commodity that nets to exactly zero from a MIXED
+/// inferred amount (`[$0.00, -3 AAPL]` is `[-3 AAPL]`), but an amount that is
+/// zero in every commodity keeps them all (`[$0.00]`, or `[$0.00, 0 AAPL]`),
+/// so an all-zero leg is never left empty. Verified on 2.0, 2026-12-04 (plan
+/// 55 WP4); hledger 1.52 kept every zero.
+fn inferred_amounts(sums: &[CommoditySum]) -> Result<Vec<Amount>, ParseError> {
+    let any_nonzero = sums.iter().any(|entry| !entry.total.is_zero());
+    sums.iter()
+        .filter(|entry| !any_nonzero || !entry.total.is_zero())
+        .map(|entry| {
+            Ok(Amount {
+                commodity_as_written: None,
+                commodity: entry.commodity.clone(),
+                quantity: entry.total.neg()?,
+                // The commodity's own style bits, with the precision carried
+                // through from the contributing amounts.
+                style: AmountStyle {
+                    precision: entry.precision,
+                    ..entry.style.clone()
+                },
+                cost: None,
+                lot: None,
+            })
+        })
+        .collect()
 }
 
 fn finalize_posting(raw: RawPosting, sums: &[CommoditySum]) -> Result<Posting, ParseError> {
@@ -3739,32 +4496,14 @@ fn finalize_posting(raw: RawPosting, sums: &[CommoditySum]) -> Result<Posting, P
     let elided = raw.amount.is_none();
     let amounts = match raw.amount {
         Some(amount) => vec![amount],
-        // PARSE-9: a commodity that nets to exactly zero is still part of the
-        // inferred amount. hledger emits `[$0.00, -3 AAPL]` where filtering the
-        // zero away emitted only `[-3 AAPL]` — and `[$0.00]` where it emitted
-        // nothing at all.
-        None => sums
-            .iter()
-            .map(|entry| {
-                Ok(Amount {
-                    commodity: entry.commodity.clone(),
-                    quantity: entry.total.neg()?,
-                    // The commodity's own style bits, with the precision carried
-                    // through from the contributing amounts.
-                    style: AmountStyle {
-                        precision: entry.precision,
-                        ..entry.style.clone()
-                    },
-                    cost: None,
-                })
-            })
-            .collect::<Result<Vec<_>, ParseError>>()?,
+        None => inferred_amounts(sums)?,
     };
 
     Ok(Posting {
         status: raw.status,
         ptype: raw.ptype,
         account: AccountName(raw.account),
+        account_as_written: raw.account_as_written,
         amounts,
         balance_assertion: raw.balance_assertion,
         date: raw.date,
@@ -3773,6 +4512,7 @@ fn finalize_posting(raw: RawPosting, sums: &[CommoditySum]) -> Result<Posting, P
         tags: raw.tags,
         generated: None,
         elided,
+        lot: None,
     })
 }
 
@@ -3932,12 +4672,23 @@ fn unbalanced_where(
     let styles = crate::assertions::display_styles(journal);
     let mut failures = Vec::new();
     for (transaction_index, transaction) in journal.transactions.iter().enumerate() {
+        // An entry hledger 2's lot tracking processed was balanced the lot
+        // way (a disposal at its basis, its gain set aside) by that pass,
+        // which reports its own failures ([`crate::lots`]).
+        if transaction
+            .postings
+            .iter()
+            .any(|posting| posting.lot.is_some())
+        {
+            continue;
+        }
         for group in BALANCED_GROUPS {
-            let sums = group_residual(transaction, group, keep)?;
+            let sums = group_residual(transaction, group, keep, cost_value)?;
             let residual: Vec<Amount> = sums
                 .iter()
                 .filter(|(_, entry)| !looks_zero(entry.total, entry.tolerance_precision()))
                 .map(|(commodity, entry)| Amount {
+                    commodity_as_written: None,
                     commodity: (*commodity).clone(),
                     quantity: entry.total,
                     // The journal-wide display style, as hledger renders its
@@ -3949,10 +4700,25 @@ fn unbalanced_where(
                         .unwrap_or(entry.style)
                         .clone(),
                     cost: None,
+                    lot: None,
                 })
                 .collect();
             // 0 balances; 2 is hledger's inferred conversion; 1 or 3+ is not.
-            if residual.is_empty() || residual.len() == 2 {
+            if balances(residual.len()) {
+                continue;
+            }
+            // hledger 2 also accepts a sale with an explicit basis whose gain
+            // is written out: it balances at the BASIS, not at the price.
+            // (Balanced at the price instead, hledger infers the gain leg.)
+            // WP5: replace with real disposal classification and inferred gains.
+            if sells_at_basis(transaction, group, keep)
+                && balances(unbalanced_count(&group_residual(
+                    transaction,
+                    group,
+                    keep,
+                    basis_value,
+                )?))
+            {
                 continue;
             }
             failures.push(UnbalancedTransaction {
@@ -3968,6 +4734,39 @@ fn unbalanced_where(
     }
     Ok(failures)
 }
+
+/// Whether a group with this many non-zero commodity residuals balances: 0
+/// does, and 2 is hledger's inferred conversion; 1 or 3+ does not.
+fn balances(nonzero: usize) -> bool {
+    nonzero == 0 || nonzero == 2
+}
+
+/// How many commodities in `sums` have a residual that is not zero.
+fn unbalanced_count(sums: &BTreeMap<&Commodity, Residual<'_>>) -> usize {
+    sums.values()
+        .filter(|entry| !looks_zero(entry.total, entry.tolerance_precision()))
+        .count()
+}
+
+/// Whether the `group` postings include a sale written with both a lot basis
+/// and a price (see [`basis_value`]).
+fn sells_at_basis(
+    transaction: &Transaction,
+    group: PostingType,
+    keep: &dyn Fn(&Posting) -> bool,
+) -> bool {
+    transaction
+        .postings
+        .iter()
+        .filter(|posting| posting.ptype == group && keep(posting))
+        .flat_map(|posting| &posting.amounts)
+        .any(|amount| {
+            amount.cost.is_some() && amount.lot_cost().is_some() && amount.quantity.mantissa < 0
+        })
+}
+
+/// How a balance check values one amount: [`cost_value`] or [`basis_value`].
+type Valuation = fn(&Amount) -> Result<(&Commodity, Dec, &AmountStyle), DecError>;
 
 /// One commodity's residual within one balancing group.
 struct Residual<'a> {
@@ -4002,6 +4801,7 @@ fn group_residual<'a>(
     transaction: &'a Transaction,
     group: PostingType,
     keep: &dyn Fn(&Posting) -> bool,
+    value: Valuation,
 ) -> Result<BTreeMap<&'a Commodity, Residual<'a>>, ParseError> {
     transaction
         .postings
@@ -4011,7 +4811,7 @@ fn group_residual<'a>(
         .try_fold(BTreeMap::new(), |mut sums, amount| {
             // The value a priced amount contributes is its COST, exactly as the
             // inference path values it.
-            let (commodity, quantity, style) = cost_value(amount)?;
+            let (commodity, quantity, style) = value(amount)?;
             let entry = match sums.entry(commodity) {
                 // Seeded with the FIRST contribution rather than with a zero at
                 // scale 0. `Dec::add` rescales BOTH operands to the wider scale,
@@ -4032,7 +4832,7 @@ fn group_residual<'a>(
                     entry
                 }
             };
-            if amount.cost.is_none() {
+            if amount.cost.is_none() && amount.lot_cost().is_none() {
                 let written = entry.written_precision.unwrap_or(0).max(style.precision);
                 entry.written_precision = Some(written);
             } else {
@@ -4198,13 +4998,18 @@ fn default_display_mark(groups: Option<&DigitGroups>) -> char {
 /// The byte length of a digit-group separator at the start of `rest`, if any.
 ///
 /// hledger accepts a plain space and U+00A0 NO-BREAK SPACE between digit
-/// groups. It rejects `_` (`1_000.00` is a parse error), so that is not
-/// included.
+/// groups, and hledger 2 adds `_` and `'` (`1_000.00`, `1'000.00 CHF`).
 fn digit_group_space_len(rest: &str) -> Option<usize> {
     rest.chars()
         .next()
-        .filter(|c| matches!(c, ' ' | '\u{a0}'))
+        .filter(|c| is_digit_group_char(*c))
         .map(char::len_utf8)
+}
+
+/// The digit-group separators that are not also decimal marks: space, U+00A0
+/// and hledger 2's `_` and `'`.
+fn is_digit_group_char(c: char) -> bool {
+    matches!(c, ' ' | '\u{a0}' | '_' | '\'')
 }
 
 /// The byte length of the leading numeric literal in `token`: an optional sign,
@@ -4224,12 +5029,18 @@ fn numeric_prefix_len(token: &str) -> usize {
         // PARSE-4: a space or NBSP *between two digits* is a digit-group
         // separator (`1 000.00 EUR`), not the end of the number. Stopping here
         // used to hand `000.00 EUR` to the commodity and leave the quantity at
-        // 1. Anything else (including `_`, which hledger rejects outright) ends
-        // the numeric prefix.
+        // 1. hledger 2 adds `_` and `'`, also only between digits. Anything
+        // else ends the numeric prefix.
         let Some(separator) = digit_group_space_len(&token[i..]) else {
             break;
         };
-        if !token[i + separator..].starts_with(|c: char| c.is_ascii_digit()) {
+        // `_` and `'` must sit between digits; a space may also follow a sign
+        // (`$-  1`), as it always could.
+        let after_digit = i > 0 && bytes[i - 1].is_ascii_digit();
+        let new_mark = matches!(bytes[i], b'_' | b'\'');
+        if (new_mark && !after_digit)
+            || !token[i + separator..].starts_with(|c: char| c.is_ascii_digit())
+        {
             break;
         }
         i += separator;
@@ -4327,6 +5138,13 @@ fn split_commodity_spec(spec: &str) -> Result<(String, String, CommoditySide, bo
     }
 }
 
+/// An amount token's `(commodity, number)`, as [`parse_amount`] splits it:
+/// shared with [`crate::assert_rules`], whose `balance:`/`change:` terms name
+/// an amount.
+pub(crate) fn split_amount_token(token: &str) -> Result<(String, String), ParseError> {
+    split_commodity_number(token).map(|(symbol, number, _, _)| (symbol, number))
+}
+
 /// Split an amount token into `(commodity, number, side, spaced)`.
 fn split_commodity_number(
     token: &str,
@@ -4417,6 +5235,12 @@ fn split_commodity_number(
             if trailing.chars().any(char::is_whitespace) {
                 return Err(ParseError::MalformedAmount(token.to_string()));
             }
+            // Nor can a symbol begin with an operator: `5+3` and `5*3` are
+            // hledger 2 amount expressions (and `*` was never a symbol
+            // character in hledger 1).
+            if trailing.starts_with(|c: char| !is_commodity_char(c) || c == '*') {
+                return Err(ParseError::MalformedAmount(token.to_string()));
+            }
             trailing.to_string()
         };
         Ok((commodity, number, CommoditySide::Right, spaced))
@@ -4476,10 +5300,13 @@ fn analyze_number(
         },
     };
 
-    // A whitespace character (e.g. the space in `1 000.00`) is always a
-    // digit-group separator, never a decimal mark; adopt it when no `.`/`,`
-    // group was found.
-    let group_mark = group_mark.or_else(|| body.chars().find(|c| c.is_whitespace()));
+    // A whitespace character (e.g. the space in `1 000.00`), `_` or `'` is
+    // always a digit-group separator, never a decimal mark; adopt it when no
+    // `.`/`,` group was found.
+    let group_mark = group_mark.or_else(|| {
+        body.chars()
+            .find(|c| is_digit_group_char(*c) || c.is_whitespace())
+    });
 
     let precision = match decimal_mark {
         Some(mark) => {
@@ -4660,6 +5487,8 @@ mod tests {
             default_mark: None,
             default_commodity: None,
             inherited: Box::leak(Box::default()),
+            default_year: None,
+            notes: Box::leak(Box::default()),
         }
     }
 
@@ -5684,10 +6513,11 @@ mod tests {
 
     #[test]
     fn unsupported_directive_still_errors_with_location() {
-        let err = parse_journal("apply account assets:foo\n", "t.journal").unwrap_err();
+        // `apply account` is hledger 2 input now; an unknown `apply` form is not.
+        let err = parse_journal("apply rate assets:foo\n", "t.journal").unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("t.journal:1"), "{msg}");
-        assert!(msg.contains("unsupported directive: 'apply'"), "{msg}");
+        assert!(msg.contains("unsupported directive: 'apply rate"), "{msg}");
     }
 
     #[test]
@@ -5739,10 +6569,11 @@ mod tests {
             ]
         );
         assert!(journal.aliases.iter().all(|alias| !alias.ended));
-        // Recorded, never applied: the transaction's accounts are as written.
+        // Applied, as hledger 2 applies them (plan 55 WP4): `a` reads as
+        // `b = c`, the plain alias split at its FIRST `=`.
         assert_eq!(
             journal.transactions[0].postings[0].account,
-            AccountName("a".into())
+            AccountName("b = c".into())
         );
     }
 
@@ -5771,8 +6602,11 @@ mod tests {
         for (src, needle) in [
             ("alias foo\n", "malformed directive"),
             ("alias /abc = d\n", "malformed directive"),
-            ("end alias\n", "unsupported directive: 'end'"),
-            ("end apply account\n", "unsupported directive: 'end'"),
+            ("end alias\n", "unsupported directive: 'end alias'"),
+            // hledger 2 needs the kind of block; a bare `end` or `end apply`
+            // is refused there too.
+            ("end apply\n", "unsupported directive: 'end apply'"),
+            ("end\n", "unsupported directive: 'end'"),
         ] {
             let err = parse_journal(src, "t.journal").unwrap_err();
             let msg = err.to_string();
@@ -5825,11 +6659,12 @@ mod tests {
 
     #[test]
     fn errors_report_file_line_and_content() {
-        // A stray indented line (e.g. an unsupported subdirective) is reported
-        // with the file, the line number, and the offending line's text — so
-        // the source is unambiguous even across `include`s.
-        let err =
-            parse_journal("account foo\n    subdirective here\n", "acct.journal").unwrap_err();
+        // A stray indented line is reported with the file, the line number,
+        // and the offending line's text — so the source is unambiguous even
+        // across `include`s. (An `account` directive's indented lines are
+        // subdirectives, which hledger 2 reads; a `P` directive has none.)
+        let err = parse_journal("P 2024-01-01 X $1\n    subdirective here\n", "acct.journal")
+            .unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("acct.journal:2"), "{msg}");
         assert!(msg.contains("subdirective here"), "{msg}");

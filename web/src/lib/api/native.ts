@@ -123,6 +123,20 @@ export interface WirePostingAmount {
     commodity: string;
     quantity: WireDec;
     cost?: WireCost;
+    /**
+     * The amount's lot (plan 55 WP6), every part optional (`{}` has none).
+     * Read only with the body's `lotsAsSent`: the engine keeps a lot the file
+     * already writes exactly as written and writes any other in the least
+     * syntax that holds it.
+     */
+    lot?: WireLot;
+}
+
+/** A lot annotation on the write wire. `cost.kind` "total" is a `{{TOTAL}}`. */
+export interface WireLot {
+    date?: string;
+    label?: string;
+    cost?: WireCost;
 }
 
 /** Real / unbalanced-virtual `(a)` / balanced-virtual `[a]` on the write wire. */
@@ -162,6 +176,12 @@ export interface AddTransactionBody {
     comment?: string;
     position?: InsertPosition;
     postings: WirePostingInput[];
+    /**
+     * Every amount states its lot (plan 55 WP6): one without `lot` has none,
+     * and a lot the user removed stays removed. Without it the engine ignores
+     * the body's lots and puts back each lot the file writes.
+     */
+    lotsAsSent?: boolean;
 }
 
 /** REPLACE uses the identical whole-transaction body shape as ADD. */
@@ -1735,6 +1755,25 @@ export class LedgelineApi {
         return this.getJson(
             `/api/holdings${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode, gainSince: query.gainSince, symbols: query.holdings, live: liveParam(query.live)})}`
         );
+    }
+
+    /**
+     * `GET /api/holdings/lots` (plan 55): each lot held on `asOf` in the
+     * scope, with its cost, value and gains, and the gains realised per
+     * account. Decode with `decodeHoldingsLots` (`./lotsDecode.ts`).
+     */
+    holdingsLots(query: {asOf?: string; accounts?: string; mode?: string} = {}): Promise<unknown> {
+        return this.getJson(`/api/holdings/lots${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode})}`);
+    }
+
+    /** `GET /api/lots/status` (plan 55 WP6): does the book use lots, what is tracked, and how the configured hledger reads them. */
+    lotsStatus(): Promise<unknown> {
+        return this.getJson("/api/lots/status");
+    }
+
+    /** `POST /api/lots/track`: write (or, with `null`, remove) the `lots:` tag on `commodity`'s directive. */
+    trackLots(commodity: string, method: string | null): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/lots/track", 200, {commodity, method});
     }
 
     holdingsSeries(query: HoldingsSeriesQuery = {}): Promise<unknown> {

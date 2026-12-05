@@ -1,0 +1,9 @@
+; plan 55 §3.2: a lot with an acquisition date, hledger 2's cost basis syntax.
+; The cash leg is written out: an amountless leg beside a dated lot gets the
+; units, not the cost (plan 55 §5.1).
+; (declared so the decimal mark is not the separate `precision` gap)
+commodity 1. AAPL
+
+2026-01-16 Buy dated
+    assets:broker      10 AAPL {2026-01-10, $50.00}
+    assets:cash        $-500.00

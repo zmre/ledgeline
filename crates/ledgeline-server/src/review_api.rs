@@ -1198,7 +1198,12 @@ pub(crate) fn engine_ops(journal: &Journal, ops: &[EditOpIn]) -> Result<Vec<Edit
                     value: value.clone(),
                 },
                 EditOpIn::Replace { transaction } => {
-                    EditOp::Replace(Box::new(build_transaction(journal, transaction)?))
+                    let built = Box::new(build_transaction(journal, transaction)?);
+                    if transaction.lots_as_sent() {
+                        EditOp::ReplaceWithLots(built)
+                    } else {
+                        EditOp::Replace(built)
+                    }
                 }
             })
         })

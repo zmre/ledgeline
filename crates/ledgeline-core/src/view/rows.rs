@@ -26,7 +26,8 @@ use crate::decimal::Dec;
 use crate::display::{MAX_DISPLAY_DECIMALS, format_amount};
 use crate::matching::{self, PostingRef};
 use crate::model::{
-    Amount, AmountStyle, Commodity, CostKind, Journal, Posting, PostingType, Status, Transaction,
+    Amount, AmountStyle, Commodity, CostKind, Generated, Journal, Posting, PostingType, Status,
+    Transaction,
 };
 use crate::wire::{account_tag_map, posting_tags};
 use serde::Serialize;
@@ -47,6 +48,23 @@ pub struct RowAmount {
     commodity: String,
     qty: WireDec,
     style: WireStyle,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cost: Option<RowCost>,
+    /// The lot annotation (`{2026-01-15, "L1", $50}`), when the amount has
+    /// one (plan 55 WP6). Additive: absent on every amount in a book without
+    /// lots.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lot: Option<RowAmountLot>,
+}
+
+/// A lot annotation on an amount: every part optional (`{}` has none).
+#[derive(Debug, Serialize)]
+pub struct RowAmountLot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+    /// The cost as written: per unit (`{$50}`) or total (`{{$500}}`).
     #[serde(skip_serializing_if = "Option::is_none")]
     cost: Option<RowCost>,
 }
@@ -86,6 +104,55 @@ pub struct RowPosting {
     /// inferred amounts exactly as before.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     elided: bool,
+    /// How hledger 2's lot tracking read this posting ([`Posting::lot`]);
+    /// absent for a posting that moves no lot. Additive (plan 55 WP5), for
+    /// the journal's lot annotations and generated gain legs (WP6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lot: Option<RowLot>,
+    /// The amounts as the FILE writes them, for an editor (plan 55 WP6):
+    /// present on a written posting that carries a lot or that lot tracking
+    /// processed, whose served `amounts` may hold an inferred basis or `@`,
+    /// or a transfer's quantity with its fee split off. Each `cost` here is
+    /// the one written, never one derived from a lot. Absent for an
+    /// amountless (elided) posting and everywhere in a book without lots.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    written: Option<Vec<RowAmount>>,
+}
+
+/// A posting's lot role, and the lots it moved.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowLot {
+    /// hledger's `ptype`: `acquire`, `dispose`, `transfer-from`,
+    /// `transfer-to` or `gain`.
+    role: &'static str,
+    /// `true` when lot tracking generated the posting (an inferred gain leg,
+    /// or a transfer fee it split off): the file does not write it, and a
+    /// replace that echoes it back drops it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    generated: bool,
+    /// One entry per lot moved, as `hledger print --lots` names them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lots: Vec<RowLotFragment>,
+}
+
+/// One lot's part in a posting.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowLotFragment {
+    /// The lot subaccount, `assets:broker:{2026-01-15, $50}`.
+    account: String,
+    /// The lot's acquisition date.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+    /// The lot's label, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+    /// The quantity this lot moved, signed as posted.
+    amount: RowAmount,
+    /// The lot's per-unit cost basis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    basis: Option<RowAmount>,
 }
 
 /// Which `=` rule generated a posting: its position in the journal's rule list
@@ -153,6 +220,7 @@ impl<'a> RowContext<'a> {
             postings: txn
                 .postings
                 .iter()
+                .filter(|posting| !crate::lots::is_assertion_carrier(posting))
                 .map(|posting| self.posting(posting))
                 .collect(),
             flags,
@@ -184,11 +252,50 @@ impl<'a> RowContext<'a> {
                     inclusive: assertion.inclusive,
                     total: assertion.total,
                 }),
-            generated: posting.generated.as_ref().map(|origin| RowRuleRef {
-                rule: origin.rule,
-                query: origin.query.clone(),
-            }),
+            generated: posting
+                .generated
+                .as_ref()
+                .and_then(|origin| origin.rule())
+                .map(|origin| RowRuleRef {
+                    rule: origin.rule,
+                    query: origin.query.clone(),
+                }),
             elided: posting.elided,
+            lot: posting.lot.as_deref().map(|lot| RowLot {
+                role: lot.role.code(),
+                generated: matches!(posting.generated.as_deref(), Some(Generated::Lots)),
+                lots: lot
+                    .fragments
+                    .iter()
+                    .map(|fragment| {
+                        let lot = fragment.amount.lot.as_deref();
+                        RowLotFragment {
+                            account: fragment.account.clone(),
+                            date: lot.and_then(|lot| lot.date.clone()),
+                            label: lot.and_then(|lot| lot.label.clone()),
+                            amount: self.amount(&fragment.amount),
+                            basis: fragment
+                                .amount
+                                .lot_cost()
+                                .map(|cost| self.amount(&cost.basis)),
+                        }
+                    })
+                    .collect(),
+            }),
+            written: written_amounts(posting)
+                .map(|amounts| amounts.iter().map(|a| self.written_amount(a)).collect()),
+        }
+    }
+
+    /// An amount as the file writes it: its written cost only, and its lot.
+    fn written_amount(&self, amount: &Amount) -> RowAmount {
+        RowAmount {
+            cost: amount.cost.as_deref().map(|cost| RowCost {
+                commodity: cost.amount.commodity.0.clone(),
+                qty: magnitude(cost.amount.quantity).into(),
+                per: cost.kind == CostKind::Unit,
+            }),
+            ..self.amount(amount)
         }
     }
 
@@ -204,6 +311,7 @@ impl<'a> RowContext<'a> {
         style: &AmountStyle,
     ) -> RowAmount {
         self.amount(&Amount {
+            commodity_as_written: None,
             commodity: commodity.clone(),
             quantity,
             style: AmountStyle {
@@ -211,6 +319,7 @@ impl<'a> RowContext<'a> {
                 ..style.clone()
             },
             cost: None,
+            lot: None,
         })
     }
 
@@ -219,7 +328,8 @@ impl<'a> RowContext<'a> {
             commodity: amount.commodity.0.clone(),
             qty: amount.quantity.into(),
             style: WireStyle::from(&self.declared.display_style(amount)),
-            cost: amount.cost.as_ref().map(|cost| RowCost {
+            // WP6: show the lot itself; until then its derived per-unit cost.
+            cost: amount.effective_cost().map(|cost| RowCost {
                 commodity: cost.amount.commodity.0.clone(),
                 qty: cost
                     .amount
@@ -229,7 +339,41 @@ impl<'a> RowContext<'a> {
                     .into(),
                 per: cost.kind == CostKind::Unit,
             }),
+            lot: amount.lot.as_deref().map(|lot| RowAmountLot {
+                date: lot.date.clone(),
+                label: lot.label.clone(),
+                cost: lot.cost.as_ref().map(|cost| RowCost {
+                    commodity: cost.amount.commodity.0.clone(),
+                    qty: magnitude(cost.amount.quantity).into(),
+                    per: cost.kind == CostKind::Unit,
+                }),
+            }),
         }
+    }
+}
+
+/// `quantity` without its sign (itself when that overflows).
+fn magnitude(quantity: Dec) -> Dec {
+    quantity.abs().unwrap_or(quantity)
+}
+
+/// The amounts a posting's file writes, when an editor needs them told apart
+/// from the served ones ([`RowPosting::written`]): a posting lot tracking
+/// processed, or one that carries a lot of its own (an entry lot tracking
+/// refused is served as written). `None` for a generated or amountless
+/// posting and for one with no lot.
+fn written_amounts(posting: &Posting) -> Option<&[Amount]> {
+    if posting.generated.is_some() || posting.elided {
+        return None;
+    }
+    match posting.lot.as_deref() {
+        Some(lot) if !lot.written.is_empty() => Some(&lot.written),
+        Some(_) => None,
+        None => posting
+            .amounts
+            .iter()
+            .any(|amount| amount.lot.is_some())
+            .then_some(posting.amounts.as_slice()),
     }
 }
 

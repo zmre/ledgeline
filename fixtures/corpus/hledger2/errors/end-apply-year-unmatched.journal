@@ -1,0 +1,6 @@
+; hledger 2 refuses an `end apply year` with no `apply year` open.
+end apply year
+
+2026-01-01 a
+    a  1
+    b

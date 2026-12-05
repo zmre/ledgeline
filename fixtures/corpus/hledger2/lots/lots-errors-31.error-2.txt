@@ -1,0 +1,5 @@
+fixtures/corpus/hledger2/lots/lots-errors-31.journal:4:31:
+  |
+4 |     assets:a    10 AAPL {$50, "lot 1"}
+  |                               ^
+cost basis parts must be in this order (if present): {DATE, "LABEL", COST}

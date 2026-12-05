@@ -25,7 +25,7 @@ hledger applies an `alias` directive when it reads a journal. It does not apply 
 
 So Ledgeline reads the `alias` lines from your journal and passes each one to hledger as `--alias` on every import. You write the mapping once, in hledger's own syntax, and it works for imports too.
 
-Ledgeline does not rewrite account names anywhere else. The journal view and the reports show account names exactly as your transactions spell them. hledger applies your aliases itself when it reads the journal from a terminal, so a report there can show a mapped name where Ledgeline shows the original. Ledgeline makes one narrow exception for [QuickBooks imports](#quickbooks-mappings).
+Ledgeline also applies your aliases when it reads the journal, as hledger 2 does, so the journal view and the reports show the mapped name, the same as `hledger` in a terminal. (Before 0.5.0, Ledgeline showed account names exactly as the transactions spelled them.) When you edit a transaction, Ledgeline writes each account back the way the transaction already spells it, so an edit never swaps an old name for the mapped one in the file. hledger 2 also reads an `alias:` tag on an `account` directive, or an indented `alias` line under it, as an alias to that account. See [hledger 2](../hledger-2.md#other-changes).
 
 ## Using the editor
 
@@ -109,6 +109,6 @@ A converted alias can match slightly more than the original. A `.` matches any c
 
 The [QuickBooks Journal import](../imports/quickbooks.md) asks you to map each QuickBooks account to one of yours. Each mapping you enter there is saved as a plain `alias` line, through the same save this tab uses, so it appears here afterwards. You can edit or delete it like any other alias. A mapping on a parent account also covers its QuickBooks sub-accounts.
 
-This is the one place Ledgeline applies an alias itself, because a QuickBooks Journal export can't go through `hledger import`. It only uses plain aliases there. A regular expression alias never maps a QuickBooks account, and the import reports the account as unmapped instead.
+A QuickBooks Journal export can't go through `hledger import`, so the import applies these aliases itself as it writes the transactions. It only uses plain aliases there. A regular expression alias never maps a QuickBooks account, and the import reports the account as unmapped instead.
 
 For the full reasoning behind these rules, and the hledger behaviour each one was checked against, see [Account aliases](../development/imports-internals.md#account-aliases) in the import internals.

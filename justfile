@@ -216,7 +216,8 @@ match-golden:
 #
 # Core tests run `hledger` off PATH and server tests read LEDGELINE_HLEDGER, so
 # the chosen binary is shimmed in as `hledger` for both (plan 55 WP0).
-# The opt-in hledger-backed checks; `just hledger-checks hledger2` uses hledger 2
+# The opt-in hledger-backed checks. `hledger` is 2.0 in the dev shell;
+# `just hledger-checks hledger1` runs them against nixpkgs' 1.52
 hledger-checks bin="hledger":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -251,6 +252,8 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_AUTO_CHECK=1 cargo test -p ledgeline-core --test auto_journal
     LEDGELINE_HLEDGER_EXPORT_CHECK=1 cargo test -p ledgeline-core --test export_csv
     LEDGELINE_HLEDGER_NEW_LEDGER_CHECK=1 cargo test -p ledgeline-core --test new_ledger
+    LEDGELINE_HLEDGER_WRITER_CHECK=1 cargo test -p ledgeline-core --test writer_roundtrip
+    LEDGELINE_HLEDGER_LOTS_CHECK=1 cargo test -p ledgeline-core --test lots_corpus
 
 # Snapshot raw hledger-web JSON API responses into fixtures/api/vVERSION/
 snapshot-api:

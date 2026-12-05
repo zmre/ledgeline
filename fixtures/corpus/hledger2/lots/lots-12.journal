@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots.test, input 12: 12. Empty cost basis annotations like {} are a cost-basis-present marker
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01
+    assets:broker    10 AAPL {}
+    assets:cash

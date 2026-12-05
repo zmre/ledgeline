@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/journal/lots-methods.test, input 15: 15. FIFOALL: dispose from account with globally-oldest lot passes.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots: FIFOALL
+2026-01-15 buy in broker1 (oldest globally)
+    assets:broker1   10 AAPL {$50}
+    assets:checking
+
+2026-02-01 buy in broker2
+    assets:broker2    5 AAPL {$50}
+    assets:checking
+
+2026-03-01 sell from broker1 (has globally oldest lot, OK)
+    assets:broker1   -5 AAPL {} @ $55
+    assets:cash       $275
+    revenue:gains    $-25

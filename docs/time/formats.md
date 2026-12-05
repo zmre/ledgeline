@@ -1,6 +1,6 @@
 ---
 title: Time file formats
-description: "The timedot and timeclock files Ledgeline Invoicer writes and reads: what a line looks like, the writing rules, the hledger 1.52 pitfalls it avoids and warns about, and the [time] settings for file names, places, tag names and languages."
+description: "The timedot and timeclock files Ledgeline Invoicer writes and reads: what a line looks like, the writing rules, the hledger pitfalls it avoids and warns about, and the [time] settings for file names, places, tag names and languages."
 order: 50
 tags: [invoicer, time]
 ---
@@ -101,18 +101,23 @@ These are the rules the invoicer follows when it writes, and the ones to follow 
 
 ## Lines hledger misreads
 
-These lines don't mean what they seem to in hledger 1.52. The invoicer never writes them, and Entries warns about them in files you write by hand:
+These lines don't mean what they seem to in hledger. The invoicer never writes them, and Entries warns about them in files you write by hand:
 
-| You write                        | hledger 1.52 reads                                                                    | The invoicer reads |
+| You write                        | hledger reads                                                                          | The invoicer reads |
 |----------------------------------|----------------------------------------------------------------------------------------|--------------------|
 | `clients:acme 30m` (one space)   | An account named `clients:acme 30m` with **0** hours. A single tab does the same.        | The same, with a warning |
 | `internal:admin  1 2`            | `1 2` as a number with a digit-group space: 12 hours.                                   | The same, with a warning |
-| `internal:sales  1mo`            | 5040 hours: 1.52's `mo` and `y` are seven times too big.                                  | 30 days (`y`: 365), with a warning |
-| `clients:globex  20m`            | 0.33 hours: 1.52 rounds each unit amount to 0.01 hour. hledger 1.99.6 drops the rounding. | 20 minutes exactly |
 | `internal:admin` with no amount  | 0 hours.                                                                                 | The same, with a warning |
 | `b`, `h` or `O` timeclock lines with text | A parse error, though the manual allows them.                                   | Ignored, with a warning |
 
-The rounding is why hledger's totals can be off by a few hundredths of an hour from the invoicer's: three `2m` lines are 0.09 hours in hledger and 0.10 in the invoicer. Invoices never use hledger's figure.
+hledger 1.52 also misread two lines that hledger 2.0, the version Ledgeline bundles, reads correctly. Ledgeline reads them as 2.0 does:
+
+| You write                | hledger 1.52 reads                                         | hledger 2.0 and the invoicer read |
+|--------------------------|------------------------------------------------------------|-----------------------------------|
+| `internal:sales  1mo`    | 5040 hours: `mo` and `y` were seven times too big.          | 30 days, 720 hours (`y`: 365 days) |
+| `clients:globex  20m`    | 0.33 hours: each unit amount was rounded to 0.01 hour.      | 20 minutes exactly                 |
+
+So with hledger 1.52, totals can be off by a few hundredths of an hour from the invoicer's: three `2m` lines are 0.09 hours there and 0.10 in the invoicer. With hledger 2.0 they agree. Invoices never use hledger's figure.
 
 A few more facts about how hledger reads these files:
 

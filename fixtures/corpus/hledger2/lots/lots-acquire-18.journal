@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 18: 18. Bare lotful transfer: both postings bare (no {}) - still classified as transfer.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-15 buy
+    assets:old    10 AAPL {$50}
+    assets:cash
+
+2026-02-01 transfer
+    assets:old     -10 AAPL
+    assets:new      10 AAPL

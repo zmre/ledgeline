@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/journal/lots-none.test, input 4: 4. A posting with an explicit cost basis annotation is lot-tracked
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+account assets:ira  ; lots: NONE
+
+2026-01-15 explicit cost basis in the IRA is still tracked
+    assets:ira       10 AAPL {$50}
+    assets:checking
+
+2026-02-01 buy in an IRA subaccount: inherits the opt-out
+    assets:ira:cash   -$600
+    assets:ira:stocks  10 AAPL @ $60

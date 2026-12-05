@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 60: 63. --infer-equity on a lot disposal: the conversion postings record the
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-02 buy
+    assets:stock    10 AAPL @@ $1000
+    assets:cash
+
+2026-01-03 sell
+    assets:stock    -4 AAPL @@ $600
+    assets:cash      $600

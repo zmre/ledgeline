@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 29: 30. {{TotalCost}} for a non-terminating per-unit division is also
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01
+    assets    7 AAA {{$50}} @@ $50
+    cash    -$50

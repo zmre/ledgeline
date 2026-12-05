@@ -26,6 +26,12 @@ use std::collections::{BTreeMap, HashMap};
 /// precisions are deliberately not consulted: cost/conversion postings carry
 /// inflated precisions that hledger's own display does not use.
 ///
+/// An INFERRED amount (an elided posting's) raises the precision only for a
+/// commodity no written amount has: hledger 2 no longer lets inferred amounts
+/// affect display precision, so `3 AAPL @ $10.333` with an elided cash leg
+/// leaves `$` at the places of the `$` amounts written elsewhere (plan 55
+/// WP4, verified on 2.0; 1.52 widened `$` to three places).
+///
 /// Commodities that are declared but never posted are absent, as before; a
 /// caller asking for one falls back to the declared style itself.
 #[must_use]
@@ -35,25 +41,41 @@ pub fn report_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
         .iter()
         .map(|(commodity, style)| (commodity, style))
         .collect();
+    // Written amounts first; an inferred one counts only for a commodity no
+    // written amount has (its style and places both).
     let mut first_seen: BTreeMap<Commodity, AmountStyle> = BTreeMap::new();
+    let mut first_inferred: BTreeMap<Commodity, AmountStyle> = BTreeMap::new();
     let mut max_places: HashMap<&Commodity, u32> = HashMap::new();
-    for amount in posting_amounts(journal) {
+    let mut inferred_places: HashMap<&Commodity, u32> = HashMap::new();
+    for (inferred, amount) in posting_amounts_inferred(journal) {
         let places = amount.quantity.places;
-        max_places
+        let (widest, seen) = if inferred {
+            (&mut inferred_places, &mut first_inferred)
+        } else {
+            (&mut max_places, &mut first_seen)
+        };
+        widest
             .entry(&amount.commodity)
             .and_modify(|max| *max = (*max).max(places))
             .or_insert(places);
-        first_seen
-            .entry(amount.commodity.clone())
-            .or_insert_with(|| match declared.get(&amount.commodity) {
+        seen.entry(amount.commodity.clone()).or_insert_with(|| {
+            match declared.get(&amount.commodity) {
                 Some(style) => (*style).clone(),
                 None => amount.style.clone(),
-            });
+            }
+        });
+    }
+    for (commodity, style) in first_inferred {
+        first_seen.entry(commodity).or_insert(style);
     }
     first_seen
         .into_iter()
         .map(|(commodity, style)| {
-            let max = max_places.get(&commodity).copied().unwrap_or(0);
+            let max = max_places
+                .get(&commodity)
+                .or_else(|| inferred_places.get(&commodity))
+                .copied()
+                .unwrap_or(0);
             let precision = style.precision.max(max);
             (commodity, AmountStyle { precision, ..style })
         })
@@ -113,12 +135,23 @@ pub fn date_span(journal: &Journal) -> Option<(&str, &str)> {
 /// anyone typed, and hledger's own reports keep `$-33.33` for it (verified
 /// 2026-10-28, `bal --auto`).
 fn posting_amounts(journal: &Journal) -> impl Iterator<Item = &Amount> {
+    posting_amounts_inferred(journal).map(|(_, amount)| amount)
+}
+
+/// [`posting_amounts`], each with whether the parser inferred it (an elided
+/// posting's amount).
+fn posting_amounts_inferred(journal: &Journal) -> impl Iterator<Item = (bool, &Amount)> {
     journal
         .transactions
         .iter()
         .flat_map(|txn| &txn.postings)
         .filter(|posting| posting.generated.is_none())
-        .flat_map(|posting| &posting.amounts)
+        .flat_map(|posting| {
+            posting
+                .amounts
+                .iter()
+                .map(|amount| (posting.elided, amount))
+        })
 }
 
 #[cfg(test)]
@@ -158,6 +191,20 @@ mod tests {
         );
         let styles = report_styles(&j);
         assert_eq!(styles[&Commodity("AAPL".into())].precision, 1);
+    }
+
+    #[test]
+    fn inferred_amounts_raise_precision_only_where_nothing_was_written() {
+        // hledger 2.0 shows `$-32.5` here, where 1.52 showed `$-32.499`: the
+        // elided leg's three places come from a cost, not from anything typed.
+        let j = journal(concat!(
+            "2026-01-01 buy\n    x  3 AAPL @ $10.333\n    cash\n\n",
+            "2026-01-02 b\n    e  $1.5\n    cash  $-1.5\n",
+        ));
+        assert_eq!(report_styles(&j)[&Commodity("$".into())].precision, 1);
+        // With no `$` written anywhere, the inferred places are all there is.
+        let j = journal("2026-01-01 buy\n    x  3 AAPL @ $10.333\n    cash\n");
+        assert_eq!(report_styles(&j)[&Commodity("$".into())].precision, 3);
     }
 
     #[test]

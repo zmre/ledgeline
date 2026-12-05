@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 71: 74. A lot selector agrees with a lot's cost at the selector's own
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA  ; lots:
+
+2026-01-01 buy
+    assets:a    7 AAA {$7.14} @@ $50
+    assets:c
+
+2026-02-01 sell
+    assets:a   -7 AAA {$7.14} @@ $70
+    assets:c

@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 35: 36. An acquire posting whose amount is inferred from a balance
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2026-01-01 buy
+    equity:open-close   -$10
+    assets:broker1      = 2.3 ABC

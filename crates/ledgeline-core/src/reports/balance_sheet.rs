@@ -1045,7 +1045,7 @@ impl WrittenPrecision {
     /// Widen by one posted amount (and its cost annotation, if any).
     fn note(&mut self, amount: &Amount) {
         widen(&mut self.posted, &amount.commodity, amount.quantity.places);
-        if let Some(cost) = amount.cost.as_deref() {
+        if let Some(cost) = amount.effective_cost() {
             widen(
                 &mut self.costed,
                 &cost.amount.commodity,

@@ -1,0 +1,10 @@
+fixtures/corpus/hledger2/lots/lots-methods-06.journal:13:
+13 | 2026-03-01 sell too many from broker1
+   |     assets:broker1                                -8 AAPL {} @ $50
+   |     assets:cash                                 $400
+
+Insufficient lots for commodity AAPL in account assets:broker1: need 8 but only 5 available
+Lots of AAPL in other accounts:
+  assets:broker2: 10 AAPL in 1 lot
+
+Postings were read as: dispose, unclassified.

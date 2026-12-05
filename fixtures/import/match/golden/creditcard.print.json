@@ -34,10 +34,10 @@
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
+        "preal": "RealPosting",
         "pstatus": "Unmarked",
         "ptags": [],
-        "ptransaction_": "1",
-        "ptype": "RegularPosting"
+        "ptransaction_": "1"
       },
       {
         "paccount": "expenses:banking:fees",
@@ -66,22 +66,22 @@
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
+        "preal": "RealPosting",
         "pstatus": "Unmarked",
         "ptags": [],
-        "ptransaction_": "1",
-        "ptype": "RegularPosting"
+        "ptransaction_": "1"
       }
     ],
     "tprecedingcomment": "",
     "tsourcepos": [
       {
         "sourceColumn": 1,
-        "sourceLine": 1,
+        "sourceLine": 2,
         "sourceName": "fixtures/import/match/creditcard.csv"
       },
       {
         "sourceColumn": 1,
-        "sourceLine": 1,
+        "sourceLine": 3,
         "sourceName": "fixtures/import/match/creditcard.csv"
       }
     ],
@@ -123,10 +123,10 @@
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
+        "preal": "RealPosting",
         "pstatus": "Unmarked",
         "ptags": [],
-        "ptransaction_": "2",
-        "ptype": "RegularPosting"
+        "ptransaction_": "2"
       },
       {
         "paccount": "expenses:food:groceries",
@@ -155,22 +155,22 @@
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
+        "preal": "RealPosting",
         "pstatus": "Unmarked",
         "ptags": [],
-        "ptransaction_": "2",
-        "ptype": "RegularPosting"
+        "ptransaction_": "2"
       }
     ],
     "tprecedingcomment": "",
     "tsourcepos": [
       {
         "sourceColumn": 1,
-        "sourceLine": 2,
+        "sourceLine": 3,
         "sourceName": "fixtures/import/match/creditcard.csv"
       },
       {
         "sourceColumn": 1,
-        "sourceLine": 2,
+        "sourceLine": 4,
         "sourceName": "fixtures/import/match/creditcard.csv"
       }
     ],
@@ -212,10 +212,10 @@
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
+        "preal": "RealPosting",
         "pstatus": "Unmarked",
         "ptags": [],
-        "ptransaction_": "3",
-        "ptype": "RegularPosting"
+        "ptransaction_": "3"
       },
       {
         "paccount": "assets:bank:checking",
@@ -244,22 +244,22 @@
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
+        "preal": "RealPosting",
         "pstatus": "Unmarked",
         "ptags": [],
-        "ptransaction_": "3",
-        "ptype": "RegularPosting"
+        "ptransaction_": "3"
       }
     ],
     "tprecedingcomment": "",
     "tsourcepos": [
       {
         "sourceColumn": 1,
-        "sourceLine": 3,
+        "sourceLine": 4,
         "sourceName": "fixtures/import/match/creditcard.csv"
       },
       {
         "sourceColumn": 1,
-        "sourceLine": 3,
+        "sourceLine": 5,
         "sourceName": "fixtures/import/match/creditcard.csv"
       }
     ],
@@ -301,10 +301,10 @@
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
+        "preal": "RealPosting",
         "pstatus": "Unmarked",
         "ptags": [],
-        "ptransaction_": "4",
-        "ptype": "RegularPosting"
+        "ptransaction_": "4"
       },
       {
         "paccount": "expenses:food:coffee",
@@ -333,22 +333,22 @@
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
+        "preal": "RealPosting",
         "pstatus": "Unmarked",
         "ptags": [],
-        "ptransaction_": "4",
-        "ptype": "RegularPosting"
+        "ptransaction_": "4"
       }
     ],
     "tprecedingcomment": "",
     "tsourcepos": [
       {
         "sourceColumn": 1,
-        "sourceLine": 4,
+        "sourceLine": 5,
         "sourceName": "fixtures/import/match/creditcard.csv"
       },
       {
         "sourceColumn": 1,
-        "sourceLine": 4,
+        "sourceLine": 6,
         "sourceName": "fixtures/import/match/creditcard.csv"
       }
     ],

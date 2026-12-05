@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 2: 2. Unclassified lotful commodity posting in asset account is a hard error with --lots.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-15 mysterious
+    assets:broker    10 AAPL
+    income:mystery

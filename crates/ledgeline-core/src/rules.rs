@@ -88,7 +88,7 @@
 //! | Construct | Detected by | Body extent |
 //! | --- | --- | --- |
 //! | `if` table | `if` then a char that is neither alphanumeric nor whitespace (`if,`, `if\|`) | header, then every line up to the first *empty* line or EOF |
-//! | `if` block | `if` alone, or `if` then whitespace | header, then the matcher run (column-1 non-space lines), then the assignment run (`^[ \t]` lines) |
+//! | `if` block | `if` alone, or `if` then whitespace | header, then the matcher run (column-1 non-space lines), then the assignment run (`^[ \t]` lines; empty and comment lines between them are read through, as hledger 2 does) |
 //! | anything else | — | exactly one line |
 //!
 //! When an extent is uncertain the rule is to **widen**: swallowing the ambiguity
@@ -2016,9 +2016,18 @@ impl<'a> LineIndex<'a> {
                 let matchers_end = (start + 1..self.len())
                     .find(|&i| !self.is_matcher(i))
                     .unwrap_or(self.len());
+                // hledger 2 reads THROUGH empty and comment lines here: the
+                // assignment run (and the gap before it) ends at the first
+                // line that is none of indented, blank or a comment, and the
+                // block ends after the last indented line before that. hledger
+                // 1.52 ended it at the first empty line and then rejected the
+                // indented line after, so the extent only differs on files
+                // 1.52 refused. Trailing blanks and comments stay outside.
                 let end = (matchers_end..self.len())
-                    .find(|&i| !self.is_indented(i))
-                    .unwrap_or(self.len());
+                    .take_while(|&i| self.is_indented(i) || self.is_trivia(i))
+                    .filter(|&i| self.is_indented(i) && !self.is_empty(i))
+                    .last()
+                    .map_or(matchers_end, |i| i + 1);
                 Body {
                     end,
                     construct: Construct::IfBlock,
@@ -4123,6 +4132,51 @@ mod tests {
         assert_eq!(shapes(&doc), vec![Shape::IfBlock, Shape::Directive]);
     }
 
+    // hledger 2.0 reads an `if` block's assignment run THROUGH empty and
+    // comment lines (verified 2026-12-04; 1.52 rejected the indented line
+    // after the gap). The block ends after its last indented line.
+    #[test]
+    fn an_if_block_reads_through_an_empty_line_as_hledger_2_does() {
+        let doc = parsed(
+            "if COFFEE\n  account2 expenses:coffee\n\n\n  comment two\n\naccount2 expenses:other\n",
+        );
+        assert_eq!(
+            bodies(&doc)[0],
+            "if COFFEE\n  account2 expenses:coffee\n\n\n  comment two\n"
+        );
+        let block = if_block("if COFFEE\n\n  account2 expenses:coffee\n\n  comment two\n");
+        assert_eq!(block.assignments.len(), 2);
+    }
+
+    #[test]
+    fn a_comment_inside_an_if_blocks_gap_keeps_it_whole_but_opaque() {
+        let doc =
+            parsed("if COFFEE\n  account2 expenses:coffee\n; a note\n\n  comment two\nskip 1\n");
+        assert_eq!(
+            bodies(&doc)[0],
+            "if COFFEE\n  account2 expenses:coffee\n; a note\n\n  comment two\n"
+        );
+        assert_eq!(
+            shapes(&doc),
+            vec![
+                Shape::Opaque(OpaqueReason::UnparsedBlockBody),
+                Shape::Directive
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_line_still_ends_the_matcher_run_and_trailing_gaps_stay_outside() {
+        // A column-1 line after the gap is not an assignment: the block has
+        // none (hledger 2 refuses it too) and ends at its matchers.
+        let doc = parsed("if COFFEE\n\nGROCER\n  account2 expenses:x\n");
+        assert_eq!(bodies(&doc)[0], "if COFFEE\n");
+        // A blank line then a directive: the directive is outside the block.
+        let doc = parsed("if COFFEE\n  account2 expenses:coffee\n\nskip 1\n");
+        assert_eq!(bodies(&doc)[0], "if COFFEE\n  account2 expenses:coffee\n");
+        assert_eq!(shapes(&doc), vec![Shape::IfBlock, Shape::Directive]);
+    }
+
     #[test]
     fn anything_else_is_exactly_one_line() {
         let doc = parsed("skip 1\nfields date, description, amount\ncurrency $\n");
@@ -4153,16 +4207,17 @@ mod tests {
     }
 
     #[test]
-    fn truly_empty_line_closes_the_block() {
+    fn truly_empty_line_closes_the_block_only_before_a_column_1_line() {
+        // hledger 1.52 closed the block at the empty line (and then refused the
+        // indented line); hledger 2.0 reads through it, so the block goes on.
         let doc = parsed("if FOO\n  account2  a\n\n  account3  b\n");
         assert_eq!(
             bodies(&doc),
-            vec!["if FOO\n  account2  a\n", "  account3  b\n"]
+            vec!["if FOO\n  account2  a\n\n  account3  b\n"]
         );
-        assert_eq!(
-            spans(&doc),
-            vec!["if FOO\n  account2  a\n\n", "  account3  b\n"]
-        );
+        let doc = parsed("if FOO\n  account2  a\n\nskip 1\n");
+        assert_eq!(bodies(&doc), vec!["if FOO\n  account2  a\n", "skip 1\n"]);
+        assert_eq!(spans(&doc), vec!["if FOO\n  account2  a\n\n", "skip 1\n"]);
     }
 
     #[test]

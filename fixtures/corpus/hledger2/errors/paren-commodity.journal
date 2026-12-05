@@ -1,0 +1,5 @@
+; hledger 2 reads `(` as the start of an amount expression, so it refuses an
+; unquoted parenthesised commodity that hledger 1 accepted.
+2026-01-01 a
+    a   (A) 10
+    b

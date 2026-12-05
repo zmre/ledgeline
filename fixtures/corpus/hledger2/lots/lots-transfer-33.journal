@@ -1,0 +1,20 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 33: 33. Transfers whose amounts come from balance assignments still show
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2020-03-08 one
+     assets:cash         -$10
+     assets:broker1      2 ABC
+
+2020-03-08 two
+     assets:cash         -$10
+     assets:broker1      3 ABC
+
+2020-04-04 three
+     assets:broker1      = 0 ABC
+     assets:transfers      5 ABC
+
+2020-04-05 four
+     assets:transfers    = 0 ABC
+     assets:broker2      4.9 ABC
+     expenses:fees

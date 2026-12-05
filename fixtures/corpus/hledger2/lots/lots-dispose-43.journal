@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 43: 45. A gain posting in a lot transfer (which has no gain) is an error.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-02-01 buy
+    assets:cash     $-500
+    assets:stocks      10 AAPL @ $50
+
+2026-03-01 transfer
+    assets:stocks  -5 AAPL
+    assets:broker   5 AAPL
+    revenues:gain  $-100

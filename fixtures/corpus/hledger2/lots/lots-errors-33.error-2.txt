@@ -1,0 +1,10 @@
+fixtures/corpus/hledger2/lots/lots-errors-33.journal:6:
+  | 2026-01-01 buy
+6 |     assets:a:AAPL:{$50, "lot 1"}                  10 AAPL
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     assets:checking
+
+lot name parts must be in this order (if present): {DATE, "LABEL", COST}: {$50, "lot 1"}
+
+A final account name part enclosed in { } must be a valid lot subaccount name.
+Please adjust the account name, or use --ignore-lots/-I.

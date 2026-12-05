@@ -1,0 +1,12 @@
+; plan 55 §3.2: a sale balanced at its basis, with the gain written out.
+; hledger 1.52 rejects it (it balances at the price); hledger 2 accepts it.
+account revenues:gain  ; type: G
+
+2026-01-15 Buy
+    assets:broker      10 AAPL {$50}
+    assets:cash      $-500
+
+2026-03-01 Sell
+    assets:broker      -5 AAPL {$50} @ $70
+    assets:cash      $350
+    revenues:gain    $-100

@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 39: 40. A written basis's trailing zeros count as precision written:
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA  ; lots:
+
+2026-01-01 buy
+    assets:a    1 AAA {$46.00} @ $45.56
+    assets:c

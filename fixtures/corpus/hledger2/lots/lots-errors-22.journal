@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 22: 23. An invalid date in a lot subaccount name is reported.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    assets:stocks:{2026-02-30, $50}    10 AAPL
+    assets:checking

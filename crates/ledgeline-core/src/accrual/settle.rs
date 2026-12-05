@@ -204,7 +204,7 @@ pub fn candidates<'j>(
                     let [amount] = posting.amounts.as_slice() else {
                         return None;
                     };
-                    if amount.cost.is_some() || amount.quantity.is_zero() {
+                    if amount.is_annotated() || amount.quantity.is_zero() {
                         return None;
                     }
                     let debit = amount.quantity.mantissa > 0;
@@ -593,6 +593,7 @@ pub fn fee_ops(
         })
         .collect();
     postings.push(Posting {
+        account_as_written: None,
         status: crate::model::Status::Unmarked,
         ptype: PostingType::Regular,
         account: crate::model::AccountName(fee_account.to_string()),
@@ -604,6 +605,7 @@ pub fn fee_ops(
         tags: Vec::new(),
         generated: None,
         elided: false,
+        lot: None,
     });
     Ok(vec![EditOp::Replace(Box::new(Transaction {
         postings,

@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/journal/lots-clopen.test, input 9: 9. A closing equity transfer posting written with a partial lot subaccount
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA ; lots:
+
+2021-01-01 buy
+    assets:stocks     1 AAA {$10}
+    assets:cash
+
+2021-01-01 buy again
+    assets:stocks     1 AAA {$11}
+    assets:cash
+
+2021-12-31 closing balances  ; clopen:
+    assets:stocks:{2021-01-01, $10}   -1 AAA
+    equity:opening/closing balances

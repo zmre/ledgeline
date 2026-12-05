@@ -1,0 +1,10 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 41: 41. A transfer+fee written with cost basis notation also auto-splits,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2020-03-08 buy
+     assets:cash        -$10
+     assets:broker1      5 ABC {$2}
+
+2020-04-04 transfer with fee
+     assets:broker1     -5 ABC {$2}
+     assets:broker2      4.9 ABC {$2}
+     expenses:fees       0.1 ABC

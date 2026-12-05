@@ -1,0 +1,9 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 11: 11. User-provided labels resulting in non-unique lot ids are an error,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-15 buy first
+    assets:stocks    10 AAPL {$50} (mybuy)
+    assets:checking
+
+2026-01-15 buy second
+    assets:stocks    5 AAPL {$55} (mybuy)
+    assets:checking

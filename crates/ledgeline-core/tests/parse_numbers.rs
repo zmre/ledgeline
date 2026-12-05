@@ -14,7 +14,9 @@
 //!   read as **1** of a commodity `"000.00 EUR"` and `0x10 XX` as **0.0**.
 //! - **PARSE-5**: lot notation fell into the commodity name, so
 //!   `10 AAPL {$5.00}` became a distinct commodity `"AAPL {$5.00}"` — a second
-//!   holdings position with its own cost basis, silently.
+//!   holdings position with its own cost basis, silently. Since plan 55 (D1)
+//!   lots are read as hledger 2 reads them — a lot annotation, never a cost —
+//!   so those tests pin hledger 2.0's values instead.
 //! - **PARSE-9**: quoted commodity names kept their quotes, so a `commodity`
 //!   directive or `P` price never associated with the posting's commodity.
 //!
@@ -137,9 +139,19 @@ fn an_unquoted_commodity_may_not_contain_a_space() {
 }
 
 #[test]
-fn an_underscore_is_not_a_digit_group_separator() {
-    // hledger 1.52 rejects `1_000.00` outright (unlike the space forms above).
-    assert!(parse_journal(&posting("1_000.00 EUR"), "t.journal").is_err());
+fn underscores_and_apostrophes_are_digit_group_separators() {
+    // hledger 1.52 rejected `1_000.00`; hledger 2 accepts `_` and `'` between
+    // digits (plan 55 D1: every book is read the way hledger 2 reads it).
+    assert_eq!(
+        first_amount(&posting("1_000.00 EUR")),
+        ("EUR".to_string(), 100_000, 2)
+    );
+    assert_eq!(
+        first_amount(&posting("1'000.00 CHF")),
+        ("CHF".to_string(), 100_000, 2)
+    );
+    // Only between digits: a leading `_` is still not a number.
+    assert!(parse_journal(&posting("_5 EUR"), "t.journal").is_err());
 }
 
 // ---------------------------------------------------------------------------
@@ -175,46 +187,77 @@ fn first_amount_with_cost(text: &str) -> AmountParts {
 const LOT_BUY: &str =
     "2024-01-01 lotcost\n    assets:stock   10 AAPL {$5.00}\n    assets:cash   $-50.00\n";
 
+/// The first amount's lot as `(date, label, cost kind, cost mantissa, cost
+/// places, basis mantissa, basis places)`.
+type LotParts = (
+    Option<String>,
+    Option<String>,
+    Option<(CostKind, i128, u32, i128, u32)>,
+);
+
+fn first_lot(text: &str) -> Option<LotParts> {
+    let amounts = first_amounts(text);
+    amounts[0].lot.as_deref().map(|lot| {
+        (
+            lot.date.clone(),
+            lot.label.clone(),
+            lot.cost.as_ref().map(|cost| {
+                (
+                    cost.kind,
+                    cost.amount.quantity.mantissa,
+                    cost.amount.quantity.places,
+                    cost.basis.quantity.mantissa,
+                    cost.basis.quantity.places,
+                )
+            }),
+        )
+    })
+}
+
+/// `(commodity, mantissa, places)` of the first amount at cost.
+fn first_at_cost(text: &str) -> (String, i128, u32) {
+    let amounts = first_amounts(text);
+    let (commodity, quantity) = amounts[0].at_cost().expect("no overflow");
+    (commodity.0.clone(), quantity.mantissa, quantity.places)
+}
+
 #[test]
-fn a_unit_lot_price_yields_the_commodity_and_a_total_cost() {
-    // hledger 1.52 derives a TOTAL cost of quantity x unit lot price, and does
-    // not normalize it away: $50.00 at scale 2, not $50 at scale 0.
+fn a_unit_lot_price_is_a_lot_not_a_cost() {
+    // hledger 2 reads `{$5.00}` as a lot's cost basis. It is NOT turned into
+    // `@@ $50.00` (hledger 1.52's reading, and a plain conversion under 2.0).
     assert_eq!(
         first_amount_with_cost(LOT_BUY),
-        (
-            "AAPL".to_string(),
-            10,
-            0,
-            Some((CostKind::Total, "$".to_string(), 5000, 2))
-        )
+        ("AAPL".to_string(), 10, 0, None)
     );
+    assert_eq!(
+        first_lot(LOT_BUY),
+        Some((None, None, Some((CostKind::Unit, 500, 2, 500, 2))))
+    );
+    // It still balances at its basis, as hledger 2's derived cost does.
+    assert_eq!(first_at_cost(LOT_BUY), ("$".to_string(), 50, 0));
 }
 
 #[test]
-fn a_total_lot_price_is_taken_as_written() {
+fn a_total_lot_price_derives_a_unit_basis() {
+    // hledger 2 prints `{{$50.00}}` on 10 units as `{$5}`.
     let text = "2024-01-01 t\n    assets:stock   10 AAPL {{$50.00}}\n    assets:cash   $-50.00\n";
     assert_eq!(
-        first_amount_with_cost(text),
-        (
-            "AAPL".to_string(),
-            10,
-            0,
-            Some((CostKind::Total, "$".to_string(), 5000, 2))
-        )
+        first_lot(text),
+        Some((None, None, Some((CostKind::Total, 5000, 2, 5, 0))))
     );
+    assert_eq!(first_at_cost(text), ("$".to_string(), 50, 0));
 }
 
 #[test]
-fn a_lot_date_is_accepted_and_ignored() {
+fn a_ledger_lot_date_is_kept() {
     let text = "2024-01-01 t\n    assets:stock   10 AAPL {$5.00} [2023-06-01]\n    assets:cash   $-50.00\n";
     assert_eq!(
-        first_amount_with_cost(text),
-        (
-            "AAPL".to_string(),
-            10,
-            0,
-            Some((CostKind::Total, "$".to_string(), 5000, 2))
-        )
+        first_lot(text),
+        Some((
+            Some("2023-06-01".to_string()),
+            None,
+            Some((CostKind::Unit, 500, 2, 500, 2))
+        ))
     );
 }
 
@@ -223,19 +266,15 @@ fn selling_from_a_lot_keeps_the_sign() {
     let text = "2024-01-01 t\n    assets:stock   -10 AAPL {$5.00}\n    assets:cash   $50.00\n";
     assert_eq!(
         first_amount_with_cost(text),
-        (
-            "AAPL".to_string(),
-            -10,
-            0,
-            Some((CostKind::Total, "$".to_string(), -5000, 2))
-        )
+        ("AAPL".to_string(), -10, 0, None)
     );
+    assert_eq!(first_at_cost(text), ("$".to_string(), -50, 0));
 }
 
 #[test]
-fn an_explicit_transaction_price_overrides_the_lot_price() {
-    // hledger: the `@` wins, so the transaction balances at $70 and needs the
-    // extra leg. The lot price is not a second cost.
+fn an_explicit_transaction_price_is_kept_beside_the_lot() {
+    // hledger: the `@` is the transacted cost and wins for balancing; the lot
+    // basis is kept separately (hledger 2's `acostbasis`).
     let text = "2024-01-01 t\n    assets:stock   10 AAPL {$5.00} @ $7.00\n    assets:cash   $-50.00\n    equity:x\n";
     assert_eq!(
         first_amount_with_cost(text),
@@ -246,6 +285,10 @@ fn an_explicit_transaction_price_overrides_the_lot_price() {
             Some((CostKind::Unit, "$".to_string(), 700, 2))
         )
     );
+    assert_eq!(
+        first_lot(text),
+        Some((None, None, Some((CostKind::Unit, 500, 2, 500, 2))))
+    );
 }
 
 #[test]
@@ -255,6 +298,7 @@ fn an_empty_lot_records_no_cost() {
         first_amount_with_cost(text),
         ("AAPL".to_string(), 10, 0, None)
     );
+    assert_eq!(first_lot(text), Some((None, None, None)));
 }
 
 #[test]

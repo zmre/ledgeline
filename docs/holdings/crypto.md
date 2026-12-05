@@ -149,7 +149,8 @@ base currency.
 
 - **Syncing wallets or exchanges.** Ledgeline reads your journal. It does not
   connect to a wallet, an exchange or a blockchain.
-- **Tax lots.** Gains use average cost, as for stocks. There are no per-lot gains,
-  wash-sale rules or tax reports.
+- **Tax reports.** Gains use average cost, as for stocks, unless you track the
+  coin [by lot](lots.md), which gives per-lot realised and unrealised gains.
+  There are no wash-sale rules or tax reports.
 - **DeFi positions, NFTs and staking pools** beyond what you book as
   ordinary transactions.

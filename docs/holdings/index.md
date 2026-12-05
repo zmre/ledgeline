@@ -9,8 +9,9 @@ tags: [holdings]
 
 The Holdings tab has two sub-tabs:
 
-- **Stocks** shows securities, one row per commodity, with average-cost basis and
-  unrealized gain.
+- **Stocks** shows securities, one row per commodity, with cost basis and
+  unrealized gain. The basis is the average cost, or the cost of the lots still
+  held for a commodity tracked [by lot](lots.md), whose lots <kbd>Shift</kbd>+<kbd>L</kbd> lists.
 - **Other** shows everything else you own that is neither a security nor cash: a
   house, a car, a partnership interest, a receivable. It has one row per holding,
   with its value, its cost, and how much it has changed. A holding may be one
@@ -18,10 +19,11 @@ The Holdings tab has two sub-tabs:
 
 ![Holdings → Stocks: the filter bar, the Update prices button, the Insights summary and the value chart](images/stocks.png)
 
-This section has six pages:
+This section has seven pages:
 
 - this one: which tab an account lands on, what the columns mean, the period control and the value-over-time chart;
 - [The holdings and valuation tags](tags.md): moving an account between tabs, rolling several accounts into one holding, and separating cost from value;
+- [Lots](lots.md): tracking each purchase as a lot, the reduction methods, the per-lot view with realised and unrealised gains, and editing lots;
 - [Prices](prices.md): where valuations come from and the Update prices button;
 - [Allocation by category](allocation.md): the Divide by menu on the Stocks pie;
 - [Comparing against a benchmark](benchmarks.md): the index-fund lines on the Performance chart;

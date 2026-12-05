@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/holdings.test, input 20: 45. An AVERAGEALL pool spans all accounts holding the commodity:
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:AVERAGEALL
+
+2026-01-01 buy cheap at broker1
+    assets:cash      -$100
+    assets:broker1    10 AAPL @ $10
+
+2026-02-01 buy dear at broker2
+    assets:cash      -$300
+    assets:broker2    10 AAPL @ $30

@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 24: 26. Also when the method comes from an account tag.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+account assets:stocks  ; lots: SPECID
+
+2026-01-15 buy
+    assets:stocks    10 AAPL @ $50
+    assets:checking
+
+2026-02-01 sell without a lot selector
+    assets:stocks    -5 AAPL @ $55
+    assets:cash       $275

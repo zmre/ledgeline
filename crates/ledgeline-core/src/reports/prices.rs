@@ -734,10 +734,12 @@ impl Inferred<'_> {
             date: self.date.to_string(),
             commodity: self.commodity.clone(),
             price: Amount {
+                commodity_as_written: None,
                 commodity: self.priced_in.commodity.clone(),
                 quantity: self.quantity,
                 style: self.priced_in.style.clone(),
                 cost: None,
+                lot: None,
             },
             source_file: self.source_file.to_path_buf(),
         }
@@ -759,7 +761,8 @@ fn infer_from_txn<'a>(
 ) -> Result<(), DecError> {
     for posting in &txn.postings {
         for amount in &posting.amounts {
-            let Some(cost) = amount.cost.as_deref() else {
+            // hledger 2 reports a lot's basis as the posting's cost too.
+            let Some(cost) = amount.effective_cost() else {
                 continue;
             };
             if amount.quantity.is_zero() {
@@ -773,7 +776,7 @@ fn infer_from_txn<'a>(
             emit(Inferred {
                 date: &txn.date,
                 commodity: &amount.commodity,
-                priced_in: &cost.amount,
+                priced_in: cost.amount,
                 quantity: unit,
                 source_file: &txn.source_file,
             });

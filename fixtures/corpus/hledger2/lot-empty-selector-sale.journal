@@ -1,0 +1,9 @@
+; plan 55 §3.2: a sale with the empty lot selector `{}`. hledger 2 selects the
+; lot by its method (FIFO) and infers a revenues:gain posting.
+2026-01-15 Buy
+    assets:broker      10 AAPL {$50}
+    assets:cash        $-500
+
+2026-03-01 Sell
+    assets:broker      -5 AAPL {} @ $70
+    assets:cash        $350

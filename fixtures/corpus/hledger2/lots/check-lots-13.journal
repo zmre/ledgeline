@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/check-lots.test, input 13: 16. An unknown check name is reported at startup, before the journal
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-02-01 sell shares not held
+    assets:stocks    -10 AAPL {$50} @ $55
+    assets:cash

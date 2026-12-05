@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 26: 27. A new lot with a lot date but no cost, and no price to infer one from,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 gift
+    assets:a    10 AAPL {2026-01-01}
+    equity:x   -10 AAPL

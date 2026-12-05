@@ -11,8 +11,8 @@ use crate::holdings::{
 };
 use crate::journal_meta;
 use crate::model::{
-    AccountDeclaration, AccountName, Amount, AmountStyle, CommoditySide, CostKind, Journal,
-    Posting, PostingType, PriceDirective, SourcePos, Status, Transaction,
+    AccountDeclaration, AccountName, Amount, AmountStyle, CommoditySide, CostKind, FindingKind,
+    Generated, Journal, Posting, PostingType, PriceDirective, SourcePos, Status, Transaction,
 };
 use crate::reports::account_types::{declared_descendant_types, infer_account_type, root_type};
 use crate::reports::{
@@ -65,7 +65,12 @@ pub struct WirePosting {
     pstatus: &'static str,
     ptags: Vec<(String, String)>,
     ptransaction_: String,
+    /// hledger 1.52's name for the posting type; kept for the 1.52-shaped
+    /// wire (plan 55 D6).
     ptype: &'static str,
+    /// hledger 2's name for the same field (`RealPosting` for a regular
+    /// posting), served alongside `ptype` (plan 55 D6).
+    preal: &'static str,
 }
 
 /// A serialized single-commodity amount.
@@ -73,9 +78,21 @@ pub struct WirePosting {
 pub struct WireAmount {
     acommodity: String,
     acost: Option<WireCost>,
-    acostbasis: Option<()>,
+    acostbasis: Option<WireCostBasis>,
     aquantity: WireQuantity,
     astyle: WireStyle,
+}
+
+/// A serialized lot cost basis (hledger 2's `acostbasis`): every part null
+/// when not written, as hledger 2 prints them.
+#[derive(Debug, Serialize)]
+pub struct WireCostBasis {
+    #[serde(rename = "cbCost")]
+    cb_cost: Option<Box<WireAmount>>,
+    #[serde(rename = "cbDate")]
+    cb_date: Option<String>,
+    #[serde(rename = "cbLabel")]
+    cb_label: Option<String>,
 }
 
 /// A serialized cost (`{contents, tag}`).
@@ -94,6 +111,28 @@ pub struct WireQuantity {
     decimal_places: u32,
     #[serde(rename = "floatingPoint")]
     floating_point: f64,
+}
+
+/// The most places hledger's JSON gives a quantity (`decimalKV`): more are
+/// rounded half to even.
+const JSON_MAX_PLACES: u32 = 10;
+
+impl WireQuantity {
+    /// `quantity` as hledger's JSON encodes it: at most ten places. Only a
+    /// computed quantity (a lot's averaged or derived cost, a gain) has more;
+    /// the parser keeps at most ten.
+    fn of(quantity: crate::decimal::Dec) -> Self {
+        let quantity = if quantity.places > JSON_MAX_PLACES {
+            quantity.rounded_even(JSON_MAX_PLACES)
+        } else {
+            quantity
+        };
+        Self {
+            decimal_mantissa: quantity.mantissa,
+            decimal_places: quantity.places,
+            floating_point: quantity.floating_point(),
+        }
+    }
 }
 
 /// A serialized amount style.
@@ -180,6 +219,7 @@ fn transaction_to_wire(
         tpostings: transaction
             .postings
             .iter()
+            .filter(|posting| !crate::lots::is_assertion_carrier(posting))
             .map(|posting| {
                 posting_to_wire(posting, tindex, account_tags, commodity_tags, &source_name)
             })
@@ -218,9 +258,15 @@ fn posting_to_wire(
         // native row instead (`view::rows`, `Posting::elided`, plan 32 D35).
         poriginal: None,
         pstatus: status_str(posting.status),
-        ptags: posting_tags(posting, account_tags, commodity_tags),
+        ptags: posting_tags_with(
+            posting,
+            account_tags,
+            commodity_tags,
+            lot_hidden_tags(posting),
+        ),
         ptransaction_: tindex.to_string(),
         ptype: ptype_str(posting.ptype),
+        preal: preal_str(posting.ptype),
     }
 }
 
@@ -232,24 +278,58 @@ fn ptype_str(ptype: PostingType) -> &'static str {
     }
 }
 
+/// hledger 2's `preal` spelling of [`ptype_str`].
+fn preal_str(ptype: PostingType) -> &'static str {
+    match ptype {
+        PostingType::Regular => "RealPosting",
+        PostingType::Virtual => "VirtualPosting",
+        PostingType::BalancedVirtual => "BalancedVirtualPosting",
+    }
+}
+
 fn amount_to_wire(amount: &Amount) -> WireAmount {
     WireAmount {
         acommodity: amount.commodity.0.clone(),
-        acost: amount.cost.as_ref().map(|cost| WireCost {
-            contents: Box::new(amount_to_wire(&cost.amount)),
+        // The `@`/`@@` as written, or as hledger 2's lot tracking inferred it
+        // (`crate::lots` puts an acquisition's basis there, as hledger does;
+        // a lot transfer has none).
+        acost: amount.cost.as_deref().map(|cost| WireCost {
+            contents: Box::new(cost_to_wire(amount, cost)),
             tag: match cost.kind {
                 CostKind::Unit => "UnitCost",
                 CostKind::Total => "TotalCost",
             },
         }),
-        acostbasis: None,
-        aquantity: WireQuantity {
-            decimal_mantissa: amount.quantity.mantissa,
-            decimal_places: amount.quantity.places,
-            floating_point: amount.quantity.floating_point(),
-        },
+        acostbasis: amount.lot.as_deref().map(|lot| WireCostBasis {
+            // The per-unit basis, in the literal's own style (hledger 2 does
+            // not restyle it to the commodity's canonical one).
+            cb_cost: lot.cost.as_ref().map(|cost| {
+                Box::new(WireAmount {
+                    astyle: style_to_wire(&cost.basis_literal_style),
+                    ..amount_to_wire(&cost.basis)
+                })
+            }),
+            cb_date: lot.date.clone(),
+            cb_label: lot.label.clone(),
+        }),
+        aquantity: WireQuantity::of(amount.quantity),
         astyle: style_to_wire(&amount.style),
     }
+}
+
+/// A cost as hledger's JSON shows it: a `@@` total carries the sign of the
+/// amount it annotates (`-3 AAPL @@ $600` is `TotalCost $-600`, 1.52 and 2.0
+/// alike), where the model keeps its magnitude.
+fn cost_to_wire(amount: &Amount, cost: &crate::model::Cost) -> WireAmount {
+    let mut wire = amount_to_wire(&cost.amount);
+    if cost.kind == CostKind::Total
+        && (amount.quantity.mantissa < 0) != (cost.amount.quantity.mantissa < 0)
+        && cost.amount.quantity.mantissa != 0
+    {
+        wire.aquantity.decimal_mantissa = -wire.aquantity.decimal_mantissa;
+        wire.aquantity.floating_point = -wire.aquantity.floating_point;
+    }
+    wire
 }
 
 /// Serialize an amount style in hledger's `astyle` shape.
@@ -309,28 +389,75 @@ pub(crate) fn posting_tags(
     account_tags: &HashMap<&str, &[(String, String)]>,
     commodity_tags: &HashMap<&str, &[(String, String)]>,
 ) -> Vec<(String, String)> {
+    posting_tags_with(posting, account_tags, commodity_tags, Vec::new())
+}
+
+/// The hidden tags hledger 2's lot tracking puts on a posting
+/// (`_generated-posting` on one it generated, then `_ptype` with the
+/// posting's classification), which its JSON shows in `ptags`.
+fn lot_hidden_tags(posting: &Posting) -> Vec<(String, String)> {
+    let mut tags = Vec::new();
+    if matches!(posting.generated.as_deref(), Some(Generated::Lots)) {
+        tags.push(("_generated-posting".to_string(), String::new()));
+        if !is_generated_gain(posting) {
+            tags.push(("_feesplit-posting".to_string(), String::new()));
+        }
+    }
+    if let Some(lot) = posting.lot.as_deref() {
+        tags.push(("_ptype".to_string(), lot.role.code().to_string()));
+    }
+    tags
+}
+
+/// [`posting_tags`], with `hidden` tags after the posting's and its
+/// account's, before the commodity's (hledger's order).
+fn posting_tags_with(
+    posting: &Posting,
+    account_tags: &HashMap<&str, &[(String, String)]>,
+    commodity_tags: &HashMap<&str, &[(String, String)]>,
+    hidden: Vec<(String, String)>,
+) -> Vec<(String, String)> {
     let mut tags: Vec<(String, String)> = posting.tags.clone();
-    tags.extend(inherited_account_tags(&posting.account, account_tags));
+    // A gain posting lot tracking generated comes after hledger propagated
+    // account and commodity tags, so it carries neither.
+    let inherits = !is_generated_gain(posting);
+    if inherits {
+        tags.extend(inherited_account_tags(&posting.account, account_tags));
+    }
+    tags.extend(hidden);
 
     let mut seen: HashSet<(String, String)> = HashSet::new();
     let mut result: Vec<(String, String)> = tags
         .into_iter()
         .filter(|pair| seen.insert(pair.clone()))
         .collect();
+    if !inherits {
+        return result;
+    }
 
-    let existing_names: HashSet<String> = result.iter().map(|(name, _)| name.clone()).collect();
-    let mut added: HashSet<(String, String)> = HashSet::new();
+    // A commodity's tags follow, each unless the posting already has that
+    // exact tag (hledger 1.52 and 2.0 alike: `note: y` on the posting and
+    // `note: x` on the commodity both show).
     for amount in &posting.amounts {
         let Some(declared) = commodity_tags.get(amount.commodity.0.as_str()) else {
             continue;
         };
         for pair in declared.iter() {
-            if !existing_names.contains(&pair.0) && added.insert(pair.clone()) {
+            if seen.insert(pair.clone()) {
                 result.push(pair.clone());
             }
         }
     }
     result
+}
+
+/// A gain posting hledger 2's lot tracking inferred.
+fn is_generated_gain(posting: &Posting) -> bool {
+    matches!(posting.generated.as_deref(), Some(Generated::Lots))
+        && posting
+            .lot
+            .as_deref()
+            .is_some_and(|lot| lot.role == crate::model::LotRole::Gain)
 }
 
 /// The `sourceName` to report for a position in a given source file.
@@ -458,7 +585,12 @@ const DIAGNOSTIC_WARNING: &str = "warning";
 const DIAGNOSTIC_INFO: &str = "info";
 
 /// Every ENGINE `rule` value, in the order the drawer groups them. The first
-/// two are hledger-level errors; `auto-rule` is an `=` rule hledger `--auto`
+/// two are hledger-level errors; `assert-rule` is an hledger 2 `assert`
+/// directive that failed (an error) or that Ledgeline can't check (a warning,
+/// [`journal_to_assert_diagnostics`]); `strict-syntax` and `csv-include` are what
+/// the parser read but hledger 2 would refuse or read differently, and `lots`
+/// an entry or `lots:` tag hledger 2's lot tracking refuses
+/// ([`journal_to_parse_diagnostics`]); `auto-rule` is an `=` rule hledger `--auto`
 /// would refuse the journal over and `auto-account` one posting to an account
 /// nothing else names ([`journal_to_auto_diagnostics`]); `account-tag` is the
 /// journal's own `account` directives; `kpi-type-mismatch` is a `kpi:` role on
@@ -470,9 +602,13 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// `/api/diagnostics` follows these with the five local check rules
 /// (`crate::view::checks`). The SPA no longer allow-lists rule ids (plan 26
 /// B4): the engine is the only producer of every rule.
-pub const DIAGNOSTIC_RULES: [&str; 11] = [
+pub const DIAGNOSTIC_RULES: [&str; 15] = [
     "unbalanced",
     "assertion",
+    "assert-rule",
+    "strict-syntax",
+    "csv-include",
+    "lots",
     "auto-rule",
     "auto-account",
     "account-tag",
@@ -524,6 +660,70 @@ pub fn diagnostics_with_assertions(
         message: failure.message(),
     });
     unbalanced.chain(assertions).collect()
+}
+
+/// The hledger 2 `assert` rules that failed (`assert-rule` errors) or that
+/// Ledgeline can't evaluate (`assert-rule` warnings), each located at its
+/// `assert` line, as [`crate::assert_rules::check_assert_rules`] checks them.
+/// `today` (ISO) resolves a rule's relative dates.
+#[must_use]
+pub fn journal_to_assert_diagnostics(journal: &Journal, today: &str) -> Vec<WireDiagnostic> {
+    let source_names = SourceNames::new(journal);
+    crate::assert_rules::check_assert_rules(journal, today)
+        .into_iter()
+        .map(|check| {
+            let rule = &journal.assert_rules[check.rule];
+            WireDiagnostic {
+                txn_index: None,
+                account: None,
+                rule: "assert-rule",
+                severity: match check.outcome {
+                    crate::assert_rules::AssertOutcome::Failed => DIAGNOSTIC_ERROR,
+                    crate::assert_rules::AssertOutcome::Unchecked => DIAGNOSTIC_WARNING,
+                },
+                message: format!(
+                    "{}:{}: {}",
+                    source_names.of(&rule.source_file),
+                    rule.position.line,
+                    check.message
+                ),
+            }
+        })
+        .collect()
+}
+
+/// The parser's own findings ([`Journal::findings`]) as diagnostics: syntax
+/// hledger 1 read and hledger 2 refuses (`strict-syntax`, an error, since
+/// hledger 2 will not open the book), and CSV data included into the journal
+/// that Ledgeline does not convert (`csv-include`, a warning: hledger accepts
+/// it, and Ledgeline's numbers are missing its transactions). Neither ever
+/// refuses the journal (plan 55 D1).
+#[must_use]
+pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
+    let source_names = SourceNames::new(journal);
+    journal
+        .findings
+        .iter()
+        .map(|finding| {
+            let (rule, severity) = match finding.kind {
+                FindingKind::Strict => ("strict-syntax", DIAGNOSTIC_ERROR),
+                FindingKind::CsvInclude => ("csv-include", DIAGNOSTIC_WARNING),
+                FindingKind::Lots => ("lots", DIAGNOSTIC_ERROR),
+            };
+            WireDiagnostic {
+                txn_index: finding.transaction,
+                account: finding.account.clone(),
+                rule,
+                severity,
+                message: format!(
+                    "{}:{}: {}",
+                    source_names.of(&finding.source_file),
+                    finding.line,
+                    finding.message
+                ),
+            }
+        })
+        .collect()
 }
 
 /// The `=` rule findings ([`crate::auto::rule_findings`]) as diagnostics
@@ -1536,6 +1736,11 @@ pub fn journal_to_stock_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
 #[must_use]
 pub fn journal_to_all_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
     let mut all = journal_to_diagnostics(journal);
+    all.extend(journal_to_assert_diagnostics(
+        journal,
+        &crate::assert_rules::today_utc(),
+    ));
+    all.extend(journal_to_parse_diagnostics(journal));
     all.extend(journal_to_auto_diagnostics(journal));
     all.extend(journal_to_tag_diagnostics(journal));
     all.extend(journal_to_saas_diagnostics(journal));
@@ -1763,8 +1968,8 @@ pub fn journal_to_commodities_value(
 /// An amount's own commodity plus every commodity nested in its cost chain.
 fn amount_commodities(amount: &Amount) -> Vec<String> {
     let mut names = vec![amount.commodity.0.clone()];
-    if let Some(cost) = &amount.cost {
-        names.extend(amount_commodities(&cost.amount));
+    if let Some(cost) = amount.effective_cost() {
+        names.extend(amount_commodities(cost.amount));
     }
     names
 }

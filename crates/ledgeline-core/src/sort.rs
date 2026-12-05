@@ -30,6 +30,12 @@
 //! carries its **leading comment run** — the contiguous column-1 comment lines
 //! directly above it, with no blank line between — so the comment explaining a
 //! transaction travels with it rather than being stranded on the next one.
+//! hledger 2 reads that run as part of the transaction (plan 55 D7), and the
+//! editor's delete carries the same lines (`edit::carried_comment_start`). Two
+//! exceptions keep their place, as they do there: an org heading (`* Section`)
+//! and the run above it, which structure the file rather than annotate one
+//! entry, and a run that starts on the file's first line, which is the file's
+//! own preamble (it titles the book).
 //!
 //! Everything else keeps the index it had. Directives, standalone comment runs
 //! and anything unclassifiable stay exactly where they are, because moving them
@@ -766,8 +772,11 @@ impl<'a> LineIndex<'a> {
     /// `account` subdirective and how it continues a posting's comment. Letting
     /// one travel as a lead comment would let a move drop it into a body it does
     /// not belong to.
+    ///
+    /// An org heading (`* Section`) is not one: it heads every transaction
+    /// below it, so it stays put and so does anything above it.
     fn is_lead_comment(&self, index: usize) -> bool {
-        self.is_comment(index) && !self.is_indented(index)
+        self.is_comment(index) && !self.is_indented(index) && !self.content(index).starts_with('*')
     }
 
     /// Where the construct starting at `start` ends, and what it is.
@@ -837,12 +846,14 @@ impl<'a> LineIndex<'a> {
 
             // The leading run is the contiguous column-1 comment run directly
             // above the body: walking back stops at the first blank or indented
-            // line, so a blank line is never absorbed upward and a file-header
-            // comment separated by one stays an item of its own.
+            // line (or org heading), so a blank line is never absorbed upward and
+            // a file-header comment separated by one stays an item of its own.
+            // A run reaching the file's first line is its preamble and stays too.
             let lead_start = (cursor..trivia_end)
                 .rev()
                 .take_while(|&i| self.is_lead_comment(i))
                 .last()
+                .filter(|&start| start > 0)
                 .unwrap_or(trivia_end);
             if lead_start > cursor {
                 items.push(self.trivia(cursor, lead_start));

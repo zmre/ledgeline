@@ -1,0 +1,15 @@
+; Ledgeline plan 55 WP5: invented. FIFOALL: selling from the account whose lots are newer is
+; refused while another account holds older ones.
+commodity XYZ  ; lots: FIFOALL
+
+2025-01-10 buy in a
+    assets:a    5 XYZ @ $20
+    assets:cash
+
+2025-02-10 buy in b
+    assets:b    5 XYZ @ $22
+    assets:cash
+
+2025-03-10 sell from b first
+    assets:b   -2 XYZ @ $25
+    assets:cash

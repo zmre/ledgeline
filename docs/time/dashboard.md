@@ -98,7 +98,7 @@ $ hledger -f time.journal bal -p 2026-11 --pivot billable
 
 hledger and the overview agree to within a few hundredths of an hour. Where they can differ, the tip says so.
 
-- **Rounding.** hledger 1.52 rounds every line to 0.01 hour, so a `2m` line counts 0.03 and two of them 0.06. The overview adds the exact minutes. [Formats](formats.md#lines-hledger-misreads) has more.
+- **Rounding, with an old hledger.** hledger 2.0, which Ledgeline bundles, adds the exact minutes, as the overview does. hledger 1.52 rounded every line to 0.01 hour, so a `2m` line counted 0.03 and two of them 0.06. [Formats](formats.md#lines-hledger-misreads) has more.
 - **Billable, with a tree.** The billable filter becomes `--pivot billable` where it can, which gets the nearest parent's value right. Where the command already pivots on something else or needs account names, it falls back to `tag:billable=yes`, which also counts a `billable: no` account under a billable one. See [Billable time](hledger.md#billable-time).
 - **People.** hledger knows a person only from a `person:` tag. The invoicer also knows the person from the folder a file is in (`time/sam/…`). A contractor's timesheet without `person:` tags counts in the overview's Top people but shows as no one in `--pivot person`.
 - **Notes.** hledger can't group by a note, so the notes command lists every entry with its note instead.

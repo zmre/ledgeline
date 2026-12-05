@@ -1,0 +1,14 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 6: 6. Transfer then dispose from new account.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-15 buy
+    assets:broker1    10 AAPL {$50}
+    assets:checking
+
+2026-02-01 transfer
+    assets:broker1   -10 AAPL {$50}
+    assets:broker2    10 AAPL {$50}
+
+2026-03-01 sell from broker2
+    assets:broker2    -5 AAPL {$50} @ $70
+    assets:cash       $350
+    revenue:gains   -$100

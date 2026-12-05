@@ -1,0 +1,10 @@
+fixtures/corpus/hledger2/lots/lots-errors-11.journal:4:
+  | 2026-01-01 only label
+4 |     assets:project:{"label only"}                 $1
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     equity:opening                               $-1
+
+lot subaccount name must contain a date and cost: {"label only"}
+
+A final account name part enclosed in { } must be a valid lot subaccount name.
+Please adjust the account name, or use --ignore-lots/-I.

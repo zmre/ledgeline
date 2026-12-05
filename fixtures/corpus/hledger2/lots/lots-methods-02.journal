@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/journal/lots-methods.test, input 2: 2. LIFO disposal via account tag: newest lot consumed first.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+account assets:stocks  ; lots: LIFO
+
+2026-01-15 buy lot 1
+    assets:stocks    10 AAPL {$50}
+    assets:checking
+
+2026-02-01 buy lot 2
+    assets:stocks    10 AAPL {$50}
+    assets:checking
+
+2026-03-01 sell some
+    assets:stocks   -10 AAPL {} @ $50
+    assets:cash      $500

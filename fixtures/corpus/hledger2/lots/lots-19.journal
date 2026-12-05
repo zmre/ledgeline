@@ -1,0 +1,8 @@
+; hledger 2.0 hledger/test/journal/lots.test, input 19: 19. The cost amount inside a lot subaccount name uses the journal's
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity $1,000.00
+commodity AAPL  ; lots:
+
+2026-01-01 buy
+    assets:investment    10 AAPL {2026-01-01, $1500}
+    assets:cash

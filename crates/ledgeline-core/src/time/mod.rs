@@ -1,5 +1,6 @@
 //! Time tracking (`plans/46-time-tracking.md`): timedot and timeclock files,
-//! read and written the way hledger 1.52 reads them.
+//! read and written the way hledger 2.0 reads them (plan 55 D11; the line
+//! syntax is unchanged from 1.52, which plan 46 verified).
 //!
 //! Time lives in its own files, beside the books and never inside them unless
 //! the user includes it. A **roll-up** journal (default `time.journal`)
@@ -21,8 +22,9 @@
 //! Durations are [`TimeQty`], an exact count of nanoseconds. Every quantity a
 //! timedot file can write (decimal hours or minutes with up to ten places,
 //! dots, letters) and every timeclock session (whole seconds) is an exact
-//! integer there, so Ledgeline never rounds stored time: hledger 1.52's
-//! 0.01 h rounding is reported as a finding, not reproduced (T4).
+//! integer there, so Ledgeline never rounds stored time (T4). hledger 2 keeps
+//! durations exact too ([`TimeQty::hledger_hours`]); 1.52 rounded each unit
+//! amount and session to 0.01 h and read `mo`/`y` seven times too large.
 //!
 //! Tag names are **roles** ([`TagRole`]) looked up through [`TagNames`], which
 //! `[time.tags]` can override (T15). No call site spells a tag literally.
@@ -104,6 +106,8 @@ const NANOS_PER_SECOND: i128 = 1_000_000_000;
 const NANOS_PER_MINUTE: i128 = 60 * NANOS_PER_SECOND;
 /// Nanoseconds per hour.
 const NANOS_PER_HOUR: i128 = 60 * NANOS_PER_MINUTE;
+/// The places hledger 2's JSON reports a repeating duration's hours at.
+pub const HLEDGER_HOURS_PLACES: u32 = 10;
 
 /// A duration, exactly: a signed count of nanoseconds.
 ///
@@ -231,11 +235,31 @@ impl TimeQty {
         items.into_iter().fold(Self::ZERO, Self::plus)
     }
 
-    /// What hledger 1.52 shows for this quantity when it came from a unit
-    /// (`20m` → 0.33): hours rounded to two places, half away from zero.
+    /// The hours hledger 2 reads this quantity as, and the display precision
+    /// it gives them (plan 55 D11; verified on 2.0, 2026-12-04).
+    ///
+    /// hledger 2 keeps a duration exact. One that terminates within
+    /// [`HLEDGER_HOURS_PLACES`] places is that decimal, shown with its own
+    /// places but never fewer than two (`90m` is 1.50, `1.125h` 1.125). A
+    /// repeating one (`20m`, a 20 s session) is shown with eight places and
+    /// reported in JSON at ten, which is where it is rounded here, half away
+    /// from zero. hledger 1.52 rounded every unit amount to 0.01 h instead.
     #[must_use]
-    pub fn hledger_152_hours(self) -> Dec {
-        self.hours().rounded(2).unwrap_or_else(|_| self.hours())
+    pub fn hledger_hours(self) -> (Dec, u32) {
+        let places = HLEDGER_HOURS_PLACES;
+        let scale = 10_i128.pow(places);
+        let scaled = self.0.saturating_mul(scale);
+        let (quotient, remainder) = (scaled / NANOS_PER_HOUR, scaled % NANOS_PER_HOUR);
+        if remainder == 0 {
+            let exact = Dec::new(quotient, places).normalized();
+            return (exact, exact.places.max(2));
+        }
+        let rounded = if remainder.unsigned_abs() * 2 >= NANOS_PER_HOUR.unsigned_abs() {
+            quotient + scaled.signum()
+        } else {
+            quotient
+        };
+        (Dec::new(rounded, places), 8)
     }
 
     fn ratio(nanos: i128, per: i128) -> Dec {
@@ -593,15 +617,9 @@ pub enum FindingKind {
     /// `account 30m` or `account<TAB>30m`: hledger reads the amount as part
     /// of the account name and the posting as 0 (fact 1).
     SingleSpaceAmount,
-    /// A `mo` or `y` unit: hledger 1.52 reads them seven times too large
-    /// (fact 2). Ledgeline reads 30 and 365 days.
-    MonthYearUnit,
     /// A space inside a number (`1 2`): hledger reads it as a digit group,
     /// `12`.
     SpaceInNumber,
-    /// hledger 1.52 rounds this line to 0.01 h (`20m` → 0.33); Ledgeline keeps
-    /// the exact minutes, so their totals can differ slightly (fact 2).
-    Rounded,
     /// An entry with no amount: hledger reads 0.
     NoAmount,
     /// A timeclock session that can't be paired (fact 9).
@@ -766,9 +784,30 @@ mod tests {
             plain_decimal(TimeQty::from_minutes(20).hours()),
             "0.333333333"
         );
+        // hledger 2.0's figures (2026-12-04), as `print -O json` reports them.
+        let hledger = |qty: TimeQty| {
+            let (hours, precision) = qty.hledger_hours();
+            (plain_decimal(hours), precision)
+        };
         assert_eq!(
-            plain_decimal(TimeQty::from_minutes(20).hledger_152_hours()),
-            "0.33"
+            hledger(TimeQty::from_minutes(20)),
+            ("0.3333333333".to_string(), 8)
+        );
+        assert_eq!(
+            hledger(TimeQty::from_minutes(-25)),
+            ("-0.4166666667".to_string(), 8)
+        );
+        assert_eq!(hledger(TimeQty::from_minutes(90)), ("1.5".to_string(), 2));
+        assert_eq!(hledger(TimeQty::from_seconds(90)), ("0.025".to_string(), 3));
+        assert_eq!(
+            hledger(TimeQty::from_minutes(43_200)),
+            ("720".to_string(), 2)
+        );
+        assert_eq!(
+            hledger(
+                TimeQty::from_dec(Dec::new(1_123_456_789, 9), NANOS_PER_HOUR).expect("in range")
+            ),
+            ("1.123456789".to_string(), 9)
         );
         assert_eq!(plain_decimal(TimeQty::from_minutes(90).hours()), "1.5");
         assert_eq!(TimeQty::from_minutes(120).written(), "2h");

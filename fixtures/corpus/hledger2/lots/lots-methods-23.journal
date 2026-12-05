@@ -1,0 +1,20 @@
+; hledger 2.0 hledger/test/journal/lots-methods.test, input 23: 23. A transfer into an AVERAGE account re-averages the pool, like an
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity A  ; lots:
+account assets:avg  ; lots: AVERAGE
+
+2026-01-01 buy in fifo account
+    assets:x    10 A {$10}
+    assets:cash
+
+2026-02-01 buy in average account
+    assets:avg   10 A {$20}
+    assets:cash
+
+2026-03-01 transfer fifo account to average account
+    assets:x    -10 A
+    assets:avg   10 A
+
+2026-04-01 sell from average account
+    assets:avg  -5 A {} @ $30
+    assets:cash  $150

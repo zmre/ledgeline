@@ -1792,6 +1792,7 @@ fn generated(
     let marker = format!("~ {period}");
     let pos = SourcePos { line: 0, column: 0 };
     Transaction {
+        account_prefix: None,
         index: Tindex(0),
         date: date.to_string(),
         date2: None,
@@ -1871,6 +1872,7 @@ fn posting(account: &str, amount: &MixedAmount, style: &AmountStyle) -> Option<P
         .iter()
         .filter(|(_, qty)| !qty.is_zero())
         .map(|(commodity, qty)| Amount {
+            commodity_as_written: None,
             commodity: commodity.clone(),
             quantity: *qty,
             style: AmountStyle {
@@ -1878,9 +1880,11 @@ fn posting(account: &str, amount: &MixedAmount, style: &AmountStyle) -> Option<P
                 ..style.clone()
             },
             cost: None,
+            lot: None,
         })
         .collect();
     (!amounts.is_empty()).then(|| Posting {
+        account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
         account: AccountName(account.to_string()),
@@ -1892,6 +1896,7 @@ fn posting(account: &str, amount: &MixedAmount, style: &AmountStyle) -> Option<P
         tags: Vec::new(),
         generated: None,
         elided: false,
+        lot: None,
     })
 }
 

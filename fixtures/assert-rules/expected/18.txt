@@ -1,0 +1,3 @@
+This assert directive failed (checked over the period 2026-02).
+These changes matched:
+  expenses:food  $3500

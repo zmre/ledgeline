@@ -1,0 +1,17 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 69: 72. Also after a disposal from several lots, with and without --lots:
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-01 buy
+    assets:cash     $-500
+    assets:stock       10 AAPL @ $50
+
+2026-01-02 buy
+    assets:cash     $-600
+    assets:stock       10 AAPL @ $60
+
+2026-02-01 sell
+    assets:stock     -15 AAPL @ $70
+    assets:cash
+
+P 2026-03-01 AAPL $80

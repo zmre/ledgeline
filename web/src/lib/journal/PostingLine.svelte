@@ -49,6 +49,7 @@
     } = $props();
 
     const ELIDED_TITLE = "Not written in the file: the amount that balances the transaction";
+    const LOT_TITLE = "Not written in the file: hledger 2's lot tracking infers it on every read";
 
     const line = $derived(row.line);
     const touches = $derived(pinned !== null && accountMatches(pinned, line.account));
@@ -62,7 +63,13 @@
         {#if cell !== null}
             <span
                 class={[cell.elided && "italic", cell.muted && "text-muted"]}
-                title={cell.elided ? ELIDED_TITLE : cell.muted ? "Unbalanced virtual posting: outside the balance" : undefined}
+                title={cell.elided
+                    ? line.lotGenerated
+                        ? LOT_TITLE
+                        : ELIDED_TITLE
+                    : cell.muted
+                      ? "Unbalanced virtual posting: outside the balance"
+                      : undefined}
                 data-elided={cell.elided ? "" : undefined}
             >
                 {cell.text}
@@ -104,7 +111,7 @@
                     <!-- The brackets hug the name (no gap): `(budget:food)`, as written. -->
                     <span class="flex min-w-0">
                         {#if open !== ""}<span class="shrink-0 text-muted" aria-hidden="true">{open}</span>{/if}<span
-                            class={["truncate text-left", line.generated !== null && "italic"]}
+                            class={["truncate text-left", (line.generated !== null || line.lotGenerated) && "italic"]}
                             dir="rtl"
                             title={line.account}
                         >
@@ -125,6 +132,15 @@
                         >
                             auto
                         </button>
+                    {/if}
+                    {#if line.lotGenerated}
+                        <span
+                            class="badge shrink-0 border-dashed badge-ghost badge-xs font-normal text-muted italic"
+                            title={LOT_TITLE}
+                            data-testid="posting-lot-inferred"
+                        >
+                            inferred
+                        </span>
                     {/if}
                 </div>
             {/if}

@@ -620,8 +620,8 @@ impl CfAccumulator {
                 }
             };
             let column = bucket_of(&self.buckets, date);
-            for amount in &posting.amounts {
-                let (commodity, quantity) = amount.at_cost()?;
+            for amount in posting.amounts_at_cost() {
+                let (commodity, quantity) = amount.at_cost_basis()?;
                 match (class, column) {
                     (CfClass::Cash, None) => self
                         .opening
@@ -633,7 +633,7 @@ impl CfAccumulator {
                             .entry(account.to_string())
                             .or_insert_with(|| vec![MixedAmount::new(); columns])[column]
                             .accumulate(&amount.commodity, amount.quantity)?;
-                        if amount.cost.is_some() {
+                        if amount.effective_cost().is_some() {
                             self.exchange[column].accumulate(&amount.commodity, amount.quantity)?;
                             self.exchange[column].accumulate(commodity, quantity.neg()?)?;
                         }

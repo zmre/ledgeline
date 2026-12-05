@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 29: 30. hledger's consolidated lot syntax can't be mixed with ledger-style [DATE] or (NOTE).
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    assets:a    10 AAPL {2026-01-01, $50} [2026-01-01]
+    assets:checking

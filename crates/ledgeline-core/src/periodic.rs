@@ -1886,6 +1886,7 @@ mod tests {
     /// `$n` with the style every fixture in this repo writes.
     fn usd(quantity: Dec) -> Amount {
         Amount {
+            commodity_as_written: None,
             commodity: Commodity("$".into()),
             quantity,
             style: AmountStyle {
@@ -1896,6 +1897,7 @@ mod tests {
                 precision: 0,
             },
             cost: None,
+            lot: None,
         }
     }
 

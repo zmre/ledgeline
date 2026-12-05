@@ -20,7 +20,7 @@
 
 import {commentFreeText, commentTagNames, isCardTag} from "#lib/api/editMapping.js";
 import {add, formatAmount, neg, type Dec} from "#lib/domain/money.js";
-import type {Amount, AmountStyle, BalanceAssertion, GeneratedBy, ISODate, Posting, PostingType, Transaction, TxnStatus} from "#lib/domain/types.js";
+import type {Amount, AmountLot, AmountStyle, BalanceAssertion, GeneratedBy, ISODate, Posting, PostingType, Transaction, TxnStatus} from "#lib/domain/types.js";
 import {DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
 import {rowValue} from "#lib/format/rowValue.js";
 import type {JournalAmounts} from "#lib/settings/uiPrefs.js";
@@ -87,6 +87,12 @@ export interface PostingLine {
     virtual: PostingType;
     /** The `=` rule that generated it, null for a written posting. Drawn italic with the `auto` badge. */
     generated: GeneratedBy | null;
+    /**
+     * hledger 2's lot tracking generated it (plan 55): an inferred realised
+     * gain, or a transfer fee's split. Not in the file, never edited; drawn
+     * italic, like an inferred amount, with an `inferred` badge.
+     */
+    lotGenerated: boolean;
     /** Some amount on the line was inferred (for a group: any member's). */
     elided: boolean;
     /** One entry per amount row; empty for a posting with no amount (it still takes one line). */
@@ -141,7 +147,35 @@ interface Note {
     title: string;
 }
 
-/** D3's order: assertion, cost conversion, the comment's free text, then the posting's tags. */
+/** A lot annotation as hledger writes it: `{2026-01-15, "L1", $50}`, `{{$500}}`, `{}`. */
+export function lotText(lot: AmountLot, styleOf: StyleOf): string {
+    const cost = lot.cost === undefined ? null : formatAmount({commodity: lot.cost.commodity, qty: lot.cost.qty, style: styleOf(lot.cost.commodity)});
+    const body = [lot.date ?? null, lot.label === undefined ? null : `"${lot.label}"`, cost].filter((part) => part !== null).join(", ");
+    return lot.cost?.per === false ? `{{${body}}}` : `{${body}}`;
+}
+
+/**
+ * The lot part of a posting's note (plan 55 WP6): what lot tracking made of
+ * it. A generated leg says what it is; a posting that moved several lots
+ * names each (`2 lots: {2026-01-15, $50} 10, {2026-02-01, $60} 5`); one lot
+ * is its annotation.
+ */
+export function lotNote(posting: Posting, styleOf: StyleOf): string {
+    const lot = posting.lot;
+    if (lot?.generated === true) return lot.role === "gain" ? "realised gain, inferred by lot tracking" : "transfer fee, split off by lot tracking";
+    if (lot !== undefined && lot.lots.length > 1) {
+        const parts = lot.lots.map((fragment) => {
+            const basis = fragment.basis === undefined ? undefined : {commodity: fragment.basis.commodity, qty: fragment.basis.qty, per: true};
+            const name = lotText({date: fragment.date, label: fragment.label, cost: basis}, styleOf);
+            return `${name} ${formatAmount(fragment.amount)}`;
+        });
+        return `${lot.lots.length} lots: ${parts.join(", ")}`;
+    }
+    const annotated = posting.amounts.find((amount) => amount.lot !== undefined)?.lot;
+    return annotated === undefined ? "" : lotText(annotated, styleOf);
+}
+
+/** D3's order: assertion, lot, cost conversion, the comment's free text, then the posting's tags. */
 function postingNote(posting: Posting, style: JournalAmounts, styleOf: StyleOf): Note {
     const free = commentFreeText(posting.comment);
     // Only tags written on the posting itself: `posting.tags` also carries the
@@ -150,6 +184,7 @@ function postingNote(posting: Posting, style: JournalAmounts, styleOf: StyleOf):
     const tags = tagsText(posting.tags, (name) => written.has(name) && isCardTag(name) && !UNSHOWN_POSTING_TAGS.has(name));
     const parts = [
         posting.balanceAssertion === undefined ? "" : assertionText(posting.balanceAssertion),
+        lotNote(posting, styleOf),
         ...posting.amounts.map((amount) => costText(amount, style, styleOf) ?? ""),
         free,
         tags,
@@ -166,14 +201,19 @@ function unsigned(commodity: string, qty: Dec, style: AmountStyle): Amount {
     return {commodity, qty: qty.m < 0n ? neg(qty) : qty, style};
 }
 
+/** Drawn as inferred: the balancer's amount (D35), or a posting lot tracking generated. */
+function inferred(posting: Posting): boolean {
+    return posting.elided === true || posting.lot?.generated === true;
+}
+
 function signedRows(posting: Posting): AmountRow[] {
-    const elided = posting.elided === true;
+    const elided = inferred(posting);
     return posting.amounts.map((amount) => ({kind: "signed", cell: cell(amount, amount.qty.m < 0n, elided, false)}));
 }
 
 /** D6: positive is Debit, negative is Credit shown unsigned; a priced amount at its cost. */
 function debitCreditRows(posting: Posting, styleOf: StyleOf): AmountRow[] {
-    const elided = posting.elided === true;
+    const elided = inferred(posting);
     const muted = posting.type === "virtual";
     return posting.amounts.map((amount) => {
         const value = rowValue(amount, styleOf);
@@ -201,7 +241,8 @@ function postingLine(posting: Posting, index: number, style: JournalAmounts, sty
         account: posting.account,
         virtual: posting.type ?? "regular",
         generated: posting.generated ?? null,
-        elided: posting.elided === true,
+        lotGenerated: posting.lot?.generated === true,
+        elided: inferred(posting),
         amounts: style === "debitCredit" ? debitCreditRows(posting, styleOf) : signedRows(posting),
     };
 }
@@ -212,7 +253,7 @@ function postingLine(posting: Posting, index: number, style: JournalAmounts, sty
  * group's line still says truthfully whether it is written or `auto`.
  */
 function groupKey(posting: Posting): string {
-    return `${posting.type ?? "regular"}\u0000${posting.account}\u0000${posting.generated?.rule ?? ""}`;
+    return `${posting.type ?? "regular"}\u0000${posting.account}\u0000${posting.generated?.rule ?? ""}\u0000${posting.lot?.generated === true ? "lot" : ""}`;
 }
 
 /** Postings grouped by `groupKey`, groups in first-seen order, members in posting order. */
@@ -281,7 +322,7 @@ function groupLine(txn: Transaction, indexes: readonly number[], style: JournalA
     if (indexes.length === 1) return postingLine(txn.postings[indexes[0]], indexes[0], style, styleOf);
     const members = indexes.map((index) => txn.postings[index]);
     const first = members[0];
-    const elided = members.some((posting) => posting.elided === true);
+    const elided = members.some(inferred);
     const count = `${members.length} postings`;
     const notes = members.map((posting) => postingNote(posting, style, styleOf).note).filter((note) => note !== "");
     return {
@@ -293,6 +334,7 @@ function groupLine(txn: Transaction, indexes: readonly number[], style: JournalA
         account: first.account,
         virtual: first.type ?? "regular",
         generated: first.generated ?? null,
+        lotGenerated: first.lot?.generated === true,
         elided,
         amounts: style === "debitCredit" ? grossRows(members, elided, styleOf) : netRows(members, elided),
     };

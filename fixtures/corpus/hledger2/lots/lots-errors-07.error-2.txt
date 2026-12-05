@@ -1,0 +1,10 @@
+fixtures/corpus/hledger2/lots/lots-errors-07.journal:7:
+  | 2026-01-17 buy
+  |     assets:wj                                    -52 A
+7 |     assets:broker                               2220 T  ; @ $0.01
+  |     equity:conversion
+
+T is lotful but this acquire posting has no cost basis or price.
+No lot will be created.
+
+Postings were read as: unclassified, acquire, unclassified.

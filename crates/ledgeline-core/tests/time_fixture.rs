@@ -1,10 +1,11 @@
-//! The time fixture (`fixtures/time/`, plan 46 Phase 1) against hledger 1.52's
+//! The time fixture (`fixtures/time/`, plan 46 Phase 1) against hledger 2.0's
 //! own figures, captured by `fixtures/time/capture.sh` into `expected/`.
 //!
-//! hledger 1.52 rounds every unit amount (`20m` → 0.33) and every timeclock
-//! session to 0.01 h; Ledgeline keeps the exact time (T4). So each figure is
-//! compared in hours to within 0.005 h per rounded posting behind it (at
-//! least 0.01 h), the most that rounding can move a sum.
+//! hledger 2 keeps durations exact, as Ledgeline does (T4, plan 55 D11), so
+//! the only difference left is display rounding: `bal` and `reg` show each
+//! figure at two places, and `print` shows a repeating one at eight. (1.52
+//! rounded every unit amount and timeclock session to 0.01 h, so these
+//! tolerances used to grow with the number of postings behind a sum.)
 //!
 //! And T12: the books with the roll-up included read exactly as the books
 //! alone in every money report.
@@ -68,20 +69,18 @@ fn hours_cell(cell: &str) -> f64 {
         .sum()
 }
 
-/// Whether hledger 1.52 shows `entry` rounded (anything not exact to 0.01 h).
-fn rounded(entry: &TimeEntry) -> bool {
-    entry.quantity.hledger_152_hours() != entry.quantity.hours()
-}
-
-fn tolerance<'e>(entries: impl Iterator<Item = &'e TimeEntry>) -> f64 {
-    let rounded = entries.filter(|entry| rounded(entry)).count();
-    (0.005 * rounded as f64).max(0.01) + 1e-9
-}
+/// How far a `bal` cell can be from the exact hours: each of its (at most
+/// two) commodity parts is an exact sum rounded once, to two places.
+const BAL_DISPLAY: f64 = 0.01 + 1e-9;
+/// How far a `reg` amount can be: one exact amount rounded to two places.
+const REG_DISPLAY: f64 = 0.005 + 1e-9;
+/// How far a `print` amount can be: a repeating duration shows eight places.
+const PRINT_DISPLAY: f64 = 0.5e-8 + 1e-12;
 
 fn close(what: &str, ours: f64, theirs: f64, tolerance: f64) {
     assert!(
         (ours - theirs).abs() <= tolerance,
-        "{what}: Ledgeline {ours:.4} h, hledger {theirs:.2} h (tolerance {tolerance:.3})"
+        "{what}: Ledgeline {ours:.10} h, hledger {theirs:.10} h (tolerance {tolerance:e})"
     );
 }
 
@@ -126,12 +125,7 @@ fn the_account_tree_matches_bal_tree() {
         let total = ours
             .get(account.as_str())
             .unwrap_or_else(|| panic!("hledger shows {account}; Ledgeline doesn't"));
-        let tol = tolerance(
-            book.entries
-                .iter()
-                .filter(|e| ledgeline_core::time::model::is_under(&e.account, &account)),
-        );
-        close(&account, total.hours_f64(), hours, tol);
+        close(&account, total.hours_f64(), hours, BAL_DISPLAY);
     }
 }
 
@@ -146,7 +140,7 @@ fn billable_customer_and_person_match_the_pivots() {
         out.into_iter()
             .map(|(k, entries)| {
                 let hours = entries.iter().map(|e| e.quantity.hours_f64()).sum();
-                (k, (hours, tolerance(entries.into_iter())))
+                (k, (hours, BAL_DISPLAY))
             })
             .collect::<BTreeMap<_, _>>()
     };
@@ -264,7 +258,7 @@ fn every_billed_entry_matches_reg_tag_invoice() {
     assert_eq!(ours.len(), theirs.len(), "{ours:?}\n{theirs:?}");
     for (a, b) in ours.iter().zip(&theirs) {
         assert_eq!((&a.0, &a.1), (&b.0, &b.1));
-        close(&format!("{} {}", a.0, a.1), a.2, b.2, 0.005 + 1e-9);
+        close(&format!("{} {}", a.0, a.1), a.2, b.2, REG_DISPLAY);
     }
     // The September file's continuation lines: billed and written off.
     let sept = |account: &str| {
@@ -335,7 +329,7 @@ fn time_transactions_match_print() {
                 &format!("{} {}", a.date, p.account.0),
                 p.amounts[0].quantity.floating_point(),
                 q.amounts[0].quantity.floating_point(),
-                0.005 + 1e-9,
+                PRINT_DISPLAY,
             );
         }
     }

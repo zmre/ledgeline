@@ -47,7 +47,7 @@ pub fn document_posting(txn: &Transaction, roles: &AccrualRoles) -> Option<(usiz
         let [amount] = posting.amounts.as_slice() else {
             return None;
         };
-        if amount.cost.is_some() || amount.quantity.is_zero() {
+        if amount.is_annotated() || amount.quantity.is_zero() {
             return None;
         }
         let debit = amount.quantity.mantissa > 0;

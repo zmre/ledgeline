@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 9: 9. Transfer without prior acquisition is an error.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-02-01 transfer
+    assets:broker1   -10 AAPL {$50}
+    assets:broker2    10 AAPL {$50}

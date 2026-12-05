@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 30: 31. An explicit {per-unit-basis} which agrees with the transacted
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA  ; lots:
+
+2026-01-01
+    assets    7 AAA {$7.14} @@ $50
+    cash    -$50

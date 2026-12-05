@@ -1,0 +1,627 @@
+//! hledger 2's lot tracking (plan 55 WP5): classification, lot selection by
+//! reduction method, transfers, AVERAGE pools, short positions, inferred gain
+//! postings and the lot checks, ported from hledger 2.0's
+//! `Hledger.Data.Lots` and the lot rules of its balancer. hledger's
+//! `doc/SPEC-lots.md` describes the algorithm; each stage here names the
+//! hledger function it follows.
+//!
+//! # Where it runs
+//!
+//! [`apply_journal`] is a pass over a parsed journal, like
+//! [`crate::auto::apply_journal`]: the parser's journal stays exactly as the
+//! files write it (the editor writes from it), and the journal Ledgeline
+//! serves and reports from is the processed one. hledger 2 tracks lots on
+//! every read, so the server applies it always (before `--auto`).
+//!
+//! The processed journal is hledger's view without `--lots`, as `hledger
+//! print -O json` shows it:
+//!
+//! - an acquisition carries its cost basis (`{$50}` inferred from `@ $50`
+//!   under a `lots:` tag) and a basis carries its `@`;
+//! - a disposal carries the selected lot's basis (`{2026-01-15, $50}`), or the
+//!   fields its lots agree on, and its transacted price;
+//! - a priced disposal with no gain posting gets one, to the first `type: G`
+//!   account or `revenues:gain`, marked [`Generated::Lots`]; a written gain
+//!   is checked and made exact;
+//! - a lot transfer's fee, recorded in the commodity, is split off as a
+//!   generated disposal.
+//!
+//! Every lot posting records its role and the lots it touched (one fragment
+//! per lot, with its `--lots` subaccount) in [`Posting::lot`], which the
+//! holdings report and the wire read.
+//!
+//! # Errors
+//!
+//! hledger 2 refuses a journal with a lot error. Ledgeline reads it: the
+//! failing entry is served as written, without lot processing, and a
+//! [`FindingKind::Lots`] finding carries hledger's message. Later entries
+//! carry on with the lots as they stood.
+
+mod balance;
+mod calc;
+mod classify;
+mod config;
+mod gain;
+pub mod holdings;
+pub mod track;
+mod work;
+
+use crate::model::{
+    Amount, FindingKind, Generated, Journal, LotFragment, LotRole, ParseFinding, PostingLot,
+    Transaction,
+};
+use config::{Config, Method, TagSite};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use work::{LotError, WorkTxn};
+
+/// An amount as hledger shows it in a lot name or message (`$50`).
+#[must_use]
+pub fn show_amount(amount: &Amount) -> String {
+    work::show_amount(amount)
+}
+
+/// Is `account` named like a gain account (`revenues:gain`,
+/// `income:capital-gains`, hledger's Gain-type name inference)?
+#[must_use]
+pub fn is_gain_account_name(account: &str) -> bool {
+    config::infer_type(account) == Some(config::AcctType::Gain)
+}
+
+/// Does `journal` use lots at all (a `lots:` tag, or a lot annotation)? When
+/// it does not, [`apply_journal`] returns it unchanged.
+#[must_use]
+pub fn uses_lots(journal: &Journal) -> bool {
+    Config::new(journal).has_lot_features(journal)
+}
+
+/// How each commodity's lots are tracked in a journal, for a writer that is
+/// about to add lot syntax to it ([`crate::lot_writer::LotTracking`]).
+pub struct Tracking {
+    cfg: Config,
+    annotated: std::collections::BTreeSet<crate::model::Commodity>,
+}
+
+impl Tracking {
+    /// Read `journal`'s `lots:` tags and lot annotations.
+    #[must_use]
+    pub fn of(journal: &Journal) -> Self {
+        let annotated = journal
+            .transactions
+            .iter()
+            .flat_map(|txn| &txn.postings)
+            .flat_map(|posting| &posting.amounts)
+            .filter(|amount| amount.lot.is_some())
+            .map(|amount| amount.commodity.clone())
+            .collect();
+        Self {
+            cfg: Config::new(journal),
+            annotated,
+        }
+    }
+
+    /// How `commodity` is tracked in `account`: a `lots:` tag on the
+    /// commodity covers it (unless the account opts out with `lots: NONE`),
+    /// else lot annotations elsewhere in the journal, else nothing.
+    #[must_use]
+    pub fn get(
+        &self,
+        account: &str,
+        commodity: &crate::model::Commodity,
+    ) -> crate::lot_writer::LotTracking {
+        use crate::lot_writer::LotTracking;
+        if self.cfg.is_lotful(commodity) && !self.cfg.uses_no_lots(account) {
+            LotTracking::Tagged
+        } else if self.annotated.contains(commodity) {
+            LotTracking::Annotated
+        } else {
+            LotTracking::Off
+        }
+    }
+}
+
+/// The reduction methods a `lots:` tag may name, as hledger spells them.
+pub const METHODS: [&str; 9] = [
+    "FIFO",
+    "LIFO",
+    "HIFO",
+    "AVERAGE",
+    "SPECID",
+    "FIFOALL",
+    "LIFOALL",
+    "HIFOALL",
+    "AVERAGEALL",
+];
+
+/// Each commodity a `lots:` tag tracks, with the method the tag names
+/// (`FIFO` for an empty or unreadable value, as hledger defaults), in
+/// declaration order.
+#[must_use]
+pub fn tracked_commodities(journal: &Journal) -> Vec<(crate::model::Commodity, &'static str)> {
+    journal
+        .commodity_tags
+        .iter()
+        .filter_map(|(commodity, tags)| {
+            let (_, value) = tags
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("lots"))?;
+            let method = Method::parse(value).map_or("FIFO", Method::name);
+            Some((commodity.clone(), method))
+        })
+        .collect()
+}
+
+/// The journal with hledger 2's lot tracking applied (see the module docs).
+#[must_use]
+pub fn apply_journal(journal: &Journal) -> Journal {
+    let cfg = Config::new(journal);
+    if !cfg.has_lot_features(journal) || already_applied(journal) {
+        return journal.clone();
+    }
+    let mut out = journal.clone();
+    let mut findings: Vec<ParseFinding> = Vec::new();
+    let fail = |findings: &mut Vec<ParseFinding>, index: usize, message: String| {
+        let txn = &journal.transactions[index];
+        findings.push(ParseFinding {
+            kind: FindingKind::Lots,
+            source_file: txn.source_file.clone(),
+            line: txn.source_span.0.line,
+            transaction: Some(index),
+            account: None,
+            message,
+        });
+    };
+
+    // The entries lot tracking looks at, prepared and classified.
+    let mut work: BTreeMap<usize, WorkTxn> = BTreeMap::new();
+    for (index, txn) in journal.transactions.iter().enumerate() {
+        if !has_lotful_amounts(&cfg, txn) {
+            continue;
+        }
+        let mut t = WorkTxn::new(txn);
+        match balance::prebalance(&cfg, &mut t) {
+            Ok(()) => {
+                classify::classify(&cfg, &mut t);
+                work.insert(index, t);
+            }
+            Err(LotError(message)) => fail(&mut findings, index, message),
+        }
+    }
+
+    for (site, message) in cfg.tag_value_problems(journal) {
+        findings.push(declaration_finding(journal, &site, message));
+    }
+    findings.extend(method_coherence(&cfg, journal));
+
+    // Lot calculation, in date order (same-date entries in file order).
+    let txns: Vec<&WorkTxn> = work.values().collect();
+    let owned: Vec<WorkTxn> = txns.iter().map(|t| (*t).clone()).collect();
+    if let Some((at, message)) = calc::duplicate_user_label(&owned) {
+        let index = *work.keys().nth(at).unwrap_or(&0);
+        fail(&mut findings, index, message);
+        work.remove(&index);
+    }
+    let needs_labels = calc::dates_needing_labels(&owned);
+    let ctx = calc::Ctx {
+        cfg: &cfg,
+        needs_labels: &needs_labels,
+    };
+    let mut order: Vec<usize> = work.keys().copied().collect();
+    order.sort_by(|a, b| {
+        journal.transactions[*a]
+            .date
+            .cmp(&journal.transactions[*b].date)
+    });
+    let mut state = calc::State::new();
+    let mut processed: BTreeMap<usize, WorkTxn> = BTreeMap::new();
+    for (step, index) in order.iter().enumerate() {
+        let Some(t) = work.get(index) else { continue };
+        match calc::process(&ctx, &mut state, t) {
+            Ok(postings) => {
+                let mut done = WorkTxn {
+                    txn: t.txn.clone(),
+                    postings,
+                };
+                match gain::add_or_check(&cfg, &mut done) {
+                    Ok(()) => {
+                        processed.insert(*index, done);
+                    }
+                    Err(LotError(message)) => {
+                        fail(&mut findings, *index, with_read_as(&done, message));
+                    }
+                }
+            }
+            Err(LotError(message)) => {
+                let later: Vec<&WorkTxn> = order[step + 1..]
+                    .iter()
+                    .filter_map(|other| work.get(other))
+                    .collect();
+                let hint = calc::later_supply_hint(&state, t, &later);
+                fail(&mut findings, *index, with_read_as(t, message + &hint));
+            }
+        }
+    }
+
+    for (index, t) in processed {
+        out.transactions[index].postings = collapse(t);
+    }
+    findings.extend(lot_subaccount_assertions(journal, &mut out));
+    out.findings.extend(findings);
+    out
+}
+
+/// A balance assertion on a posting that writes its lot subaccount
+/// (`assets:stocks:{2026-01-15, $50}  -10 AAPL = 0 AAPL`) asserts that lot's
+/// balance: hledger 2 checks it, before lot processing, against the postings
+/// that write the same lot subaccount, and its collapsed view no longer
+/// shows it (the parent's balance would differ). The check is made here, in
+/// date order, and the assertion leaves the served posting.
+fn lot_subaccount_assertions(raw: &Journal, served: &mut Journal) -> Vec<ParseFinding> {
+    let lot_account = |posting: &crate::model::Posting, amount: &Amount| -> Option<String> {
+        let lot = amount.lot.as_deref()?;
+        (lot.notation == crate::model::LotNotation::Subaccount)
+            .then(|| format!("{}:{}", posting.account.0, work::Basis::of(lot).name()))
+    };
+    let mut order: Vec<usize> = (0..raw.transactions.len()).collect();
+    order.sort_by(|a, b| raw.transactions[*a].date.cmp(&raw.transactions[*b].date));
+    let mut balances: BTreeMap<(String, crate::model::Commodity), crate::decimal::Dec> =
+        BTreeMap::new();
+    let mut findings = Vec::new();
+    for index in order {
+        let txn = &raw.transactions[index];
+        for (at, posting) in txn.postings.iter().enumerate() {
+            let Some((name, amount)) = posting
+                .amounts
+                .iter()
+                .find_map(|amount| lot_account(posting, amount).map(|name| (name, amount)))
+            else {
+                continue;
+            };
+            let key = (name.clone(), amount.commodity.clone());
+            let balance = balances
+                .entry(key)
+                .or_insert_with(crate::decimal::Dec::zero);
+            *balance = balance.add(amount.quantity).unwrap_or(*balance);
+            let Some(assertion) = &posting.balance_assertion else {
+                continue;
+            };
+            let have = balances
+                .get(&(name.clone(), assertion.amount.commodity.clone()))
+                .copied()
+                .unwrap_or_else(crate::decimal::Dec::zero);
+            if have != assertion.amount.quantity {
+                let shown = |quantity| {
+                    work::show_amount(&Amount {
+                        quantity,
+                        ..assertion.amount.clone()
+                    })
+                };
+                findings.push(ParseFinding {
+                    kind: FindingKind::Lots,
+                    source_file: txn.source_file.clone(),
+                    line: assertion.position.line,
+                    transaction: Some(index),
+                    account: Some(name.clone()),
+                    message: format!(
+                        "balance assertion failed in {name}\nthe asserted balance is:       \
+                         {}\nbut the calculated balance is: {}\n\nNote '{name}' is a lot \
+                         subaccount.\nBalance assertions on lot subaccounts work only if all \
+                         postings to this lot mention the lot subaccount name explicitly.",
+                        shown(assertion.amount.quantity),
+                        shown(have)
+                    ),
+                });
+            }
+            // The served entry may hold generated postings the file does not.
+            if let Some(served_posting) = served.transactions[index]
+                .postings
+                .iter_mut()
+                .filter(|p| p.generated.is_none())
+                .nth(at)
+            {
+                served_posting.balance_assertion = None;
+            }
+        }
+    }
+    findings
+}
+
+/// Has lot tracking already run over `journal` (a posting carries its
+/// result)? [`apply_journal`] is then the identity, so a caller handed the
+/// served journal can apply it again safely.
+fn already_applied(journal: &Journal) -> bool {
+    journal.transactions.iter().any(|txn| {
+        txn.postings.iter().any(|posting| {
+            posting.lot.is_some() || matches!(posting.generated.as_deref(), Some(Generated::Lots))
+        })
+    })
+}
+
+/// [`apply_journal`], sharing the journal when it uses no lots.
+#[must_use]
+pub fn apply_shared(journal: &Arc<Journal>) -> Arc<Journal> {
+    if uses_lots(journal) && !already_applied(journal) {
+        Arc::new(apply_journal(journal))
+    } else {
+        Arc::clone(journal)
+    }
+}
+
+/// Could this entry involve lots (`transactionHasLotfulAmounts`)?
+fn has_lotful_amounts(cfg: &Config, txn: &Transaction) -> bool {
+    txn.postings
+        .iter()
+        .flat_map(|p| &p.amounts)
+        .any(|a| a.lot.is_some() || cfg.is_lotful(&a.commodity))
+}
+
+/// `postingsReadAs`, appended to a lot error.
+fn with_read_as(t: &WorkTxn, message: String) -> String {
+    if !t.postings.iter().any(|w| w.role.is_some()) {
+        return message;
+    }
+    let read = |w: &work::Work| match w.role {
+        Some(role) => role.code().to_string(),
+        None if w.parent_assertion => "balance-assertion".to_string(),
+        None => "unclassified".to_string(),
+    };
+    let written: Vec<String> = t
+        .postings
+        .iter()
+        .filter(|w| !w.generated)
+        .map(read)
+        .collect();
+    let generated: Vec<String> = t
+        .postings
+        .iter()
+        .filter(|w| w.generated)
+        .map(read)
+        .collect();
+    let mut line = format!("Postings were read as: {}", written.join(", "));
+    if !generated.is_empty() {
+        line.push_str(&format!("; and generated: {}", generated.join(", ")));
+    }
+    format!("{}\n\n{line}.", message.trim_end_matches('\n'))
+}
+
+/// A finding at a `lots:` tag's declaration.
+fn declaration_finding(journal: &Journal, site: &TagSite, message: String) -> ParseFinding {
+    match site {
+        TagSite::Account(index) => {
+            let decl = &journal.accounts[*index];
+            ParseFinding {
+                kind: FindingKind::Lots,
+                source_file: decl.source_file.clone(),
+                line: decl.position.line,
+                transaction: None,
+                account: Some(decl.name.0.clone()),
+                message,
+            }
+        }
+        TagSite::Commodity(commodity) => ParseFinding {
+            kind: FindingKind::Lots,
+            source_file: journal.source_files.first().cloned().unwrap_or_default(),
+            line: 0,
+            transaction: None,
+            account: None,
+            message: format!("{message}\n(commodity {})", commodity.0),
+        },
+    }
+}
+
+/// `journalCheckLotsMethodCoherence`: a global (`*ALL`) method must be every
+/// holding account's method for that commodity and direction.
+fn method_coherence(cfg: &Config, journal: &Journal) -> Vec<ParseFinding> {
+    let mut holdings: BTreeMap<(crate::model::Commodity, config::Direction), Vec<String>> =
+        BTreeMap::new();
+    for posting in journal.transactions.iter().flat_map(|t| &t.postings) {
+        for amount in &posting.amounts {
+            if cfg.tracks(posting, amount) {
+                let account = posting.account.0.clone();
+                let entry = holdings
+                    .entry((amount.commodity.clone(), cfg.direction_or_long(&account)))
+                    .or_default();
+                if !entry.contains(&account) {
+                    entry.push(account);
+                }
+            }
+        }
+    }
+    let mut findings = Vec::new();
+    for ((commodity, _), mut accounts) in holdings {
+        accounts.sort();
+        let resolved: Vec<(String, Method, String)> = accounts
+            .into_iter()
+            .map(|account| {
+                let (method, source) = cfg.method(&account, &commodity);
+                (account, method, source)
+            })
+            .collect();
+        let Some((global_account, global, global_source)) =
+            resolved.iter().find(|(_, m, _)| m.is_global())
+        else {
+            continue;
+        };
+        let conflicts: Vec<String> = resolved
+            .iter()
+            .filter(|(_, m, _)| m != global)
+            .map(|(account, method, source)| {
+                format!("  {account} uses {} ({source})", method.name())
+            })
+            .collect();
+        if conflicts.is_empty() {
+            continue;
+        }
+        findings.push(ParseFinding {
+            kind: FindingKind::Lots,
+            source_file: journal.source_files.first().cloned().unwrap_or_default(),
+            line: 0,
+            transaction: None,
+            account: Some(global_account.clone()),
+            message: format!(
+                "{} uses the global method {} ({global_source}) in {global_account},\nbut a \
+                 different method elsewhere:\n{}\nA global (*ALL) method must be used by every \
+                 account holding the commodity.\nDeclare it once on the commodity declaration, and \
+                 remove conflicting account lots: tags.",
+                commodity.0,
+                global.name(),
+                conflicts.join("\n")
+            ),
+        });
+    }
+    findings
+}
+
+/// hledger's view without `--lots` (`journalCollapseLotDetail`): lot
+/// subaccounts stripped, a posting's per-lot fragments merged back into one,
+/// synthetic assertion carriers dropped; each lot posting keeps its role and
+/// fragments in [`crate::model::Posting::lot`].
+fn collapse(t: WorkTxn) -> Vec<crate::model::Posting> {
+    let mut out = Vec::new();
+    let (carriers, postings): (Vec<work::Work>, Vec<work::Work>) =
+        t.postings.into_iter().partition(|w| w.parent_assertion);
+    let mut parts = postings.into_iter().peekable();
+    while let Some(first) = parts.next() {
+        let mut run = vec![first];
+        if let Some(origin) = run[0].split_of {
+            while parts.peek().is_some_and(|w| w.split_of == Some(origin)) {
+                run.extend(parts.next());
+            }
+        }
+        let fragments: Vec<LotFragment> = run
+            .iter()
+            .filter_map(|w| {
+                let account = w.lot_account.clone()?;
+                let [amount] = w.amounts() else { return None };
+                Some(LotFragment {
+                    account,
+                    amount: amount.clone(),
+                })
+            })
+            .collect();
+        let mut merged = run[0].clone();
+        if run.len() > 1 {
+            merged.posting.amounts = merge_amounts(&run);
+            merged.posting.balance_assertion = run
+                .iter()
+                .find_map(|w| w.posting.balance_assertion.clone())
+                .or_else(|| merged.posting.balance_assertion.clone());
+        }
+        let mut posting = merged.posting;
+        if merged.generated {
+            posting.generated = Some(Arc::new(Generated::Lots));
+            posting.elided = false;
+        }
+        if let Some(role) = merged.role {
+            posting.lot = Some(Arc::new(PostingLot {
+                role,
+                fragments,
+                written: if merged.generated {
+                    Vec::new()
+                } else {
+                    merged.written.clone()
+                },
+            }));
+        }
+        strip_copied_basis(&merged.written, merged.role, &mut posting.amounts);
+        out.push(posting);
+    }
+    // A balance assertion lot tracking moved off a split posting rides on a
+    // zero generated posting to the parent, last in the entry, where the
+    // assertion check still sees it. hledger's collapsed view drops it (it
+    // checked the assertion before lot processing); so do the wire and the
+    // rows ([`is_assertion_carrier`]).
+    for carrier in carriers {
+        let mut posting = carrier.posting;
+        posting.generated = Some(Arc::new(Generated::Lots));
+        posting.elided = false;
+        posting.lot = None;
+        posting
+            .tags
+            .push((PARENT_ASSERTION_TAG.to_string(), String::new()));
+        out.push(posting);
+    }
+    out
+}
+
+/// hledger's hidden tag on a balance assertion's carrier posting.
+const PARENT_ASSERTION_TAG: &str = "_lot-parent-assertion";
+
+/// Is this the zero posting that carries a balance assertion lot tracking
+/// moved off a split posting? Hidden on the wire, as in hledger's JSON.
+#[must_use]
+pub fn is_assertion_carrier(posting: &crate::model::Posting) -> bool {
+    matches!(posting.generated.as_deref(), Some(Generated::Lots))
+        && posting
+            .tags
+            .iter()
+            .any(|(name, _)| name == PARENT_ASSERTION_TAG)
+}
+
+/// `journalStripBalancerCopiedBases`: an unclassified posting whose amount
+/// the balancer inferred keeps no lot it copied.
+fn strip_copied_basis(written: &[Amount], role: Option<LotRole>, amounts: &mut [Amount]) {
+    if written.is_empty() && role.is_none() {
+        for amount in amounts {
+            amount.lot = None;
+        }
+    }
+}
+
+/// Several fragments summed back into one amount, with the basis fields all
+/// their lots agree on (`mergeLotSplits`).
+fn merge_amounts(run: &[work::Work]) -> Vec<Amount> {
+    let mut sum = work::Sum::default();
+    for w in run {
+        for amount in w.amounts() {
+            let _ = sum.add(amount);
+        }
+    }
+    let bases: Vec<work::Basis> = run
+        .iter()
+        .flat_map(|w| w.amounts())
+        .filter_map(|a| a.lot.as_deref().map(work::Basis::of))
+        .collect();
+    // hledger compares the lots' costs with their styles: an AVERAGE pool's
+    // rewritten cost and a newly styled one never agree, equal or not.
+    let lineages: std::collections::BTreeSet<Option<bool>> =
+        run.iter().map(|w| w.basis_styled).collect();
+    let agreed = |f: &dyn Fn(&work::Basis) -> Option<String>| {
+        let first = bases.first().and_then(f);
+        bases
+            .iter()
+            .all(|b| f(b) == first)
+            .then_some(first)
+            .flatten()
+    };
+    let common = work::Basis {
+        date: agreed(&|b| b.date.clone()),
+        label: agreed(&|b| b.label.clone()),
+        cost: {
+            let first = bases.first().and_then(|b| b.cost.clone());
+            (lineages.len() <= 1
+                && bases.iter().all(|b| match (&b.cost, &first) {
+                    (Some(x), Some(y)) => x.commodity == y.commodity && x.quantity == y.quantity,
+                    (None, None) => true,
+                    _ => false,
+                }))
+            .then_some(first)
+            .flatten()
+        },
+        styled: false,
+    };
+    sum.all()
+        .into_iter()
+        .map(|amount| {
+            let mut amount = work::with_quantity(amount, amount.quantity);
+            if !bases.is_empty() {
+                let mut lot = common.to_lot();
+                if let Some(written) = amount.lot.as_deref() {
+                    lot.notation = written.notation;
+                }
+                amount.lot = Some(Box::new(lot));
+            }
+            amount
+        })
+        .collect()
+}

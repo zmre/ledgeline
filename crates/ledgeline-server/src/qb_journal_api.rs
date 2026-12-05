@@ -803,6 +803,7 @@ fn build_transaction(
         .collect();
     let postings = merge_same_account_postings(&qb_txn.id, postings)?;
     Ok(Transaction {
+        account_prefix: None,
         // Placeholder; the editor reassigns file-order indices on reparse —
         // the same convention `edit_api::build_transaction` follows.
         index: Tindex(0),
@@ -926,16 +927,19 @@ fn build_posting(
         .expect("caller guarantees every account resolves before building a transaction");
     let name_is_customer = customer_lines.takes_customer(&account);
     let money = Amount {
+        commodity_as_written: None,
         commodity: commodity.clone(),
         quantity: posting.amount,
         style: infer_style(journal, commodity, posting.amount.places),
         cost: None,
+        lot: None,
     };
     let amount = match &posting.units {
         Some(units) => units_amount(journal, units, money),
         None => money,
     };
     Posting {
+        account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
         account: AccountName(account),
@@ -947,12 +951,13 @@ fn build_posting(
         tags: Vec::new(),
         generated: None,
         elided: false,
+        lot: None,
     }
 }
 
 /// A posting of plain money: one amount with no cost. Only these merge.
 fn is_plain_money(posting: &Posting) -> bool {
-    matches!(posting.amounts.as_slice(), [amount] if amount.cost.is_none())
+    matches!(posting.amounts.as_slice(), [amount] if !amount.is_annotated())
 }
 
 /// `units` of a security, priced so they are worth exactly `money` (plan 39):
@@ -985,10 +990,12 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
         },
     };
     Amount {
+        commodity_as_written: None,
         commodity,
         quantity: units.quantity,
         style,
         cost: Some(Box::new(cost)),
+        lot: None,
     }
 }
 
@@ -1558,14 +1565,17 @@ mod tests {
 
     fn posting(account: &str, comment: &str, cents: i128) -> Posting {
         Posting {
+            account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
             account: AccountName(account.to_string()),
             amounts: vec![Amount {
+                commodity_as_written: None,
                 commodity: Commodity("$".to_string()),
                 quantity: ledgeline_core::Dec::new(cents, 2),
                 style: dollar_style(),
                 cost: None,
+                lot: None,
             }],
             balance_assertion: None,
             date: None,
@@ -1574,6 +1584,7 @@ mod tests {
             tags: Vec::new(),
             generated: None,
             elided: false,
+            lot: None,
         }
     }
 

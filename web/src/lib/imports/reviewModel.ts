@@ -9,6 +9,7 @@
 import {commentFreeText} from "#lib/api/editMapping.js";
 import type {WireEditOp} from "#lib/api/native.js";
 import type {Posting, Transaction} from "#lib/domain/types.js";
+import {writtenPostings} from "#lib/journal/rowModel.js";
 import type {ReplayReport, StagedOverride, StagedRef, StagedTxn} from "./reviewTypes";
 
 /** The key an override is held by: the ordinal of a CSV row, the Trans # of a QuickBooks one. */
@@ -76,7 +77,7 @@ export function mergeOps(existing: readonly WireEditOp[], next: readonly WireEdi
 
 /** The postings the file writes — what `setPostingAccount.posting` counts. */
 function written(txn: Transaction): Posting[] {
-    return txn.postings.filter((posting) => posting.generated === undefined);
+    return writtenPostings(txn);
 }
 
 function firstTag(txn: Transaction, name: string): string | undefined {

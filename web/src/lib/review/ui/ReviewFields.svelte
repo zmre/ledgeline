@@ -85,6 +85,7 @@
             {onTabChip}
             {onPickChip}
             {onRule}
+            date={form.date}
         />
     </div>
 

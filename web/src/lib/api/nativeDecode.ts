@@ -5227,6 +5227,8 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
             prefs.journalAmounts === undefined
                 ? JOURNAL_AMOUNTS_DEFAULT
                 : decodeEnum(JOURNAL_AMOUNTS, prefs.journalAmounts as string | undefined, "ui-prefs journalAmounts"),
+        // Plan 55, defaulted when absent like the keys above.
+        lotsNoticeSeen: prefs.lotsNoticeSeen === undefined ? false : bool("lotsNoticeSeen"),
     };
     if (!Array.isArray(body.issues)) throw new ApiShapeError("ui-prefs issues: expected an array");
     const issues = body.issues.map((rawIssue, i): UiPrefsIssue => {

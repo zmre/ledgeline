@@ -430,6 +430,7 @@ mod tests {
             comment: String::new(),
             position: SourcePos { line: 1, column: 1 },
             source_file: "/x".into(),
+            aliases: Vec::new(),
         };
         let decls = vec![
             decl("clients", &[("billable", "yes")]),

@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 66: 69. An elided amount alongside conversion postings is inferred with the
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01
+    assets:euros    €100 @ $1.35
+    equity:conversion:$-€:€    €-100
+    equity:conversion:$-€:$    $135
+    assets:dollars

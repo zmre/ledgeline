@@ -1,0 +1,26 @@
+; plan 55 §3.2: amount expressions. `*` and `/` round half-to-even to the entry's
+; places for that commodity; `+`/`-` are exact; a cost expression is exact.
+; (declared so the decimal mark is not the separate `precision` gap)
+commodity 1. GBP
+
+2026-03-02 groceries, two receipts
+    assets:checking
+    expenses:food            $50.20 + $16.54
+
+2026-03-07 hardware store
+    liabilities:card
+    expenses:supplies        3 * $4.99 - $2
+
+2026-03-09 dinner split three ways
+    liabilities:card         $-107.00
+    assets:receivable:ana    ($92.00 + $15.00) / 3
+    assets:receivable:raj    ($92.00 + $15.00) / 3
+    expenses:food
+
+2026-03-10 tax
+    liabilities:card
+    expenses:tax             $800.00 * 0.05
+
+2026-03-11 exchange
+    assets:gbp               10 GBP @ ($10.00 / 8)
+    assets:usd

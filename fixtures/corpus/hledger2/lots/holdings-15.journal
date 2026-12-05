@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/holdings.test, input 15: 32. A % style inferred from journal % amounts also styles the
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL ; lots:
+
+2026-01-10 some unrelated percent amount
+    (misc:rate)   5.0 %
+
+2026-01-15 buy
+    assets  10 AAPL @ $50
+    assets:cash
+
+P 2026-03-31 AAPL $72

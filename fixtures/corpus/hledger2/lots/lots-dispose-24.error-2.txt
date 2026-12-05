@@ -1,0 +1,9 @@
+fixtures/corpus/hledger2/lots/lots-dispose-24.journal:10:
+10 | 2026-02-01 sell without a lot selector
+   |     assets:stocks                                 -5 AAPL @ $55
+   |     assets:cash                                 $275
+
+SPECID requires a lot selector on dispose postings
+Using SPECID (from account tag on assets:stocks).
+
+Postings were read as: dispose, unclassified.

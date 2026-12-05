@@ -1,0 +1,25 @@
+; hledger 2.0 hledger/test/journal/lots-clopen.test, input 12: 12. Or it can follow the closing entry in the same file.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots: AVERAGE
+
+2026-01-15 buy
+    assets:cash      -$500
+    assets:stocks      10 AAPL @ $50
+
+2026-02-01 buy
+    assets:cash      -$600
+    assets:stocks      10 AAPL @ $60
+
+2026-03-31 closing balances  ; clopen:
+    assets:stocks:{2026-01-15, $55}               -10 AAPL
+    assets:stocks:{2026-02-01, $55}               -10 AAPL
+    equity:opening/closing balances
+
+2026-04-01 opening balances  ; clopen:
+    assets:stocks:{2026-01-15, $55}               10 AAPL
+    assets:stocks:{2026-02-01, $55}               10 AAPL
+    equity:opening/closing balances
+
+2026-05-01 sell
+    assets:stocks   -3 AAPL @ $80
+    assets:cash

@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 25: 27. The ambiguous lot selector error also shows the method's source.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots: SPECID
+
+2026-01-15 buy
+    assets:stocks    10 AAPL @ $50
+    assets:checking
+
+2026-01-15 buy again, same date
+    assets:stocks    10 AAPL @ $50
+    assets:checking
+
+2026-02-01 sell with an ambiguous selector
+    assets:stocks    -5 AAPL {2026-01-15} @ $55
+    assets:cash       $275

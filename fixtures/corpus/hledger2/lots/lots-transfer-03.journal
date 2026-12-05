@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 3: 3. Wildcard multi-lot transfer with {}.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-15 buy cheap
+    assets:broker1    10 AAPL {$50}
+    assets:checking
+
+2026-02-01 buy expensive
+    assets:broker1     5 AAPL {$60}
+    assets:checking
+
+2026-03-01 transfer all
+    assets:broker1   -15 AAPL {}
+    assets:broker2    15 AAPL {}

@@ -1,0 +1,8 @@
+fixtures/corpus/hledger2/lots/lots-transfer-09.journal:4:
+  | 2026-02-01 transfer
+4 |     assets:broker1                               -10 AAPL {$50}
+  |     assets:broker2                                10 AAPL {$50}
+
+no AAPL lots available for transfer from account assets:broker1 on 2026-02-01
+
+Postings were read as: transfer-from, transfer-to.

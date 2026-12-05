@@ -435,7 +435,7 @@ To get customer figures from books like these:
 
 ## Check it with hledger
 
-Every figure comes from an hledger query you can run yourself. These commands use the tags described above and were checked with hledger 1.52.
+Every figure comes from an hledger query you can run yourself. These commands use the tags described above and were checked with hledger 2.0 and 1.52.
 
 | Figure | Command |
 | --- | --- |

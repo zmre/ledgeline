@@ -957,10 +957,12 @@ mod tests {
     /// budget goals are written.
     fn goal_posting(account: &str, dollars: i128) -> Posting {
         Posting {
+            account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Virtual,
             account: AccountName(account.to_string()),
             amounts: vec![Amount {
+                commodity_as_written: None,
                 commodity: Commodity("$".into()),
                 quantity: Dec::new(dollars, 0),
                 style: AmountStyle {
@@ -971,6 +973,7 @@ mod tests {
                     precision: 0,
                 },
                 cost: None,
+                lot: None,
             }],
             balance_assertion: None,
             date: None,
@@ -979,6 +982,7 @@ mod tests {
             tags: Vec::new(),
             generated: None,
             elided: false,
+            lot: None,
         }
     }
 

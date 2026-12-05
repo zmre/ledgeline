@@ -91,7 +91,7 @@ use ledgeline_core::decimal::MAX_PARSE_PLACES;
 use ledgeline_core::edit::InsertPosition;
 use ledgeline_core::model::{
     AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, CommoditySide, Cost, CostKind,
-    Journal, Posting, PostingType, SourcePos, Status, Tindex, Transaction,
+    Journal, Lot, Posting, PostingType, SourcePos, Status, Tindex, Transaction,
 };
 use ledgeline_core::periodic::MAX_ACCOUNT_BYTES;
 use ledgeline_core::{Dec, EditError, JournalEditor};
@@ -186,6 +186,26 @@ struct AmountIn {
     quantity: WireDecIn,
     #[serde(default)]
     cost: Option<CostIn>,
+    /// The amount's lot (plan 55 WP6), as the user left it: date, label and
+    /// cost, every part optional (`{}` is a lot with none). Written in the
+    /// least syntax that holds it, or exactly as the file had it when it is
+    /// unchanged ([`ledgeline_core::lot_writer::settle_lots`]). Read only
+    /// with the request's `lotsAsSent`; without it, a replace keeps each lot
+    /// the file writes, as before.
+    #[serde(default)]
+    lot: Option<AmountLotIn>,
+}
+
+/// A lot annotation on the wire ([`AmountIn::lot`]).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AmountLotIn {
+    #[serde(default)]
+    date: Option<String>,
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    cost: Option<CostIn>,
 }
 
 /// One posting: an account and an optional amount. No `amount` marks the elided
@@ -220,6 +240,20 @@ struct PostingIn {
     /// posting the rule then adds to a second time.
     #[serde(default)]
     generated: Option<GeneratedIn>,
+    /// Echoed from the row's lot info (`RowPosting.lot`, plan 55 WP5). A
+    /// posting lot tracking generated (`generated: true`: an inferred gain
+    /// leg, a transfer fee's split) is dropped from a replace: hledger 2
+    /// infers it again on every read, so writing it would freeze it.
+    #[serde(default)]
+    lot: Option<LotIn>,
+}
+
+/// The lot info a posting carries on the read side.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LotIn {
+    #[serde(default)]
+    generated: bool,
 }
 
 /// The rule reference a generated posting carries on the read side.
@@ -251,6 +285,19 @@ pub(crate) struct AddRequest {
     postings: Vec<PostingIn>,
     #[serde(default)]
     position: Option<PositionIn>,
+    /// The client states every lot (plan 55 WP6): each amount's `lot` is
+    /// what it wants, and an amount without one has none. Without it the
+    /// body's lots are ignored and a replace puts back each lot the file
+    /// writes (a client that predates lot editing cannot lose one).
+    #[serde(default)]
+    lots_as_sent: bool,
+}
+
+impl AddRequest {
+    /// Whether the client states every lot ([`Self::lots_as_sent`]).
+    pub(crate) fn lots_as_sent(&self) -> bool {
+        self.lots_as_sent
+    }
 }
 
 /// The `PATCH /api/transactions/{index}` request body: a surgical partial edit
@@ -550,6 +597,11 @@ fn add_transaction_locked(state: &AppState, request: &AddRequest) -> Result<AddR
     let editor = bound(&mut guard)?;
 
     let transaction = build_transaction(editor.journal(), request)?;
+    let transaction = if request.lots_as_sent {
+        settled(editor.journal(), None, &transaction)?
+    } else {
+        transaction
+    };
     let position = request.insert_position();
     // Compute where the row will land BEFORE mutating (the reparse reassigns every
     // later tindex); this mirrors the editor's own `insertion_point` so we can
@@ -595,7 +647,11 @@ fn replace_transaction_locked(
 
     let transaction = build_transaction(editor.journal(), request)?;
     let redated = find_transaction(editor, index).is_some_and(|old| old.date != transaction.date);
-    editor.replace_transaction(Tindex(index), &transaction)?;
+    if request.lots_as_sent {
+        editor.replace_transaction_with_lots(Tindex(index), &transaction)?;
+    } else {
+        editor.replace_transaction(Tindex(index), &transaction)?;
+    }
     // An in-place replace adds/removes no transactions and reorders none, so the
     // target keeps its `tindex` — unless a new date puts it back in order.
     let index = if redated {
@@ -656,6 +712,19 @@ fn patch_transaction_locked(
     })
 }
 
+/// `transaction` with its lots settled for writing
+/// ([`ledgeline_core::lot_writer::settle_lots`]), a `400` for a lot that
+/// cannot be written.
+fn settled(
+    journal: &Journal,
+    existing: Option<&Transaction>,
+    transaction: &Transaction,
+) -> Result<Transaction, AppError> {
+    ledgeline_core::lot_writer::settle_lots(journal, existing, transaction)
+        .map(std::borrow::Cow::into_owned)
+        .map_err(|error| AppError::BadRequest(error.to_string()))
+}
+
 /// A `409` for a full replace that carries a posting an `=` rule generated.
 pub(crate) fn refuse_generated(request: &AddRequest) -> Result<(), AppError> {
     match request
@@ -681,6 +750,17 @@ fn generated_conflict(query: Option<&str>) -> AppError {
     ))
 }
 
+/// The `409` for an edit that reaches a posting hledger 2's lot tracking
+/// generated: it is re-inferred on every read, never written.
+fn lots_generated_conflict() -> AppError {
+    AppError::Conflict(
+        "That posting is generated by lot tracking (an inferred realised gain, or the fee part \
+         of a lot transfer), not written in the journal. Edit the lot postings it comes from \
+         instead."
+            .to_string(),
+    )
+}
+
 /// `postings`' positions, which address the transaction AS SERVED, mapped to
 /// the positions its file writes (what the editor counts lines by).
 ///
@@ -701,8 +781,28 @@ fn written_positions(
     postings: &[PostingPatch],
 ) -> Result<Vec<PostingPatch>, AppError> {
     let journal = editor.journal();
-    let applied = match find_transaction(editor, index) {
-        Some(txn) if state.snapshot().auto.in_force && !postings.is_empty() => {
+    let snapshot = state.snapshot();
+    // hledger 2's lot tracking can generate postings too (a gain leg, a
+    // transfer fee's split, plan 55 WP5): when the snapshot was built from
+    // the editor's own journal, its served entry says where they sit.
+    let served = std::sync::Arc::ptr_eq(&snapshot.raw, journal)
+        .then(|| {
+            snapshot
+                .journal
+                .transactions
+                .iter()
+                .find(|txn| txn.index == Tindex(index))
+        })
+        .flatten()
+        .filter(|txn| {
+            txn.postings
+                .iter()
+                .any(|posting| posting.generated.is_some())
+        });
+    let applied = match (served, find_transaction(editor, index)) {
+        (_, None) => return Ok(postings.to_vec()),
+        (Some(served), _) if !postings.is_empty() => served.clone(),
+        (None, Some(txn)) if snapshot.auto.in_force && !postings.is_empty() => {
             ledgeline_core::auto::apply_in(journal, txn)
                 .map_err(|error| AppError::Internal(error.to_string()))?
         }
@@ -717,7 +817,10 @@ fn written_positions(
                 .get(patch.index)
                 .and_then(|posting| posting.generated.as_ref())
             {
-                return Err(generated_conflict(Some(&origin.query)));
+                return Err(match origin.rule() {
+                    Some(rule) => generated_conflict(Some(rule.query.as_str())),
+                    None => lots_generated_conflict(),
+                });
             }
             let above = applied
                 .postings
@@ -1287,9 +1390,11 @@ pub(crate) fn build_transaction(
     let postings = request
         .postings
         .iter()
-        .map(|posting| build_posting(journal, posting))
+        .filter(|posting| !posting.lot.as_ref().is_some_and(|lot| lot.generated))
+        .map(|posting| build_posting(journal, posting, request.lots_as_sent))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Transaction {
+        account_prefix: None,
         // Placeholder; the editor reassigns file-order indices on reparse.
         index: Tindex(0),
         date: request.date.clone(),
@@ -1318,7 +1423,11 @@ pub(crate) fn build_transaction(
     })
 }
 
-fn build_posting(journal: &Journal, input: &PostingIn) -> Result<Posting, AppError> {
+fn build_posting(
+    journal: &Journal,
+    input: &PostingIn,
+    lots_as_sent: bool,
+) -> Result<Posting, AppError> {
     if input.account.trim().is_empty() {
         return Err(AppError::BadRequest(
             "a posting needs an account".to_string(),
@@ -1329,7 +1438,7 @@ fn build_posting(journal: &Journal, input: &PostingIn) -> Result<Posting, AppErr
         check_text("a comment", comment, MAX_COMMENT_BYTES, COMMENT)?;
     }
     let amounts = match &input.amount {
-        Some(amount) => vec![build_amount(journal, amount)?],
+        Some(amount) => vec![build_amount(journal, amount, lots_as_sent)?],
         None => Vec::new(),
     };
     let balance_assertion = input
@@ -1338,6 +1447,7 @@ fn build_posting(journal: &Journal, input: &PostingIn) -> Result<Posting, AppErr
         .map(|assertion| build_assertion(journal, assertion, &input.account))
         .transpose()?;
     Ok(Posting {
+        account_as_written: None,
         status: input.status.map_or(Status::Unmarked, Status::from),
         ptype: input.ptype.map_or(PostingType::Regular, PostingType::from),
         account: AccountName(input.account.clone()),
@@ -1349,6 +1459,7 @@ fn build_posting(journal: &Journal, input: &PostingIn) -> Result<Posting, AppErr
         tags: Vec::new(),
         generated: None,
         elided: false,
+        lot: None,
     })
 }
 
@@ -1403,7 +1514,11 @@ fn comment_string(raw: Option<&str>) -> String {
     }
 }
 
-fn build_amount(journal: &Journal, input: &AmountIn) -> Result<Amount, AppError> {
+fn build_amount(
+    journal: &Journal,
+    input: &AmountIn,
+    lots_as_sent: bool,
+) -> Result<Amount, AppError> {
     check_text("a commodity", &input.commodity, MAX_COMMODITY_BYTES, NONE)?;
     let commodity = Commodity(input.commodity.clone());
     let quantity = dec_from_wire(&input.quantity)?;
@@ -1412,12 +1527,51 @@ fn build_amount(journal: &Journal, input: &AmountIn) -> Result<Amount, AppError>
         Some(cost) => Some(Box::new(build_cost(journal, cost)?)),
         None => None,
     };
-    Ok(Amount {
+    let mut amount = Amount {
+        commodity_as_written: None,
         commodity,
         quantity,
         style,
         cost,
-    })
+        lot: None,
+    };
+    // Without `lotsAsSent` the body's lots are not read: a replace puts the
+    // existing lot back on a posting sent without one, and drops the `@` the
+    // client derived from it (`edit::restore_lots`); a lot it cannot pair up
+    // is refused.
+    if lots_as_sent && let Some(lot) = &input.lot {
+        amount.lot = Some(Box::new(build_lot(journal, lot, &amount)?));
+    }
+    Ok(amount)
+}
+
+/// A lot from the wire ([`AmountLotIn`]), checked by
+/// [`ledgeline_core::lot_writer::described_lot`].
+fn build_lot(journal: &Journal, input: &AmountLotIn, units: &Amount) -> Result<Lot, AppError> {
+    let blank = |value: &Option<String>| {
+        value
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    };
+    if let Some(label) = &input.label {
+        check_text("a lot label", label, MAX_DESCRIPTION_BYTES, NONE)?;
+    }
+    let cost = input
+        .cost
+        .as_ref()
+        .map(|cost| {
+            build_priced_amount(journal, &cost.amount).map(|amount| (cost.kind.into(), amount))
+        })
+        .transpose()?;
+    ledgeline_core::lot_writer::described_lot(
+        blank(&input.date),
+        input.label.clone().filter(|label| !label.is_empty()),
+        cost,
+        units,
+    )
+    .map_err(|error| AppError::BadRequest(error.to_string()))
 }
 
 fn build_cost(journal: &Journal, input: &CostIn) -> Result<Cost, AppError> {
@@ -1436,10 +1590,12 @@ fn build_priced_amount(journal: &Journal, input: &PricedAmountIn) -> Result<Amou
     let quantity = dec_from_wire(&input.quantity)?;
     let style = infer_style(journal, &commodity, quantity.places);
     Ok(Amount {
+        commodity_as_written: None,
         commodity,
         quantity,
         style,
         cost: None,
+        lot: None,
     })
 }
 
@@ -1720,15 +1876,18 @@ mod tests {
 
     fn dollars(mantissa: i128, places: u32) -> Amount {
         Amount {
+            commodity_as_written: None,
             commodity: Commodity("$".into()),
             quantity: Dec::new(mantissa, places),
             style: dollar_style(),
             cost: None,
+            lot: None,
         }
     }
 
     fn leg(account: &str, amount: Option<Amount>) -> Posting {
         Posting {
+            account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
             account: AccountName(account.into()),
@@ -1740,11 +1899,13 @@ mod tests {
             tags: vec![],
             generated: None,
             elided: false,
+            lot: None,
         }
     }
 
     fn cash_txn(date: &str, description: &str, postings: Vec<Posting>) -> Transaction {
         Transaction {
+            account_prefix: None,
             index: Tindex(1),
             date: date.into(),
             date2: None,

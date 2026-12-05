@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-short.test, input 4: 4. A total basis {{T}} on a short open gives a positive unit basis.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-02 short sale
+    liabilities:broker:XYZ   -10 XYZ {{$1000}}
+    assets:broker:cash         $1000

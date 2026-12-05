@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/ll-errors-wrong-gain.journal:9:
+9 | 2025-02-10 sell
+  |     assets:broker                                 -5 XYZ @ $25
+  |     assets:cash                                 $125
+  |     revenues:gains                              $-20
+
+This disposal's realised gain amount is wrong.
+  written:    $-20
+  calculated: $-25
+
+Postings were read as: dispose, unclassified, gain.

@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots.test, input 1: 1. Ledger-style lot syntax is parsed and printed in consolidated format.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01
+    assets:investment    10 AAPL @ $100 {$100} [2026-01-01] (lot A)
+    assets:cash

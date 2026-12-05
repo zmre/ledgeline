@@ -1,0 +1,14 @@
+fixtures/corpus/hledger2/lots/lots-transfer-52.journal:9:
+9 | 2026-01-03 Transfer from WalletB
+  |     assets:WalletA                                 0.10 TESTCUR
+  |     assets:transfers                              -0.10 TESTCUR
+
+no TESTCUR lots available for transfer from account assets:transfers on 2026-01-03
+Lots of TESTCUR in other accounts:
+  assets:WalletB: 1 TESTCUR in 1 lot
+
+A later entry on the same date adds TESTCUR to assets:transfers:
+  fixtures/corpus/hledger2/lots/lots-transfer-52.journal:13 2026-01-03 Transfer to WalletA
+Same-date entries are processed in the order they are read; perhaps that entry should come first.
+
+Postings were read as: transfer-to, transfer-from.

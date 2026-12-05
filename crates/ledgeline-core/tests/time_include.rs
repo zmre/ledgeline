@@ -95,11 +95,14 @@ fn time_transactions_are_shaped_like_hledgers() {
     let first = &day.postings[0];
     assert_eq!(first.ptype, ledgeline_core::model::PostingType::Virtual);
     assert_eq!(first.amounts[0].commodity.0, "");
-    // Exact: not hledger 1.52's 0.33.
+    // Exact, as hledger 2.0's JSON reports it (1.52 rounded to 0.33), and
+    // shown at eight places, as 2.0 shows a repeating duration.
     assert_eq!(
         ledgeline_core::view::wire::plain_decimal(first.amounts[0].quantity),
-        "0.333333333"
+        "0.3333333333"
     );
+    assert_eq!(first.amounts[0].style.precision, 8);
+    assert_eq!(day.postings[1].amounts[0].style.precision, 2);
     assert!(
         first
             .tags
@@ -230,4 +233,20 @@ fn a_backslash_glob_follows_the_host_separator() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn account_aliases_in_force_reach_time_entries() {
+    // hledger 2.0 (2026-12-04): `alias dev = clients:acme:dev` before
+    // `include t.timedot` prints `(clients:acme:dev)  1.00`.
+    let vault = vault(&[
+        (
+            "main.journal",
+            "alias dev = clients:acme:dev\ninclude day.timedot\nend aliases\ninclude later.timedot\n",
+        ),
+        ("day.timedot", "2026-11-26\n    dev  1h\n"),
+        ("later.timedot", "2026-11-27\n    dev  1h\n"),
+    ]);
+    let journal = parse(&vault, "main.journal").expect("parses");
+    assert_eq!(time_accounts(&journal), ["clients:acme:dev", "dev"]);
 }

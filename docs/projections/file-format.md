@@ -386,8 +386,8 @@ transactions.
   that posting with the opposite multiplier, `assets:mercury:checking  *-0.1`,
   and hledger reads it the same way. Putting each person in a `~` rule of
   their own works too. The Projections page warns when this applies.
-- A bare number, such as `2`, is written with no commodity, as hledger 1.52
-  writes it.
+- A bare number, such as `2`, is written with no commodity, as hledger 2.0 and 1.52
+  write it.
 - Queries Ledgeline does not evaluate yet (`expr:`, `type:`, `date2:`) keep the
   rule in the file but it never fires, and the page says why.
 

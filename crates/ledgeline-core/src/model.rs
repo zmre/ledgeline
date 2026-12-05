@@ -128,7 +128,66 @@ pub struct Cost {
     pub amount: Amount,
 }
 
-/// A single-commodity amount with an optional cost.
+/// How a lot annotation was written, so a writer puts it back the same way
+/// (`edit::render_amount`). The meaning is the same whichever spelling was used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LotNotation {
+    /// hledger's own `{DATE, "LABEL", COST}` (every part optional, in that
+    /// order), including the older `{{TOTAL}}` and Ledger's `{=FIXED}` braces.
+    Hledger,
+    /// Ledger's separate annotations after the amount, in any order:
+    /// `{COST}`/`{{TOTAL}}`, `[DATE]` and `(LABEL)`.
+    Ledger,
+    /// A lot subaccount, `assets:broker:{2026-01-15, $50}  10 AAPL`. hledger 2
+    /// reads it exactly like the annotation and reports the parent account.
+    Subaccount,
+}
+
+/// The cost part of a lot annotation: `{$50}`, `{{$500}}` or `{=$50}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LotCost {
+    /// `{UNIT}` or `{{TOTAL}}`.
+    pub kind: CostKind,
+    /// Ledger's fixed-price form, `{=$50}` / `{{=$500}}`. hledger reads it as
+    /// the plain form; it is kept only so a writer can repeat it.
+    pub fixed: bool,
+    /// The cost exactly as written: a unit cost for `{…}`, a total for `{{…}}`.
+    /// Styled like any other parsed amount.
+    pub amount: Amount,
+    /// The per-unit cost basis hledger 2 derives from it: [`Self::amount`]
+    /// itself for a unit cost, or the total divided by the annotated quantity
+    /// (exact when the division terminates within ten places, else rounded to
+    /// ten and displayed at eight, as hledger does). Carries the commodity's
+    /// canonical style with the basis' own precision, which is what hledger
+    /// reports on the derived `acost`.
+    pub basis: Amount,
+    /// The style hledger reports on `acostbasis.cbCost`: the literal's own
+    /// (decimal mark only if written, digit groups as written), not the
+    /// commodity's canonical one.
+    pub basis_literal_style: AmountStyle,
+}
+
+/// A lot annotation on an amount: hledger 2's cost basis (`{2026-01-15,
+/// "L1", $50}`), or Ledger's `{$50} [2026-01-15] (L1)`.
+///
+/// It is NOT a [`Cost`] and must never become one: `10 AAPL {$50}` acquires a
+/// lot, while `10 AAPL @@ $500` is a plain conversion, and hledger 2 treats the
+/// two differently. On an acquisition the annotation records the new lot; on a
+/// disposal it selects existing lots (`{}` lets the reduction method choose).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lot {
+    /// The lot's nominal acquisition date, ISO `YYYY-MM-DD`, when written.
+    pub date: Option<String>,
+    /// The lot's label (`"L1"`, or Ledger's `(L1)`), without its quotes.
+    pub label: Option<String>,
+    /// The cost basis, when written. `None` for `{}` and for a date- or
+    /// label-only selector.
+    pub cost: Option<LotCost>,
+    /// Which spelling the file used.
+    pub notation: LotNotation,
+}
+
+/// A single-commodity amount with an optional cost and lot annotation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Amount {
     /// The commodity.
@@ -137,8 +196,32 @@ pub struct Amount {
     pub quantity: Dec,
     /// Display style.
     pub style: AmountStyle,
-    /// Optional cost annotation.
+    /// Optional transacted cost (`@`/`@@`), exactly as written.
     pub cost: Option<Box<Cost>>,
+    /// Optional lot annotation (`{…}` and friends), kept apart from
+    /// [`Self::cost`] — see [`Lot`].
+    pub lot: Option<Box<Lot>>,
+    /// The symbol and style the file wrote, when a plain commodity alias
+    /// (hledger 2's `commodity USD ; alias: $`) canonicalised them: `$5` reads
+    /// as `USD 5`, like hledger's JSON, and this keeps the `$`. `None` for an
+    /// amount written in its canonical commodity, for one converted by a
+    /// **unit** alias (`10 min` → `0.16666667 hrs`, whose quantity changed
+    /// too), and for every amount not read from a file.
+    ///
+    /// Spelling only: nothing values, sums or compares amounts by it, and the
+    /// wire never carries it. The editor writes it back for an amount an edit
+    /// leaves as it was (plan 55, the WP3/WP4 merge seam).
+    pub commodity_as_written: Option<Box<WrittenCommodity>>,
+}
+
+/// How an aliased amount's commodity was written ([`Amount::commodity_as_written`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrittenCommodity {
+    /// The alias symbol as written, unquoted.
+    pub symbol: Commodity,
+    /// The amount's style as written, before the canonical commodity's style
+    /// replaced it.
+    pub style: AmountStyle,
 }
 
 impl Amount {
@@ -157,24 +240,130 @@ impl Amount {
     /// annotates (hledger's `amountCost`), so `-3 AAPL @@ $600.00` costs
     /// `$-600.00`.
     ///
+    /// With no `@`/`@@`, a lot annotation's cost stands in for it, as hledger 2
+    /// does: `10 AAPL {$50}` is worth `$500`. A written `@` always wins: this
+    /// is the value a posting BALANCES at. A report valuing at cost wants
+    /// [`Self::at_cost_basis`].
+    ///
     /// # Errors
     /// Returns [`DecError`] on decimal overflow.
     pub fn at_cost(&self) -> Result<(&Commodity, Dec), DecError> {
-        let Some(cost) = self.cost.as_deref() else {
-            return Ok((&self.commodity, self.quantity));
-        };
-        let quantity = match cost.kind {
-            CostKind::Unit => self.quantity.mul(cost.amount.quantity)?,
+        if let Some(cost) = self.cost.as_deref() {
+            let quantity = match cost.kind {
+                CostKind::Unit => self.quantity.mul(cost.amount.quantity)?,
+                CostKind::Total => self.signed_magnitude(cost.amount.quantity)?,
+            };
+            return Ok((&cost.amount.commodity, quantity));
+        }
+        match self.lot_cost() {
+            Some(lot) => Ok((&lot.basis.commodity, self.lot_basis_value(lot)?)),
+            None => Ok((&self.commodity, self.quantity)),
+        }
+    }
+
+    /// What this amount is worth at cost in a REPORT — hledger 2's
+    /// `-B`/`--value=cost` (`amountCostBasis`): its lot basis when it has one,
+    /// else its transacted cost, else itself. A disposal (`-5 AAPL {$50} @
+    /// $70`) counts at what the units cost, `$-250`; lot tracking's gain
+    /// posting carries the `$-100` difference from the proceeds, so a balance
+    /// sheet at cost still balances ([`crate::lots`]). On an acquisition the
+    /// two agree.
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow.
+    pub fn at_cost_basis(&self) -> Result<(&Commodity, Dec), DecError> {
+        match self.lot_cost() {
+            Some(lot) => Ok((&lot.basis.commodity, self.lot_basis_value(lot)?)),
+            None => self.at_cost(),
+        }
+    }
+
+    /// Whether the amount carries a cost OR a lot annotation — what a code path
+    /// that only handles plain amounts must refuse (it used to ask only
+    /// `cost.is_some()`, back when `{$50}` was read as a cost).
+    #[must_use]
+    pub fn is_annotated(&self) -> bool {
+        self.cost.is_some() || self.lot.is_some()
+    }
+
+    /// The lot annotation's cost, when it has one.
+    #[must_use]
+    pub fn lot_cost(&self) -> Option<&LotCost> {
+        self.lot.as_deref().and_then(|lot| lot.cost.as_ref())
+    }
+
+    /// What this amount's units cost at their lot basis: the quantity times
+    /// the per-unit basis. For a `{{TOTAL}}` whose division by the quantity
+    /// does not terminate, the total itself at the basis' ten places — what
+    /// hledger 2 reports, since it multiplies back an unrounded basis.
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow.
+    pub fn lot_basis_value(&self, lot: &LotCost) -> Result<Dec, DecError> {
+        let product = self.quantity.mul(lot.basis.quantity)?;
+        match lot.kind {
+            CostKind::Unit => Ok(product),
             CostKind::Total => {
-                let magnitude = cost.amount.quantity.abs()?;
-                if self.quantity.mantissa < 0 {
-                    magnitude.neg()?
+                let total = self.signed_magnitude(lot.amount.quantity)?;
+                if product == total {
+                    Ok(product)
                 } else {
-                    magnitude
+                    total.rounded(lot.basis.quantity.places)
                 }
             }
-        };
-        Ok((&cost.amount.commodity, quantity))
+        }
+    }
+
+    /// `magnitude`'s absolute value with this amount's sign (a total cost is a
+    /// magnitude).
+    fn signed_magnitude(&self, magnitude: Dec) -> Result<Dec, DecError> {
+        let magnitude = magnitude.abs()?;
+        if self.quantity.mantissa < 0 {
+            magnitude.neg()
+        } else {
+            Ok(magnitude)
+        }
+    }
+
+    /// The transacted cost hledger 2 reports for this amount (`acost`): the
+    /// written `@`/`@@`, or, with neither, a per-unit cost derived from the
+    /// lot annotation's basis. `None` when there is neither.
+    ///
+    /// The derived cost exists for reporting only. It is never written back as
+    /// `@` (that would turn a lot into a conversion).
+    #[must_use]
+    pub fn effective_cost(&self) -> Option<CostView<'_>> {
+        if let Some(cost) = self.cost.as_deref() {
+            return Some(CostView {
+                kind: cost.kind,
+                amount: &cost.amount,
+            });
+        }
+        self.lot_cost().map(|lot| CostView {
+            kind: CostKind::Unit,
+            amount: &lot.basis,
+        })
+    }
+}
+
+/// A borrowed view of a cost: a written [`Cost`], or the per-unit cost a lot
+/// basis stands for ([`Amount::effective_cost`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CostView<'a> {
+    /// Unit vs total.
+    pub kind: CostKind,
+    /// The price amount.
+    pub amount: &'a Amount,
+}
+
+impl CostView<'_> {
+    /// An owned [`Cost`] with the same kind and amount.
+    #[must_use]
+    pub fn to_cost(self) -> Cost {
+        Cost {
+            kind: self.kind,
+            amount: self.amount.clone(),
+        }
     }
 }
 
@@ -211,8 +400,22 @@ pub struct Posting {
     pub status: Status,
     /// Real / virtual / balanced-virtual (hledger's `ptype`).
     pub ptype: PostingType,
-    /// The posting's account.
+    /// The posting's account: the name as written, after the account aliases
+    /// in force and then the `apply account` parent (hledger 2's order), as
+    /// hledger reports it.
     pub account: AccountName,
+    /// The account exactly as the posting line writes it — before aliases and
+    /// the `apply account` parent, without status mark, brackets or lot
+    /// subaccount — when that differs from [`Self::account`]. `None` when the
+    /// line writes the final name itself, and for every posting not read from
+    /// a file (a request body, an importer's draft, a generated posting).
+    ///
+    /// Spelling only, never a second identity: reports, queries and the wire
+    /// all use [`Self::account`]. The editor writes it back for a posting an
+    /// edit leaves on the same account, so `checking` stays `checking` under
+    /// `alias checking = assets:bank:checking` (plan 55, the WP3/WP4 merge
+    /// seam).
+    pub account_as_written: Option<String>,
     /// The posting's amounts (a mixed amount; length 1 for explicit postings).
     pub amounts: Vec<Amount>,
     /// Optional balance assertion.
@@ -236,7 +439,7 @@ pub struct Posting {
     /// `generated-posting` tag rides along in [`Self::tags`] for parity, but
     /// tag text is a user-writable comment and is never trusted for this.
     /// Behind an [`Arc`] so a cloned posting costs one pointer, not a copy.
-    pub generated: Option<Arc<RuleRef>>,
+    pub generated: Option<Arc<Generated>>,
     /// The file writes this posting WITHOUT an amount (plan 32 D35): what
     /// [`Self::amounts`] holds was inferred by the parser's balancer (or, for a
     /// `(virtual)` leg, is empty). A posting whose only content after the
@@ -249,9 +452,116 @@ pub struct Posting {
     /// that is not read from a file (a request body says it directly, with an
     /// empty `amounts`).
     pub elided: bool,
+    /// How hledger 2's lot tracking read this posting ([`crate::lots`]):
+    /// `None` for a posting that moves no lot, and for every posting of a
+    /// journal lot tracking has not run over (the editor's model, a
+    /// request body). Behind an [`Arc`] so a cloned posting costs a pointer.
+    pub lot: Option<Arc<PostingLot>>,
 }
 
-/// Which `= QUERY` rule generated a posting ([`Posting::generated`]).
+impl Posting {
+    /// The amounts to value this posting AT COST by ([`Amount::at_cost_basis`]):
+    /// its lot fragments when lot tracking split it across lots (a multi-lot
+    /// disposal's single amount carries only the basis fields its lots agree
+    /// on, often none), else its own amounts. hledger converts the fragments
+    /// to cost before collapsing them, for the same reason.
+    pub fn amounts_at_cost(&self) -> impl Iterator<Item = &Amount> {
+        let fragments = self
+            .lot
+            .as_deref()
+            .filter(|lot| lot.fragments.len() > 1)
+            .map(|lot| lot.fragments.iter().map(|fragment| &fragment.amount));
+        let own = fragments.is_none().then(|| self.amounts.iter());
+        fragments
+            .into_iter()
+            .flatten()
+            .chain(own.into_iter().flatten())
+    }
+}
+
+/// What produced a posting the file does not write ([`Posting::generated`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Generated {
+    /// An `= QUERY` auto-posting rule ([`crate::auto::apply`]).
+    Rule(RuleRef),
+    /// hledger 2's lot tracking ([`crate::lots`]): an inferred realised-gain
+    /// posting, or the fee part it split off a lot transfer. hledger tags
+    /// both `generated-posting`, and re-infers them on every read, so they
+    /// are never written into a file.
+    Lots,
+}
+
+impl Generated {
+    /// The `=` rule, when a rule generated the posting.
+    #[must_use]
+    pub fn rule(&self) -> Option<&RuleRef> {
+        match self {
+            Self::Rule(rule) => Some(rule),
+            Self::Lots => None,
+        }
+    }
+}
+
+/// How hledger 2's lot tracking classified a posting (its hidden `_ptype`
+/// tag).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LotRole {
+    /// A new lot: a lot inflow (positive in an asset account, negative in a
+    /// liability account holding a short position).
+    Acquire,
+    /// Lots sold, given away or covered: a lot outflow.
+    Dispose,
+    /// The sending side of a lot transfer.
+    TransferFrom,
+    /// The receiving side of a lot transfer, which recreates the lots.
+    TransferTo,
+    /// A realised-gain posting, written or inferred.
+    Gain,
+}
+
+impl LotRole {
+    /// hledger's `ptype` tag value.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Acquire => "acquire",
+            Self::Dispose => "dispose",
+            Self::TransferFrom => "transfer-from",
+            Self::TransferTo => "transfer-to",
+            Self::Gain => "gain",
+        }
+    }
+}
+
+/// What lot tracking made of one posting ([`Posting::lot`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostingLot {
+    /// How the posting was classified.
+    pub role: LotRole,
+    /// One entry per lot the posting acquired, disposed of or moved, as
+    /// `hledger print --lots -x` shows it; empty for a gain posting.
+    pub fragments: Vec<LotFragment>,
+    /// The amounts the file writes on this posting, exactly as parsed: what
+    /// an editor shows and sends back. Lot tracking changes the served
+    /// amounts (an inferred basis or `@`, a transfer's fee split off), so
+    /// they are not what to write. Empty for an amountless posting and for
+    /// one lot tracking generated.
+    pub written: Vec<Amount>,
+}
+
+/// One lot's part in a posting ([`PostingLot::fragments`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LotFragment {
+    /// The lot subaccount hledger keeps the lot in, `assets:broker:{2026-01-15,
+    /// $50}` (without the cost under an AVERAGE method, whose pooled cost
+    /// changes).
+    pub account: String,
+    /// The quantity this lot moved, signed as posted, with the lot's full cost
+    /// basis (date, label and per-unit cost) and the transacted cost, if any.
+    pub amount: Amount,
+}
+
+/// Which `= QUERY` rule generated a posting ([`Generated::Rule`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleRef {
     /// The rule's position in the rule list it was applied from — for the
@@ -283,12 +593,23 @@ pub struct Transaction {
     pub description: String,
     /// Raw transaction comment (trailing newline) or empty.
     pub comment: String,
-    /// Comment collected immediately before the transaction (empty here).
+    /// The comment lines directly above the transaction, with no blank line
+    /// between (hledger 2's `tprecedingcomment`, plan 55 D7): each line exactly
+    /// as written — indentation, `;`/`#`/`*` marker and trailing spaces
+    /// included — and each ending in `\n`. Empty when there are none.
+    // The editor's delete, date-ordered insert and the date sort carry these
+    // lines with the transaction (`edit::carried_comment_start`).
     pub preceding_comment: String,
     /// Transaction tags parsed from its comment.
     pub tags: Vec<(String, String)>,
     /// The postings, in file order.
     pub postings: Vec<Posting>,
+    /// The `apply account` parent in force where the transaction is written
+    /// (`a:b` inside nested blocks), which the parser put in front of every
+    /// account its lines write. `None` outside such a block, and for a
+    /// transaction not read from a file. The editor writes accounts without it
+    /// ([`Posting::account_as_written`]).
+    pub account_prefix: Option<String>,
     /// `[first line, line after last posting]`, both at column 1. The lines are
     /// relative to [`source_file`](Self::source_file), NOT to the main journal.
     pub source_span: (SourcePos, SourcePos),
@@ -316,14 +637,110 @@ pub struct AccountDeclaration {
     pub position: SourcePos,
     /// The resolved file this was declared in, like [`Transaction::source_file`].
     pub source_file: PathBuf,
+    /// Alternate names hledger 2 rewrites to this account: every `alias:` tag
+    /// value, then every indented `alias NAME` subdirective, in file order.
+    /// Applied from the directive on, like an `alias NAME = ACCOUNT` directive
+    /// (`crate::parse`); a subdirective also reads as an `alias:` tag.
+    pub aliases: Vec<String>,
+}
+
+/// An `alias:` tag on a `commodity` directive (hledger 2): another symbol for
+/// the declared commodity, optionally a differently sized unit of it
+/// (`alias: 60 min` on `commodity 1.00 hrs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommodityAlias {
+    /// The declared (canonical) commodity.
+    pub commodity: Commodity,
+    /// The alias symbol, unquoted.
+    pub symbol: String,
+    /// How many alias units make one canonical unit, when the tag gives a
+    /// quantity (`60` in `alias: 60 min`).
+    pub quantity: Option<Dec>,
+}
+
+/// Whether an `assert` rule requires matching rows to be absent or present.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssertMode {
+    /// `assert none …`: no report row may match.
+    None,
+    /// `assert some …`: at least one must.
+    Some,
+}
+
+/// A `skip DATE_OR_PERIOD  ; why` line under an `assert` rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssertSkip {
+    /// The date or period expression, as written.
+    pub period: String,
+    /// The comment, trimmed, or empty.
+    pub comment: String,
+}
+
+/// hledger 2's `assert (none|some)[ PERIODEXPR][  QUERY]` directive: a journal
+/// rule hledger checks every time it reads the journal.
+///
+/// Parsed and stored only. Evaluating it is a diagnostic, not a parse error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssertRule {
+    /// `none` or `some`.
+    pub mode: AssertMode,
+    /// The checkpoints, when a period expression is written (`daily`,
+    /// `monthly to this month`).
+    pub period: Option<PeriodSpec>,
+    /// The query, as written (quotes and all); empty when there is none.
+    pub query: String,
+    /// The same-line comment, trimmed, or empty.
+    pub comment: String,
+    /// Indented `skip` lines, in file order.
+    pub skips: Vec<AssertSkip>,
+    /// Position of the `assert` keyword.
+    pub position: SourcePos,
+    /// The resolved file it was read from.
+    pub source_file: PathBuf,
+}
+
+/// Something the parser read but hledger 2 would treat differently: a
+/// diagnostic, never a refusal to open the journal (plan 55 D1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseFinding {
+    /// What kind of problem.
+    pub kind: FindingKind,
+    /// The file the line is in.
+    pub source_file: PathBuf,
+    /// The 1-based line.
+    pub line: u32,
+    /// The 0-based index into [`Journal::transactions`] when the line is part
+    /// of a transaction.
+    pub transaction: Option<usize>,
+    /// The account directive's name, when the finding is about one.
+    pub account: Option<String>,
+    /// Human-readable, hledger-style.
+    pub message: String,
+}
+
+/// The kinds of [`ParseFinding`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindingKind {
+    /// Syntax hledger 1.x accepted and hledger 2 rejects: a decimal mark that
+    /// contradicts the `decimal-mark` directive, `1.2.34` under `decimal-mark
+    /// .`, an empty account name part, an unquoted `(` commodity, an `end
+    /// apply` with nothing open. Ledgeline reads it the hledger 1 way.
+    Strict,
+    /// An `include` of CSV data or a rules file. hledger 2 converts it;
+    /// Ledgeline does not, so its transactions are missing.
+    CsvInclude,
+    /// A lot-tracking error hledger 2 refuses the journal for (no lots to
+    /// sell, an ambiguous selector, a wrong gain amount, …). Ledgeline reads
+    /// the entry without its lot processing and says why ([`crate::lots`]).
+    Lots,
 }
 
 /// An `alias OLD = NEW` / `alias /REGEX/ = REPLACEMENT` directive.
 ///
-/// Recorded exactly like [`AccountDeclaration`] — read, modeled and carried, but
-/// **not applied**. Ledgeline does not rewrite account names when it reads a
-/// journal; hledger does. See [`crate::aliases`] for that decision in full, and
-/// for the format-preserving editor over these lines.
+/// Recorded like [`AccountDeclaration`], and applied to the account names read
+/// while it is in force, as hledger 2 applies it (plan 55 WP4; see
+/// `crate::parse`). See [`crate::aliases`] for the format-preserving editor
+/// over these lines.
 ///
 /// The one thing this type is *for* is the import pipeline: hledger's `alias`
 /// directive does not reach a CSV during `hledger import` (verified against
@@ -745,16 +1162,34 @@ pub struct Journal {
     pub auto_rules: Vec<AutoPostingRule>,
     /// Account declarations in file order.
     pub accounts: Vec<AccountDeclaration>,
-    /// `alias` directives in file order. Recorded, never applied — see
-    /// [`AliasDirective`].
+    /// `alias` directives in file order, every one recorded (applied ones and
+    /// any Ledgeline could not apply alike) — see [`AliasDirective`].
     pub aliases: Vec<AliasDirective>,
-    /// Canonical display style per commodity (from `commodity` directives or
-    /// first occurrence).
+    /// Declared display style per commodity, one entry per commodity in
+    /// first-declaration order: the LAST declaration that gave a style, as
+    /// hledger 2 merges repeated `commodity`/`D` directives. It styles every
+    /// amount of that commodity, wherever in the file tree it was written
+    /// (`parse::semantics`).
     pub commodity_styles: Vec<(Commodity, AmountStyle)>,
-    /// Tags declared on `commodity` directives, in declaration order. hledger
+    /// Tags declared on `commodity` directives, one entry per commodity in
+    /// first-declaration order, each holding every declaration's tags with the
+    /// latest declaration's first (hledger 2 merges them; the later value of a
+    /// tag takes precedence and the earlier stays queryable). hledger
     /// propagates these to the `ptags` of postings whose amounts use that
     /// commodity (account and posting tags of the same name take precedence).
     pub commodity_tags: Vec<(Commodity, Vec<(String, String)>)>,
+    /// `alias:` tags on `commodity` directives, in declaration order. Applied:
+    /// every amount written with an alias reads as the canonical commodity
+    /// (`parse::semantics`). An alias hledger 2 refuses stays listed here, with
+    /// a strict-syntax finding, and is not applied.
+    pub commodity_aliases: Vec<CommodityAlias>,
+    /// hledger 2 `assert` directives, in file order. Checked as diagnostics
+    /// by [`crate::assert_rules`].
+    pub assert_rules: Vec<AssertRule>,
+    /// What the parser read but hledger 2 would refuse or read differently,
+    /// in file order — surfaced as diagnostics, like a failed balance
+    /// assertion, never as a refusal to open.
+    pub findings: Vec<ParseFinding>,
     /// Market-price directives.
     pub prices: Vec<PriceDirective>,
     /// The commodity declared by a `D AMOUNT` default-commodity directive (the

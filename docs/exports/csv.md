@@ -24,20 +24,20 @@ ledgeline export --csv - -j main.journal > books.csv
 
 ## The format
 
-The output is byte for byte what the bundled hledger 1.52 writes for `hledger print --auto -O csv`. Ledgeline's test suite checks this against hledger on every journal in its fixtures. Ledgeline writes the file itself and does not run hledger.
+The output is byte for byte what the bundled hledger 2.0 writes for `hledger print --auto -O csv`. Ledgeline's test suite checks this against hledger on every journal in its fixtures. Ledgeline writes the file itself and does not run hledger.
 
 The columns, in order:
 
 ```
-txnidx,date,date2,status,code,description,comment,account,amount,commodity,credit,debit,posting-status,posting-comment
+txnidx,date,date2,status,code,description,comment,account,amount,commodity,debit,credit,posting-status,posting-comment
 ```
 
-hledger 1.52 puts `credit` before `debit`. hledger 1.99.4 swapped the two. Ledgeline matches the version it bundles, so read the columns by header name if you can.
+hledger 2.0 puts `debit` before `credit`. hledger 1.52 and earlier put `credit` first. Ledgeline matches the version it bundles, so read the columns by header name if you can. Ledgeline's own posting-row import does, so it reads files from either version.
 
 - Every field is in double quotes. A `"` inside a field is doubled.
 - Rows are in date order, with ties in file order. `txnidx` is the transaction's position in the files, so it is not always ascending.
 - `amount` is the number without its commodity symbol or thousands separators, at the precision you wrote it, with the commodity's decimal mark. `commodity` holds the symbol.
-- `credit` holds the size of a negative amount and `debit` the size of a positive one. Zero is a debit of `0`.
+- `debit` holds the size of a positive amount and `credit` the size of a negative one. Zero is a debit of `0`.
 - A virtual posting's account keeps its brackets, as `(account)` or `[account]`.
 - Comments keep their tags. A comment over several lines stays several lines inside the quoted field.
 - A posting that balances two commodities gets one row per commodity.

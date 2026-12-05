@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-short.test, input 1: 1. A negative lotful posting in a liability account opens a short lot (acquire); its basis and price must agree.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity XYZ  ; lots:
+
+2026-01-02 short sale
+    liabilities:broker:XYZ   -10 XYZ {$100} @@ $1000
+    assets:broker:cash

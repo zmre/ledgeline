@@ -259,7 +259,7 @@ fn security_currencies(
         .flat_map(|txn| &txn.postings)
         .flat_map(|p| &p.amounts)
     {
-        if let Some(cost) = amount.cost.as_deref()
+        if let Some(cost) = amount.effective_cost()
             && securities.contains(amount.commodity.0.as_str())
             && currencies.is_currency(&cost.amount.commodity.0)
         {
@@ -648,7 +648,7 @@ pub(super) fn plan(txn: &Transaction, c: &Classifier) -> Result<Planned, DecErro
         let account = posting.account.0.as_str();
         for amount in &posting.amounts {
             let symbol = amount.commodity.0.as_str();
-            let cost = amount.cost.as_deref();
+            let cost = amount.effective_cost();
             match (invest.register(account), invest.is_security(symbol)) {
                 (Some(register), true) => {
                     let cost = match cost {

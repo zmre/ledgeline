@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots.test, input 15: 15. In beancount export output, an account's lots: tag value becomes the account's booking method
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+account assets:broker  ; lots: FIFO
+
+2026-01-08 Buy stock
+    assets:broker     10 AAPL {$100}
+    assets:cash     -$1000

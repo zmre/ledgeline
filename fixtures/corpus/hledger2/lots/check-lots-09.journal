@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/check-lots.test, input 9: 12. With --ignore-lots, a lot transfer with a priced fee still balances:
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ETH ; lots:
+
+2026-01-01 buy
+    assets:cash      $-20000
+    assets:wallet1   10 ETH {$2000}
+
+2026-02-01 transfer with fee
+    assets:wallet1          -10 ETH
+    expenses:fees           0.01 ETH @ $2100
+    assets:wallet2          9.99 ETH

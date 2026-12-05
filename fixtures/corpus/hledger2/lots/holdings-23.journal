@@ -1,0 +1,13 @@
+; hledger 2.0 hledger/test/holdings.test, input 23: 48. A zero-cost lot (eg bonus shares / a stock dividend) is fully valued: its name keeps
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA ; lots:
+
+2025-01-01 buy
+    assets:cash     $-100
+    assets:broker   10 AAA {$10}
+
+2025-02-01 bonus shares
+    assets:broker    5 AAA @@ $0
+    equity:bonus    -5 AAA @@ $0
+
+P 2025-12-31 AAA $11

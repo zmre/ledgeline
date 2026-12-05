@@ -1,0 +1,12 @@
+; Ledgeline plan 55 WP5: invented. A written gain that disagrees with the calculated one.
+commodity XYZ  ; lots:
+account revenues:gains  ; type: G
+
+2025-01-10 buy
+    assets:broker    5 XYZ @ $20
+    assets:cash
+
+2025-02-10 sell
+    assets:broker   -5 XYZ @ $25
+    assets:cash      $125
+    revenues:gains   $-20

@@ -180,7 +180,7 @@ declined to model. Ledgeline never shows a zero in place of an unknown figure.
 
 ## What hledger makes of an asset row
 
-hledger reads everything except the growth. Verified against hledger 1.52:
+hledger reads everything except the growth. Verified against hledger 2.0 and 1.52:
 
 ```console
 $ hledger -f projection-investing.journal balance --budget -M --layout=bare

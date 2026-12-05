@@ -1,0 +1,618 @@
+//! What a journal declares about lots: which commodities are lotful, which
+//! accounts opt out, the reduction method in force, the account types lot
+//! tracking reads, and where inferred gains go. Ported from hledger 2.0's
+//! `Hledger.Data.Journal` and `Hledger.Data.AccountName` (the account-type
+//! map lot tracking consults is hledger's own, not the report engine's
+//! [`crate::reports::account_types`], whose name inference has no Gain).
+
+use crate::model::{Amount, AmountStyle, Commodity, Journal, Posting, PostingType};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// hledger's default account for inferred gain postings.
+pub const DEFAULT_GAIN_ACCOUNT: &str = "revenues:gain";
+
+/// An account type, with every subtype hledger 2 distinguishes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum AcctType {
+    Asset,
+    Cash,
+    Liability,
+    Equity,
+    Conversion,
+    UnrealisedGain,
+    Imbalance,
+    Revenue,
+    Gain,
+    Expense,
+}
+
+impl AcctType {
+    pub(crate) fn is_asset(self) -> bool {
+        matches!(self, Self::Asset | Self::Cash)
+    }
+
+    pub(crate) fn is_liability(self) -> bool {
+        self == Self::Liability
+    }
+
+    pub(crate) fn is_equity(self) -> bool {
+        matches!(
+            self,
+            Self::Equity | Self::Conversion | Self::UnrealisedGain | Self::Imbalance
+        )
+    }
+
+    /// Revenue (Gain included) or Expense.
+    pub(crate) fn is_income_statement(self) -> bool {
+        matches!(self, Self::Revenue | Self::Gain | Self::Expense)
+    }
+
+    /// hledger's `parseAccountType`, plus the plurals Ledgeline accepts
+    /// elsewhere (`reports::account_types`).
+    fn parse(value: &str) -> Option<Self> {
+        Some(match value.trim().to_lowercase().as_str() {
+            "a" | "asset" | "assets" => Self::Asset,
+            "c" | "cash" => Self::Cash,
+            "l" | "liability" | "liabilities" => Self::Liability,
+            "e" | "equity" | "equities" => Self::Equity,
+            "v" | "conversion" | "conversions" => Self::Conversion,
+            "u" | "unrealisedgain" | "unrealizedgain" => Self::UnrealisedGain,
+            "m" | "imbalance" => Self::Imbalance,
+            "r" | "revenue" | "revenues" | "income" | "incomes" => Self::Revenue,
+            "g" | "gain" | "gains" => Self::Gain,
+            "x" | "expense" | "expenses" => Self::Expense,
+            _ => return None,
+        })
+    }
+}
+
+/// Which way an account holds lots (hledger's `LotDirection`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum Direction {
+    /// Asset accounts: a positive posting opens a lot.
+    Long,
+    /// Liability accounts, holding short positions: a negative posting opens
+    /// a lot.
+    Short,
+}
+
+impl Direction {
+    /// The sign of a lot-opening quantity.
+    pub(crate) fn sign(self) -> i128 {
+        match self {
+            Self::Long => 1,
+            Self::Short => -1,
+        }
+    }
+
+    /// Does `amount` open or receive a lot here?
+    pub(crate) fn is_inflow(self, amount: &Amount) -> bool {
+        amount.quantity.mantissa.signum() * self.sign() > 0
+    }
+
+    /// Does `amount` close or send a lot here?
+    pub(crate) fn is_outflow(self, amount: &Amount) -> bool {
+        amount.quantity.mantissa.signum() * self.sign() < 0
+    }
+}
+
+/// A reduction (booking) method: the order lots are taken in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Method {
+    Fifo,
+    Lifo,
+    Hifo,
+    Average,
+    Specid,
+    FifoAll,
+    LifoAll,
+    HifoAll,
+    AverageAll,
+}
+
+impl Method {
+    /// hledger's `parseReductionMethod`.
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        Some(match value.trim().to_uppercase().as_str() {
+            "FIFO" => Self::Fifo,
+            "LIFO" => Self::Lifo,
+            "HIFO" => Self::Hifo,
+            "AVERAGE" => Self::Average,
+            "SPECID" => Self::Specid,
+            "FIFOALL" => Self::FifoAll,
+            "LIFOALL" => Self::LifoAll,
+            "HIFOALL" => Self::HifoAll,
+            "AVERAGEALL" => Self::AverageAll,
+            _ => return None,
+        })
+    }
+
+    /// The method's name as hledger shows it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Fifo => "FIFO",
+            Self::Lifo => "LIFO",
+            Self::Hifo => "HIFO",
+            Self::Average => "AVERAGE",
+            Self::Specid => "SPECID",
+            Self::FifoAll => "FIFOALL",
+            Self::LifoAll => "LIFOALL",
+            Self::HifoAll => "HIFOALL",
+            Self::AverageAll => "AVERAGEALL",
+        }
+    }
+
+    pub(crate) fn is_average(self) -> bool {
+        matches!(self, Self::Average | Self::AverageAll)
+    }
+
+    pub(crate) fn is_global(self) -> bool {
+        matches!(
+            self,
+            Self::FifoAll | Self::LifoAll | Self::HifoAll | Self::AverageAll
+        )
+    }
+
+    /// A `*ALL` method's per-account ordering.
+    pub(crate) fn base(self) -> Self {
+        match self {
+            Self::FifoAll => Self::Fifo,
+            Self::LifoAll => Self::Lifo,
+            Self::HifoAll => Self::Hifo,
+            Self::AverageAll => Self::Average,
+            other => other,
+        }
+    }
+}
+
+/// Everything lot tracking reads off a journal's declarations.
+pub(crate) struct Config {
+    /// Commodities declared with a `lots:` tag, and the tag's value.
+    commodity_lots: HashMap<Commodity, String>,
+    /// Declared account name → its first `lots:` tag value.
+    account_lots: HashMap<String, String>,
+    /// hledger's account-type map (`jaccounttypes`).
+    types: BTreeMap<String, AcctType>,
+    /// Inferred gain postings go here.
+    pub(crate) gain_account: String,
+    /// The canonical display style of each commodity (hledger's
+    /// `journalCommodityStyles`): declared, else inferred from the amounts.
+    pub(crate) styles: BTreeMap<Commodity, AmountStyle>,
+}
+
+impl Config {
+    pub(crate) fn new(journal: &Journal) -> Self {
+        let commodity_lots = journal
+            .commodity_tags
+            .iter()
+            .filter_map(|(commodity, tags)| {
+                tags.iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case("lots"))
+                    .map(|(_, value)| (commodity.clone(), value.clone()))
+            })
+            .collect();
+        let mut account_lots = HashMap::new();
+        for decl in &journal.accounts {
+            if let Some((_, value)) = decl
+                .tags
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("lots"))
+            {
+                account_lots
+                    .entry(decl.name.0.clone())
+                    .or_insert_with(|| value.clone());
+            }
+        }
+        let types = account_types(journal);
+        let gain_account = gain_account(journal, &types);
+        let styles = canonical_styles(journal);
+        Self {
+            commodity_lots,
+            account_lots,
+            types,
+            gain_account,
+            styles,
+        }
+    }
+
+    /// Does the journal use lots at all (hledger's `journalHasLotFeatures`)?
+    pub(crate) fn has_lot_features(&self, journal: &Journal) -> bool {
+        !self.commodity_lots.is_empty()
+            || !self.account_lots.is_empty()
+            || journal
+                .transactions
+                .iter()
+                .flat_map(|txn| &txn.postings)
+                .chain(
+                    journal
+                        .periodic_transactions
+                        .iter()
+                        .flat_map(|rule| &rule.postings),
+                )
+                .any(|posting| posting.amounts.iter().any(|amount| amount.lot.is_some()))
+    }
+
+    /// Is the commodity declared lotful?
+    pub(crate) fn is_lotful(&self, commodity: &Commodity) -> bool {
+        self.commodity_lots.contains_key(commodity)
+    }
+
+    /// Has any commodity a `lots:` tag?
+    pub(crate) fn any_lotful(&self) -> bool {
+        !self.commodity_lots.is_empty()
+    }
+
+    /// The account's type, as hledger's `accountNameType` finds it.
+    pub(crate) fn account_type(&self, account: &str) -> Option<AcctType> {
+        self_and_ancestors(account)
+            .find_map(|name| self.types.get(name).copied())
+            .or_else(|| infer_type(account))
+    }
+
+    /// The account's lot direction, if it holds lots.
+    pub(crate) fn direction(&self, account: &str) -> Option<Direction> {
+        let ty = self.account_type(account)?;
+        if ty.is_asset() {
+            Some(Direction::Long)
+        } else if ty.is_liability() {
+            Some(Direction::Short)
+        } else {
+            None
+        }
+    }
+
+    /// [`Self::direction`], with any other account counted as Long.
+    pub(crate) fn direction_or_long(&self, account: &str) -> Direction {
+        self.direction(account).unwrap_or(Direction::Long)
+    }
+
+    pub(crate) fn is_asset(&self, account: &str) -> bool {
+        self.account_type(account).is_some_and(AcctType::is_asset)
+    }
+
+    pub(crate) fn is_equity(&self, account: &str) -> bool {
+        self.account_type(account).is_some_and(AcctType::is_equity)
+    }
+
+    /// Does the account (or its nearest ancestor with a `lots:` tag) opt out
+    /// with `lots: NONE`?
+    pub(crate) fn uses_no_lots(&self, account: &str) -> bool {
+        self_and_ancestors(account)
+            .find_map(|name| self.account_lots.get(name))
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("NONE"))
+    }
+
+    /// The method in force for `commodity` in `account`, and where it came
+    /// from (hledger's `resolveReductionMethodForAccount`).
+    pub(crate) fn method(&self, account: &str, commodity: &Commodity) -> (Method, String) {
+        if let Some(method) = self_and_ancestors(account)
+            .find_map(|name| self.account_lots.get(name))
+            .and_then(|value| Method::parse(value))
+        {
+            return (method, format!("from account tag on {account}"));
+        }
+        match self
+            .commodity_lots
+            .get(commodity)
+            .and_then(|value| Method::parse(value))
+        {
+            Some(method) => (method, format!("from commodity tag on {}", commodity.0)),
+            None => (Method::Fifo, "default".to_string()),
+        }
+    }
+
+    /// The commodity `lots:` tag values and account `lots:` tag values that
+    /// hledger 2 refuses, as messages (`journalCheckLotsTagValues`).
+    pub(crate) fn tag_value_problems(&self, journal: &Journal) -> Vec<(TagSite, String)> {
+        const METHODS: &str =
+            "FIFO, LIFO, HIFO, AVERAGE, SPECID, FIFOALL, LIFOALL, HIFOALL, AVERAGEALL";
+        let mut problems = Vec::new();
+        for (commodity, tags) in &journal.commodity_tags {
+            for (name, value) in tags {
+                if !name.eq_ignore_ascii_case("lots") || value.trim().is_empty() {
+                    continue;
+                }
+                if value.trim().eq_ignore_ascii_case("NONE") {
+                    problems.push((
+                        TagSite::Commodity(commodity.clone()),
+                        "lots: NONE is not supported on commodity declarations.\nTo disable lot \
+                         tracking of this commodity in particular accounts,\nadd a lots: NONE tag \
+                         to those accounts' declarations instead;\nto disable it everywhere, \
+                         remove the commodity's lots: tag."
+                            .to_string(),
+                    ));
+                } else if Method::parse(value).is_none() {
+                    problems.push((
+                        TagSite::Commodity(commodity.clone()),
+                        format!(
+                            "unrecognised lots: tag value {value:?}.\nUse {METHODS}, or nothing \
+                             (meaning FIFO)"
+                        ),
+                    ));
+                }
+            }
+        }
+        for (index, decl) in journal.accounts.iter().enumerate() {
+            for (name, value) in &decl.tags {
+                if !name.eq_ignore_ascii_case("lots") {
+                    continue;
+                }
+                if value.trim().is_empty() {
+                    problems.push((
+                        TagSite::Account(index),
+                        format!(
+                            "An account lots: tag sets the disposal order for lot-tracked \
+                             commodities there,\nso it needs a value, one of {METHODS};\nor NONE, \
+                             to disable lot tracking in this account.\n(A commodity lots: tag \
+                             enables lot tracking, and can also set the disposal order.)"
+                        ),
+                    ));
+                } else if !value.trim().eq_ignore_ascii_case("NONE")
+                    && Method::parse(value).is_none()
+                {
+                    problems.push((
+                        TagSite::Account(index),
+                        format!(
+                            "unrecognised lots: tag value {value:?}.\nUse {METHODS}, or nothing \
+                             (meaning FIFO)"
+                        ),
+                    ));
+                }
+            }
+        }
+        problems
+    }
+
+    /// Is this a lot-tracked posting for the coherence check: a cost basis, or
+    /// a lotful commodity in an account that has not opted out?
+    pub(crate) fn tracks(&self, posting: &Posting, amount: &Amount) -> bool {
+        posting.ptype == PostingType::Regular
+            && (amount.lot.is_some()
+                || (self.is_lotful(&amount.commodity) && !self.uses_no_lots(&posting.account.0)))
+    }
+
+    /// The canonical style of `commodity`, if known.
+    pub(crate) fn style(&self, commodity: &Commodity) -> Option<&AmountStyle> {
+        self.styles.get(commodity)
+    }
+}
+
+/// hledger's commodity styles (`journalCommodityStyles`): a declared style,
+/// else the first written amount's style with the most places any written
+/// amount uses (an inferred amount does not count), else likewise from the
+/// costs, for a commodity only costs mention.
+fn canonical_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
+    let mut styles: BTreeMap<Commodity, AmountStyle> =
+        journal.commodity_styles.iter().cloned().collect();
+    let declared: BTreeSet<Commodity> = styles.keys().cloned().collect();
+    let written = || {
+        journal
+            .transactions
+            .iter()
+            .flat_map(|txn| &txn.postings)
+            .filter(|posting| !posting.elided && posting.generated.is_none())
+    };
+    let add = |styles: &mut BTreeMap<Commodity, AmountStyle>, amount: &Amount| {
+        if declared.contains(&amount.commodity) {
+            return;
+        }
+        styles
+            .entry(amount.commodity.clone())
+            .and_modify(|style| style.precision = style.precision.max(amount.style.precision))
+            .or_insert_with(|| amount.style.clone());
+    };
+    for amount in written().flat_map(|posting| &posting.amounts) {
+        add(&mut styles, amount);
+    }
+    let have: BTreeSet<Commodity> = styles.keys().cloned().collect();
+    for cost in written()
+        .flat_map(|posting| &posting.amounts)
+        .filter_map(|amount| amount.cost.as_deref())
+        .filter(|cost| !have.contains(&cost.amount.commodity))
+    {
+        add(&mut styles, &cost.amount);
+    }
+    styles
+}
+
+/// Where a `lots:` tag was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TagSite {
+    Commodity(Commodity),
+    /// The index of the declaration in [`Journal::accounts`].
+    Account(usize),
+}
+
+/// `name`, then each ancestor, most specific first.
+pub(crate) fn self_and_ancestors(name: &str) -> impl Iterator<Item = &str> {
+    let mut next = Some(name);
+    std::iter::from_fn(move || {
+        let current = next?;
+        next = current.rfind(':').map(|cut| &current[..cut]);
+        Some(current)
+    })
+}
+
+/// hledger's `accountNameInferType`: an English top-level name, refined by
+/// the subtype regexes.
+pub(crate) fn infer_type(account: &str) -> Option<AcctType> {
+    let lower = account.to_lowercase();
+    let mut parts = lower.split(':');
+    let top = parts.next().unwrap_or("");
+    let rest: Vec<&str> = parts.collect();
+    let second = rest.first().copied();
+    match top {
+        "asset" | "assets" => {
+            const CASH: [&str; 11] = [
+                "cash",
+                "bank",
+                "check",
+                "checking",
+                "chequ",
+                "chequing",
+                "cheque",
+                "chequeing",
+                "saving",
+                "savings",
+                "current",
+            ];
+            if rest.iter().any(|part| CASH.contains(part)) {
+                Some(AcctType::Cash)
+            } else {
+                Some(AcctType::Asset)
+            }
+        }
+        "debt" | "debts" | "liability" | "liabilities" => Some(AcctType::Liability),
+        "equity" => Some(match second {
+            Some("trade" | "trades" | "trading" | "conversion") => AcctType::Conversion,
+            Some(part) if is_unrealised(part) => AcctType::UnrealisedGain,
+            Some("imbalance" | "imbalances") => AcctType::Imbalance,
+            _ => AcctType::Equity,
+        }),
+        "income" | "incomes" | "revenue" | "revenues" => Some(match second {
+            Some(part) if is_gain(part) => AcctType::Gain,
+            _ => AcctType::Revenue,
+        }),
+        "expense" | "expenses" => Some(AcctType::Expense),
+        _ => None,
+    }
+}
+
+/// `unreali[sz]ed([- ](capital[- ])?gains?)?`, a whole account part.
+fn is_unrealised(part: &str) -> bool {
+    let Some(rest) = part
+        .strip_prefix("unrealised")
+        .or_else(|| part.strip_prefix("unrealized"))
+    else {
+        return false;
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    let Some(rest) = rest.strip_prefix(['-', ' ']) else {
+        return false;
+    };
+    let rest = rest
+        .strip_prefix("capital")
+        .and_then(|after| after.strip_prefix(['-', ' ']))
+        .unwrap_or(rest);
+    matches!(rest, "gain" | "gains")
+}
+
+/// `(capital[- ]?)?(gains?|loss(es)?)`, a whole account part.
+fn is_gain(part: &str) -> bool {
+    let rest = match part.strip_prefix("capital") {
+        Some(after) => after.strip_prefix(['-', ' ']).unwrap_or(after),
+        None => part,
+    };
+    matches!(rest, "gain" | "gains" | "loss" | "losses")
+}
+
+/// hledger's `journalAccountTypes`: every account name in the journal (and
+/// each ancestor) with its declared type, else its parent's declared type,
+/// else its inferred type (skipping types some account declares), else its
+/// parent's inferred type.
+fn account_types(journal: &Journal) -> BTreeMap<String, AcctType> {
+    let declared: HashMap<&str, AcctType> = journal
+        .accounts
+        .iter()
+        .filter_map(|decl| {
+            decl.tags
+                .iter()
+                .find(|(name, _)| name == "type")
+                .and_then(|(_, value)| AcctType::parse(value))
+                .map(|ty| (decl.name.0.as_str(), ty))
+        })
+        .collect();
+    let declared_kinds: BTreeSet<AcctType> = declared.values().copied().collect();
+    let mut names: BTreeSet<&str> = BTreeSet::new();
+    let used = journal
+        .accounts
+        .iter()
+        .map(|decl| decl.name.0.as_str())
+        .chain(
+            journal
+                .transactions
+                .iter()
+                .flat_map(|txn| &txn.postings)
+                .map(|posting| posting.account.0.as_str()),
+        );
+    for name in used {
+        names.extend(self_and_ancestors(name));
+    }
+    // Parents sort before their children, so each parent is resolved first.
+    let mut resolved: HashMap<&str, (AcctType, bool)> = HashMap::new();
+    let mut types = BTreeMap::new();
+    for name in names {
+        let parent = name
+            .rfind(':')
+            .and_then(|cut| resolved.get(&name[..cut]).copied());
+        let own = declared
+            .get(name)
+            .map(|ty| (*ty, true))
+            .or_else(|| parent.filter(|(_, was_declared)| *was_declared))
+            .or_else(|| {
+                infer_type(name)
+                    .filter(|ty| !declared_kinds.contains(ty))
+                    .map(|ty| (ty, false))
+            })
+            .or_else(|| parent.filter(|(_, was_declared)| !was_declared));
+        if let Some(entry) = own {
+            resolved.insert(name, entry);
+            types.insert(name.to_string(), entry.0);
+        }
+    }
+    types
+}
+
+/// hledger's `journalBaseGainAccount`: the first account declared `type: G`,
+/// else the alphabetically first account of Gain type, else `revenues:gain`.
+fn gain_account(journal: &Journal, types: &BTreeMap<String, AcctType>) -> String {
+    journal
+        .accounts
+        .iter()
+        .find(|decl| {
+            decl.tags
+                .iter()
+                .find(|(name, _)| name == "type")
+                .and_then(|(_, value)| AcctType::parse(value))
+                == Some(AcctType::Gain)
+        })
+        .map(|decl| decl.name.0.clone())
+        .or_else(|| {
+            types
+                .iter()
+                .find(|(_, ty)| **ty == AcctType::Gain)
+                .map(|(name, _)| name.clone())
+        })
+        .unwrap_or_else(|| DEFAULT_GAIN_ACCOUNT.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn infers_hledger_types_from_names() {
+        assert_eq!(infer_type("assets:bank:checking"), Some(AcctType::Cash));
+        assert_eq!(infer_type("Assets:Broker"), Some(AcctType::Asset));
+        assert_eq!(infer_type("revenues:gain"), Some(AcctType::Gain));
+        assert_eq!(infer_type("income:capital-gains"), Some(AcctType::Gain));
+        assert_eq!(infer_type("income:capital gains:x"), Some(AcctType::Gain));
+        assert_eq!(infer_type("revenue:salary"), Some(AcctType::Revenue));
+        assert_eq!(
+            infer_type("equity:unrealized capital gains"),
+            Some(AcctType::UnrealisedGain)
+        );
+        assert_eq!(infer_type("equity:conversion"), Some(AcctType::Conversion));
+        assert_eq!(infer_type("liabilities:broker"), Some(AcctType::Liability));
+        assert_eq!(infer_type("stuff"), None);
+    }
+
+    #[test]
+    fn parses_methods_case_insensitively() {
+        assert_eq!(Method::parse(" hifoall "), Some(Method::HifoAll));
+        assert_eq!(Method::parse("NONE"), None);
+        assert_eq!(Method::parse("SPECIFIC"), None);
+    }
+}
