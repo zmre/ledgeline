@@ -127,7 +127,9 @@
                 {#if stat.note}
                     <div class="stat-desc">
                         <span class="tooltip tooltip-bottom" data-tip={stat.note.tip}>
-                            <button type="button" class="cursor-help" data-testid={stat.note === MONEY_WEIGHTED ? "gain-pct-note" : "realised-note"}>{stat.note.text}</button>
+                            <button type="button" class="cursor-help" data-testid={stat.note === MONEY_WEIGHTED ? "gain-pct-note" : "realised-note"}>
+                                {stat.note.text}
+                            </button>
                         </span>
                     </div>
                 {/if}

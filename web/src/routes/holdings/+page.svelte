@@ -318,7 +318,13 @@
                                 </span>
                             </div>
                             <div class="collapse-content flex flex-col gap-4">
-                                <HoldingsStats totals={(filtered ?? report).totals} holdings={filteredShown ?? positions.shown} closed={(filtered ?? report).closed} {format} {gainPeriod} />
+                                <HoldingsStats
+                                    totals={(filtered ?? report).totals}
+                                    holdings={filteredShown ?? positions.shown}
+                                    closed={(filtered ?? report).closed}
+                                    {format}
+                                    {gainPeriod}
+                                />
                                 <div class="grid grid-cols-1 items-center gap-4 lg:grid-cols-2">
                                     <div>
                                         <HoldingsPie

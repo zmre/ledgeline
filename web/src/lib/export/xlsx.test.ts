@@ -1000,7 +1000,19 @@ describe("UNIT export/xlsx", () => {
         expect(ws.getCell("A1").value).toBe("Holdings");
         expect(ws.getCell("A2").value).toBe("As of 2026-07-08");
         const headers = Array.from({length: 11}, (_, i) => ws.getCell(4, i + 1).value);
-        expect(headers).toEqual(["Name", "Symbol", "Shares", "Basis", "First basis", "Price", "Price date", "Market value", "Unrealized", "Gain %", "Realized"]);
+        expect(headers).toEqual([
+            "Name",
+            "Symbol",
+            "Shares",
+            "Basis",
+            "First basis",
+            "Price",
+            "Price date",
+            "Market value",
+            "Unrealized",
+            "Gain %",
+            "Realized",
+        ]);
 
         // AAPL data row: shares numFmt from its own precision, money via the base commodity, dates as text.
         expect(ws.getCell("A5").value).toBe("Apple Inc.");
