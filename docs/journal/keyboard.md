@@ -23,16 +23,18 @@ A sequence such as <kbd>g</kbd> <kbd>j</kbd> means press <kbd>g</kbd>, release i
 
 ## Everywhere
 
-| Keys                      | Action                                           |
-| ------------------------- | ------------------------------------------------ |
-| <kbd>?</kbd>              | Show or hide keyboard shortcuts                  |
-| <kbd>g</kbd> <kbd>j</kbd> | Go to Journal                                    |
-| <kbd>g</kbd> <kbd>h</kbd> | Go to Holdings                                   |
-| <kbd>g</kbd> <kbd>b</kbd> | Go to Budget                                     |
-| <kbd>g</kbd> <kbd>p</kbd> | Go to Projections                                |
-| <kbd>g</kbd> <kbd>r</kbd> | Go to Reports                                    |
-| <kbd>g</kbd> <kbd>i</kbd> | Go to Imports (when the engine supports imports) |
-| <kbd>g</kbd> <kbd>,</kbd> | Go to Settings                                   |
+| Keys                                                     | Action                                           |
+| -------------------------------------------------------- | ------------------------------------------------ |
+| <kbd>?</kbd>                                             | Show or hide keyboard shortcuts                  |
+| <kbd>g</kbd> <kbd>j</kbd>                                | Go to Journal                                    |
+| <kbd>g</kbd> <kbd>h</kbd>                                | Go to Holdings                                   |
+| <kbd>g</kbd> <kbd>b</kbd>                                | Go to Budget                                     |
+| <kbd>g</kbd> <kbd>p</kbd>                                | Go to Projections                                |
+| <kbd>g</kbd> <kbd>r</kbd>                                | Go to Reports                                    |
+| <kbd>g</kbd> <kbd>i</kbd>                                | Go to Imports (when the engine supports imports) |
+| <kbd>g</kbd> <kbd>,</kbd> or <kbd>Cmd</kbd>+<kbd>,</kbd> | Go to Settings                                   |
+
+<kbd>Cmd</kbd>+<kbd>,</kbd> is <kbd>Ctrl</kbd>+<kbd>,</kbd> on Linux and Windows. Unlike the other keys here, it also works while you type in a field.
 
 ## Journal
 
@@ -272,6 +274,7 @@ The desktop window adds menu shortcuts. <kbd>Cmd</kbd> on macOS is <kbd>Ctrl</kb
 
 | Keys                                                      | Action                                          |
 | --------------------------------------------------------- | ----------------------------------------------- |
+| <kbd>Cmd</kbd>+<kbd>,</kbd>                               | Settings                                        |
 | <kbd>Cmd</kbd>+<kbd>N</kbd>                               | Start a [new ledger](../new-ledger.md)          |
 | <kbd>Cmd</kbd>+<kbd>O</kbd>                               | Open a journal                                  |
 | <kbd>Cmd</kbd>+<kbd>R</kbd>                               | Reload                                          |
