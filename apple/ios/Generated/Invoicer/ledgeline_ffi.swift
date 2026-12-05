@@ -1282,6 +1282,86 @@ public func FfiConverterTypeHeader_lift(_ buf: RustBuffer) throws -> Header {
 
 
 /**
+ * One include the device cannot read because it is outside the granted
+ * folder. See the [module docs](self).
+ */
+public struct LocateItem: Equatable, Hashable {
+    /**
+     * The in-folder name, relative to the granted folder (`shared.journal`,
+     * `archive`): the key the app stores the pick under and passes back.
+     */
+    public var path: String
+    public var kind: LocateKind
+    /**
+     * The last component of where the link pointed (`shared.journal` for
+     * `-> /Users/me/Dropbox/shared.journal`), when there is a link: which
+     * file to look for. Never more of the target than that.
+     */
+    public var hint: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The in-folder name, relative to the granted folder (`shared.journal`,
+         * `archive`): the key the app stores the pick under and passes back.
+         */path: String, kind: LocateKind, 
+        /**
+         * The last component of where the link pointed (`shared.journal` for
+         * `-> /Users/me/Dropbox/shared.journal`), when there is a link: which
+         * file to look for. Never more of the target than that.
+         */hint: String?) {
+        self.path = path
+        self.kind = kind
+        self.hint = hint
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LocateItem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLocateItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LocateItem {
+        return
+            try LocateItem(
+                path: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterTypeLocateKind.read(from: &buf), 
+                hint: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LocateItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterTypeLocateKind.write(value.kind, into: &buf)
+        FfiConverterOptionString.write(value.hint, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLocateItem_lift(_ buf: RustBuffer) throws -> LocateItem {
+    return try FfiConverterTypeLocateItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLocateItem_lower(_ value: LocateItem) -> RustBuffer {
+    return FfiConverterTypeLocateItem.lower(value)
+}
+
+
+/**
  * Why a coordinated operation failed.
  */
 public 
@@ -1420,6 +1500,75 @@ public func FfiConverterTypeCoordinatorError_lift(_ buf: RustBuffer) throws -> C
 
 
 /**
+ * Whether the user is asked for a file or a folder.
+ */
+
+public enum LocateKind: Equatable, Hashable {
+    
+    case file
+    case folder
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension LocateKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLocateKind: FfiConverterRustBuffer {
+    typealias SwiftType = LocateKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LocateKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .file
+        
+        case 2: return .folder
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LocateKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .file:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .folder:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLocateKind_lift(_ buf: RustBuffer) throws -> LocateKind {
+    return try FfiConverterTypeLocateKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLocateKind_lower(_ value: LocateKind) -> RustBuffer {
+    return FfiConverterTypeLocateKind.lower(value)
+}
+
+
+
+/**
  * Errors crossing the FFI boundary.
  */
 public 
@@ -1445,6 +1594,22 @@ enum MobileError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
      * grant. Ask the user for the folder and [`LedgelineApp::open`] it.
      */
     case NeedsFolder(message: String
+    )
+    /**
+     * A folder's journal includes files outside the folder — a link out of
+     * it, a broken link, or a file that is not there (a link iCloud did not
+     * sync) — so this device cannot read them. Ask the user to locate each
+     * `item` (a file or a folder, named by its place in the folder) and open
+     * again with the picks as `located`. See [`locate`].
+     *
+     * Precedence, when an open fails for several reasons at once:
+     * [`Self::NotDownloaded`] first (it clears up by itself, and a file
+     * still downloading may be the one that made the rest look missing),
+     * then [`Self::NeedsFolder`] for a file opened on its own (granting its
+     * folder is the answer there, and only then can a link out be told from
+     * a sibling), then this.
+     */
+    case NeedsLocate(items: [LocateItem], message: String
     )
     /**
      * The request could not be turned into an HTTP request.
@@ -1494,10 +1659,14 @@ public struct FfiConverterTypeMobileError: FfiConverterRustBuffer {
         case 3: return .NeedsFolder(
             message: try FfiConverterString.read(from: &buf)
             )
-        case 4: return .InvalidRequest(
+        case 4: return .NeedsLocate(
+            items: try FfiConverterSequenceTypeLocateItem.read(from: &buf), 
             message: try FfiConverterString.read(from: &buf)
             )
-        case 5: return .Internal(
+        case 5: return .InvalidRequest(
+            message: try FfiConverterString.read(from: &buf)
+            )
+        case 6: return .Internal(
             message: try FfiConverterString.read(from: &buf)
             )
 
@@ -1527,13 +1696,19 @@ public struct FfiConverterTypeMobileError: FfiConverterRustBuffer {
             FfiConverterString.write(message, into: &buf)
             
         
-        case let .InvalidRequest(message):
+        case let .NeedsLocate(items,message):
             writeInt(&buf, Int32(4))
+            FfiConverterSequenceTypeLocateItem.write(items, into: &buf)
+            FfiConverterString.write(message, into: &buf)
+            
+        
+        case let .InvalidRequest(message):
+            writeInt(&buf, Int32(5))
             FfiConverterString.write(message, into: &buf)
             
         
         case let .Internal(message):
-            writeInt(&buf, Int32(5))
+            writeInt(&buf, Int32(6))
             FfiConverterString.write(message, into: &buf)
             
         }
@@ -1656,6 +1831,30 @@ public func FfiConverterTypeRefreshOutcome_lift(_ buf: RustBuffer) throws -> Ref
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
+    typealias SwiftType = String?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
     typealias SwiftType = Data?
 
@@ -1722,6 +1921,31 @@ fileprivate struct FfiConverterSequenceTypeHeader: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeHeader.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLocateItem: FfiConverterRustBuffer {
+    typealias SwiftType = [LocateItem]
+
+    public static func write(_ value: [LocateItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLocateItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LocateItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LocateItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLocateItem.read(from: &buf))
         }
         return seq
     }

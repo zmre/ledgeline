@@ -26,7 +26,8 @@ final class InvoicerEngine: Engine {
         do {
             let app = try InvoicerApp.open(
                 rootPath: request.root, mainFile: request.mainFile, cacheDir: request.cacheDir,
-                configDir: request.configDir, coordinator: request.coordinator, host: host
+                configDir: request.configDir, coordinator: request.coordinator, host: host,
+                located: request.located
             )
             let engine = InvoicerEngine(app: app)
             host.attach(engine: engine, booksRoot: URL(filePath: request.root, directoryHint: .isDirectory))
@@ -81,6 +82,7 @@ enum LedgelineErrors {
         switch error {
         case let .NotDownloaded(paths): .notDownloaded(paths)
         case let .NeedsFolder(message): .needsFolder(message)
+        case let .NeedsLocate(items, message): .needsLocate(items, message)
         case let .Open(message), let .Internal(message), let .InvalidRequest(message): .failed(message)
         }
     }

@@ -14,6 +14,8 @@ struct BooksScreen: View {
     @State private var errorWantsAccess = false
     /// `openFile` refused a journal with includes: the folder is needed.
     @State private var needsFolder: String?
+    /// The journal includes files outside its folder: locate each.
+    @State private var needsLocate: NeedsLocate?
     /// Files the journal needs are still downloading.
     @State private var downloading = false
     @State private var pickedFolder: PickedFolder?
@@ -79,7 +81,10 @@ struct BooksScreen: View {
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if let problem = session.refreshProblem {
-                        RefreshProblemBanner(message: problem) { session.refreshProblem = nil }
+                        RefreshProblemBanner(
+                            message: problem,
+                            locate: session.refreshNeedsLocate.isEmpty ? nil : { self.reopen() }
+                        ) { session.refreshProblem = nil }
                     }
                 }
         } else if self.lockedOut {
@@ -100,6 +105,12 @@ struct BooksScreen: View {
                 Button("Grant Folder Access…") { self.grantFolder() }
                     .buttonStyle(.borderedProminent)
             }
+        } else if let needsLocate {
+            LocateView(
+                needs: needsLocate,
+                locate: { item in self.locate(item) },
+                tryAgain: { Task { await self.open() } }
+            )
         } else if let error {
             ContentUnavailableView {
                 Label("Could Not Open \(self.ledgerName)", systemImage: "exclamationmark.triangle")
@@ -185,6 +196,7 @@ struct BooksScreen: View {
         self.error = nil
         self.errorWantsAccess = false
         self.needsFolder = nil
+        self.needsLocate = nil
         self.downloading = false
         // Face ID / passcode first (plan 42): nothing is read until it passes.
         if ledger.requiresUnlock {
@@ -211,6 +223,10 @@ struct BooksScreen: View {
             } catch let EngineOpenError.needsFolder(message) {
                 self.needsFolder = message
                 return
+            } catch let EngineOpenError.needsLocate(items, message) {
+                Log.info("open: \(items.count) include(s) outside the folder to locate")
+                self.needsLocate = NeedsLocate(items: items, message: message)
+                return
             } catch let error as BooksAccessError {
                 self.error = error.localizedDescription
                 self.errorWantsAccess = error.wantsAccess
@@ -236,6 +252,37 @@ struct BooksScreen: View {
                 self.error = problem
             }
         }
+    }
+
+    /// Locate… for one include: the picker for a file or a folder, opening
+    /// in the books' folder (links usually point near it), then the pick is
+    /// saved on the entry. Once every item has a pick, open again.
+    private func locate(_ item: LocateItem) {
+        guard let ledger else { return }
+        let start = ledger.savedFolder
+        let picked: (URL?) -> Void = { url in
+            guard let url else { return }
+            Task {
+                // A failure is the store's `lastError`, shown on the list.
+                guard await self.store.locate(ledger.id, path: item.path, url: url) else { return }
+                self.needsLocate?.located.insert(item.path)
+                if self.needsLocate?.isComplete == true { await self.open() }
+            }
+        }
+        switch item.kind {
+        case .file: DocumentPicker.pickIncluded(start: start, done: picked)
+        case .folder: DocumentPicker.pickFolder(start: start, done: picked)
+        }
+    }
+
+    /// The refresh banner's Locate…: close the session and open again, which
+    /// asks for what the journal now needs.
+    private func reopen() {
+        if let session {
+            self.model.close(session)
+            self.session = nil
+        }
+        Task { await self.open() }
     }
 
     /// Grant Folder Access: the folder picker, opening beside the journal.
@@ -333,10 +380,63 @@ private struct LedgerMenu: View {
     }
 }
 
+/// What an open asked the user to locate, and what has been picked so far
+/// this time.
+private struct NeedsLocate {
+    let items: [LocateItem]
+    let message: String
+    var located: Set<String> = []
+
+    var isComplete: Bool {
+        self.items.allSatisfy { self.located.contains($0.path) }
+    }
+}
+
+/// "This journal includes files outside the folder": one Locate… button per
+/// include, by its name in the folder (a folder or a file), with the file the
+/// link pointed at as a hint. Opens again by itself once each has a pick.
+private struct LocateView: View {
+    let needs: NeedsLocate
+    let locate: (LocateItem) -> Void
+    let tryAgain: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Files Outside This Folder", systemImage: "link.badge.plus")
+        } description: {
+            Text(self.needs.message)
+        } actions: {
+            VStack(spacing: 10) {
+                ForEach(self.needs.items, id: \.path) { item in
+                    let done = self.needs.located.contains(item.path)
+                    Button {
+                        self.locate(item)
+                    } label: {
+                        VStack(spacing: 2) {
+                            Label(
+                                "Locate \(item.path)\(item.kind == .folder ? " Folder" : "")…",
+                                systemImage: done ? "checkmark.circle.fill"
+                                    : item.kind == .folder ? "folder" : "doc.text"
+                            )
+                            if let hint = item.hint, hint != (item.path as NSString).lastPathComponent {
+                                Text("It linked to \u{201C}\(hint)\u{201D}").font(.caption)
+                            }
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Button("Try Again", action: self.tryAgain)
+            }
+        }
+    }
+}
+
 /// "The journal no longer reads": shown over the page after a refresh that
-/// failed; the last good snapshot stays on screen.
+/// failed; the last good snapshot stays on screen. `locate`, when the journal
+/// now includes files outside its folder, reopens to ask for them.
 private struct RefreshProblemBanner: View {
     let message: String
+    var locate: (() -> Void)?
     let dismiss: () -> Void
 
     var body: some View {
@@ -345,6 +445,9 @@ private struct RefreshProblemBanner: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Showing the last version that loaded").font(.footnote.bold())
                 Text(self.message).font(.caption).lineLimit(4)
+                if let locate {
+                    Button("Locate…", action: locate).font(.footnote.bold())
+                }
             }
             Spacer(minLength: 0)
             Button("Dismiss", systemImage: "xmark", action: self.dismiss)

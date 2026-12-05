@@ -29,6 +29,12 @@ enum DocumentPicker {
         self.present(types: self.journalTypes, start: start, done: done)
     }
 
+    /// A file a journal includes, for Locate…: any file, since an include
+    /// may be a `.timedot`, `.timeclock` or an extension no type claims.
+    static func pickIncluded(start: URL? = nil, done: @escaping (URL?) -> Void) {
+        self.present(types: self.journalTypes + [.data], start: start, done: done)
+    }
+
     static func pickFolder(start: URL? = nil, done: @escaping (URL?) -> Void) {
         self.present(types: [.folder], start: start, done: done)
     }

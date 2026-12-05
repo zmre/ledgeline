@@ -322,7 +322,7 @@ void uniffi_invoicer_ffi_fn_free_invoicerapp(uint64_t handle, RustCallStatus *_N
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_FN_CONSTRUCTOR_INVOICERAPP_OPEN
 #define UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_FN_CONSTRUCTOR_INVOICERAPP_OPEN
-uint64_t uniffi_invoicer_ffi_fn_constructor_invoicerapp_open(RustBuffer root_path, RustBuffer main_file, RustBuffer cache_dir, RustBuffer config_dir, RustBuffer coordinator, RustBuffer host, RustCallStatus *_Nonnull out_status
+uint64_t uniffi_invoicer_ffi_fn_constructor_invoicerapp_open(RustBuffer root_path, RustBuffer main_file, RustBuffer cache_dir, RustBuffer config_dir, RustBuffer coordinator, RustBuffer host, RustBuffer located, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INVOICER_FFI_FN_METHOD_INVOICERAPP_ACCESS_TOKEN

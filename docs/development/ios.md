@@ -53,6 +53,17 @@ copies its old list and config folder into the group once and leaves the old
 copies in place. Without the group (a build signed without it), the app falls
 back to its own list and folder, and the log says so.
 
+An include outside the granted folder (a symlink out of it, a broken link, or
+a file iCloud didn't sync) fails the open with `MobileError.NeedsLocate`.
+`BooksScreen` offers **Locate…** per item; `BooksStore.locate` keeps the pick
+as a per-app bookmark in the entry's `located` map (in-folder name → bundle id
+→ bookmark, decoded as empty from older entries), `BooksSession.open`
+resolves and accesses the picks for the session's lifetime and passes their
+paths as `located`. The long-press menu's **Located Files** forgets one. The
+Rust side is `ledgeline_ffi::located` and `mobile::locate`; the contract is in
+`crates/ledgeline-ffi/README.md`. Both apps pass the picks: they're stored on
+the shared entry.
+
 You need macOS with Xcode 26, the Nix dev shell (it includes the iOS Rust
 targets), and `bun`.
 

@@ -343,7 +343,7 @@ void uniffi_ledgeline_ffi_fn_free_ledgelineapp(uint64_t handle, RustCallStatus *
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_CONSTRUCTOR_LEDGELINEAPP_OPEN
 #define UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_CONSTRUCTOR_LEDGELINEAPP_OPEN
-uint64_t uniffi_ledgeline_ffi_fn_constructor_ledgelineapp_open(RustBuffer root_path, RustBuffer main_file, RustBuffer cache_dir, RustBuffer config_dir, RustBuffer coordinator, RustCallStatus *_Nonnull out_status
+uint64_t uniffi_ledgeline_ffi_fn_constructor_ledgelineapp_open(RustBuffer root_path, RustBuffer main_file, RustBuffer cache_dir, RustBuffer config_dir, RustBuffer coordinator, RustBuffer located, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LEDGELINE_FFI_FN_CONSTRUCTOR_LEDGELINEAPP_OPEN_FILE
