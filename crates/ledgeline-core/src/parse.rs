@@ -1481,6 +1481,14 @@ fn close_alias_scope(ctx: &mut Ctx, source_file: &Path) {
     }
 }
 
+/// The commodity a `commodity` directive line declares, if it is one.
+#[must_use]
+pub fn commodity_directive_symbol(line: &str) -> Option<Commodity> {
+    parse_commodity_directive(line.trim_end())
+        .ok()
+        .map(|(commodity, _, _)| commodity)
+}
+
 /// Parse a `commodity` directive into its commodity, optional style (absent for
 /// a symbol-only `commodity $`), and comment tags.
 #[allow(clippy::type_complexity)]

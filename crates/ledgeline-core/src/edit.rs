@@ -413,6 +413,12 @@ pub enum EditOp {
     /// given: one with no amount is written blank (elided), one with an
     /// amount carries it, whatever the file said before (plan 32 D35).
     Replace(Box<Transaction>),
+    /// A [`Self::Replace`] from a client that states every lot (the SPA's lot
+    /// editor, plan 55 WP6): each lot is settled for writing
+    /// ([`crate::lot_writer::settle_lots`]: kept as parsed when unchanged,
+    /// else written in the least syntax), and none is put back from the old
+    /// text, so a lot the client removed stays removed.
+    ReplaceWithLots(Box<Transaction>),
     /// Replace the WRITTEN postings `postings` (strictly ascending, at least
     /// one) — each one's line and the `;` lines under it — with `with` (at
     /// least one), rendered as [`format_transaction`] renders postings and
@@ -1244,6 +1250,107 @@ impl JournalEditor {
         candidate.insert(candidate.len_chars(), &format!("{separator}{text}\n"));
         let expected = self.journal.transactions.len();
         self.apply(&key, candidate, expected)
+    }
+
+    /// Track `commodity`'s lots by `method` (`FIFO`, …), or stop tracking them
+    /// (`None`): the `lots:` tag on its `commodity` directive, which is how
+    /// hledger 2 turns lot tracking on (plan 55 WP6, [`crate::lots::track`]).
+    /// A tag already written is changed in place; else the first directive
+    /// for the commodity gets one; else a directive is appended to the main
+    /// file. In memory like every edit; every transaction stays byte for
+    /// byte as it was. Returns whether anything changed.
+    ///
+    /// # Errors
+    /// [`EditError::Unsupported`] for a method hledger does not know, or a
+    /// tag the journal still reads otherwise afterwards (one written
+    /// somewhere this does not edit, such as a `D` directive's commodity);
+    /// as [`append_directives`](Self::append_directives) and
+    /// [`edit_lines`](Self::edit_lines) otherwise.
+    pub fn set_commodity_lots(
+        &mut self,
+        commodity: &Commodity,
+        method: Option<&str>,
+    ) -> Result<bool, EditError> {
+        use crate::lots::track::{Plan, method_name, new_directive, plan};
+        let method = match method {
+            Some(method) => Some(method_name(method).ok_or_else(|| {
+                EditError::Unsupported(format!(
+                    "`{method}` is not a lot method hledger knows; use one of {}",
+                    crate::lots::METHODS.join(", ")
+                ))
+            })?),
+            None => None,
+        };
+        let paths: Vec<VaultPath> = self.sources.iter().map(|(path, _)| path.clone()).collect();
+        let mut first_untagged: Option<(VaultPath, crate::lots::track::TagEdit)> = None;
+        let mut chosen: Option<(VaultPath, crate::lots::track::TagEdit)> = None;
+        let mut unchanged = false;
+        for path in paths {
+            let text = self.source_text(&path)?;
+            match plan(&text, commodity, method) {
+                Plan::Edit { edit, tagged: true } => {
+                    chosen = Some((path, edit));
+                    break;
+                }
+                Plan::Edit {
+                    edit,
+                    tagged: false,
+                } => {
+                    if first_untagged.is_none() {
+                        first_untagged = Some((path, edit));
+                    }
+                }
+                Plan::Unchanged => {
+                    unchanged = true;
+                    break;
+                }
+                Plan::NoDirective | Plan::Untagged => {}
+            }
+        }
+        if unchanged {
+            return Ok(false);
+        }
+        match (chosen.or(first_untagged), method) {
+            (Some((path, edit)), _) => {
+                let key = self.buffer(&path)?;
+                let rope = self.rope_for(&key)?;
+                let lines = Lines::new(rope);
+                let line0 = edit.line - 1;
+                let start = lines.line_to_char(line0)?;
+                let end = lines.line_to_char(line0 + 1)?;
+                let current = lines.text(line0).unwrap_or_default();
+                let terminator = if current.ends_with("\r\n") {
+                    "\r\n"
+                } else if current.ends_with('\n') {
+                    "\n"
+                } else {
+                    ""
+                };
+                if current[..current.len() - terminator.len()] != edit.expected {
+                    return Err(EditError::ExternalChange);
+                }
+                let mut candidate = rope.clone();
+                candidate.remove(start..end);
+                if let Some(new) = &edit.replacement {
+                    candidate.insert(start, &format!("{new}{terminator}"));
+                }
+                self.apply_untouched(&key, candidate)?;
+            }
+            (None, Some(method)) => self.append_directives(&new_directive(commodity, method))?,
+            (None, None) => return Ok(false),
+        }
+        let now = crate::lots::tracked_commodities(&self.journal)
+            .into_iter()
+            .find(|(tracked, _)| tracked == commodity)
+            .map(|(_, method)| method);
+        if now != method {
+            return Err(EditError::Unsupported(format!(
+                "{} still reads as tracked by {}; change its lots: tag in the journal file",
+                commodity.0,
+                now.unwrap_or("nothing")
+            )));
+        }
+        Ok(true)
     }
 
     /// Put each of `paths` back in date order with [`crate::sort`], in memory
@@ -2457,6 +2564,37 @@ impl JournalEditor {
         index: Tindex,
         txn: &Transaction,
     ) -> Result<(), EditError> {
+        self.replace_transaction_as(index, txn, false)
+    }
+
+    /// [`replace_transaction`](Self::replace_transaction) for a client that
+    /// states every lot ([`EditOp::ReplaceWithLots`]): each lot is settled for
+    /// writing ([`crate::lot_writer::settle_lots`]) and none is put back from
+    /// the old text.
+    ///
+    /// # Errors
+    /// As [`replace_transaction`](Self::replace_transaction), and
+    /// [`EditError::Unsupported`] for a lot that cannot be written.
+    pub fn replace_transaction_with_lots(
+        &mut self,
+        index: Tindex,
+        txn: &Transaction,
+    ) -> Result<(), EditError> {
+        let existing = self
+            .find_transaction(index)
+            .ok_or(EditError::TransactionNotFound(index.0))?;
+        let settled = crate::lot_writer::settle_lots(&self.journal, Some(existing), txn)
+            .map_err(|error| EditError::Unsupported(error.to_string()))?
+            .into_owned();
+        self.replace_transaction_as(index, &settled, true)
+    }
+
+    fn replace_transaction_as(
+        &mut self,
+        index: Tindex,
+        txn: &Transaction,
+        lots_as_given: bool,
+    ) -> Result<(), EditError> {
         if txn.postings.iter().any(|p| p.amounts.len() > 1) {
             return Err(EditError::Unsupported(
                 "a posting carries multiple commodity amounts".to_string(),
@@ -2472,13 +2610,15 @@ impl JournalEditor {
             let (start, end) = txn_char_range(&lines, existing)?;
             let written = written_postings(existing);
             let txn = match restore_lots(&written, &txn.postings) {
-                Some(postings) => Cow::Owned(Transaction {
+                Some(postings) if !lots_as_given => Cow::Owned(Transaction {
                     postings,
                     ..txn.clone()
                 }),
-                None => Cow::Borrowed(txn),
+                _ => Cow::Borrowed(txn),
             };
-            refuse_lot_loss(&written, &txn.postings)?;
+            if !lots_as_given {
+                refuse_lot_loss(&written, &txn.postings)?;
+            }
             require_balanced(&txn.postings)?;
             let old = rope.slice(start..end).to_string();
             let text = render_replacement(existing, &old, &txn)?;
@@ -2850,6 +2990,21 @@ impl JournalEditor {
                 {
                     return Err(attributed(at, EditError::ExternalChange));
                 }
+                let settled;
+                let ops = match ops.first() {
+                    Some(EditOp::ReplaceWithLots(body)) => {
+                        let body = crate::lot_writer::settle_lots(&self.journal, Some(txn), body)
+                            .map_err(|error| {
+                                attributed(at, EditError::Unsupported(error.to_string()))
+                            })?
+                            .into_owned();
+                        settled = std::iter::once(EditOp::ReplaceWithLots(Box::new(body)))
+                            .chain(ops.iter().skip(1).cloned())
+                            .collect::<Vec<_>>();
+                        settled.as_slice()
+                    }
+                    _ => ops,
+                };
                 let rewrite = rewrite_transaction(txn, &old, ops, terminator)
                     .map_err(|error| attributed(at, error))?;
                 if rewrite.text != old {
@@ -4748,7 +4903,8 @@ fn rewrite_transaction(
     };
     for (at, op) in ops.iter().enumerate() {
         match op {
-            EditOp::Replace(body) => {
+            EditOp::Replace(body) | EditOp::ReplaceWithLots(body) => {
+                let lots_as_given = matches!(op, EditOp::ReplaceWithLots(_));
                 if at != 0 {
                     return Err(EditError::Unsupported(
                         "a replace must be the first edit of its transaction".to_string(),
@@ -4761,13 +4917,15 @@ fn rewrite_transaction(
                 }
                 let written = written_postings(txn);
                 let body = match restore_lots(&written, &body.postings) {
-                    Some(postings) => Transaction {
+                    Some(postings) if !lots_as_given => Transaction {
                         postings,
                         ..(**body).clone()
                     },
-                    None => (**body).clone(),
+                    _ => (**body).clone(),
                 };
-                refuse_lot_loss(&written, &body.postings)?;
+                if !lots_as_given {
+                    refuse_lot_loss(&written, &body.postings)?;
+                }
                 require_balanced(&body.postings)?;
                 text = with_line_terminator(&render_replacement(txn, old, &body)?, terminator);
                 expected.model = body;
