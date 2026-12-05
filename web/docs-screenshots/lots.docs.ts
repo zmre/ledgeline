@@ -12,6 +12,9 @@ test.use({journal: "lots", settings: {insightsOpen: false, journalDetail: true, 
 test("lot postings in the journal", async ({page}) => {
     // Every entry, posting lines on: the sale names the two lots it took, and
     // the gain leg lot tracking inferred is italic with its badge (boxed).
+    // Tall enough for all five entries: a scroll would slide the sale under
+    // the sticky header and leave the box where the gain leg used to be.
+    await page.setViewportSize({width: 1280, height: 1400});
     await page.goto("/?preset=all");
     await expect(page.locator("footer")).toContainText("5 transactions");
     const gain = page.getByTestId("posting-line").filter({hasText: "revenues:gain"});

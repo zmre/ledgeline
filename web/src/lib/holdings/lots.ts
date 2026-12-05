@@ -77,7 +77,7 @@ export function trackedMethod(status: LotsStatus | null, commodity: string): str
  */
 export function hledger1Warning(status: LotsStatus | null): string | null {
     if (status === null || !status.usesLots || status.hledger === null || status.hledger.readsLots) return null;
-    return `This book uses lots, and the hledger Ledgeline runs (${status.hledger.version}) is 1.x, which reads lots differently: its own reports won't match Ledgeline's. Imports still work. Use the bundled hledger 2 (Settings › Imports) for matching numbers.`;
+    return `This book uses lots, and the hledger Ledgeline runs (${status.hledger.version}) is 1.x, which reads lots differently: its own reports won't match Ledgeline's. Imports still work. For matching numbers, use hledger 2: remove hledgerPath from prefs.toml (or LEDGELINE_HLEDGER), or point it at an hledger 2 binary.`;
 }
 
 /** The day before `date` (ISO), for "the lots held when this entry was made". */
