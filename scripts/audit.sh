@@ -61,11 +61,26 @@ spa_audit() {
   #     throws reading `rawGlob.charAt`: v11 changed the parsed set glob 7
   #     walks), and bun cannot scope an override to one consumer.
   #
+  #   glob  GHSA-c6wh-w8c3-cv3g (moderate, published 2026-12)
+  #     An absolute `ignore` pattern is bypassed when `root`/`cwd` contains
+  #     braces, glob <= 14.0.5. Our only copy is glob@7.2.3 under
+  #     `exceljs > archiver > archiver-utils > glob`, the same chain as the
+  #     minimatch 3.x entry above: archiver globs only when adding a directory
+  #     from disk, which Ledgeline never does, and it passes no `ignore`. Not
+  #     in the bundle (`archiver-utils` / `readdir-glob` / `fs.realpath` /
+  #     `GLOBSTAR` absent from web/build/_app, checked 2026-12-04). The fix is
+  #     14.0.6; there is no 7.x backport (7.2.3 is the last 7.x) and glob 14
+  #     is not API-compatible with archiver-utils.
+  #
+  #   (minimatch GHSA-3924-r96c-gp9w, low, 11.0.6–11.0.9 under invoicer's
+  #   eslint, was FIXED, not ignored: bun.lock hand-edited to 11.0.10 on
+  #   2026-12-04.)
+  #
   #   WHAT WOULD MAKE THESE ACTIONABLE: a deepmerge release past 4.3.1
   #   (hand-edit the bun.lock entry as below and drop that --ignore), or
   #   vite-plugin-svelte dropping deepmerge; eslint/typescript-eslint moving
   #   to minimatch 11 AND exceljs/archiver moving off glob 7 (then drop the
-  #   minimatch --ignore, overriding to ^11 if only one side moved).
+  #   minimatch and glob --ignores, overriding to ^11 if only one side moved).
   #   Re-check whenever this list is touched, and drop any --ignore whose
   #   package has since been bumped past the advisory (the postcss and nanoid
   #   ignores went that way on 2026-10-14, cookie GHSA-pxg6-pf52-xh8x with
@@ -83,7 +98,8 @@ spa_audit() {
   #   to prove bun accepts it, then `just audit`.
   nix develop -L .#spaAudit -c bash -c 'bun audit \
     --ignore=GHSA-gcqx-w48m-w2h4 \
-    --ignore=GHSA-g3hv-75wg-m249'
+    --ignore=GHSA-g3hv-75wg-m249 \
+    --ignore=GHSA-c6wh-w8c3-cv3g'
 }
 
 case "${1:-all}" in
