@@ -1,5 +1,8 @@
 <!-- Holdings stat tiles (WP-10, style of WP-05 BigNumbers): Market value |
-     Cost basis | Unrealized gain $ | Unrealized gain %. Cost basis & gain are
+     Cost basis | Unrealized gain $ | Unrealized gain % | Realized gain $ (basis
+     parity, plan 55: unrealized + realized is hledger's `bal --gain`; the
+     realized total also counts positions sold out over the period, named in
+     the tile's note). Cost basis & gain are
      PARTIAL totals — summed over the holdings that have the inputs, so a single
      cost-less/unpriced row no longer blanks the portfolio. A muted note names how
      many shown holdings were left out; a tile shows an em-dash only when its total
@@ -7,16 +10,24 @@
 <script lang="ts">
     import {toNumber, type Dec} from "#lib/domain/money.js";
     import {signClass} from "#lib/format/sign.js";
-    import type {GainPeriod, HoldingsReport} from "#lib/holdings/types.js";
+    import type {ClosedPosition, GainPeriod, HoldingsReport} from "#lib/holdings/types.js";
     import {gainWindowSuffix} from "./gainPeriod";
     import {EM_DASH, fitFontSize, formatGainPct, untotaledBasisCount} from "./view";
 
     let {
         totals,
         holdings,
+        closed = [],
         format,
         gainPeriod = "all",
-    }: {totals: HoldingsReport["totals"]; holdings: HoldingsReport["holdings"]; format: (v: Dec) => string; gainPeriod?: GainPeriod} = $props();
+    }: {
+        totals: HoldingsReport["totals"];
+        holdings: HoldingsReport["holdings"];
+        /** Positions sold out over the period: their realized gain is in `totals.realised`. */
+        closed?: readonly ClosedPosition[];
+        format: (v: Dec) => string;
+        gainPeriod?: GainPeriod;
+    } = $props();
 
     // Displayed holdings excluded from the partial basis/gain totals (no recorded basis) → the muted note; 0 hides it.
     const excludedCount = $derived(untotaledBasisCount(holdings));
@@ -24,10 +35,24 @@
         excludedCount > 0 ? `Cost basis & gain exclude ${excludedCount} holding${excludedCount === 1 ? "" : "s"} with no recorded basis.` : null
     );
 
-    // "Unrealized" only reads true for the all-time window; a windowed gain gets the window tag instead.
+    // A windowed gain gets the window tag, so a YTD number isn't read as all-time.
+    // Over a window the unrealized figure is the CHANGE in unrealized gain, and
+    // what sales realized is beside it, as hledger's `holdings -b` splits them.
     const gainSuffix = $derived(gainWindowSuffix(gainPeriod));
-    const gainLabel = $derived(gainPeriod === "all" ? "Unrealized gain" : `Gain${gainSuffix}`);
-    const gainPctLabel = $derived(gainPeriod === "all" ? "Unrealized gain %" : `Gain %${gainSuffix}`);
+    const gainLabel = $derived(`Unrealized gain${gainSuffix}`);
+    const gainPctLabel = $derived(`Unrealized gain %${gainSuffix}`);
+    const realisedLabel = $derived(`Realized gain${gainSuffix}`);
+    /** The sold-out positions behind part of the realized total, named on hover. */
+    const closedNote = $derived(
+        closed.length === 0
+            ? undefined
+            : {
+                  text: `incl. ${closed.length} sold out`,
+                  tip: `Includes what sales realized on ${closed.length === 1 ? "a position" : "positions"} no longer held: ${closed
+                      .map((position) => `${position.name} ${position.realised === null ? "unknown" : format(position.realised)}`)
+                      .join(", ")}.`,
+              }
+    );
 
     interface Stat {
         label: string;
@@ -44,8 +69,9 @@
     const MONEY_WEIGHTED = {
         text: "money-weighted",
         tip:
-            "Gain over the value at the start plus the money you put in during the period. " +
-            "The Performance chart is time-weighted, so the two differ when you bought or sold during the period.",
+            "The change in unrealized gain over the value at the start plus the net cost you added during the period " +
+            "(purchases, less the cost of what you sold). What sales made is in Realized gain. " +
+            "The Performance chart is time-weighted and counts both, so the two differ when you bought or sold during the period.",
     };
     const stats: Stat[] = $derived([
         {label: "Market value", value: format(totals.marketValue), valueClass: ""},
@@ -65,6 +91,12 @@
             valueClass: signClass(totals.gainPct),
             ...(gainPeriod === "all" ? {} : {note: MONEY_WEIGHTED}),
         },
+        {
+            label: realisedLabel,
+            value: totals.realised === null ? EM_DASH : format(totals.realised),
+            valueClass: signClass(totals.realised === null ? null : toNumber(totals.realised)),
+            ...(closedNote === undefined ? {} : {note: closedNote}),
+        },
     ]);
     /** One size for every tile, fitted to the longest value, so the four read as a set. */
     const valueSize = $derived(fitFontSize(stats.reduce((longest, stat) => (stat.value.length > longest.length ? stat.value : longest), "")));
@@ -82,7 +114,8 @@
                 class={[
                     "@container stat min-w-0 border-dashed border-base-content/10 px-2 py-2 sm:px-4 sm:py-3",
                     index % 2 === 0 ? "border-e" : "border-e-0",
-                    index < 2 ? "border-b" : "border-b-0",
+                    // Every tile above the last row of two gets the rule beneath it.
+                    index < stats.length - (stats.length % 2 === 0 ? 2 : 1) ? "border-b" : "border-b-0",
                     "sm:border-b-0",
                     index < stats.length - 1 ? "sm:border-e" : "sm:border-e-0",
                 ]}
@@ -94,7 +127,7 @@
                 {#if stat.note}
                     <div class="stat-desc">
                         <span class="tooltip tooltip-bottom" data-tip={stat.note.tip}>
-                            <button type="button" class="cursor-help" data-testid="gain-pct-note">{stat.note.text}</button>
+                            <button type="button" class="cursor-help" data-testid={stat.note === MONEY_WEIGHTED ? "gain-pct-note" : "realised-note"}>{stat.note.text}</button>
                         </span>
                     </div>
                 {/if}

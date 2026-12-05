@@ -1,0 +1,74 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 63,
+  "title": "63. List/tree mode and --lots make no difference to those totals, and are ignored.",
+  "journal": "holdings-62.journal",
+  "args": [
+    "holdings",
+    "-M",
+    "-e",
+    "2026-04-01",
+    "--tree",
+    "--lots"
+  ],
+  "output": [
+    {
+      "avgcost": "$10",
+      "date": "2026-01-31",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$120",
+      "ugain": "$20",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$12",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": 820.5166973599275
+    },
+    {
+      "avgcost": "$10",
+      "date": "2026-02-28",
+      "rgain": "$20",
+      "totalcost": "$60",
+      "totalvalue": "$90",
+      "ugain": "$30",
+      "ugainpct": {
+        "decimalMantissa": 500,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$15",
+      "units": {
+        "decimalMantissa": 6,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": 1566.3582775379793
+    },
+    {
+      "avgcost": "$10",
+      "date": "2026-03-31",
+      "rgain": "$20",
+      "totalcost": "$60",
+      "totalvalue": "$54",
+      "ugain": "$-6",
+      "ugainpct": {
+        "decimalMantissa": -100,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$9",
+      "units": {
+        "decimalMantissa": 6,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": 107.97173339603594
+    }
+  ],
+  "output_e": null
+}

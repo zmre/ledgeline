@@ -885,16 +885,18 @@ export async function buildCashFlowWorkbook(report: CashFlowStatement, meta: {ti
 
 /**
  * Holdings workbook: one row per holding mirroring the UI table (Name …
- * Gain %), then a bold totals row with values ONLY in Basis and Market value
- * — the engine's honest totals, never recomputed (basis blank when any
- * holding is tainted or unpriced). Nulls are empty cells; gain % is stored
- * as gainPct/100 with a real Excel percent format (which multiplies by 100).
+ * Realized), then a bold totals row with values ONLY in Basis, Market value
+ * and Realized — the engine's honest totals, never recomputed (basis blank
+ * when any holding is tainted or unpriced; the realized total also counts
+ * positions sold out over the period, which have no row). Nulls are empty
+ * cells; gain % is stored as gainPct/100 with a real Excel percent format
+ * (which multiplies by 100).
  */
 export async function buildHoldingsWorkbook(report: HoldingsReport, meta: {title: string; params: string}): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
     const ws = workbook.addWorksheet(meta.title);
-    addTitleRows(ws, meta, ["Name", "Symbol", "Shares", "Basis", "First basis", "Price", "Price date", "Market value", "Gain", "Gain %"]);
+    addTitleRows(ws, meta, ["Name", "Symbol", "Shares", "Basis", "First basis", "Price", "Price date", "Market value", "Unrealized", "Gain %", "Realized"]);
 
     let rowIx = 5;
     for (const h of report.holdings) {
@@ -916,6 +918,7 @@ export async function buildHoldingsWorkbook(report: HoldingsReport, meta: {title
             cell.numFmt = "+0.0%;-0.0%";
             cell.alignment = {...cell.alignment, horizontal: "right"};
         }
+        if (h.realised !== null) setDec(ws.getCell(rowIx, 11), report.base, h.realised);
         rowIx += 1;
     }
 
@@ -926,6 +929,10 @@ export async function buildHoldingsWorkbook(report: HoldingsReport, meta: {title
     }
     setDec(ws.getCell(rowIx, 8), report.base, report.totals.marketValue);
     ws.getCell(rowIx, 8).font = {bold: true};
+    if (report.totals.realised !== null) {
+        setDec(ws.getCell(rowIx, 11), report.base, report.totals.realised);
+        ws.getCell(rowIx, 11).font = {bold: true};
+    }
     return workbook;
 }
 

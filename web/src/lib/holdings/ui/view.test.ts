@@ -36,6 +36,7 @@ function holding(symbol: string, marketValueDollars: number | null, overrides: P
         marketValue,
         gain: null,
         gainPct: null,
+        realised: null,
         ...overrides,
     };
 }

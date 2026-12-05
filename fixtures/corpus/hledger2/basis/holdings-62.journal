@@ -1,0 +1,17 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 62: 62. With a report interval, holdings shows the totals of the holdings at the end of each period,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA ; lots:
+account revenues:gains ; type: G
+
+2026-01-01
+  assets:broker  10 AAA @ $10
+  assets:cash
+
+2026-02-15
+  assets:broker  -4 AAA @ $15
+  assets:cash  $60
+  revenues:gains
+
+P 2026-01-31 AAA $12
+P 2026-02-28 AAA $15
+P 2026-03-31 AAA $9

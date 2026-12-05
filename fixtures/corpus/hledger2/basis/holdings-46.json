@@ -1,0 +1,92 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 46,
+  "title": "46. The cost column's heading matches what is shown: with --lots it is",
+  "journal": "holdings-46.journal",
+  "args": [
+    "holdings",
+    "--lots",
+    "-e",
+    "2026-02-01"
+  ],
+  "output": [
+    {
+      "account": "assets:broker:{2026-01-01}",
+      "age": 30,
+      "commodity": "AAPL",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$10",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:broker:{2026-01-02, $200}",
+      "age": 29,
+      "commodity": "MSFT",
+      "date": "2026-01-02",
+      "rgain": null,
+      "totalcost": "$200",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$200",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 1,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker:{2026-01-01}",
+      "age": 30,
+      "commodity": "AAPL",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$10",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:broker:{2026-01-02, $200}",
+      "age": 29,
+      "commodity": "MSFT",
+      "date": "2026-01-02",
+      "rgain": null,
+      "totalcost": "$200",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$200",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 1,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

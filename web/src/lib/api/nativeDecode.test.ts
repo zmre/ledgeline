@@ -965,6 +965,30 @@ describe("UNIT nativeDecode — HoldingsReport over the holdings golden", () => 
         expect(report.topLosers).toEqual([]);
     });
 
+    it("decodes realized gains: per row, the sold-out positions, and the total that counts both", () => {
+        // hledger's `bal --gain` per account is unrealized + realized: VTI's
+        // $589.39 + $203.76 = $793.15, NVDA's (sold out) $184.20.
+        const report = decodeHoldingsReport(raw);
+        expect(report.holdings[0].symbol).toBe("VTI");
+        expect(report.holdings[0].realised).toEqual({m: 20376n, p: 2});
+        expect(report.closed).toEqual([{symbol: "NVDA", name: "NVDA", realised: {m: 18420n, p: 2}}]);
+        expect(report.totals.realised).toEqual({m: 38796n, p: 2});
+    });
+
+    it("reads a report from an engine before realized gains as unknown, with no closed positions", () => {
+        const report = decodeHoldingsReport({
+            asOf: "2026-07-08",
+            base: "$",
+            holdings: [{symbol: "X", name: "X", accounts: [], shares: dec(1, 0), basis: null, price: null, marketValue: null, gain: null, gainPct: null}],
+            accounts: [],
+            totals: {marketValue: dec(0, 0), basis: null, gain: null, gainPct: null},
+            liveAt: null,
+        });
+        expect(report.holdings[0].realised).toBeNull();
+        expect(report.totals.realised).toBeNull();
+        expect(report.closed).toEqual([]);
+    });
+
     it("decodes the warning union", () => {
         const report = decodeHoldingsReport(raw);
         expect(report.warnings.map((w) => [w.symbol, w.kind])).toEqual([

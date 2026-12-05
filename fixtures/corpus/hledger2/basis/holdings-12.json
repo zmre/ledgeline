@@ -1,0 +1,115 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 12,
+  "title": "12. With market prices (P directives), the Unit price, Total value and Gain",
+  "journal": "holdings-12.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01"
+  ],
+  "output": [
+    {
+      "account": "assets:broker:funds",
+      "age": 44,
+      "commodity": "MSFT",
+      "date": "2026-02-15",
+      "rgain": null,
+      "totalcost": "$2000",
+      "totalvalue": "$2050",
+      "ugain": "$50",
+      "ugainpct": {
+        "decimalMantissa": 25,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$400",
+      "unitprice": "$410",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 655,
+        "decimalPlaces": 1
+      },
+      "xirr": 22.749651832464735
+    },
+    {
+      "account": "assets:broker:stocks",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": "$100",
+      "totalcost": "$850",
+      "totalvalue": "$1080",
+      "ugain": "$230",
+      "ugainpct": {
+        "decimalMantissa": 271,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$56.67",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 345,
+        "decimalPlaces": 1
+      },
+      "xirr": 419.4457222035311
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker:funds",
+      "age": 44,
+      "commodity": "MSFT",
+      "date": "2026-02-15",
+      "rgain": null,
+      "totalcost": "$2000",
+      "totalvalue": "$2050",
+      "ugain": "$50",
+      "ugainpct": {
+        "decimalMantissa": 25,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$400",
+      "unitprice": "$410",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 655,
+        "decimalPlaces": 1
+      },
+      "xirr": 22.749651832464735
+    },
+    {
+      "account": "assets:broker:stocks",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": "$100",
+      "totalcost": "$850",
+      "totalvalue": "$1080",
+      "ugain": "$230",
+      "ugainpct": {
+        "decimalMantissa": 271,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$56.67",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 345,
+        "decimalPlaces": 1
+      },
+      "xirr": 419.4457222035311
+    }
+  ]
+}

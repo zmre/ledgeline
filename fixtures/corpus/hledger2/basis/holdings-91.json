@@ -1,0 +1,61 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 91,
+  "title": "91. A chart shows cost and value as of the report date, also when the period's gains are unknown (no price at the start).",
+  "journal": "holdings-91.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-03-01",
+    "-b",
+    "2026-01-15"
+  ],
+  "output": [
+    {
+      "account": "assets:inv",
+      "age": 58,
+      "commodity": "X",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$150",
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$10",
+      "unitprice": "$15",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:inv",
+      "age": 58,
+      "commodity": "X",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$150",
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$10",
+      "unitprice": "$15",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": null
+    }
+  ]
+}

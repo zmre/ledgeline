@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/gain.test, input of case 8: 8. With bare @ (no lot notation), --gain accumulates realised gain
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+P 2023-12-31 AAPL 15 USD
+
+2023-01-01 buy
+    assets:cash             -100 USD
+    assets:stock              10 AAPL @ 10 USD
+
+2023-03-01 sell half
+    assets:cash               60 USD
+    assets:stock              -5 AAPL @ 12 USD

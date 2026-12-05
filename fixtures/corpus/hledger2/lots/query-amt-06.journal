@@ -1,0 +1,21 @@
+; hledger 2.0 hledger/test/query-amt.test, input 6: 6-9. With -B, cur: and amt: match lot postings converted to their cost basis.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity BBB ; lots:
+account revenues:gains ; type: G
+
+2026-01-01 buy
+    assets:inv       10 AAA @ $5
+    assets:cash
+
+2026-01-01 buy
+    assets:broker    10 BBB @ $10
+    assets:cash
+
+2026-01-02 buy
+    assets:broker    10 BBB @ $20
+    assets:cash
+
+2026-02-01 sell from both lots
+    assets:broker   -15 BBB @ $30
+    assets:cash
+    revenues:gains

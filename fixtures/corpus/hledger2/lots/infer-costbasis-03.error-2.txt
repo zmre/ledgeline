@@ -1,0 +1,9 @@
+fixtures/corpus/hledger2/lots/infer-costbasis-03.journal:5:
+5 | 2024-01-01 sell stock
+  |     assets:brokerage                             -10 AAPL @ $150
+  |     assets:cash
+
+no AAPL lots available for disposal from account assets:brokerage on 2024-01-01
+(To record a short position, use a liability account.)
+
+Postings were read as: dispose, unclassified.

@@ -51,8 +51,8 @@ use crate::wire::{account_tag_map, inherited_account_tags};
 use super::classify::{HoldingsClass, declared_holdings_classes, resolve_holdings_class};
 use super::commodities::Currencies;
 use super::types::{
-    Holding, HoldingPrice, HoldingsReport, HoldingsScope, HoldingsTotals, HoldingsWarning,
-    PriceSource, ReturnIncome, ScopeMode, WarningKind,
+    ClosedPosition, Holding, HoldingPrice, HoldingsReport, HoldingsScope, HoldingsTotals,
+    HoldingsWarning, PriceSource, ReturnIncome, ScopeMode, WarningKind,
 };
 
 /// Rescale both operands to a common precision and return the mantissa pair
@@ -181,6 +181,15 @@ struct SymbolPool {
     /// commodity. `None` once an in-window leg could not be valued at all;
     /// always `Some(0)` when no window is set.
     window_flow: Option<Dec>,
+    /// The gain sales realised, all time: each sale's proceeds less the basis
+    /// that left with it (the average cost of the shares sold, or on a lot
+    /// book the sold lots' own), in the base commodity. `None` once a sale's
+    /// could not be known: sold from an unknown basis, or for proceeds with no
+    /// rate to the base.
+    realised: Option<Dec>,
+    /// [`Self::realised`] inside the gain window `(gain_since, as_of]` only;
+    /// `Some(0)` when no window is set. Restarted with `window_flow`.
+    window_realised: Option<Dec>,
     /// Date the current position was opened (reset on each re-open); `None`
     /// until a buy is seen.
     first_basis_date: Option<String>,
@@ -204,6 +213,8 @@ impl SymbolPool {
             negative_cross_txn: None,
             last_txn: txn,
             window_flow: Some(Dec::zero()),
+            realised: Some(Dec::zero()),
+            window_realised: Some(Dec::zero()),
             first_basis_date: None,
             accounts: Vec::new(),
             name: symbol.to_string(),
@@ -224,6 +235,53 @@ impl SymbolPool {
             self.costless_buy_txns.push(txn);
         }
     }
+
+    /// Add one sale's realised gain (`None`: unknowable) to the all-time
+    /// total and, inside the gain window, to the window's.
+    fn record_realised(&mut self, gain: Option<Dec>, in_window: bool) -> Result<(), DecError> {
+        let add = |running: Option<Dec>| match (running, gain) {
+            (Some(running), Some(gain)) => running.add(gain).map(Some),
+            _ => Ok(None),
+        };
+        self.realised = add(self.realised)?;
+        if in_window {
+            self.window_realised = add(self.window_realised)?;
+        }
+        Ok(())
+    }
+}
+
+/// The gain one selling leg realised, in the base commodity: its proceeds
+/// less the basis that left the pool with it (`basis_before − basis_after`).
+///
+/// `None` for a leg that is not a sale (no price on it: a bare move out of
+/// scope, or a leak — those leave at no price, so they realise nothing).
+/// `Some(None)` when the gain cannot be known: the basis was already unknown,
+/// the leg sold more than was held, or its price has no rate to the base.
+#[allow(clippy::too_many_arguments)] // private; each is one fact about the leg
+fn sale_gain(
+    entry: &LotEntry,
+    leg_after: Dec,
+    basis_before: Dec,
+    basis_after: Dec,
+    basis_known: bool,
+    db: &PriceDb,
+    base: &Commodity,
+    date: &str,
+) -> Result<Option<Option<Dec>>, ReportError> {
+    let Some(cost) = entry.cost.as_ref() else {
+        return Ok(None);
+    };
+    if !basis_known || leg_after.mantissa < 0 {
+        return Ok(Some(None));
+    }
+    let Some(value) = signed_cost_in_base(entry.qty, cost, db, base, date)? else {
+        return Ok(Some(None));
+    };
+    // A sale's value is signed like its quantity, so the proceeds are its
+    // negation.
+    let leaving = basis_before.sub(basis_after)?;
+    Ok(Some(Some(value.neg()?.sub(leaving)?)))
 }
 
 /// One in-scope stock leg gathered from a posting.
@@ -256,6 +314,56 @@ fn lot_basis_leaving(posting: &crate::model::Posting, base: &Commodity) -> Optio
         sum.add(mul_raw(fragment.amount.quantity, basis.quantity).ok()?)
             .ok()
     })
+}
+
+/// On a lot book, per symbol: the units of the long lots held in scope on
+/// `as_of` and their cost basis in `base` (`None` when some lot's cost has no
+/// rate to `base` on its acquisition date, as for a cost annotation). Empty
+/// for a book without lots.
+///
+/// This is the basis hledger 2 reports and the lots view lists: each lot at
+/// its own cost, an AVERAGE or AVERAGEALL pool's lots at the pool's average.
+/// The replay cannot follow an AVERAGEALL pool, whose average moves when a
+/// lot is bought in ANOTHER account, out of this scope, so the report reads
+/// the lots instead.
+fn lot_bases(
+    inputs: &HoldingsInputs<'_>,
+    base: &Commodity,
+    as_of: &str,
+    in_scope: &dyn Fn(&str) -> bool,
+    selection: &BTreeSet<String>,
+) -> Result<BTreeMap<String, (Dec, Option<Dec>)>, ReportError> {
+    let Some(cfg) = inputs.lot_config.as_deref() else {
+        return Ok(BTreeMap::new());
+    };
+    let mut bases: BTreeMap<String, (Dec, Option<Dec>)> = BTreeMap::new();
+    for lot in crate::lots::holdings::held_lots_with(cfg, inputs.txns, as_of)? {
+        if lot.units.mantissa <= 0
+            || !in_scope(&lot.account)
+            || !is_holding_account(&lot.account, &inputs.declared)
+            || !selects(selection, &lot.commodity.0)
+        {
+            continue;
+        }
+        let cost = if lot.unit_cost.commodity == *base {
+            Some(lot.cost)
+        } else {
+            inputs
+                .db
+                .lookup_in(&lot.unit_cost.commodity, base, &lot.date)
+                .map(|rate| mul_raw(lot.cost, rate.quantity))
+                .transpose()?
+        };
+        let entry = bases
+            .entry(lot.commodity.0)
+            .or_insert((Dec::zero(), Some(Dec::zero())));
+        entry.0 = entry.0.add(lot.units)?;
+        entry.1 = match (entry.1, cost) {
+            (Some(sum), Some(cost)) => Some(sum.add(cost)?),
+            _ => None,
+        };
+    }
+    Ok(bases)
 }
 
 /// The value of the first `name` tag in `tags`, if present.
@@ -938,6 +1046,10 @@ pub(crate) struct HoldingsInputs<'a> {
     accounts: Vec<String>,
     /// Which commodities this journal uses as money ([`Currencies`]).
     currencies: Currencies,
+    /// The lot configuration of a lot book (plan 55): `Some` when lot tracking
+    /// found lots in these transactions, so a holding's basis can be read off
+    /// the lots it holds ([`lot_bases`]). `None` for a book without lots.
+    lot_config: Option<std::sync::Arc<crate::lots::config::Config>>,
 }
 
 impl<'a> HoldingsInputs<'a> {
@@ -984,6 +1096,13 @@ impl<'a> HoldingsInputs<'a> {
             declared,
             classes,
             currencies,
+            lot_config: crate::lots::holdings::has_lots(txns).then(|| {
+                std::sync::Arc::new(crate::lots::config::Config::from_parts(
+                    txns,
+                    accounts,
+                    commodity_tags,
+                ))
+            }),
         })
     }
 
@@ -1002,6 +1121,7 @@ impl<'a> HoldingsInputs<'a> {
             classes: self.classes.clone(),
             accounts: self.accounts.clone(),
             currencies: self.currencies.clone(),
+            lot_config: self.lot_config.clone(),
         }
     }
 }
@@ -1063,6 +1183,7 @@ impl FlowWindow<'_> {
         if matches!(self, FlowWindow::Chained) {
             for pool in pools.values_mut() {
                 pool.window_flow = Some(Dec::zero());
+                pool.window_realised = Some(Dec::zero());
             }
         }
     }
@@ -1354,6 +1475,8 @@ fn replay_pools(
                         Some(lot_cost) => pool.basis = pool.basis.add(lot_cost)?,
                     }
                 } else if entry.qty.mantissa < 0 && leg_before.mantissa > 0 {
+                    let basis_before = pool.basis;
+                    let basis_known = pool.taint.is_none();
                     pool.basis = match entry.lot_basis {
                         // The lots that left, at their own cost (plan 55 WP5).
                         Some(leaving) if leg_after.mantissa > 0 => pool.basis.add(leaving)?,
@@ -1362,6 +1485,18 @@ fn replay_pools(
                         }
                         _ => Dec::new(0, pool.basis.places),
                     };
+                    if let Some(gain) = sale_gain(
+                        entry,
+                        leg_after,
+                        basis_before,
+                        pool.basis,
+                        basis_known,
+                        db,
+                        base,
+                        &txn.date,
+                    )? {
+                        pool.record_realised(gain, in_window)?;
+                    }
                 }
                 if leg_after.mantissa < 0 {
                     // Sticky: once more shares have left than ever arrived, the
@@ -2052,7 +2187,7 @@ fn selects(selection: &BTreeSet<String>, symbol: &str) -> bool {
 ///
 /// Shared with the account-keyed [`super::other`] report, so "change %" means
 /// the same arithmetic on both Holdings tabs.
-pub(super) fn gain_pct(gain: Dec, reference: Dec) -> Option<f64> {
+pub(crate) fn gain_pct(gain: Dec, reference: Dec) -> Option<f64> {
     if reference.mantissa <= 0 {
         None
     } else {
@@ -2243,7 +2378,17 @@ pub(crate) fn holdings_window_pair(
     // never reads `window_flow` — so `at_mid` serves as both the previous
     // window's end and the current window's start.
     let values_at = |as_of: &str, snapshot: &PoolSnapshot| {
-        assemble_report(inputs, base, as_of, None, snapshot, &BTreeMap::new()).map(market_values)
+        assemble_report(
+            inputs,
+            base,
+            as_of,
+            None,
+            snapshot,
+            &BTreeMap::new(),
+            &predicate,
+            &scope.selection,
+        )
+        .map(market_values)
     };
     let previous = assemble_report(
         inputs,
@@ -2252,6 +2397,8 @@ pub(crate) fn holdings_window_pair(
         Some(start),
         &at_mid,
         &values_at(start, &at_start)?,
+        &predicate,
+        &scope.selection,
     )?;
     let current = assemble_report(
         inputs,
@@ -2260,6 +2407,8 @@ pub(crate) fn holdings_window_pair(
         Some(mid),
         &at_end,
         &values_at(mid, &at_mid)?,
+        &predicate,
+        &scope.selection,
     )?;
     Ok((previous, current))
 }
@@ -2349,6 +2498,8 @@ pub(super) fn holdings_at_each_with_flows(
                 None,
                 &snapshot,
                 &BTreeMap::new(),
+                &predicate,
+                &scope.selection,
             )
         })
         .collect::<Result<Vec<_>, ReportError>>()?;
@@ -2602,6 +2753,8 @@ fn report_at(
         gain_since,
         &snapshot,
         &start_values,
+        in_scope,
+        selection,
     )
 }
 
@@ -2611,6 +2764,7 @@ fn report_at(
 /// Split out of [`compute_holdings`] because it is the only per-`as_of` work
 /// left once the pools are replayed once — and it costs O(symbols), not O(txns),
 /// which is why a 60-point series now costs about what a 12-point one does.
+#[allow(clippy::too_many_arguments)] // private; each is a distinct report input
 fn assemble_report(
     inputs: &HoldingsInputs<'_>,
     base_commodity: &Commodity,
@@ -2618,21 +2772,35 @@ fn assemble_report(
     gain_since: Option<&str>,
     snapshot: &PoolSnapshot,
     start_values: &BTreeMap<String, Option<Dec>>,
+    in_scope: &dyn Fn(&str) -> bool,
+    selection: &BTreeSet<String>,
 ) -> Result<HoldingsReport, ReportError> {
     let db = &inputs.db;
     let base = base_commodity.0.clone();
     let PoolSnapshot { pools, cost_prices } = snapshot;
-    // The capital a holding's gain is measured against: its all-time `basis`
-    // (default), or — under `gain_since` — the capital actually at work over the
-    // window, `value_at_start + net_contributions`.
+    let lot_bases = lot_bases(inputs, base_commodity, as_of, in_scope, selection)?;
+    // The realised gain a row reports: all time, or inside the window.
+    let realised_of = |pool: &SymbolPool| {
+        if gain_since.is_some() {
+            pool.window_realised
+        } else {
+            pool.realised
+        }
+    };
+    // The capital a holding's UNREALISED gain is measured against: its
+    // all-time `basis` (default), or — under `gain_since` — the capital at work
+    // over the window, `value_at_start + net_contributions + realised`, which is
+    // hledger 2's `holdings -b` denominator (the value at the start plus the
+    // net cost added since: the buys at cost less the sold shares' basis).
     //
     // Subtracting the contributions is what makes the windowed number a GAIN
     // rather than a change in value. Without it, buying $1000 more of a
     // flat-priced fund inside the window reads as +$1000 of gain and selling
     // reads as a loss of the whole proceeds — every account taking a paycheck
-    // contribution showed a fabricated YTD figure. Using the same sum as the
-    // percentage's denominator makes it a simple-Dietz return: money in and out
-    // moves the baseline, not the gain.
+    // contribution showed a fabricated YTD figure. Adding the window's realised
+    // gain back splits what is left in two, as hledger does: `mv − reference`
+    // is the change in unrealised gain, and the sales' gain is `realised`, so
+    // the two still sum to the window's total return (`mv − start − flows`).
     //
     // A position that is NET SHORT at `as_of` has no reference in either mode.
     // Its opening lot was never entered, so neither its all-time cost nor its
@@ -2642,33 +2810,48 @@ fn assemble_report(
     // `top_gainers`/`top_losers`) and keeps it out of the gain totals — exactly
     // the treatment a tainted row already gets, while its market value still
     // counts.
-    let reference_of =
-        |symbol: &str, shares: Dec, basis: Option<Dec>| -> Result<Option<Dec>, ReportError> {
-            if shares.mantissa <= 0 {
-                return Ok(None);
-            }
-            if gain_since.is_none() {
-                return Ok(basis);
-            }
-            let start = start_values
-                .get(symbol)
-                .copied()
-                .unwrap_or_else(|| Some(Dec::zero()));
-            let flow = pools.get(symbol).and_then(|pool| pool.window_flow);
-            match (start, flow) {
-                (Some(start), Some(flow)) => Ok(Some(start.add(flow)?)),
-                // Held-but-unpriced at the start, or an in-window leg that could
-                // not be valued: refuse the windowed gain rather than invent one.
-                _ => Ok(None),
-            }
-        };
+    let reference_of = |symbol: &str,
+                        shares: Dec,
+                        basis: Option<Dec>,
+                        realised: Option<Dec>|
+     -> Result<Option<Dec>, ReportError> {
+        if shares.mantissa <= 0 {
+            return Ok(None);
+        }
+        if gain_since.is_none() {
+            return Ok(basis);
+        }
+        let start = start_values
+            .get(symbol)
+            .copied()
+            .unwrap_or_else(|| Some(Dec::zero()));
+        let flow = pools.get(symbol).and_then(|pool| pool.window_flow);
+        match (start, flow, realised) {
+            (Some(start), Some(flow), Some(realised)) => Ok(Some(start.add(flow)?.add(realised)?)),
+            // Held-but-unpriced at the start, an in-window leg that could not be
+            // valued, or a sale whose gain is unknown: refuse the windowed gain
+            // rather than invent one.
+            _ => Ok(None),
+        }
+    };
 
     let mut holdings: Vec<Holding> = Vec::new();
     let mut warnings: Vec<HoldingsWarning> = Vec::new();
+    let mut closed: Vec<ClosedPosition> = Vec::new();
     // A BTreeMap iterates in symbol order — matches the TS explicit symbol sort.
     for (symbol, pool) in pools {
         if pool.shares.is_zero() {
-            continue; // fully sold: dropped silently
+            // Fully sold: no row, but a gain its sales realised over the period
+            // still counts (hledger's "RGain totals include N closed positions").
+            let realised = realised_of(pool);
+            if realised.is_none_or(|gain| !gain.is_zero()) {
+                closed.push(ClosedPosition {
+                    symbol: symbol.clone(),
+                    name: pool.name.clone(),
+                    realised,
+                });
+            }
+            continue;
         }
         // A position that is still NET SHORT at `as_of` is reported like any
         // other, not dropped. The balance sheet carries those shares and values
@@ -2759,11 +2942,19 @@ fn assemble_report(
             }),
         }
 
+        // On a lot book the basis is the lots' own, when the lots in scope are
+        // every share held (plan 55, "Basis parity"): what hledger 2 and the lots
+        // view show, AVERAGEALL pools re-averaged across accounts included. A
+        // holding partly outside lot tracking (`lots: NONE`) keeps the replay's.
         let basis = if pool.taint.is_none() {
-            Some(pool.basis)
+            Some(match lot_bases.get(symbol.as_str()) {
+                Some((units, Some(lots))) if units.sub(pool.shares)?.is_zero() => *lots,
+                _ => pool.basis,
+            })
         } else {
             None
         };
+        let realised = realised_of(pool);
         let market_value = match &price {
             Some(p) => Some(mul_raw(pool.shares, p.qty)?),
             None => None,
@@ -2771,7 +2962,7 @@ fn assemble_report(
         // `gain = market_value − reference`, where `reference` is the all-time
         // basis (default) or the window's invested capital (`gain_since`);
         // `basis` itself stays all-time on the row regardless.
-        let reference = reference_of(symbol, pool.shares, basis)?;
+        let reference = reference_of(symbol, pool.shares, basis, realised)?;
         let gain = match (market_value, reference) {
             (Some(mv), Some(r)) => Some(mv.sub(r)?),
             _ => None,
@@ -2791,6 +2982,7 @@ fn assemble_report(
             market_value,
             gain,
             gain_pct: pct,
+            realised,
         });
     }
 
@@ -2831,7 +3023,12 @@ fn assemble_report(
                 None => basis,
             });
         }
-        if let Some(reference) = reference_of(&holding.symbol, holding.shares, holding.basis)? {
+        if let Some(reference) = reference_of(
+            &holding.symbol,
+            holding.shares,
+            holding.basis,
+            holding.realised,
+        )? {
             gain_total = Some(match gain_total {
                 Some(gt) => gt.add(mv.sub(reference)?)?,
                 None => mv.sub(reference)?,
@@ -2846,6 +3043,22 @@ fn assemble_report(
         (Some(g), Some(rs)) => gain_pct(g, rs),
         _ => None,
     };
+    // Realised gains need no price: every row's and every closed position's
+    // known one, `None` only when there are some and none is known.
+    let realised_total = holdings
+        .iter()
+        .map(|holding| holding.realised)
+        .chain(closed.iter().map(|position| position.realised))
+        .try_fold(
+            (Dec::zero(), false, false),
+            |(sum, known, unknown), gain| {
+                Ok::<_, ReportError>(match gain {
+                    Some(gain) => (sum.add(gain)?, true, unknown),
+                    None => (sum, known, true),
+                })
+            },
+        )
+        .map(|(sum, known, unknown)| (known || !unknown).then_some(sum))?;
 
     // Only real signs: gainers gain_pct > 0 (desc), losers gain_pct < 0 (asc).
     // Filtering the already-MV-sorted list + a stable sort matches the TS
@@ -2895,12 +3108,14 @@ fn assemble_report(
         as_of: as_of.to_string(),
         base,
         holdings,
+        closed,
         accounts: inputs.accounts.clone(),
         totals: HoldingsTotals {
             market_value,
             basis: basis_total,
             gain: gain_total,
             gain_pct: gain_pct_total,
+            realised: realised_total,
         },
         top_gainers,
         top_losers,
@@ -4304,13 +4519,196 @@ mod tests {
         );
         let vti = only(&report, "VTI");
         assert_eq!(vti.market_value, Some(Dec::new(1500, 0)));
+        // Split as hledger 2's `holdings -b` splits it: the sale turned $500 of
+        // unrealised gain (10 × ($150 − $100)) into realised gain, so the
+        // unrealised gain fell by $500 and $500 was realised. Together: $0, the
+        // $1500 taken out is a withdrawal, not a loss.
+        assert_eq!(vti.gain.map(Dec::normalized), Some(Dec::new(-500, 0)));
+        assert_eq!(vti.realised.map(Dec::normalized), Some(Dec::new(500, 0)));
         assert_eq!(
-            vti.gain,
+            vti.gain
+                .zip(vti.realised)
+                .map(|(gain, realised)| gain.add(realised).expect("sum").normalized()),
             Some(Dec::zero()),
             "the $1500 taken out is a withdrawal, not a loss"
         );
-        assert!(close(vti.gain_pct.unwrap(), 0.0));
-        assert!(report.top_losers.is_empty(), "nothing actually lost");
+        // Over the capital at work: $3000 at the start, less the $1500 of
+        // proceeds, plus the $500 realised = $2000 (the start value plus the
+        // net cost added, −$1000 of basis sold).
+        assert!(close(vti.gain_pct.unwrap(), -25.0));
+        assert_eq!(report.totals.realised, Some(Dec::new(50000, 2)));
+    }
+
+    // ---- realised gains (basis parity, plan 55) ----
+
+    /// 10 VTI @ $100, then 10 @ $200 (average $150); sell 5 @ $250 on
+    /// 2026-03-01; sell the other 15 @ $300 on 2026-05-01.
+    fn sold_out_vti() -> Vec<Transaction> {
+        let sale = |index, date: &str, qty: i128, price: i128| {
+            txn(
+                index,
+                date,
+                vec![
+                    posting(
+                        "assets:broker:vti",
+                        vec![with_cost(amt("VTI", -qty, 0), price, true, "$")],
+                        &[],
+                    ),
+                    posting("assets:broker:cash", vec![usd(qty * price)], &[]),
+                ],
+                &[],
+            )
+        };
+        vec![
+            txn(
+                1,
+                "2025-06-01",
+                vec![
+                    buy("assets:broker:vti", "VTI", 10, 10000, true),
+                    posting("assets:broker:cash", vec![usd(-100_000)], &[]),
+                ],
+                &[],
+            ),
+            txn(
+                2,
+                "2025-07-01",
+                vec![
+                    buy("assets:broker:vti", "VTI", 10, 20000, true),
+                    posting("assets:broker:cash", vec![usd(-200_000)], &[]),
+                ],
+                &[],
+            ),
+            sale(3, "2026-03-01", 5, 25000),
+            sale(4, "2026-05-01", 15, 30000),
+        ]
+    }
+
+    #[test]
+    fn a_sale_realises_its_proceeds_less_the_average_cost_sold() {
+        let report = run(
+            &sold_out_vti(),
+            &[pd("2026-03-31", "VTI", 26000, "$")],
+            &scope("2026-03-31", ScopeMode::Include, &[]),
+        );
+        let vti = only(&report, "VTI");
+        // 5 × ($250 − $150) = $500; 15 left at $150 = $2250.
+        assert_eq!(vti.realised.map(Dec::normalized), Some(Dec::new(500, 0)));
+        assert_eq!(vti.basis.map(Dec::normalized), Some(Dec::new(2250, 0)));
+        assert_eq!(
+            report.totals.realised.map(Dec::normalized),
+            Some(Dec::new(500, 0))
+        );
+        assert!(report.closed.is_empty());
+    }
+
+    #[test]
+    fn a_sold_out_position_keeps_its_realised_gain_in_the_totals() {
+        // All time: 5 × $100 + 15 × ($300 − $150) = $2750, with no row.
+        let report = run(
+            &sold_out_vti(),
+            &[],
+            &scope("2026-06-30", ScopeMode::Include, &[]),
+        );
+        assert!(report.holdings.is_empty());
+        assert_eq!(report.closed.len(), 1);
+        assert_eq!(report.closed[0].symbol, "VTI");
+        assert_eq!(
+            report.closed[0].realised.map(Dec::normalized),
+            Some(Dec::new(2750, 0))
+        );
+        assert_eq!(
+            report.totals.realised.map(Dec::normalized),
+            Some(Dec::new(2750, 0))
+        );
+
+        // A window that starts after the first sale counts only the second.
+        let windowed = run(
+            &sold_out_vti(),
+            &[pd("2026-03-31", "VTI", 26000, "$")],
+            &scope_since("2026-06-30", ScopeMode::Include, &[], "2026-03-31"),
+        );
+        assert_eq!(
+            windowed.closed[0].realised.map(Dec::normalized),
+            Some(Dec::new(2250, 0))
+        );
+
+        // A window after the close lists nothing: the position closed before it.
+        let later = run(
+            &sold_out_vti(),
+            &[],
+            &scope_since("2026-12-31", ScopeMode::Include, &[], "2026-06-30"),
+        );
+        assert!(later.closed.is_empty());
+        assert_eq!(later.totals.realised, Some(Dec::zero()));
+    }
+
+    #[test]
+    fn a_sale_from_an_unknown_basis_realises_an_unknown_gain() {
+        // A cost-less lot taints the pool, so what the sale made is unknown —
+        // reported as such, never as the whole proceeds.
+        let txns = [
+            txn(
+                1,
+                "2025-06-01",
+                vec![buy_no_cost("assets:broker:vti", "VTI", 10)],
+                &[],
+            ),
+            txn(
+                2,
+                "2026-03-01",
+                vec![
+                    posting(
+                        "assets:broker:vti",
+                        vec![with_cost(amt("VTI", -4, 0), 25000, true, "$")],
+                        &[],
+                    ),
+                    posting("assets:broker:cash", vec![usd(100_000)], &[]),
+                ],
+                &[],
+            ),
+        ];
+        let report = run(
+            &txns,
+            &[pd("2026-03-31", "VTI", 26000, "$")],
+            &scope("2026-03-31", ScopeMode::Include, &[]),
+        );
+        let vti = only(&report, "VTI");
+        assert_eq!(vti.basis, None);
+        assert_eq!(vti.realised, None);
+        assert_eq!(report.totals.realised, None, "nothing known to sum");
+    }
+
+    #[test]
+    fn a_transfer_out_of_scope_realises_nothing() {
+        // A bare leg leaving the scope is a move, not a sale: no price, no gain.
+        let txns = [
+            txn(
+                1,
+                "2025-06-01",
+                vec![
+                    buy("assets:broker:vti", "VTI", 10, 10000, true),
+                    posting("assets:broker:cash", vec![usd(-100_000)], &[]),
+                ],
+                &[],
+            ),
+            txn(
+                2,
+                "2026-03-01",
+                vec![
+                    sell("assets:broker:vti", "VTI", 4),
+                    posting("assets:ira:vti", vec![amt("VTI", 4, 0)], &[]),
+                ],
+                &[],
+            ),
+        ];
+        let report = run(
+            &txns,
+            &[pd("2026-03-31", "VTI", 26000, "$")],
+            &scope("2026-03-31", ScopeMode::Include, &["assets:broker"]),
+        );
+        let vti = only(&report, "VTI");
+        assert_eq!(vti.realised, Some(Dec::zero()));
+        assert_eq!(vti.basis.map(Dec::normalized), Some(Dec::new(600, 0)));
     }
 
     #[test]

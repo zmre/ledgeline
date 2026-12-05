@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 52: 52. Avg cost is shown with the cost commodity's display precision,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA ; lots:
+commodity $1,000.00
+
+2026-01-01 buys averaging exactly $100
+    assets:even    5 AAA @ $90
+    assets:even    5 AAA @ $110
+    assets:cash
+
+2026-02-01 buys averaging $100.333..
+    assets:odd     5 AAA @ $90
+    assets:odd     5 AAA @ $110
+    assets:odd     5 AAA @ $101
+    assets:cash

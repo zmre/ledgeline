@@ -5,7 +5,9 @@
 //! map lot tracking consults is hledger's own, not the report engine's
 //! [`crate::reports::account_types`], whose name inference has no Gain).
 
-use crate::model::{Amount, AmountStyle, Commodity, Journal, Posting, PostingType};
+use crate::model::{
+    AccountDeclaration, Amount, AmountStyle, Commodity, Journal, Posting, PostingType, Transaction,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// hledger's default account for inferred gain postings.
@@ -182,8 +184,26 @@ pub(crate) struct Config {
 
 impl Config {
     pub(crate) fn new(journal: &Journal) -> Self {
-        let commodity_lots = journal
-            .commodity_tags
+        Self {
+            styles: canonical_styles(journal),
+            ..Self::from_parts(
+                &journal.transactions,
+                &journal.accounts,
+                &journal.commodity_tags,
+            )
+        }
+    }
+
+    /// [`Self::new`] from the parts of a journal a report holds, without the
+    /// commodity styles (left empty: only lot tracking's own amounts read
+    /// them). Enough to resolve a lot's method, pool and direction, which is
+    /// all [`super::holdings::held_lots_with`] asks.
+    pub(crate) fn from_parts(
+        txns: &[Transaction],
+        accounts: &[AccountDeclaration],
+        commodity_tags: &[(Commodity, Vec<(String, String)>)],
+    ) -> Self {
+        let commodity_lots = commodity_tags
             .iter()
             .filter_map(|(commodity, tags)| {
                 tags.iter()
@@ -192,7 +212,7 @@ impl Config {
             })
             .collect();
         let mut account_lots = HashMap::new();
-        for decl in &journal.accounts {
+        for decl in accounts {
             if let Some((_, value)) = decl
                 .tags
                 .iter()
@@ -203,15 +223,14 @@ impl Config {
                     .or_insert_with(|| value.clone());
             }
         }
-        let types = account_types(journal);
-        let gain_account = gain_account(journal, &types);
-        let styles = canonical_styles(journal);
+        let types = account_types(accounts, txns);
+        let gain_account = gain_account(accounts, &types);
         Self {
             commodity_lots,
             account_lots,
             types,
             gain_account,
-            styles,
+            styles: BTreeMap::new(),
         }
     }
 
@@ -512,9 +531,11 @@ fn is_gain(part: &str) -> bool {
 /// each ancestor) with its declared type, else its parent's declared type,
 /// else its inferred type (skipping types some account declares), else its
 /// parent's inferred type.
-fn account_types(journal: &Journal) -> BTreeMap<String, AcctType> {
-    let declared: HashMap<&str, AcctType> = journal
-        .accounts
+fn account_types(
+    accounts: &[AccountDeclaration],
+    txns: &[Transaction],
+) -> BTreeMap<String, AcctType> {
+    let declared: HashMap<&str, AcctType> = accounts
         .iter()
         .filter_map(|decl| {
             decl.tags
@@ -526,17 +547,11 @@ fn account_types(journal: &Journal) -> BTreeMap<String, AcctType> {
         .collect();
     let declared_kinds: BTreeSet<AcctType> = declared.values().copied().collect();
     let mut names: BTreeSet<&str> = BTreeSet::new();
-    let used = journal
-        .accounts
-        .iter()
-        .map(|decl| decl.name.0.as_str())
-        .chain(
-            journal
-                .transactions
-                .iter()
-                .flat_map(|txn| &txn.postings)
-                .map(|posting| posting.account.0.as_str()),
-        );
+    let used = accounts.iter().map(|decl| decl.name.0.as_str()).chain(
+        txns.iter()
+            .flat_map(|txn| &txn.postings)
+            .map(|posting| posting.account.0.as_str()),
+    );
     for name in used {
         names.extend(self_and_ancestors(name));
     }
@@ -567,9 +582,8 @@ fn account_types(journal: &Journal) -> BTreeMap<String, AcctType> {
 
 /// hledger's `journalBaseGainAccount`: the first account declared `type: G`,
 /// else the alphabetically first account of Gain type, else `revenues:gain`.
-fn gain_account(journal: &Journal, types: &BTreeMap<String, AcctType>) -> String {
-    journal
-        .accounts
+fn gain_account(accounts: &[AccountDeclaration], types: &BTreeMap<String, AcctType>) -> String {
+    accounts
         .iter()
         .find(|decl| {
             decl.tags

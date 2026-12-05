@@ -1,0 +1,66 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 16,
+  "title": "16. -V values in the default valuation commodity.",
+  "journal": "holdings-15.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01",
+    "-V"
+  ],
+  "output": [
+    {
+      "account": "assets:stocks",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": null,
+      "totalcost": "$500",
+      "totalvalue": "$720",
+      "ugain": "$220",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 490.50704695367943
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:stocks",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": null,
+      "totalcost": "$500",
+      "totalvalue": "$720",
+      "ugain": "$220",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 490.50704695367943
+    }
+  ]
+}

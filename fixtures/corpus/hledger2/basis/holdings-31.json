@@ -1,0 +1,67 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 31,
+  "title": "31. A display style declared for the \"%\" commodity (eg with -c)",
+  "journal": "holdings-31.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01",
+    "-c",
+    "1.00 %"
+  ],
+  "output": [
+    {
+      "account": "assets",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": "$100",
+      "totalcost": "$250",
+      "totalvalue": "$360",
+      "ugain": "$110",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 1865.3195831519201
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": "$100",
+      "totalcost": "$250",
+      "totalvalue": "$360",
+      "ugain": "$110",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 1865.3195831519201
+    }
+  ]
+}

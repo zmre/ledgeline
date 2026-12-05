@@ -40,7 +40,7 @@
 mod balance;
 mod calc;
 mod classify;
-mod config;
+pub(crate) mod config;
 mod gain;
 pub mod holdings;
 pub mod track;

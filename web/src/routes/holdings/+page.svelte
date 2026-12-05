@@ -192,12 +192,16 @@
     // the engine's own totals over just those holdings, never a sum taken here.
     const filtered = $derived(holdingsData.filtered);
     const filteredShown = $derived(filtered === null ? null : partitionShortPositions(filtered.holdings).shown);
-    // The Value chart's colour is the Gain tile's sign (plan 47 A1a) — the same
-    // report the tiles read, so chart and tile can never disagree. Null (an
+    // The Value chart's colour is the sign of the period's gain (plan 47 A1a),
+    // read from the same report the tiles read. Since basis parity (plan 55)
+    // the tiles split it into unrealized and realized, as hledger does; "did
+    // the period make money" is their sum, so a sale at a profit — which turns
+    // unrealized gain into realized — does not paint the period red. Null (an
     // unknown gain) lets the chart fall back to value first-vs-last.
     const chartGain = $derived.by(() => {
-        const gain = (filtered ?? report)?.totals.gain ?? null;
-        return gain === null ? null : toNumber(gain);
+        const totals = (filtered ?? report)?.totals;
+        if (totals === undefined || totals.gain === null) return null;
+        return toNumber(totals.gain) + (totals.realised === null ? 0 : toNumber(totals.realised));
     });
 
     // The Holdings dropdown's options: the tab's own report rows, for the same
@@ -314,7 +318,7 @@
                                 </span>
                             </div>
                             <div class="collapse-content flex flex-col gap-4">
-                                <HoldingsStats totals={(filtered ?? report).totals} holdings={filteredShown ?? positions.shown} {format} {gainPeriod} />
+                                <HoldingsStats totals={(filtered ?? report).totals} holdings={filteredShown ?? positions.shown} closed={(filtered ?? report).closed} {format} {gainPeriod} />
                                 <div class="grid grid-cols-1 items-center gap-4 lg:grid-cols-2">
                                     <div>
                                         <HoldingsPie

@@ -1,0 +1,59 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 65,
+  "title": "65. A holding which has lost all of its value has an XIRR of -100%.",
+  "journal": "holdings-65.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2025-06-01"
+  ],
+  "output": [
+    {
+      "account": "assets:broker",
+      "age": 516,
+      "commodity": "F",
+      "date": "2024-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "0",
+      "ugain": "$-100",
+      "ugainpct": {
+        "decimalMantissa": -1000,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "0",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": -100
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker",
+      "age": 516,
+      "commodity": "F",
+      "date": "2024-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "0",
+      "ugain": "$-100",
+      "ugainpct": {
+        "decimalMantissa": -1000,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "0",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": -100
+    }
+  ]
+}

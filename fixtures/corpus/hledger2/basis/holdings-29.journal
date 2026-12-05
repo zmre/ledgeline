@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 29: 29. Realised gains of fully disposed lots have no row of their own
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL ; lots:
+
+2026-01-15 buy low
+    assets:stocks   10 AAPL @ $50
+    assets:cash
+
+2026-02-01 buy high
+    assets:stocks   10 AAPL @ $60
+    assets:cash
+
+2026-03-01 sell the first lot entirely
+    assets:stocks  -10 AAPL {2026-01-15} @ $70
+    assets:cash

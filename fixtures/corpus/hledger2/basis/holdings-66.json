@@ -1,0 +1,65 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 66,
+  "title": "66. A holding bought on the report date at its market price has an XIRR of 0% (no time has passed).",
+  "journal": "holdings-66.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2025-06-02"
+  ],
+  "output": [
+    {
+      "account": "assets:broker",
+      "age": 0,
+      "commodity": "F",
+      "date": "2025-06-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$100",
+      "ugain": "0",
+      "ugainpct": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$10",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 0
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker",
+      "age": 0,
+      "commodity": "F",
+      "date": "2025-06-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$100",
+      "ugain": "0",
+      "ugainpct": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$10",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 0
+    }
+  ]
+}

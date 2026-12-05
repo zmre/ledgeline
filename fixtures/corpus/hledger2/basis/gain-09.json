@@ -1,0 +1,61 @@
+{
+  "source": "hledger 2.0 hledger/test/journal/gain.test (GPL-3.0-or-later)",
+  "case": 9,
+  "title": "9. Once the position is fully disposed, --gain reports realised gain only.",
+  "journal": "gain-09.journal",
+  "args": [
+    "bal",
+    "--gain",
+    "-e",
+    "2024",
+    "assets:stock"
+  ],
+  "output": [
+    [
+      [
+        "assets:stock",
+        "assets:stock",
+        0,
+        [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 25,
+              "decimalPlaces": 0
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "HardRounding"
+            }
+          }
+        ]
+      ]
+    ],
+    [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 25,
+          "decimalPlaces": 0
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  "output_e": null
+}

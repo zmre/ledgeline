@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/infer-costbasis.test, input 3: 3. A dispose in a lotful commodity without a prior acquire errors at load time.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL   ; lots:
+
+2024-01-01 sell stock
+    assets:brokerage    -10 AAPL @ $150
+    assets:cash

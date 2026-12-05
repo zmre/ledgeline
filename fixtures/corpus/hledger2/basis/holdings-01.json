@@ -1,0 +1,91 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 1,
+  "title": "1. Default: one row per account holding lots, lot subaccounts aggregated.",
+  "journal": "holdings-01.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01"
+  ],
+  "output": [
+    {
+      "account": "assets:broker:funds",
+      "age": 44,
+      "commodity": "MSFT",
+      "date": "2026-02-15",
+      "rgain": null,
+      "totalcost": "$2000",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$400",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:broker:stocks",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": "$100",
+      "totalcost": "$850",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$56.67",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker:funds",
+      "age": 44,
+      "commodity": "MSFT",
+      "date": "2026-02-15",
+      "rgain": null,
+      "totalcost": "$2000",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$400",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:broker:stocks",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": "$100",
+      "totalcost": "$850",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$56.67",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

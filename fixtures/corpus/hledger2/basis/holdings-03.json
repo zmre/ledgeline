@@ -1,0 +1,54 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 3,
+  "title": "3. A query can restrict the report.",
+  "journal": "holdings-01.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01",
+    "cur:AAPL"
+  ],
+  "output": [
+    {
+      "account": "assets:broker:stocks",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": "$100",
+      "totalcost": "$850",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$56.67",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker:stocks",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": "$100",
+      "totalcost": "$850",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$56.67",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

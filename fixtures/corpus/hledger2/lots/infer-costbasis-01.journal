@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/infer-costbasis.test, input 1: 1. Explicit cost basis on lotful commodity is shown; transacted cost is inferred.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL   ; lots:
+
+2024-01-01 buy stock
+    assets:brokerage    10 AAPL {$100}
+    assets:cash

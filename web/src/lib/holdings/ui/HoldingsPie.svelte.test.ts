@@ -29,6 +29,7 @@ function holding(symbol: string, dollars: number): Holding {
         marketValue: dec(BigInt(dollars * 100), 2),
         gain: null,
         gainPct: null,
+        realised: null,
     };
 }
 

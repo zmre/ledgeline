@@ -1,0 +1,6 @@
+; hledger 2.0 hledger/test/errors/basis.j (errors/basis.test): an acquire's cost basis differs from its transacted cost.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+
+2022-01-01 buy
+    assets:stocks    10 AAPL {$60} @ $50
+    assets:checking

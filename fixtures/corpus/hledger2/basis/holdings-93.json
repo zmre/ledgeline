@@ -1,0 +1,70 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 93,
+  "title": "93. When some holdings have no market price, the totals' value, gains and XIRR are those of the others,",
+  "journal": "holdings-93.journal",
+  "args": [
+    "holdings",
+    "-M",
+    "-b",
+    "2026-01-01",
+    "-e",
+    "2026-04-01"
+  ],
+  "output": [
+    {
+      "avgcost": "$10",
+      "date": "2026-01-31",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$120",
+      "ugain": "$20",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$12",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": 820.5166973599275
+    },
+    {
+      "avgcost": null,
+      "date": "2026-02-28",
+      "rgain": "$20",
+      "totalcost": "$80",
+      "totalvalue": "$90",
+      "ugain": "$30",
+      "ugainpct": {
+        "decimalMantissa": 500,
+        "decimalPlaces": 1
+      },
+      "unitprice": null,
+      "units": null,
+      "unpriced": [
+        "BBB"
+      ],
+      "xirr": 1566.3582775379793
+    },
+    {
+      "avgcost": null,
+      "date": "2026-03-31",
+      "rgain": "$20",
+      "totalcost": "$80",
+      "totalvalue": "$79",
+      "ugain": "$-1",
+      "ugainpct": {
+        "decimalMantissa": -12,
+        "decimalPlaces": 1
+      },
+      "unitprice": null,
+      "units": null,
+      "unpriced": [],
+      "xirr": 134.3464638291829
+    }
+  ],
+  "output_e": null
+}

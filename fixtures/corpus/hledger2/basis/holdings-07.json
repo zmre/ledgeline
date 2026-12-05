@@ -1,0 +1,13 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 7,
+  "title": "7. A journal with no lots reports no holdings.",
+  "journal": "holdings-07.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-01-02"
+  ],
+  "output": [],
+  "output_e": []
+}

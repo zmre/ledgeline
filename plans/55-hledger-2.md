@@ -495,7 +495,7 @@ Built on `2026-12-02-hledger2`. `just hledger-checks` passes 21 of 21 suites und
 
 **New 2.0 fact.** In `print -O csv`, hledger 2.0 puts the header in `"debit","credit"` order, and the values move with their names. Ledgeline's export keeps the 1.52 order, and the grouped-CSV importer finds both columns by name.
 
-**Follow-up: the 10-place cap.** `MAX_PARSE_PLACES` (10) claims hledger reads at most ten fractional digits. That holds for market prices only: 1.52 and 2.0 keep all 18 decimals of a posting amount such as `1.123456789012345678 ETH`. Ledgeline rounds those amounts, so `crypto.journal` is listed as a `KNOWN_DIVERGENCES` entry in `tests/export_csv.rs`. Closing the gap means widening `Dec`'s scale, which carries `i128` overflow risk in `Dec::mul`. It needs its own work package, not a patch.
+**Follow-up: the 10-place cap.** `MAX_PARSE_PLACES` (10) claims hledger reads at most ten fractional digits. It does not: 1.52 and 2.0 keep all 18 decimals of a posting amount such as `1.123456789012345678 ETH`, and of a market price too (`P ... $1.123456789012345678` prints in full); only hledger's JSON output rounds to ten places. Ledgeline rounds those amounts, so `crypto.journal` is listed as a `KNOWN_DIVERGENCES` entry in `tests/export_csv.rs`. Closing the gap means widening `Dec`'s scale, which carries `i128` overflow risk in `Dec::mul`. It needs its own work package, not a patch.
 
 ### WP7a findings: hledger 2.0 built from source, 2026-12-04
 
@@ -1183,3 +1183,212 @@ Built on `2026-12-04-hledger2-wp8-docs`. Docs only, plus the docs-screenshot spe
 - **Changed.** `index.md` and README (macOS 14 or later, bundled hledger 2.0, map entry), `journal/problems.md` (Assert directive, Syntax hledger 2 refuses, Included CSV not read, Lot tracking, hledger 1.x and lots), `journal/index.md` (lot notes, inferred gain legs, `{…}`/`L`), holdings index/crypto, accounting/investments, imports index/qif, `settings/account-aliases.md` (Ledgeline now applies `alias` lines, a WP4 change the page contradicted), and the 0.5.0 "Upgrading to 0.5" section in release.yml's notes. Every "verified against 1.52" statement was rechecked on 2.0 by experiment and reworded; `development/imports-internals.md` gained two 2.0 facts (a config file's first word is now an extra argument, not the command; 2.0 checks CSV-generated assertions during an import unless `--ignore-assertions`).
 - **Screenshots (not run):** `web/docs-screenshots/lots.docs.ts` over a new `lots` set (fixtures/lots-e2e, port 5220): `docs/journal/images/lot-postings.png`, `docs/holdings/images/lots-view.png`, `track-lots.png`, `lot-editor.png`, `docs/images/lots-notice.png`.
 - **Found in code:** the 1.x warning tells users to use "Settings › Imports", which doesn't exist (the hledger path field only shows when hledger is missing; switching means editing `prefs.toml`). `assets/Info.plist.in` says `LSMinimumSystemVersion` 10.15 while the binaries are minos 14.0.
+
+### Basis parity, 2026-12-05
+
+Built on `2026-12-05-basis-parity`. A user reported (on 0.4.x, no details) that
+Ledgeline's cost basis differs from hledger's. This holds Ledgeline to hledger
+2.0 on basis, and on the gains built on it, wherever hledger 2's own tests
+pin them. No engine change was needed: every difference found is
+intentional or a design question (below).
+
+**What was built:**
+- `scripts/gen-basis-corpus.sh` splits hledger 2.0's `holdings.test` and
+  `journal/gain.test` into cases and captures hledger 2's `-O json` for each
+  case's ACTUAL command (its `-e`/`-b`/`-p`, `--lots`, `-X`, queries,
+  `-M`/`-Q`, `--change`/`--cumulative`/`-H`). A single-date `holdings` case
+  also gets its command with `-E`: hledger's JSON has no totals row, and only
+  `-E` shows a closed position's realised gain. Output goes to
+  `fixtures/corpus/hledger2/basis/` (42 journals with a provenance header,
+  GPL-3.0-or-later, and 101 case goldens).
+- `crates/ledgeline-core/tests/basis_corpus.rs` compares like with like. Each
+  hledger row (per account, or per lot with `--lots`) is checked against
+  `held_lots` and `realised_gains` (what `/api/holdings/lots` serves): units,
+  total cost, unit/avg cost and RGain, plus unit price, value, UGain, UGain%
+  and weight at the page's price. Each commodity's rows, summed, are checked
+  against `compute_holdings`'s `Holding`: shares, basis, avg cost, value, gain
+  and Gain %, with `-b` as a `gain_since` window. Each period of an interval
+  report is checked against the page's totals on that date. XIRR is never
+  compared: Ledgeline computes none. Every skip and divergence names its
+  reason, and each divergence is asserted to still differ. A mutation check
+  (corrupted goldens) confirmed the comparator fails.
+- Hand-written tests in the same file: the non-lot case (below), gain.test
+  #8/#9, `query-amt.test` #7/#8 (`-B` on a lot book is the basis still held:
+  $100, the page's basis too), `roi.test` #42/#43 (the page's flows take a lot
+  sale at its proceeds), and the gain window's total-return semantics.
+- The lot corpus gained the inputs of `journal/infer-costbasis.test` #1–4,
+  `journal/infer-cost.test` #1 and #3, `errors/basis.j` and `query-amt.test`
+  #6 (8 fixtures; `gen-lots-corpus.sh` rerun, no existing golden changed):
+  425 of 440 match, the same 15 divergences.
+
+**Coverage.** `holdings.test`: 96 cases, 92 captured (17 is an error case;
+58, 95 and 96 pipe through other tools, and 95/96's `unpriced` field is
+compared in case 93's interval rows). Four are skipped: 41 (`--pivot`; 40
+shows the same numbers), 60 (tree with `--lots --depth 1`; 59 has the
+numbers), and 85/86 (relative dates; 82/84 pin the same figures). The 88
+compared cases include the presentation ones (tree, sort, csv/html/json,
+`--drop`, `--depth`, `%` styles): their numbers are compared like any other.
+`gain.test`: #1–4 compared, #5–6 skipped (`--value=DATE`, a fixed valuation
+date the page cannot express), #7 skipped (#3 in balance-sheet layout), #8–9
+hand-tested. `costs.test`, `valuation.test` and `valuation2.test` have no case
+with lot postings or a pinned basis, so nothing was ported from them.
+
+**Result:** 77 of 92 compared cases agree (1,539 numbers). There are 15 known
+divergences, and the price fallback was counted 50 times:
+- **Cost converted at the acquisition date** (gain-01…04, holdings-15). For
+  a cost in another commodity, the page converts it into the base at the
+  acquisition date's rate and keeps it. hledger converts it at the report
+  date's rate, so hledger's cost moves with the exchange rate (gain-03
+  `assets:b`: hledger −15 A, the page −12 A). In holdings-15 no $→€ rate
+  exists at the acquisition date, so the page's € basis is unknown, with a
+  warning. Intentional, since it is what was paid. A user-facing note is
+  warranted.
+- **One valuation commodity** (holdings-39/40). The page values every lot in
+  its base, $, so the € lot is worth $720. hledger values each lot in its own
+  cost commodity (€600). Costs, units and realised gains agree. Intentional.
+- **Price fallback** (holdings-91, holdings-94 in part, plus 50 counted
+  holdings). With no `P` price, the page values a holding at its latest
+  transaction price, as hledger's `--infer-market-prices` does. hledger
+  leaves the holding unvalued, and drops it from period gains. Intentional,
+  but worth a doc note.
+- **Windowed gain is total return** (holdings-94). Under `-b`, the page's
+  gain is value change minus money in and out. A partly sold holding's gain
+  therefore includes what the sale realised: AAA in February is $30 on the
+  page, hledger's UGain $10 plus RGain $20. But a holding sold out within
+  the window has no row, so its realised gain (case 79's B, $5) is in no
+  page total. **Design question:** count closed-in-window positions' realised
+  gain, or split the window into unrealised + realised as hledger does.
+  Pinned by `windowed_gain_is_total_return_on_what_is_still_held`.
+- **AVERAGEALL under a narrower scope** (holdings-53). hledger shows an
+  account's units at the pool-wide average ($60). The page's basis for a
+  scope of that one account is what was paid in it ($500, $50 each). The
+  lots view shows $60. **Design question:** on a lot book, should the page
+  take each holding's basis from its lots (Σ `held_lots` cost in scope)?
+- **`lots: NONE`** (holdings-47). The page still counts an opted-out
+  account's holdings. hledger's `holdings` leaves the account out.
+  Intentional.
+- **Currency by symbol** (holdings-32, 54, 55). `%` and `e` (used as a euro
+  symbol) are neither glyphs nor ISO codes, so the page reads them as held
+  securities. With no `P` price, the base falls back to `$`, and an `e` cost
+  cannot be converted. Intentional heuristic, documented.
+- **hledger reads a lot's cost from its name** (holdings-51, `--round=none`
+  only: $66.66666666 vs the exact $66.666666666…). This is lots-19's hledger
+  quirk, not copied.
+
+**The non-lot case** (`bare_cost_gain_folds_realised_into_hledgers_gain`,
+verified on hledger 2.0 and 1.52.4, which agree): buy 10 AAPL @ $50, buy 10
+@ $60, sell 5 @ $70, with no `lots:` tag and AAPL at $72. `bal -B` is $750,
+the buys minus the sale's proceeds: a balance at cost, not the cost of the
+shares held. `bal --gain` is $330 (value $1,080 − $750), realised and
+unrealised folded together. hledger 2's `holdings` shows nothing without a
+`lots:` tag. The page says basis $825 (average cost), unrealised $255. The
+$75 difference is the gain the sale realised at average cost, and $255 + $75
+= $330. FIFO lots would split the same $330 as $230 + $100. This is most
+likely what the user saw. **Design question, not built:** offer hledger's
+net-cost (`-B`) figure, or a realised-gain line, beside the average-cost
+basis on non-lot books.
+
+**Checks:** `cargo test -p ledgeline-core --no-fail-fast` 3,386 passed, 0
+failed (`tests/basis_corpus.rs` 7; `tests/lots_corpus.rs` 425 of 440
+fixtures match, 15 known divergences). `cargo clippy --workspace
+--all-targets -- -D warnings` and `cargo fmt --check` are clean. No crate
+other than `ledgeline-core` was touched. `gen-basis-corpus.sh` needs the
+hledger 2.0 source at `$HLEDGER2_SRC` (default `/tmp/hledger2-src`).
+
+#### Built: the decisions on those findings (2026-12-05)
+
+Patrick decided the open items above, and this subsection records the build.
+The "Design question" notes above are now settled as follows:
+
+1. **A lot book's basis comes from its lots.** For each holding, the page
+   reads the basis from the lots held in scope on the as-of date
+   (`lots::holdings::held_lots_with`, the same reading the lots view uses).
+   The lots must cover every share, and each lot's cost is converted at its
+   acquisition date. So AVERAGEALL pools are re-averaged across accounts even
+   under a narrower scope. The replay can't do this: an AVERAGEALL average
+   moves when a lot is bought in another account. A holding partly outside
+   lot tracking (`lots: NONE`) keeps the replay's basis.
+   `lots::config::Config::from_parts` builds the lot config from a report's
+   parts (no styles). `HoldingsInputs` builds it once, for a lot book only.
+2. **A window's gain is split as `hledger holdings -b` splits it.**
+   - `Holding.gain` is the unrealised gain: `mv − basis`, or under a window
+     `mv − (start + flows + realised)`, which is the change in unrealised gain.
+   - `Holding.realised` (new) is what sales realised, all time or in the
+     window.
+   - `gain_pct` divides by the same reference: the start value plus the net
+     cost added, which is hledger's UGain% denominator.
+   - The page's total (unrealised + realised) is the old windowed figure,
+     value change less money in and out, so no number was lost.
+   - Positions sold out over the period are `HoldingsReport.closed` (new), and
+     their realised gain is in `HoldingsTotals.realised` (new).
+   - **TWR and the benchmark flows are unchanged**: they count a sale at its
+     proceeds, so a return includes both kinds of gain.
+   - **Insights Box 5 and Box 8** add each row's realised gain back
+     (`insights::total_return`), so they keep reporting total return; their
+     snapshots did not change.
+   - **The Value chart's colour** follows unrealised + realised, so a
+     profitable sale does not paint a period red.
+   - Gainers/losers rank by the row's Gain %, now the unrealised %.
+3. **Non-lot books keep average cost and gain a realised figure**: each
+   sale's proceeds less the average cost of the shares sold. On a lot book the
+   sold lots' own cost (`lot_basis_leaving`) is used. A sale from an unknown
+   basis, an oversell, or a price with no rate to the base realises an unknown
+   (`None`). A bare leg leaving scope realises nothing.
+4. **Docs.** New page `docs/holdings/basis.md` ("Cost basis and gains,
+   compared with hledger") covers four things: average cost against `bal -B`,
+   with the $825/$750 example; foreign costs converted at the purchase date;
+   prices from your own trades; and `lots: NONE` accounts still counted. It
+   also covers gains over a period. `index.md` and `lots.md` were updated to
+   match.
+
+**Wire (additive).** `/api/holdings` adds `realised` on each row (also in
+`topGainers`/`topLosers`), `totals.realised`, and `closed: [{symbol, name,
+realised}]`. The SPA decodes all three, treating them as unknown on an older
+engine. `fixtures/native/v1/holdings.json` was resnapshotted.
+
+**SPA.**
+- The holdings table's Gain column is now **Unrealized** (with the window
+  suffix), next to a new sortable **Realized** column whose footer total
+  includes closed positions.
+- The stat tiles gain a **Realized gain** tile, with an "incl. N sold out" note
+  naming the closed positions.
+- The windowed tiles are labelled "Unrealized gain (…)", and the
+  money-weighted tooltip explains the new denominator.
+- The xlsx export adds a Realized column and total.
+- e2e `holdings.e2e.ts` now expects the `Unrealized (1wk)`/`Realized (1wk)`
+  headers (not run here).
+
+**Before → after** (basis corpus):
+- **holdings-53** (AVERAGEALL, scope `assets:a`): basis $500 → **$600** ($60
+  a share), matching hledger. Removed from the divergences.
+- **holdings-79** (window Feb 2026): A unrealised $75 (38.5%) is unchanged.
+  B's $5 realised, previously lost with its row, is now
+  `closed: [B $5]` and `totals.realised` $5.
+- **holdings-94**: February's AAA was $30 (50%). It is now **$10 (12.5%)
+  unrealised + $20 realised**, as hledger reports. Still listed for March only,
+  because of the price fallback (BBB unpriced at the window's start in
+  hledger).
+- **The $825 example**: basis $825, unrealised $255, and now realised **$75**
+  (was not reported). $255 + $75 = hledger's `bal --gain` $330.
+- **sample.journal**: unrealised + realised per holding equals hledger 2.0's
+  and 1.52.4's `bal --gain` per account (VTI $793.15, AAPL $923.775). NVDA,
+  sold out, is a closed position with $184.20 realised. Pinned in
+  `sample_journal_unrealised_plus_realised_is_hledgers_gain`.
+
+Corpus: **78 of 92 agree** (was 77), 14 known divergences, 1,680 numbers
+compared. Each case's per-commodity realised, and the totals' realised, are
+now held to hledger's RGain too.
+
+**Docs screenshots now stale** (regenerate):
+- `docs/holdings/images/stocks.png`: five tiles; Unrealized/Realized columns.
+- `docs/holdings/images/stocks-table.png`: Unrealized/Realized columns.
+- `docs/holdings/images/crypto.png`: the same table and tiles.
+
+**Checks:** `cargo test --workspace --no-fail-fast` 5,710 passed, 0 failed,
+24 ignored (`tests/basis_corpus.rs` 8; four new engine tests on realised
+gains and closed positions). `just test` passes: web 4,674, ui 568,
+invoicer 821. `bun run check` reports 0 errors. `just test-integration`
+passes 4,755. `just docs-build` passes (98 pages, links valid). clippy
+`-D warnings` and `cargo fmt --check` are clean. `just snapshot-native`
+changed only `holdings.json`. The insights snapshots are unchanged.
+Playwright was not run.

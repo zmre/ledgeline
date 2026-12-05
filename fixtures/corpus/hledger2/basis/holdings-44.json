@@ -1,0 +1,53 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 44,
+  "title": "44. The average is calculated as of the report end date: before the",
+  "journal": "holdings-42.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-01-15"
+  ],
+  "output": [
+    {
+      "account": "assets:broker",
+      "age": 13,
+      "commodity": "AAPL",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$10",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker",
+      "age": 13,
+      "commodity": "AAPL",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$10",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

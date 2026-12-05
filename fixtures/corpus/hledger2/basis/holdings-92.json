@@ -1,0 +1,65 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 92,
+  "title": "92. Lots transferred in count as invested on their acquisition date, not the transfer date,",
+  "journal": "holdings-92.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-11-02"
+  ],
+  "output": [
+    {
+      "account": "assets:wallet",
+      "age": 125,
+      "commodity": "BTC",
+      "date": "2026-06-29",
+      "rgain": null,
+      "totalcost": "$1000",
+      "totalvalue": "$1148",
+      "ugain": "$148",
+      "ugainpct": {
+        "decimalMantissa": 148,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$60967",
+      "unitprice": "$70000",
+      "units": {
+        "decimalMantissa": 164022,
+        "decimalPlaces": 7
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 49.734161131273936
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:wallet",
+      "age": 125,
+      "commodity": "BTC",
+      "date": "2026-06-29",
+      "rgain": null,
+      "totalcost": "$1000",
+      "totalvalue": "$1148",
+      "ugain": "$148",
+      "ugainpct": {
+        "decimalMantissa": 148,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$60967",
+      "unitprice": "$70000",
+      "units": {
+        "decimalMantissa": 164022,
+        "decimalPlaces": 7
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 49.734161131273936
+    }
+  ]
+}

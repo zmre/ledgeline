@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 14: 14. With --infer-market-prices, transaction costs also provide
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAAA ; lots:
+
+2026-01-01 buy
+    assets    1.234 AAAA @ $10
+    assets:cash
+
+2026-01-02 buy
+    assets    5 AAAA @ $12
+    assets:cash

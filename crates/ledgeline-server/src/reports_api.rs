@@ -25,12 +25,13 @@ use axum::extract::{Query, State};
 use ledgeline_core::Dec;
 use ledgeline_core::holdings::engine::prices_any_held_other;
 use ledgeline_core::holdings::{
-    AnchorHorizon, Holding, HoldingPrice, HoldingsPoint, HoldingsReport, HoldingsScope,
-    HoldingsSeries, HoldingsTotals, HoldingsWarning, OtherHolding, OtherHoldingsReport,
-    OtherHoldingsTotals, OtherHoldingsWarning, OtherInputs, OtherWarningKind, PriceSource,
-    ReturnIncome, ReturnRange, ScopeMode, SeriesWindow, ValueRange, WarningKind, anchor_range,
-    anchor_window, auto_interval, compute_holdings, first_holding_date, holdings_series,
-    last_held_dates, other_holdings, prices_any_held, return_anchor_range, series_count,
+    AnchorHorizon, ClosedPosition, Holding, HoldingPrice, HoldingsPoint, HoldingsReport,
+    HoldingsScope, HoldingsSeries, HoldingsTotals, HoldingsWarning, OtherHolding,
+    OtherHoldingsReport, OtherHoldingsTotals, OtherHoldingsWarning, OtherInputs, OtherWarningKind,
+    PriceSource, ReturnIncome, ReturnRange, ScopeMode, SeriesWindow, ValueRange, WarningKind,
+    anchor_range, anchor_window, auto_interval, compute_holdings, first_holding_date,
+    holdings_series, last_held_dates, other_holdings, prices_any_held, return_anchor_range,
+    series_count,
 };
 use ledgeline_core::model::{Commodity, Journal, PriceDirective};
 use ledgeline_core::reports::outline::{OutlineKind, account_names};
@@ -2324,6 +2325,10 @@ struct WireHolding {
     market_value: Option<WireDec>,
     gain: Option<WireDec>,
     gain_pct: Option<f64>,
+    /// Basis parity (plan 55): the gain realised by sales, all time or in the
+    /// `gainSince` window; null when unknowable. `gain` is the unrealised
+    /// part, so `gain + realised` is hledger's `bal --gain`.
+    realised: Option<WireDec>,
 }
 
 impl From<&Holding> for WireHolding {
@@ -2339,6 +2344,27 @@ impl From<&Holding> for WireHolding {
             market_value: holding.market_value.map(WireDec::from),
             gain: holding.gain.map(WireDec::from),
             gain_pct: holding.gain_pct,
+            realised: holding.realised.map(WireDec::from),
+        }
+    }
+}
+
+/// A position closed over the report's period whose sales realised a gain:
+/// no row, but counted in `totals.realised` (basis parity, plan 55).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireClosedPosition {
+    symbol: String,
+    name: String,
+    realised: Option<WireDec>,
+}
+
+impl From<&ClosedPosition> for WireClosedPosition {
+    fn from(position: &ClosedPosition) -> Self {
+        Self {
+            symbol: position.symbol.clone(),
+            name: position.name.clone(),
+            realised: position.realised.map(WireDec::from),
         }
     }
 }
@@ -2409,6 +2435,8 @@ struct WireHoldingsTotals {
     basis: Option<WireDec>,
     gain: Option<WireDec>,
     gain_pct: Option<f64>,
+    /// Every known realised gain, held rows and closed positions alike.
+    realised: Option<WireDec>,
 }
 
 impl From<&HoldingsTotals> for WireHoldingsTotals {
@@ -2418,6 +2446,7 @@ impl From<&HoldingsTotals> for WireHoldingsTotals {
             basis: totals.basis.map(WireDec::from),
             gain: totals.gain.map(WireDec::from),
             gain_pct: totals.gain_pct,
+            realised: totals.realised.map(WireDec::from),
         }
     }
 }
@@ -2429,6 +2458,8 @@ pub(crate) struct WireHoldingsReport {
     as_of: String,
     base: String,
     holdings: Vec<WireHolding>,
+    /// Positions closed over the period with a realised gain (additive).
+    closed: Vec<WireClosedPosition>,
     accounts: Vec<String>,
     totals: WireHoldingsTotals,
     top_gainers: Vec<WireHolding>,
@@ -2445,6 +2476,7 @@ impl From<&HoldingsReport> for WireHoldingsReport {
             as_of: report.as_of.clone(),
             base: report.base.clone(),
             holdings: report.holdings.iter().map(WireHolding::from).collect(),
+            closed: report.closed.iter().map(WireClosedPosition::from).collect(),
             accounts: report.accounts.clone(),
             totals: (&report.totals).into(),
             top_gainers: report.top_gainers.iter().map(WireHolding::from).collect(),

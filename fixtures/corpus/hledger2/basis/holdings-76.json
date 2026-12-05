@@ -1,0 +1,154 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 76,
+  "title": "76. -B/--cost doesn't change the report: units stay units (they were shown converted to cost).",
+  "journal": "holdings-68.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-02-01",
+    "-B"
+  ],
+  "output": [
+    {
+      "account": "assets:x",
+      "age": 30,
+      "commodity": "A",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$50",
+      "totalvalue": "$100",
+      "ugain": "$50",
+      "ugainpct": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$100",
+      "units": {
+        "decimalMantissa": 1,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 38,
+        "decimalPlaces": 1
+      },
+      "xirr": 462323.8202085916
+    },
+    {
+      "account": "assets:x:a",
+      "age": null,
+      "commodity": "A",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$1300",
+      "totalvalue": "$2500",
+      "ugain": "$1200",
+      "ugainpct": {
+        "decimalMantissa": 923,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$52",
+      "unitprice": "$100",
+      "units": {
+        "decimalMantissa": 25,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 962,
+        "decimalPlaces": 1
+      },
+      "xirr": 866109.2819106173
+    },
+    {
+      "account": "assets:x:c",
+      "age": 30,
+      "commodity": "C",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$50",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$10",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:x",
+      "age": 30,
+      "commodity": "A",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$50",
+      "totalvalue": "$100",
+      "ugain": "$50",
+      "ugainpct": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$100",
+      "units": {
+        "decimalMantissa": 1,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 38,
+        "decimalPlaces": 1
+      },
+      "xirr": 462323.8202085916
+    },
+    {
+      "account": "assets:x:a",
+      "age": null,
+      "commodity": "A",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$1300",
+      "totalvalue": "$2500",
+      "ugain": "$1200",
+      "ugainpct": {
+        "decimalMantissa": 923,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$52",
+      "unitprice": "$100",
+      "units": {
+        "decimalMantissa": 25,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 962,
+        "decimalPlaces": 1
+      },
+      "xirr": 866109.2819106173
+    },
+    {
+      "account": "assets:x:c",
+      "age": 30,
+      "commodity": "C",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$50",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$10",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}
