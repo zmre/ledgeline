@@ -237,7 +237,7 @@ Reading the files themselves is for making changes, so it comes with Propose. At
 
 These limits keep the tools contained:
 
-- Only files below the main journal's folder can be listed, read or searched. Ledgeline won't follow symbolic links or enter dot-folders, and a path it didn't list is refused, so `../` and absolute paths go nowhere.
+- Only files below the main journal's folder can be listed, read or searched. These tools won't follow symbolic links, even [ones the rest of Ledgeline follows](index.md#files-outside-the-journals-folder), or enter dot-folders. A path it didn't list is refused, so `../` and absolute paths go nowhere. Transactions from a linked journal file still reach the model through the report tools, like any other transaction.
 - The model never writes an hledger command line. It fills in a request (which report, which query, which period), and Ledgeline builds the command from that. A query term can't start with `-`, so the model can't add options of its own.
 - What the tools return has your folder paths taken out. The model sees `2025.journal`, not the full path to it.
 - Ledgeline's reports come from a fixed list too. The model names a report and fills in its options, each checked before the report runs.

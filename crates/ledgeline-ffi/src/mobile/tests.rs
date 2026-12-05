@@ -448,6 +448,49 @@ fn open_over_a_folder_writes_through_the_coordinator() {
     );
 }
 
+/// The desktop follows a symlink that leads out of the journal's folder; the
+/// phone reads only the folder it was granted, so the same journal fails to
+/// open — saying what the limit is, not sounding like an attack, and quoting
+/// neither the target's path nor its text.
+#[cfg(unix)]
+#[test]
+fn a_link_out_of_the_granted_folder_is_refused_saying_why() {
+    let folder = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let target = elsewhere.path().join("shared.journal");
+    std::fs::write(&target, JOURNAL).unwrap();
+    std::os::unix::fs::symlink(&target, folder.path().join("shared.journal")).unwrap();
+    std::fs::write(
+        folder.path().join("main.journal"),
+        "include shared.journal\n",
+    )
+    .unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let error = LedgelineApp::open(
+        folder.path().to_string_lossy().into_owned(),
+        "main.journal".into(),
+        Some(cache.path().to_string_lossy().into_owned()),
+        None,
+        Some(Arc::new(FakeCoordinator::default()) as Arc<dyn FileCoordinator>),
+    )
+    .err()
+    .expect("the open fails");
+    let MobileError::Open { message } = &error else {
+        panic!("expected an open error, got {error:?}");
+    };
+    assert!(
+        message.contains("'shared.journal' is a link to a file outside the journal folder")
+            && message.contains("can't be read on this device"),
+        "{message}"
+    );
+    let elsewhere_path = elsewhere.path().to_string_lossy();
+    assert!(!message.contains(elsewhere_path.as_ref()), "{message}");
+    assert!(
+        !message.contains("opening balances"),
+        "no text of the target: {message}"
+    );
+}
+
 #[test]
 fn opening_something_that_is_not_there_is_an_open_error() {
     let missing = LedgelineApp::open(

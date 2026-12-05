@@ -37,6 +37,12 @@
 //!   that reaches a client ever names the target, and every caller that turns a
 //!   key back into a [`VaultPath`] keeps working. [`Vault::follow_link_out`] is
 //!   the one place the target is resolved, and it says where it is.
+//! - **Followed on purpose, then read and written through.**
+//!   [`Vault::follow_link_out`] is the act of following: the parser calls it
+//!   when it admits an `include`. From then on reads and [`Vault::replace`] of
+//!   THAT path go to the target. A file the app reads by name — `ledgeline.toml`,
+//!   `hledger.conf` — is never followed, so a dotfile manager's link there is
+//!   still read-refused or write-refused exactly as the settings code says.
 //! - **Reads and [`Vault::replace`] go through to the target.** The read is
 //!   pinned exactly as any other (`O_NOFOLLOW` on the resolved file, which has
 //!   no link left in it), and the replace writes its temp file in the TARGET's
@@ -382,6 +388,11 @@ pub trait Vault: Send + Sync + fmt::Debug {
     /// Where `path` really is when it leads, through a symlink in the tree, to
     /// somewhere OUTSIDE the root, and this vault follows it there — see the
     /// [module docs](self#links-out-of-the-root-desktop-only).
+    ///
+    /// **Asking is following**: once this returns `Ok(Some(_))` for `path`,
+    /// reads and [`Vault::replace`] of `path` on this vault go to the target.
+    /// Call it only for a file the caller means to read as part of the books
+    /// (an admitted `include`), never to probe a settings file.
     ///
     /// The deepest existing ancestor is resolved when `path` itself does not
     /// exist yet, so a missing file under a directory link out still answers

@@ -295,9 +295,12 @@ fn the_directories_offered_are_the_ones_that_hold_a_journal() {
 // Discovery: the guards
 // ---------------------------------------------------------------------------
 
+/// A link that stays inside the tree: its target is already listed under its
+/// own id, so a second id for the same file is refused. (A link OUT of the
+/// tree is followed on the desktop — below.)
 #[test]
 #[cfg(unix)]
-fn every_symlink_is_refused_and_says_so() {
+fn a_symlink_inside_the_tree_is_refused_and_says_so() {
     let scratch = Scratch::new("symlink");
     let main = scratch.main_journal();
     let real = scratch.write("plans/projection-real.journal", &sample("Real"));
@@ -317,6 +320,41 @@ fn every_symlink_is_refused_and_says_so() {
             .any(|w| w.contains("projection-link.journal") && w.contains("symbolic link")),
         "{:?}",
         discovery.warnings
+    );
+}
+
+/// A projection reached through a link that leads OUT of the journal's folder
+/// is listed under the link's id on the desktop, with its header read through
+/// the link, and the pre-write identity check follows the link to the file it
+/// listed — and fails once the link points anywhere else.
+#[test]
+#[cfg(unix)]
+fn a_projection_linked_from_outside_the_folder_is_listed_by_its_link() {
+    let scratch = Scratch::new("link_out");
+    let outside = Scratch::new("link_out_target");
+    let main = scratch.main_journal();
+    let real = outside.write("projection-shared.journal", &sample("Shared"));
+    let other = outside.write("projection-other.journal", &sample("Shared"));
+    let link = scratch.path().join("projection-shared.journal");
+    std::os::unix::fs::symlink(&real, &link).expect("symlink");
+
+    let discovery = discover(&main);
+    let found = discovery
+        .resolve("projection-shared.journal")
+        .expect("listed by its in-folder name");
+    assert_eq!(
+        found.name.as_deref(),
+        Some("Shared"),
+        "header read through the link"
+    );
+    assert!(found.identity_unchanged());
+    assert!(discovery.warnings.is_empty(), "{:?}", discovery.warnings);
+
+    std::fs::remove_file(&link).expect("unlink");
+    std::os::unix::fs::symlink(&other, &link).expect("retarget");
+    assert!(
+        !found.identity_unchanged(),
+        "a retargeted link is a different file, even with the same bytes"
     );
 }
 

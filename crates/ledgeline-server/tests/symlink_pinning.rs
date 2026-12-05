@@ -185,3 +185,39 @@ async fn an_alias_save_refuses_a_symlink_swapped_in_after_the_read() {
     assert_eq!(std::fs::read_to_string(&victim).expect("victim"), JOURNAL);
     assert!(is_symlink(&journal));
 }
+
+/// A file `include`d through a symlink that leads OUT of the journal folder
+/// (the desktop follows those, as hledger does): a new transaction that lands
+/// in it is written to the link's TARGET, the link stays a link, and nothing
+/// the server answers names the target.
+#[tokio::test]
+async fn a_transaction_added_to_a_linked_out_file_is_written_to_its_target() {
+    let dir = TempDir::new().expect("temp dir");
+    let books = dir.path().join("books");
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir(&books).expect("books dir");
+    std::fs::create_dir(&elsewhere).expect("elsewhere dir");
+    let target = elsewhere.join("shared.journal");
+    std::fs::write(&target, JOURNAL).expect("write target");
+    let link = books.join("shared.journal");
+    std::os::unix::fs::symlink(&target, &link).expect("link");
+    let main = books.join("main.journal");
+    std::fs::write(&main, "include shared.journal\n").expect("write main");
+    let state = AppState::from_journal_path(&main).expect("opens, following the link");
+
+    let (status, body) = send(&state, "POST", "/api/transactions", Some(add_body())).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(
+        !body.to_string().contains("elsewhere"),
+        "the target is never named: {body}"
+    );
+
+    assert!(is_symlink(&link), "the link survives the save");
+    let text = std::fs::read_to_string(&target).expect("read target");
+    assert!(text.contains("2026-02-01 * Coffee"), "{text}");
+    assert!(text.starts_with(JOURNAL), "nothing else moved: {text}");
+    assert_eq!(
+        std::fs::read_to_string(&main).expect("main"),
+        "include shared.journal\n"
+    );
+}
