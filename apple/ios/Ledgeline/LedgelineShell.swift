@@ -26,7 +26,7 @@ final class LedgelineEngine: Engine {
             case .folder, .sample:
                 try LedgelineApp.open(
                     rootPath: request.root, mainFile: request.mainFile, cacheDir: request.cacheDir,
-                    configDir: request.configDir, coordinator: request.coordinator
+                    configDir: request.configDir, coordinator: request.coordinator, located: request.located
                 )
             }
             let engine = LedgelineEngine(app: app)
@@ -46,6 +46,7 @@ final class LedgelineEngine: Engine {
         switch error {
         case let .NotDownloaded(paths): .notDownloaded(paths)
         case let .NeedsFolder(message): .needsFolder(message)
+        case let .NeedsLocate(items, message): .needsLocate(items, message)
         case let .Open(message), let .Internal(message), let .InvalidRequest(message): .failed(message)
         }
     }
@@ -64,7 +65,7 @@ final class LedgelineEngine: Engine {
         }
         return EngineRefresh(
             outcome: outcome, notDownloaded: summary.notDownloaded.count, message: summary.message,
-            editable: summary.editable, durationMs: summary.durationMs
+            editable: summary.editable, durationMs: summary.durationMs, needsLocate: summary.needsLocate
         )
     }
 

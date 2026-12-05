@@ -42,13 +42,22 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     var requireUnlock: Bool? = nil
     /// The bundle id of the app whose sample this is; `nil` otherwise.
     var owner: String? = nil
+    /// Files and folders the journal includes from OUTSIDE the granted folder
+    /// (a symlink out of it, or a link iCloud did not sync), located by the
+    /// user with the picker: in-folder name (the include's path relative to
+    /// the folder, `shared.journal`, `archive`) → per-app bookmark of the
+    /// pick (bundle id → data, as `bookmarks`: one app's bookmark may not
+    /// resolve in the other, V3). Passed to the engine on open, which reads
+    /// and writes those includes where the picks are. Folder entries only.
+    /// Absent in entries saved before it existed (decoded as empty).
+    var located: [String: [String: Data]] = [:]
     /// The single `bookmark` of the pre-App-Group format (Ledgeline only,
     /// plan 42), whose app is not recorded in the entry: `adopted(by:)`
     /// files it under the app that read it. Decoded, never encoded.
     var legacyBookmark: Data? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, scope, mainFile, bookmarks, location, requireUnlock, owner
+        case id, name, scope, mainFile, bookmarks, location, requireUnlock, owner, located
         case legacyBookmark = "bookmark"
     }
 
@@ -76,6 +85,7 @@ struct SavedBooks: Identifiable, Codable, Hashable {
         self.location = try container.decodeIfPresent(String.self, forKey: .location) ?? ""
         self.requireUnlock = try container.decodeIfPresent(Bool.self, forKey: .requireUnlock)
         self.owner = try container.decodeIfPresent(String.self, forKey: .owner)
+        self.located = try container.decodeIfPresent([String: [String: Data]].self, forKey: .located) ?? [:]
         self.legacyBookmark = try container.decodeIfPresent(Data.self, forKey: .legacyBookmark)
     }
 
@@ -89,6 +99,11 @@ struct SavedBooks: Identifiable, Codable, Hashable {
         try container.encode(self.location, forKey: .location)
         try container.encodeIfPresent(self.requireUnlock, forKey: .requireUnlock)
         try container.encodeIfPresent(self.owner, forKey: .owner)
+        // Only when there is something: an entry without picks keeps the
+        // exact shape it had before they existed.
+        if !self.located.isEmpty {
+            try container.encode(self.located, forKey: .located)
+        }
     }
 
     /// Whether opening this entry, or coming back to it, asks the owner first.
@@ -111,6 +126,37 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     /// tries when it has none of its own (V3).
     func otherBookmarks(than bundleID: String) -> [(app: String, data: Data)] {
         self.bookmarks.filter { $0.key != bundleID }.sorted { $0.key < $1.key }.map { (app: $0.key, data: $0.value) }
+    }
+
+    /// The in-folder names located so far, sorted.
+    var locatedPaths: [String] {
+        self.located.keys.sorted()
+    }
+
+    /// The bookmarks to try for the pick at `path`, `bundleID`'s own first,
+    /// then the other apps' in a stable order (V3: they may not resolve).
+    func locatedBookmarks(_ path: String, for bundleID: String) -> [(app: String, data: Data)] {
+        guard let picks = self.located[path] else { return [] }
+        let own = picks[bundleID].map { [(app: bundleID, data: $0)] } ?? []
+        let others = picks.filter { $0.key != bundleID }.sorted { $0.key < $1.key }
+            .map { (app: $0.key, data: $0.value) }
+        return own + others
+    }
+
+    /// Records `bundleID`'s bookmark of the pick for `path`. A pick made
+    /// again replaces every app's old one: they were bookmarks of the old
+    /// place.
+    mutating func setLocated(_ path: String, bookmark: Data, for bundleID: String, replacing: Bool) {
+        if replacing || self.located[path] == nil {
+            self.located[path] = [bundleID: bookmark]
+        } else {
+            self.located[path]?[bundleID] = bookmark
+        }
+    }
+
+    /// Forgets the pick for `path`, in every app.
+    mutating func removeLocated(_ path: String) {
+        self.located[path] = nil
     }
 
     /// The folder the picker opens at when this app needs its own access:

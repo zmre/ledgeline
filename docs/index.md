@@ -73,7 +73,7 @@ There are limits:
 - An `include` inside a linked file is read from the folder that file is really in, as hledger reads it. Ledgeline reads it only if it can also reach it from your journal's folder. If it can't, link that file (or its folder) into your journal's folder too.
 - When a linked file outside the folder can't be read, the error gives the file and line number but not the line's text.
 - Ledgeline doesn't create new files through a link.
-- The iPhone and iPad apps can only read the folder you shared with them. A link from it to somewhere else can't be read there, and the app says so.
+- The iPhone and iPad apps can only read the folder you shared with them, so they can't follow a link out of it. iCloud Drive may not sync the link at all, so the included file can just be missing. Either way the app lists each file or folder it can't reach, by its name in your folder, with a **Locate…** button. Pick the file (or folder) in the Files picker and the app remembers it for those books, reads it from there and saves your edits to it. It asks again if the file moves. To forget a pick, long-press the books in the list and use **Located Files**. The same limits apply: no hidden folders, no new files created there, and no line text in errors.
 
 ## Running without a window
 

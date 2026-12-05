@@ -16,10 +16,16 @@ final class BooksSession {
     /// Why the last refresh could not load the journal (it no longer parses);
     /// the last good snapshot is still on screen.
     var refreshProblem: String?
+    /// With `refreshProblem`: includes outside the folder the journal now
+    /// needs. The banner offers Locate…, which reopens the entry to ask.
+    var refreshNeedsLocate: [LocateItem] = []
 
     /// Held for the session's lifetime: dropping it ends the access the
     /// engine reads through. Declared after `engine` so it outlives it.
     private let access: ScopedAccess
+    /// The located includes' access (`SavedBooks.located`), held as `access`
+    /// is: for the session's lifetime, released when it goes.
+    private let located: [ScopedAccess]
     private let decider: LinkPolicy
     /// The SPA's first page (`ShellConfig.startURL`).
     private let startURL: URL
@@ -48,8 +54,9 @@ final class BooksSession {
         config: ShellConfig
     ) async throws -> BooksSession {
         let access = try await store.access(ledger)
+        let located = await store.locatedAccess(ledger)
         let start = ContinuousClock.now
-        let request = EngineOpenRequest(
+        var request = EngineOpenRequest(
             booksID: ledger.id,
             scope: ledger.scope,
             root: access.path,
@@ -61,19 +68,25 @@ final class BooksSession {
             // The sample is inside the app's own container: plain writes are right.
             coordinator: ledger.scope == .sample ? nil : coordinator
         )
+        request.located = located.mapValues(\.path)
         let open = config.open
         let engine = try await Task.detached(priority: .userInitiated) {
             try open(request)
         }.value
         Log.info("open: \(ledger.scope.rawValue) \(config.wording.itemNameLower) in \(millis(since: start))ms "
             + engine.openLogDetail)
-        return BooksSession(ledgerID: ledger.id, engine: engine, access: access, config: config)
+        return BooksSession(
+            ledgerID: ledger.id, engine: engine, access: access, located: Array(located.values), config: config
+        )
     }
 
-    private init(ledgerID: UUID, engine: any Engine, access: ScopedAccess, config: ShellConfig) {
+    private init(
+        ledgerID: UUID, engine: any Engine, access: ScopedAccess, located: [ScopedAccess], config: ShellConfig
+    ) {
         self.ledgerID = ledgerID
         self.engine = engine
         self.access = access
+        self.located = located
         self.startURL = config.startURL
         let info = PageInfo(sectionSymbol: config.sectionSymbol)
         let decider = LinkPolicy(scheme: config.scheme, host: config.host)
@@ -218,9 +231,11 @@ final class BooksSession {
             switch summary.outcome {
             case .unchanged:
                 self.refreshProblem = nil
+                self.refreshNeedsLocate = []
                 if refetchPage { _ = await NativeBridge.refreshPage(in: self.page) }
             case .reloaded:
                 self.refreshProblem = nil
+                self.refreshNeedsLocate = []
                 await self.reload(why: "journal changed")
             case .pending:
                 // What did arrive is applied already (the page heard of it);
@@ -229,6 +244,7 @@ final class BooksSession {
                 self.retryRefresh()
             case .failed:
                 self.refreshProblem = summary.message ?? "The journal could not be read."
+                self.refreshNeedsLocate = summary.needsLocate
             }
         } catch {
             Log.info("refresh (\(reason)): failed: \(error)")

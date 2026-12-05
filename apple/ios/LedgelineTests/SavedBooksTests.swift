@@ -171,6 +171,67 @@ final class SavedBooksTests: XCTestCase {
         XCTAssertEqual(try BooksMigration.copyMissing(from: root.appending(path: "absent"), to: root), [])
     }
 
+    // MARK: Located includes
+
+    /// Entries saved before Locate… existed decode with no picks, and an
+    /// entry without picks encodes exactly as before (no `located` key).
+    func testEntriesWithoutPicksKeepTheirShape() throws {
+        let adopted = try legacy().map { $0.adopted(by: self.ledgeline) }
+        XCTAssertTrue(adopted.allSatisfy(\.located.isEmpty))
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(adopted)) as? [[String: Any]]
+        )
+        XCTAssertTrue(json.allSatisfy { $0["located"] == nil })
+    }
+
+    /// Picks round-trip per in-folder name and per app, and an older app
+    /// that knows nothing of them still reads the entry (unknown keys are
+    /// ignored by its decoder too).
+    func testPicksRoundTripPerNameAndApp() throws {
+        var entry = try legacy()[1].adopted(by: self.ledgeline)
+        entry.setLocated("shared.journal", bookmark: Data("mine".utf8), for: self.ledgeline, replacing: true)
+        entry.setLocated("shared.journal", bookmark: Data("theirs".utf8), for: self.invoicer, replacing: false)
+        entry.setLocated("archive", bookmark: Data("folder".utf8), for: self.ledgeline, replacing: true)
+        let data = try JSONEncoder().encode([entry])
+        let decoded = try XCTUnwrap(BooksMigration.decode(data))
+        XCTAssertEqual(decoded, [entry])
+        XCTAssertEqual(decoded[0].locatedPaths, ["archive", "shared.journal"])
+        XCTAssertEqual(
+            decoded[0].located["shared.journal"],
+            [self.ledgeline: Data("mine".utf8), self.invoicer: Data("theirs".utf8)]
+        )
+    }
+
+    /// This app's own pick is tried first, then the other app's; a new pick
+    /// replaces every app's old one (they were of the old place); forgetting
+    /// removes the name for both apps.
+    func testPicksAreTriedOwnFirstAndReplacedOrForgottenWhole() throws {
+        var entry = try legacy()[1].adopted(by: self.ledgeline)
+        entry.setLocated("shared.journal", bookmark: Data("theirs".utf8), for: self.invoicer, replacing: true)
+        entry.setLocated("shared.journal", bookmark: Data("mine".utf8), for: self.ledgeline, replacing: false)
+        XCTAssertEqual(
+            entry.locatedBookmarks("shared.journal", for: self.ledgeline).map(\.app),
+            [self.ledgeline, self.invoicer]
+        )
+        XCTAssertEqual(entry.locatedBookmarks("shared.journal", for: self.invoicer).map(\.app).first, self.invoicer)
+        XCTAssertTrue(entry.locatedBookmarks("other.journal", for: self.ledgeline).isEmpty)
+
+        entry.setLocated("shared.journal", bookmark: Data("moved".utf8), for: self.ledgeline, replacing: true)
+        XCTAssertEqual(entry.located["shared.journal"], [self.ledgeline: Data("moved".utf8)])
+
+        entry.removeLocated("shared.journal")
+        XCTAssertTrue(entry.located.isEmpty)
+    }
+
+    /// The migration keeps the group's picks: merging an older list in never
+    /// drops them.
+    func testMergeKeepsTheGroupsPicks() throws {
+        var shared = try legacy().map { $0.adopted(by: self.invoicer) }
+        shared[1].setLocated("shared.journal", bookmark: Data("theirs".utf8), for: self.invoicer, replacing: true)
+        let merged = try BooksMigration.merge(legacy: self.legacy(), into: shared, bundleID: self.ledgeline)
+        XCTAssertEqual(merged[1].located["shared.journal"], [self.invoicer: Data("theirs".utf8)])
+    }
+
     // MARK: Links
 
     func testOpenLinks() {
