@@ -37,7 +37,10 @@ use ledgeline::{
 use ledgeline_shell::gui::{
     self as shell, AppMenu, HelpLink, MenuSpec, RecentMenu, Shortcut, appearance_init_script, perf,
 };
-use muda::{IsMenuItem, MenuEvent};
+use muda::{
+    IsMenuItem, MenuEvent, MenuItem,
+    accelerator::{Accelerator, Code},
+};
 use notify::RecommendedWatcher;
 #[cfg(target_os = "linux")]
 use tao::{
@@ -45,7 +48,7 @@ use tao::{
     keyboard::{Key, ModifiersState},
 };
 use tao::{
-    event::{Event, WindowEvent},
+    event::{Event, StartCause, WindowEvent},
     event_loop::{ControlFlow, EventLoopProxy},
 };
 
@@ -86,6 +89,18 @@ static MAKE_DEFAULT: shell::file_assoc::DefaultHandler = shell::file_assoc::Defa
     done_text: "Double-clicking a .journal or .hledger file in Finder now opens it in Ledgeline.",
     failed_title: "Could not make Ledgeline the default",
 };
+
+/// The "Settings…" item's id.
+const SETTINGS_ID: &str = "settings";
+
+/// What "Settings…" runs in the page: a `ledgeline:settings` event on
+/// `window`, which the SPA (`web/src/lib/keys/settingsKeys.ts`) turns into the
+/// same client-side navigation Cmd/Ctrl+, and `g ,` make. Not a `load_url`,
+/// which would reload the SPA and refetch the journal. The page's keymap
+/// takes Cmd+, itself on macOS (WKWebView offers the page a key equivalent
+/// first) and Ctrl+, on Linux while the menu bar is hidden; on Windows the
+/// menu's accelerator table takes Ctrl+, first. One route per press either way.
+const SETTINGS_SCRIPT: &str = "window.dispatchEvent(new CustomEvent('ledgeline:settings'))";
 
 /// Custom events routed through the tao event loop from other threads (the
 /// global muda menu handler and the rfd file-picker thread).
@@ -154,25 +169,40 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
     // the window opens on the New ledger wizard over an empty, read-only
     // state rather than on a sample journal.
     let journal_path = crate::resolve_journal(cli, &app_dirs);
-    let (state, editor_path) = match &journal_path {
-        Some(journal_path) => {
-            // Bind an editor to the file so the GUI's edit endpoints are live
-            // (this is the primary mode). Canonicalize first — like
-            // `run_server_blocking` — so the editor's save target and source
-            // name match the watcher's canonical path.
-            let editor_path = journal_path
-                .canonicalize()
-                .unwrap_or_else(|_| journal_path.clone());
-            let state = AppState::from_journal_path(&editor_path)
-                .map_err(|source| AppError::OpenEditor {
-                    path: journal_path.display().to_string(),
-                    source,
-                })?
-                .with_app_dirs(app_dirs);
+    // Bind an editor to the file so the GUI's edit endpoints are live (this is
+    // the primary mode). Canonicalize first — like `run_server_blocking` — so
+    // the editor's save target and source name match the watcher's canonical
+    // path.
+    let opened = journal_path.as_deref().map(|journal_path| {
+        let editor_path = journal_path
+            .canonicalize()
+            .unwrap_or_else(|_| journal_path.to_path_buf());
+        AppState::from_journal_path(&editor_path)
+            .map(|state| (state, editor_path))
+            .map_err(|source| {
+                startup_open_error(
+                    journal_path,
+                    &AppError::OpenEditor {
+                        path: journal_path.display().to_string(),
+                        source,
+                    },
+                )
+            })
+    });
+    let startup_error = opened
+        .as_ref()
+        .and_then(|opened| opened.as_ref().err().cloned());
+    let (state, editor_path) = match opened.and_then(Result::ok) {
+        Some((state, editor_path)) => {
+            let state = state.with_app_dirs(app_dirs);
             // Remember this journal as the most-recently-opened (canonical path).
             recents::record(state.app_dirs(), &editor_path);
             (state, Some(editor_path))
         }
+        // No journal, or one that would not open: the window still comes up,
+        // on the wizard over an empty state, with File → Open and Open Recent
+        // live (a journal that failed stays in Open Recent, to retry once it
+        // is fixed).
         None => (no_journal_state()?.with_app_dirs(app_dirs), None),
     };
     let state = state
@@ -247,6 +277,7 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
             state,
             watcher,
             current: editor_path.unwrap_or_default(),
+            startup_error,
         },
     )
     // `runtime` and the server it spawned stay live on this frame while the
@@ -283,6 +314,9 @@ struct GuiContext {
     /// submenu, and updated on each File→Open / Open Recent). Empty while a
     /// first run has none.
     current: PathBuf,
+    /// The dialog text for a journal that failed to open at launch
+    /// ([`startup_open_error`]), shown once the loop is running.
+    startup_error: Option<String>,
 }
 
 /// The published docs site, one of the few places outside the app the SPA links to.
@@ -392,28 +426,68 @@ const HELP: [&[HelpLink]; 2] = [
     ],
 ];
 
+/// Report a journal that failed to open at launch — the one named on the
+/// command line, or the most recent one — returning the dialog text.
+///
+/// Failing the launch outright was right for a terminal, which shows the
+/// error, and wrong for Finder, the Dock or Spotlight, which show nothing:
+/// the app silently did not start, every time, until the journal was fixed
+/// by some other means. So the error goes to stderr here (unchanged for the
+/// terminal), the caller opens the window anyway, and the event loop shows
+/// the returned text in a dialog once it is running.
+///
+/// Not shown from here: before the loop runs, macOS has no running
+/// `NSApplication`, and rfd panics rather than show a dialog off the main
+/// thread (measured — the dialog never appeared).
+fn startup_open_error(path: &Path, error: &AppError) -> String {
+    eprintln!("ledgeline: {error}");
+    startup_open_message(path, error)
+}
+
+/// The dialog text for [`report_startup_open_error`].
+fn startup_open_message(path: &Path, error: &AppError) -> String {
+    format!(
+        "Could not open {}:\n{error}\n\nFix the file, then choose it from File → Open \
+         Recent, or open or create another journal.",
+        path.display()
+    )
+}
+
 /// Ledgeline's menu bar: the shell's standard one, with Export after Open
-/// Recent and (macOS) "Make Ledgeline the Default" in the app menu.
-fn build_menu() -> AppMenu {
+/// Recent, and "Settings…" (Cmd/Ctrl+,) where each platform keeps it, as in
+/// the invoicer: the app menu on macOS, ahead of "Make Ledgeline the Default",
+/// and File, after Export, elsewhere. Returns the Settings item too, for the
+/// loop to match its events against.
+fn build_menu() -> (AppMenu, MenuItem) {
+    let settings = MenuItem::with_id(
+        SETTINGS_ID,
+        "&Settings…",
+        true,
+        Some(Accelerator::new(shell::COMMAND_MODIFIER, Code::Comma)),
+    );
     let export = export::submenu();
-    let after_recent: [&dyn IsMenuItem; 1] = [&export];
+    #[cfg(target_os = "macos")]
+    let after_recent: &[&dyn IsMenuItem] = &[&export];
+    #[cfg(not(target_os = "macos"))]
+    let after_recent: &[&dyn IsMenuItem] = &[&export, &settings];
     #[cfg(target_os = "macos")]
     let make_default = MAKE_DEFAULT.menu_item();
     #[cfg(target_os = "macos")]
-    let app_menu_items: &[&dyn IsMenuItem] = &[&make_default];
+    let app_menu_items: &[&dyn IsMenuItem] = &[&settings, &make_default];
     #[cfg(not(target_os = "macos"))]
     let app_menu_items: &[&dyn IsMenuItem] = &[];
-    AppMenu::build(
+    let menu = AppMenu::build(
         &APP,
         &MenuSpec {
             version: env!("CARGO_PKG_VERSION"),
             new_label: "&New…", // plan 39 wizard
             open_label: "&Open journal…",
             app_menu_items,
-            after_recent: &after_recent,
+            after_recent,
             help: &HELP,
         },
-    )
+    );
+    (menu, settings)
 }
 
 /// Build the window + webview on the main thread and run the (diverging) event
@@ -428,7 +502,7 @@ fn run_event_loop(
         let _ = menu_proxy.send_event(UserEvent::Menu(event));
     })));
 
-    let menu = build_menu();
+    let (menu, settings_item) = build_menu();
     let window = shell::build_window(&APP, &event_loop, &menu.menu_bar, &WINDOW_ICON)
         .map_err(|error| AppError::Gui(error.to_string()))?;
 
@@ -499,6 +573,7 @@ fn run_event_loop(
     // Canonical path of the open journal (excluded from the recents submenu),
     // refreshed on every open.
     let current: RefCell<PathBuf> = RefCell::new(ctx.current);
+    let mut startup_error = ctx.startup_error;
     {
         let current_ref = current.borrow();
         recent.rebuild(&APP, state.app_dirs(), Some(current_ref.as_path()));
@@ -573,6 +648,13 @@ fn run_event_loop(
         };
 
         match event {
+            // A journal that failed to open at launch: say so now that the
+            // app is running and a dialog can show ([`startup_open_error`]).
+            Event::NewEvents(StartCause::Init) => {
+                if let Some(message) = startup_error.take() {
+                    shell::show_error("Failed to open journal", message);
+                }
+            }
             Event::UserEvent(UserEvent::Menu(menu_event)) => {
                 // plan 39 export: runs on its own thread, against the open journal.
                 if export::handle(&menu_event.id, &current.borrow()) {
@@ -580,6 +662,10 @@ fn run_event_loop(
                 }
                 #[cfg(target_os = "macos")]
                 if MAKE_DEFAULT.handle(&menu_event.id) {
+                    return;
+                }
+                if menu_event.id == *settings_item.id() {
+                    let _ = webview.evaluate_script(SETTINGS_SCRIPT);
                     return;
                 }
                 if let Some(shortcut) = menu.shortcut_for(&menu_event.id) {
@@ -727,7 +813,33 @@ fn run_event_loop(
 
 #[cfg(test)]
 mod tests {
-    use super::{DOCS_HOST, DOCS_PATH, HELP, WINDOW_ICON, external_url};
+    use super::{
+        DOCS_HOST, DOCS_PATH, HELP, SETTINGS_SCRIPT, WINDOW_ICON, external_url,
+        startup_open_message,
+    };
+    use crate::AppError;
+    use std::path::Path;
+
+    /// A journal that fails at launch is reported, not fatal: the dialog says
+    /// which file, why, and where to retry it once fixed.
+    #[test]
+    fn a_launch_open_failure_names_the_file_the_error_and_the_retry() {
+        let error = AppError::Gui("malformed amount".into());
+        let message = startup_open_message(Path::new("/books/main.journal"), &error);
+        assert!(message.contains("/books/main.journal"), "{message}");
+        assert!(message.contains("malformed amount"), "{message}");
+        assert!(message.contains("Open Recent"), "{message}");
+    }
+
+    /// The event name is the SPA's `SETTINGS_EVENT`
+    /// (`web/src/lib/keys/settingsKeys.ts`, whose test pins the same string).
+    #[test]
+    fn settings_hands_the_spa_its_menu_event() {
+        assert_eq!(
+            SETTINGS_SCRIPT,
+            "window.dispatchEvent(new CustomEvent('ledgeline:settings'))"
+        );
+    }
 
     #[test]
     fn help_links_are_plain_https_and_docs_ones_pass_the_link_allowlist() {

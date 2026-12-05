@@ -22,7 +22,8 @@
     import KeyHelp from "#ui/keys/KeyHelp.svelte";
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
     import {LEDGELINE_KEY_GROUPS} from "#lib/keys/groups.js";
-    import {globalLayer} from "#lib/keys/navBindings.js";
+    import {globalLayer, goToSettings} from "#lib/keys/navBindings.js";
+    import {listenForMenuSettings} from "#lib/keys/settingsKeys.js";
     import {
         GLOBAL_ACTION_ORDER,
         installNativeBridge,
@@ -131,6 +132,10 @@
     // unloaded (a reload, a closed tab), with a request that outlives it.
     $effect(() => settings.flushUiPrefsWhenLeaving());
     $effect(() => listenForMenuZoom());
+    // The desktop menu's Settings… (Cmd/Ctrl+,); the keyboard half is in
+    // `globalLayer()`. A client-side navigation, not a page load, so the
+    // loaded journal and the stores survive it.
+    $effect(() => listenForMenuSettings(goToSettings));
 
     // WP-08: connection status dot fed by journal.status (green ready / yellow
     // loading / red error), with a reconnect affordance back to the setup modal.

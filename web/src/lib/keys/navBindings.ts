@@ -17,6 +17,7 @@ import {rulesStore} from "#lib/imports/rulesStore.svelte.js";
 import {isNative} from "#ui/native/detect.js";
 import {keymap} from "#ui/keys/keymap.svelte.js";
 import {zoomBindings} from "#ui/keys/zoomBindings.js";
+import {settingsBindings} from "#lib/keys/settingsKeys.js";
 import {PRIORITY, type Layer} from "#ui/keys/types.js";
 
 type Route = "/" | "/holdings" | "/budget" | "/projections" | "/reports" | "/imports" | "/settings" | "/assistant";
@@ -34,6 +35,9 @@ function to(path: Route): () => void {
         if (page.url.pathname !== target) void goto(target);
     };
 }
+
+/** Settings, from `g ,`, Cmd/Ctrl+, and the desktop menu's Settings… item. */
+export const goToSettings: () => void = to("/settings");
 
 /**
  * `g j` for the journal rather than `g g`, because `g g` is vim's "top of
@@ -64,8 +68,8 @@ export function globalLayer(): Layer {
                 // (plan 42). A hidden destination should not be reachable.
                 enabled: () => rulesStore.available && !isNative(),
             },
-            // `g ,` as in the invoicer (Cmd/Ctrl+, is the desktop's Settings… key).
-            {keys: "g ,", label: "Go to Settings", group: "Navigation", run: to("/settings")},
+            // `g ,` and Cmd/Ctrl+, (the desktop menu's Settings… key too).
+            ...settingsBindings(goToSettings),
             // The assistant (plan 49 A8): absent unless the engine says it is on.
             ...assistantBindings({
                 enabled: () => assistantStatus.enabled,

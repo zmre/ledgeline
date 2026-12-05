@@ -7,7 +7,7 @@ tags: [account-tags]
 
 # Settings
 
-Open Settings with the gear button at the right end of the top bar. It has no `g` shortcut of its own.
+Open Settings with the gear button at the right end of the top bar, with <kbd>Cmd</kbd>+<kbd>,</kbd> (<kbd>Ctrl</kbd>+<kbd>,</kbd> on Linux and Windows), or with <kbd>g</kbd> <kbd>,</kbd>. In the desktop app it is also **Settings…** in the Ledgeline menu on macOS and in the File menu on Linux and Windows.
 
 Settings has up to twelve tabs. Press <kbd>1</kbd>–<kbd>9</kbd> to switch between the first nine you can see, counting from the left, or click the tab. The numbers follow the tabs on screen, so with Books hidden, Assistant is <kbd>9</kbd>. Tabs after the ninth have no number key: Journal and General never have one, and Assistant doesn't while Books shows. The open tab is kept in the address as `?tab=accounts`, `?tab=aliases`, `?tab=hledgerConf`, `?tab=auto`, `?tab=projections`, `?tab=appearance`, `?tab=prices`, `?tab=sync`, `?tab=books`, `?tab=assistant`, `?tab=journal` or `?tab=general`, so a reload brings you back to the same one. The iOS app has no Prices, Sync or General tab, and a Nix install has no General tab. The Books tab shows only while the [revenue and expense recognition](../journal/accrual-recognition.md) helpers are on.
 
