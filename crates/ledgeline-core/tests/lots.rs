@@ -259,3 +259,27 @@ fn a_book_without_lots_is_shared_untouched() {
         &journal
     ));
 }
+
+#[test]
+fn an_assertion_on_a_multi_lot_sale_is_still_checked_and_stays_off_the_wire() {
+    let text = FIFO.replace(
+        "    assets:broker   -15 AAPL @ $80\n",
+        "    assets:broker   -15 AAPL @ $80 = 16 AAPL\n",
+    );
+    let journal = served(&text);
+    let failures =
+        ledgeline_core::assertions::check_balance_assertions(&journal).expect("no overflow");
+    assert_eq!(failures.len(), 1, "15 AAPL are left, not 16");
+    let good = served(&FIFO.replace(
+        "    assets:broker   -15 AAPL @ $80\n",
+        "    assets:broker   -15 AAPL @ $80 = 15 AAPL\n",
+    ));
+    assert!(
+        ledgeline_core::assertions::check_balance_assertions(&good)
+            .expect("no overflow")
+            .is_empty()
+    );
+    // hledger's JSON shows the sale's three postings, no carrier.
+    let value = wire::journal_to_value(&good).expect("serializes");
+    assert_eq!(value[3]["tpostings"].as_array().map(Vec::len), Some(3));
+}

@@ -401,11 +401,9 @@ fn method_coherence(cfg: &Config, journal: &Journal) -> Vec<ParseFinding> {
 /// fragments in [`crate::model::Posting::lot`].
 fn collapse(t: WorkTxn) -> Vec<crate::model::Posting> {
     let mut out = Vec::new();
-    let mut parts = t
-        .postings
-        .into_iter()
-        .filter(|w| !w.parent_assertion)
-        .peekable();
+    let (carriers, postings): (Vec<work::Work>, Vec<work::Work>) =
+        t.postings.into_iter().partition(|w| w.parent_assertion);
+    let mut parts = postings.into_iter().peekable();
     while let Some(first) = parts.next() {
         let mut run = vec![first];
         if let Some(origin) = run[0].split_of {
@@ -443,7 +441,36 @@ fn collapse(t: WorkTxn) -> Vec<crate::model::Posting> {
         strip_copied_basis(&merged.written, merged.role, &mut posting.amounts);
         out.push(posting);
     }
+    // A balance assertion lot tracking moved off a split posting rides on a
+    // zero generated posting to the parent, last in the entry, where the
+    // assertion check still sees it. hledger's collapsed view drops it (it
+    // checked the assertion before lot processing); so do the wire and the
+    // rows ([`is_assertion_carrier`]).
+    for carrier in carriers {
+        let mut posting = carrier.posting;
+        posting.generated = Some(Arc::new(Generated::Lots));
+        posting.elided = false;
+        posting.lot = None;
+        posting
+            .tags
+            .push((PARENT_ASSERTION_TAG.to_string(), String::new()));
+        out.push(posting);
+    }
     out
+}
+
+/// hledger's hidden tag on a balance assertion's carrier posting.
+const PARENT_ASSERTION_TAG: &str = "_lot-parent-assertion";
+
+/// Is this the zero posting that carries a balance assertion lot tracking
+/// moved off a split posting? Hidden on the wire, as in hledger's JSON.
+#[must_use]
+pub fn is_assertion_carrier(posting: &crate::model::Posting) -> bool {
+    matches!(posting.generated.as_deref(), Some(Generated::Lots))
+        && posting
+            .tags
+            .iter()
+            .any(|(name, _)| name == PARENT_ASSERTION_TAG)
 }
 
 /// `journalStripBalancerCopiedBases`: an unclassified posting whose amount

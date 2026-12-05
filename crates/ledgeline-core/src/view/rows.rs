@@ -195,6 +195,7 @@ impl<'a> RowContext<'a> {
             postings: txn
                 .postings
                 .iter()
+                .filter(|posting| !crate::lots::is_assertion_carrier(posting))
                 .map(|posting| self.posting(posting))
                 .collect(),
             flags,

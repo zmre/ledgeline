@@ -219,6 +219,7 @@ fn transaction_to_wire(
         tpostings: transaction
             .postings
             .iter()
+            .filter(|posting| !crate::lots::is_assertion_carrier(posting))
             .map(|posting| {
                 posting_to_wire(posting, tindex, account_tags, commodity_tags, &source_name)
             })
