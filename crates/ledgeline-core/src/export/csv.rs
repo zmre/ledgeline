@@ -118,7 +118,16 @@ fn posting_rows(txn: &Transaction, posting: &Posting) -> Vec<Vec<String>> {
     let amounts: Vec<(String, String, Dec)> = if shown.is_empty() {
         vec![("0".to_string(), String::new(), Dec::zero())]
     } else {
-        shown.into_iter().map(amount_cells).collect()
+        // A gain leg lot tracking computed shows at its display precision,
+        // as hledger 2 prints it (its exact value runs to many places).
+        let computed = matches!(
+            posting.generated.as_deref(),
+            Some(crate::model::Generated::Lots)
+        );
+        shown
+            .into_iter()
+            .map(|amount| amount_cells(amount, computed))
+            .collect()
     };
     amounts
         .into_iter()
@@ -179,15 +188,19 @@ fn posting_comment(posting: &Posting) -> String {
 /// with zeros when that is longer than the stored scale. It is never
 /// rounded: a quantity with more digits than its precision keeps them all,
 /// as `print` does. A zero is always a bare `0`, whatever its precision.
-fn amount_cells(amount: &Amount) -> (String, String, Dec) {
+fn amount_cells(amount: &Amount, computed: bool) -> (String, String, Dec) {
     let mark = amount.style.decimal_mark.unwrap_or('.');
     let quantity = amount.quantity;
     let precision = amount.style.precision;
     // A non-terminating quotient (a unit-alias conversion, a `{{TOTAL}}` lot
     // basis) is kept at ten places and styled at eight; hledger 2 shows it at
-    // the eight, where every other amount shows all the digits it has.
-    let repeating = quantity.places == MAX_PARSE_PLACES && precision == 8;
-    let shown = if quantity.is_zero() {
+    // the eight, where every other amount shows all the digits it has. So does
+    // anything lot tracking computed past the ten places a parse can give.
+    let repeating = (quantity.places == MAX_PARSE_PLACES && precision == 8)
+        || quantity.places > MAX_PARSE_PLACES
+        || computed;
+    let rounded = quantity.rounded(precision).unwrap_or(quantity);
+    let shown = if quantity.is_zero() || (computed && rounded.is_zero()) {
         Dec::zero()
     } else if repeating || precision >= quantity.places || quantity.normalized().places <= precision
     {

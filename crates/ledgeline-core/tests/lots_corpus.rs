@@ -527,3 +527,72 @@ fn lots_corpus_matches_hledger2() {
         problems.join("\n  - ")
     );
 }
+
+/// Opt-in (`just hledger-checks`): the `hledger` on PATH, run live over every
+/// accepted fixture, still prints what Ledgeline serves — so a stale golden
+/// or a new hledger 2.x point release shows up here. hledger 1.x tracks no
+/// lots and reads these books differently by design (plan 55 D1), so under it
+/// the check says so and passes.
+#[test]
+fn the_live_hledger_agrees() {
+    const OPT_IN: &str = "LEDGELINE_HLEDGER_LOTS_CHECK";
+    if std::env::var_os(OPT_IN).is_none() {
+        eprintln!("skipping: set {OPT_IN}=1 (or run `just hledger-checks`)");
+        return;
+    }
+    let version = std::process::Command::new("hledger")
+        .arg("--version")
+        .output()
+        .expect("hledger runs");
+    let version = String::from_utf8_lossy(&version.stdout).to_string();
+    if version.starts_with("hledger 1.") {
+        eprintln!("skipping: {} tracks no lots", version.trim());
+        return;
+    }
+    let mut compared = 0;
+    let mut problems = Vec::new();
+    for path in journals() {
+        let stem = stem(&path);
+        if path.with_extension("error-2.txt").exists()
+            || DIVERGENCES.iter().any(|(name, _)| *name == stem)
+        {
+            continue;
+        }
+        let output = std::process::Command::new("hledger")
+            .args(["--no-conf", "-f"])
+            .arg(&path)
+            .args(["print", "-O", "json"])
+            .output()
+            .expect("hledger runs");
+        if !output.status.success() {
+            problems.push(format!(
+                "{stem}: hledger refuses it now: {}",
+                String::from_utf8_lossy(&output.stderr)
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+            ));
+            continue;
+        }
+        let live: Value = serde_json::from_slice(&output.stdout).expect("hledger prints JSON");
+        let ours = served(&path)
+            .and_then(|journal| wire::journal_to_value(&journal).map_err(|e| e.to_string()));
+        match ours {
+            Ok(ours) => {
+                compared += 1;
+                if let Err(message) = diff("$", &live, &ours, None) {
+                    problems.push(format!("{stem}: {message}"));
+                }
+            }
+            Err(message) => problems.push(format!("{stem}: {message}")),
+        }
+    }
+    println!("live {}: {compared} lot fixtures compared", version.trim());
+    assert!(compared > 300, "the corpus is where it should be");
+    assert!(
+        problems.is_empty(),
+        "{} differ from the live hledger:\n  - {}",
+        problems.len(),
+        problems.join("\n  - ")
+    );
+}
