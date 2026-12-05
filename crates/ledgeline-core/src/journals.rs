@@ -44,7 +44,8 @@
 //! [`crate::model::Transaction`] already records the file it came from. So this
 //! is a fold over data already in hand. The one storage call is the `stat`
 //! behind [`JournalTarget::writable`] ([`Vault::stat`], which never follows a
-//! link), and it asks about the file's *type*, never its contents.
+//! link — plus [`Vault::follow_link_out`] for a link, on the desktop), and it
+//! asks about the file's *type*, never its contents.
 
 use crate::model::Journal;
 use crate::vault::{LocalVault, Vault, VaultPath};
@@ -59,8 +60,10 @@ pub struct JournalTarget {
     /// separated. This is the handle a caller addresses the file by.
     ///
     /// Never an absolute path: like the rules API's ids, nothing here echoes a
-    /// location back to a client. A file that somehow sits outside the include
-    /// root falls back to its bare name for the same reason.
+    /// location back to a client. A file reached through a symlink that leads
+    /// out of the folder (the desktop follows those) is named by the link's
+    /// in-folder path, like any other; a key that somehow sits outside the
+    /// include root altogether falls back to its bare name.
     pub id: String,
     /// Display name: the last component of [`JournalTarget::id`]. Display only —
     /// the id disambiguates two files of the same name in different directories,
@@ -76,14 +79,16 @@ pub struct JournalTarget {
     /// This is the journal Ledgeline was opened with, as opposed to something it
     /// `include`s.
     pub is_root: bool,
-    /// A regular file, not a symlink, inside the include root.
+    /// A regular file inside the include root — or, on a vault that follows
+    /// links out (the desktop's), a link in it to a regular file outside, which
+    /// [`Vault::replace`] writes through to.
     ///
     /// Deliberately a claim about the file's *type and location*, not about OS
     /// permissions: a mode bit says nothing useful about whether the write will
     /// land (ownership, ACLs and read-only mounts all outrank it), and the write
     /// path reports the real answer. What this rules out is the shapes that are
-    /// wrong to write to *whatever* the permissions say — a symlink pointing out
-    /// of the tree, a directory, a FIFO.
+    /// wrong to write to *whatever* the permissions say — a link this vault does
+    /// not follow, a link into a hidden location, a directory, a FIFO.
     pub writable: bool,
 }
 
@@ -126,7 +131,7 @@ pub fn targets_in(vault: &dyn Vault, journal: &Journal) -> Vec<JournalTarget> {
                 txn_count,
                 last_txn_date,
                 is_root: at == 0,
-                writable: path.is_some_and(|path| vault.is_file(&path)),
+                writable: path.is_some_and(|path| writable_file(vault, &path)),
             }
         })
         .collect();
@@ -152,10 +157,20 @@ pub fn writable_sources(vault: &dyn Vault, journal: &Journal) -> HashSet<PathBuf
         .source_files
         .iter()
         .filter(|key| {
-            below_root(vault, &include_root, key).is_some_and(|path| vault.is_file(&path))
+            below_root(vault, &include_root, key).is_some_and(|path| writable_file(vault, &path))
         })
         .cloned()
         .collect()
+}
+
+/// Whether `path` is a file a write may target: a regular file, or a link out
+/// of the folder to one that `vault` follows. See [`JournalTarget::writable`].
+fn writable_file(vault: &dyn Vault, path: &VaultPath) -> bool {
+    vault.is_file(path)
+        || matches!(
+            vault.follow_link_out(path),
+            Ok(Some(crate::vault::LinkedOut { entry: Some(entry), .. })) if entry.is_file()
+        )
 }
 
 /// The include root: the main file's own directory, in `vault`.

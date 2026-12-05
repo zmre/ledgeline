@@ -21,7 +21,8 @@
 //! | diamond (D via B and via C)   | accepted, parsed twice       | accepted, parsed twice (parity) |
 //! | same file twice, one parent   | accepted, parsed twice       | accepted, parsed twice (parity) |
 //! | chain 100 deep                | accepted                     | rejected past 20 (divergence) |
-//! | absolute / `..` / symlink out | accepted, reads the file     | rejected (divergence) |
+//! | absolute / `..` out           | accepted, reads the file     | rejected (divergence) |
+//! | symlink out (desktop)         | accepted, reads the file     | accepted, text never in an error (`tests/links_out.rs`) |
 //! | fan-out bomb, depth 19        | hangs (>60s)                 | rejected in ~30ms (divergence) |
 //! | missing include target        | error                        | error (parity) |
 
@@ -366,18 +367,27 @@ fn dotdot_escape_is_rejected_without_echoing_the_file() {
 
 #[test]
 #[cfg(unix)]
-fn symlink_escape_is_rejected_without_echoing_the_file() {
-    // A symlink inside the tree pointing out of it. Confinement is checked on
-    // the CANONICAL path, so the link is resolved before the test — a lexical
-    // check alone would wave this through. hledger 1.52 follows it.
+fn a_symlink_out_is_followed_on_the_desktop_without_echoing_the_file() {
+    // A symlink inside the tree pointing out of it. hledger follows it, and so
+    // does the desktop now (the user put the link in their own folder; a path
+    // a journal merely wrote is still refused, above). What SEC-6 cared about
+    // still holds: the target's text never reaches the error, and neither
+    // does its location — only what the journal wrote, and a line number.
+    // The full rule set is in `tests/links_out.rs`.
     let dir = scratch("symlink_escape");
-    let secret = out_of_tree_secret(&dir);
+    // Its own outside file: `out_of_tree_secret`'s is shared, and another test
+    // rewrites it with content that parses.
+    let secret = scratch("symlink_escape_outside").join("secret.journal");
+    std::fs::write(&secret, format!("{SECRET_LINE}\n")).expect("write secret");
     let link = dir.join("link.journal");
     std::os::unix::fs::symlink(&secret, &link).expect("create symlink");
     let main = write(&dir, "main.journal", "include link.journal\n");
     let err = parse_err(&main);
-    assert_confined(&err, "link.journal");
-    // The symlink's TARGET is not disclosed either: only what the journal wrote.
+    assert!(err.contains("link.journal:1"), "{err}");
+    assert!(
+        !err.contains(SECRET_LINE),
+        "the target file's contents leaked into the error: {err}"
+    );
     assert!(
         !err.contains(&secret.display().to_string()),
         "the symlink target path should not be disclosed: {err}"
