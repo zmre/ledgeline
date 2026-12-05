@@ -1896,6 +1896,7 @@ fn posting(account: &str, amount: &MixedAmount, style: &AmountStyle) -> Option<P
         tags: Vec::new(),
         generated: None,
         elided: false,
+        lot: None,
     })
 }
 

@@ -453,6 +453,7 @@ fn check_one(
     let source_file = posting
         .generated
         .as_ref()
+        .and_then(|origin| origin.rule())
         .map_or(&transaction.source_file, |origin| &origin.source_file);
     let own = balances.get(&account.0);
     let subject = if assertion.inclusive {

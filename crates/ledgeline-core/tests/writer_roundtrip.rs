@@ -424,6 +424,7 @@ mod created {
             tags: vec![],
             generated: None,
             elided: false,
+            lot: None,
         }
     }
 

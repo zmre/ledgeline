@@ -717,7 +717,9 @@ fn written_positions(
                 .get(patch.index)
                 .and_then(|posting| posting.generated.as_ref())
             {
-                return Err(generated_conflict(Some(&origin.query)));
+                return Err(generated_conflict(
+                    origin.rule().map(|rule| rule.query.as_str()),
+                ));
             }
             let above = applied
                 .postings
@@ -1351,6 +1353,7 @@ fn build_posting(journal: &Journal, input: &PostingIn) -> Result<Posting, AppErr
         tags: Vec::new(),
         generated: None,
         elided: false,
+        lot: None,
     })
 }
 
@@ -1752,6 +1755,7 @@ mod tests {
             tags: vec![],
             generated: None,
             elided: false,
+            lot: None,
         }
     }
 

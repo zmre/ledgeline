@@ -67,6 +67,7 @@ fn blank_leg(account: &str) -> Posting {
         tags: Vec::new(),
         generated: None,
         elided: false,
+        lot: None,
     }
 }
 

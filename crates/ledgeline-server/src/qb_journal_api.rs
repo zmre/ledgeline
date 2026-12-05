@@ -951,6 +951,7 @@ fn build_posting(
         tags: Vec::new(),
         generated: None,
         elided: false,
+        lot: None,
     }
 }
 
@@ -1583,6 +1584,7 @@ mod tests {
             tags: Vec::new(),
             generated: None,
             elided: false,
+            lot: None,
         }
     }
 

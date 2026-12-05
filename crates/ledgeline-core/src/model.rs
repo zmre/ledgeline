@@ -422,7 +422,7 @@ pub struct Posting {
     /// `generated-posting` tag rides along in [`Self::tags`] for parity, but
     /// tag text is a user-writable comment and is never trusted for this.
     /// Behind an [`Arc`] so a cloned posting costs one pointer, not a copy.
-    pub generated: Option<Arc<RuleRef>>,
+    pub generated: Option<Arc<Generated>>,
     /// The file writes this posting WITHOUT an amount (plan 32 D35): what
     /// [`Self::amounts`] holds was inferred by the parser's balancer (or, for a
     /// `(virtual)` leg, is empty). A posting whose only content after the
@@ -435,9 +435,90 @@ pub struct Posting {
     /// that is not read from a file (a request body says it directly, with an
     /// empty `amounts`).
     pub elided: bool,
+    /// How hledger 2's lot tracking read this posting ([`crate::lots`]):
+    /// `None` for a posting that moves no lot, and for every posting of a
+    /// journal lot tracking has not run over (the editor's model, a
+    /// request body). Behind an [`Arc`] so a cloned posting costs a pointer.
+    pub lot: Option<Arc<PostingLot>>,
 }
 
-/// Which `= QUERY` rule generated a posting ([`Posting::generated`]).
+/// What produced a posting the file does not write ([`Posting::generated`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Generated {
+    /// An `= QUERY` auto-posting rule ([`crate::auto::apply`]).
+    Rule(RuleRef),
+    /// hledger 2's lot tracking ([`crate::lots`]): an inferred realised-gain
+    /// posting, or the fee part it split off a lot transfer. hledger tags
+    /// both `generated-posting`, and re-infers them on every read, so they
+    /// are never written into a file.
+    Lots,
+}
+
+impl Generated {
+    /// The `=` rule, when a rule generated the posting.
+    #[must_use]
+    pub fn rule(&self) -> Option<&RuleRef> {
+        match self {
+            Self::Rule(rule) => Some(rule),
+            Self::Lots => None,
+        }
+    }
+}
+
+/// How hledger 2's lot tracking classified a posting (its hidden `_ptype`
+/// tag).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LotRole {
+    /// A new lot: a lot inflow (positive in an asset account, negative in a
+    /// liability account holding a short position).
+    Acquire,
+    /// Lots sold, given away or covered: a lot outflow.
+    Dispose,
+    /// The sending side of a lot transfer.
+    TransferFrom,
+    /// The receiving side of a lot transfer, which recreates the lots.
+    TransferTo,
+    /// A realised-gain posting, written or inferred.
+    Gain,
+}
+
+impl LotRole {
+    /// hledger's `ptype` tag value.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Acquire => "acquire",
+            Self::Dispose => "dispose",
+            Self::TransferFrom => "transfer-from",
+            Self::TransferTo => "transfer-to",
+            Self::Gain => "gain",
+        }
+    }
+}
+
+/// What lot tracking made of one posting ([`Posting::lot`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostingLot {
+    /// How the posting was classified.
+    pub role: LotRole,
+    /// One entry per lot the posting acquired, disposed of or moved, as
+    /// `hledger print --lots -x` shows it; empty for a gain posting.
+    pub fragments: Vec<LotFragment>,
+}
+
+/// One lot's part in a posting ([`PostingLot::fragments`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LotFragment {
+    /// The lot subaccount hledger keeps the lot in, `assets:broker:{2026-01-15,
+    /// $50}` (without the cost under an AVERAGE method, whose pooled cost
+    /// changes).
+    pub account: String,
+    /// The quantity this lot moved, signed as posted, with the lot's full cost
+    /// basis (date, label and per-unit cost) and the transacted cost, if any.
+    pub amount: Amount,
+}
+
+/// Which `= QUERY` rule generated a posting ([`Generated::Rule`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleRef {
     /// The rule's position in the rule list it was applied from — for the
@@ -605,6 +686,10 @@ pub enum FindingKind {
     /// An `include` of CSV data or a rules file. hledger 2 converts it;
     /// Ledgeline does not, so its transactions are missing.
     CsvInclude,
+    /// A lot-tracking error hledger 2 refuses the journal for (no lots to
+    /// sell, an ambiguous selector, a wrong gain amount, …). Ledgeline reads
+    /// the entry without its lot processing and says why ([`crate::lots`]).
+    Lots,
 }
 
 /// An `alias OLD = NEW` / `alias /REGEX/ = REPLACEMENT` directive.

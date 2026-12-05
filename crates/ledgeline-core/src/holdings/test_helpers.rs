@@ -80,6 +80,7 @@ pub fn posting(account: &str, amounts: Vec<Amount>, tags: &[(&str, &str)]) -> Po
             .collect(),
         generated: None,
         elided: false,
+        lot: None,
     }
 }
 

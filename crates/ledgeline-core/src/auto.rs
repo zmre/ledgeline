@@ -30,7 +30,7 @@
 use crate::decimal::{Dec, DecError};
 use crate::model::{
     AccountName, Amount, AmountStyle, AutoAmount, AutoPosting, AutoPostingRule, Commodity,
-    CostKind, Journal, Posting, PostingType, RuleRef, Transaction,
+    CostKind, Generated, Journal, Posting, PostingType, RuleRef, Transaction,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -219,6 +219,7 @@ pub fn generated_counts(journal: &Journal) -> Vec<usize> {
         if let Some(slot) = posting
             .generated
             .as_ref()
+            .and_then(|origin| origin.rule())
             .and_then(|origin| counts.get_mut(origin.rule))
         {
             *slot += 1;
@@ -236,6 +237,7 @@ pub fn firings(rules: &[AutoPostingRule], txn: &Transaction) -> Vec<usize> {
         if let Some(slot) = posting
             .generated
             .as_ref()
+            .and_then(|origin| origin.rule())
             .and_then(|origin| counts.get_mut(origin.rule))
         {
             *slot += 1;
@@ -370,7 +372,8 @@ pub fn rule_findings(journal: &Journal) -> Vec<RuleFinding> {
             .postings
             .iter()
             .filter(|posting| posting.ptype == failure.group)
-            .filter_map(|posting| posting.generated.as_ref().map(|origin| origin.rule))
+            .filter_map(|posting| posting.generated.as_ref().and_then(|origin| origin.rule()))
+            .map(|origin| origin.rule)
             .collect();
         rules.sort_unstable();
         rules.dedup();
@@ -453,12 +456,12 @@ fn generate(
     matched: &Posting,
 ) -> Result<Vec<Posting>, DecError> {
     let marker = format!("= {}", rule.query.raw());
-    let origin = Arc::new(RuleRef {
+    let origin = Arc::new(Generated::Rule(RuleRef {
         rule: index,
         source_file: rule.source_file.clone(),
         line: rule.source_span.0.line,
         query: rule.query.raw().to_string(),
-    });
+    }));
     let mut generated = rule
         .postings
         .iter()
@@ -479,6 +482,7 @@ fn generate(
                 tags,
                 generated: Some(Arc::clone(&origin)),
                 elided: false,
+                lot: None,
             })
         })
         .collect::<Result<Vec<_>, DecError>>()?;

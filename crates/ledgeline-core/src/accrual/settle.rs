@@ -605,6 +605,7 @@ pub fn fee_ops(
         tags: Vec::new(),
         generated: None,
         elided: false,
+        lot: None,
     });
     Ok(vec![EditOp::Replace(Box::new(Transaction {
         postings,
