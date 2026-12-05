@@ -1807,6 +1807,9 @@ fn import_invocation(
         // Before the subcommand, for the same reason `--no-conf` is: this is a
         // general option, and hledger's own parser reads them in order.
         .arg(IGNORE_ASSERTIONS)
+        // Append entries as the rules wrote them, never hledger 2's inferred
+        // gain legs and lot selections (plan 55 WP5).
+        .args(hledger.as_written())
         .args(["-f".as_ref(), journal.as_os_str()])
         .arg("import")
         .arg(run.flag())
@@ -2790,6 +2793,7 @@ pub(crate) fn print_invocation(
 ) -> Invocation {
     hledger
         .invoke(alias_flags(aliases))
+        .args(hledger.as_written())
         .args(["print".as_ref(), "-f".as_ref(), data.as_os_str()])
         .arg("--rules")
         .arg(rules)

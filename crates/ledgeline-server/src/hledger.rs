@@ -443,6 +443,18 @@ impl Hledger {
         self.is_hledger2().then_some("--layout=hledger1")
     }
 
+    /// The general option that makes hledger 2 print entries as the rules
+    /// wrote them: no lot subaccounts, no inferred cost basis annotations, no
+    /// generated gain postings (plan 55 WP5). hledger 2 runs lot tracking on
+    /// what it imports, and an import appends what it prints: without this,
+    /// a statement's sale would land in the user's file with hledger's
+    /// inferred gain leg and its lot selection written out, which Ledgeline
+    /// (and hledger) re-infer on every read anyway. 1.x rejects the flag and
+    /// tracks no lots. `None` on 1.x.
+    pub(crate) fn as_written(&self) -> Option<&'static str> {
+        self.is_hledger2().then_some("--ignore-lots")
+    }
+
     /// The `help` arguments that print the whole hledger manual as man-page
     /// text. 1.x prints it for a bare `help`. hledger 2's bare `help` is a
     /// one-screen quick reference; asking for a top-level `PART` topic prints
@@ -1055,6 +1067,8 @@ mod hledger2_tests {
         assert_eq!(at(1, 52).hledger1_layout(), None);
         assert_eq!(at(2, 0).hledger1_layout(), Some("--layout=hledger1"));
         assert_eq!(at(3, 1).hledger1_layout(), Some("--layout=hledger1"));
+        assert_eq!(at(1, 52).as_written(), None);
+        assert_eq!(at(2, 0).as_written(), Some("--ignore-lots"));
     }
 
     /// hledger 2 reads `-I` as `--ignore-assertions --ignore-lots`, which
