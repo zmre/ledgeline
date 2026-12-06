@@ -127,7 +127,7 @@ Each choice has a "Use for this ledger only" box, so a business ledger can show 
 
 While posting lines can show, the View menu keeps the Accounts and Amount columns on, because the posting lines use them. To turn either off, choose Compact rows and Signed amounts, and turn off Show every posting.
 
-In a narrow window, where the journal shows one card per transaction, the cards look the same in every mode. Tap or click a card to see all its postings.
+In a narrow window, where the journal shows one card per transaction, the cards look the same in every mode, so the View menu offers only the columns there. A card leaves out the tags. Tap or click a card to see all its postings and tags.
 
 ## Editing transactions
 

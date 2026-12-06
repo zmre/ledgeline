@@ -25,6 +25,12 @@
     import type {JournalAmounts} from "#lib/settings/uiPrefs.js";
     import {requestedRowsMode} from "./rowModel";
 
+    /**
+     * Cards (narrow widths) never draw posting lines or debit and credit
+     * columns (plan 52 D18), so the menu offers only the columns there.
+     */
+    let {cards = false}: {cards?: boolean} = $props();
+
     const defs: {key: keyof ColumnConfig; label: string}[] = [
         {key: "date", label: "Date"},
         {key: "status", label: "Status"},
@@ -39,7 +45,7 @@
         {value: "signed", label: "Signed"},
         {value: "debitCredit", label: "Debit and credit"},
     ];
-    const postingLines = $derived(requestedRowsMode(settings) !== "compact");
+    const postingLines = $derived(!cards && requestedRowsMode(settings) !== "compact");
     const lockedTitle = "Posting lines show accounts and amounts here. Choose compact rows in Settings › Journal to hide it.";
 
     let open = $state(false);
@@ -96,33 +102,35 @@
                 </label>
             </li>
         {/each}
-        <li class="mt-1 border-t border-base-content/10 pt-1">
-            <label class="label cursor-pointer justify-start gap-2 py-1">
-                <input
-                    type="checkbox"
-                    class="checkbox checkbox-xs"
-                    checked={settings.journalDetail}
-                    onchange={() => (settings.journalDetail = !settings.journalDetail)}
-                />
-                <span class="label-text grow text-sm">Show every posting</span>
-                <kbd class="kbd kbd-xs">d</kbd>
-            </label>
-        </li>
-        <li class="menu-title px-1 pt-2 pb-1 text-xs" id="view-menu-amounts">Amounts</li>
-        {#each AMOUNTS as choice (choice.value)}
-            <li>
+        {#if !cards}
+            <li class="mt-1 border-t border-base-content/10 pt-1">
                 <label class="label cursor-pointer justify-start gap-2 py-1">
                     <input
-                        type="radio"
-                        class="radio radio-xs"
-                        name="view-menu-amounts"
-                        aria-describedby="view-menu-amounts"
-                        checked={settings.journalAmounts === choice.value}
-                        onchange={() => (settings.journalAmounts = choice.value)}
+                        type="checkbox"
+                        class="checkbox checkbox-xs"
+                        checked={settings.journalDetail}
+                        onchange={() => (settings.journalDetail = !settings.journalDetail)}
                     />
-                    <span class="label-text text-sm">{choice.label}</span>
+                    <span class="label-text grow text-sm">Show every posting</span>
+                    <kbd class="kbd kbd-xs">d</kbd>
                 </label>
             </li>
-        {/each}
+            <li class="menu-title px-1 pt-2 pb-1 text-xs" id="view-menu-amounts">Amounts</li>
+            {#each AMOUNTS as choice (choice.value)}
+                <li>
+                    <label class="label cursor-pointer justify-start gap-2 py-1">
+                        <input
+                            type="radio"
+                            class="radio radio-xs"
+                            name="view-menu-amounts"
+                            aria-describedby="view-menu-amounts"
+                            checked={settings.journalAmounts === choice.value}
+                            onchange={() => (settings.journalAmounts = choice.value)}
+                        />
+                        <span class="label-text text-sm">{choice.label}</span>
+                    </label>
+                </li>
+            {/each}
+        {/if}
     </ul>
 </details>

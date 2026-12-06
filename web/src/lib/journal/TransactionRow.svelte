@@ -193,8 +193,6 @@
     const findable = $derived(transfer === undefined && onFindMatch !== undefined && findableClearing(txn).length > 0);
 
     const amounts = $derived(txnFlowAmounts(txn));
-    /** A card's muted tag line: the transaction's own tags, `name` or `name:value`. */
-    const tagText = $derived(mode === "card" ? txn.tags.map(([name, value]) => (value === "" ? name : `${name}:${value}`)).join(" ") : "");
     const today = localToday();
     /** A row's actions show on hover; a card has no hover (a phone), so its show always. */
     const hoverOnly = $derived(mode === "row" ? "opacity-0 group-hover/desc:opacity-100 focus:opacity-100" : "");
@@ -556,7 +554,7 @@
     <!-- The narrow list (plan 42): three lines a phone can read rather than
          five squeezed columns. Line one is when · what · how much; lines two
          and three, muted, are where (the accounts, in full, wrapping onto the
-         third line when they need it), then the tags and the status. The card
+         third line when they need it), then the status. Tags wait for the detail sheet. The card
          is `h-20`, which `LIST_GEOMETRY_REM` windows by: accounts that would
          need a fourth line end in an ellipsis, and a second commodity
          collapses to "+1" rather than growing it.
@@ -591,7 +589,7 @@
             <!-- `@container`: the card's own width, in rem, decides how its lines
                  split. Below 16rem (a phone at a big interface scale) the date
                  leaves line one to the description and opens the accounts line,
-                 and the status and tags follow the accounts instead of taking
+                 and the status follows the accounts instead of taking
                  a column beside them. -->
             <div class="@container flex h-full min-w-0 flex-col justify-center gap-0.5 px-3">
                 <div class="flex min-w-0 items-center gap-2">
@@ -622,9 +620,8 @@
                         {#if columns.date}<span class="hidden tabular-nums @max-[16rem]:inline">{cardDate(txn.date, today)} · </span>{/if}
                         {#if columns.accounts}<span data-testid="card-accounts">{cardAccounts}</span>{/if}
                         {#if columns.status && txn.status !== "unmarked"}<span class="hidden @max-[16rem]:inline"> · {txn.status}</span>{/if}
-                        {#if tagText !== ""}<span class="hidden text-muted @max-[16rem]:inline"> · {tagText}</span>{/if}
                     </p>
-                    {#if pinned !== null || tagText !== "" || columns.status}
+                    {#if pinned !== null || columns.status}
                         <div class="flex max-w-[40%] shrink-0 flex-col items-end gap-0.5 @max-[16rem]:hidden">
                             <div class="flex items-center gap-2">
                                 {#if pinned !== null}
@@ -634,9 +631,6 @@
                                      the card, which opens the sheet. -->
                                 {#if columns.status}<span class="shrink-0"><StatusBadge status={txn.status} /></span>{/if}
                             </div>
-                            {#if tagText !== ""}
-                                <span class="max-w-full truncate text-muted" title={tagText} data-testid="card-tags">{tagText}</span>
-                            {/if}
                         </div>
                     {/if}
                 </div>
