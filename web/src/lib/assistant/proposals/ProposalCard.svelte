@@ -10,6 +10,10 @@
        checked again by the engine before anything is written.
      - "The books changed since this was checked" is shown above the
        refreshed card; the user reviews and approves again.
+     - A proposal that adds or removes an `include` (issue #157) changes which
+       files the books are read from, possibly from outside the folder. It gets
+       a loud warning, and Approve stays disabled until the user ticks that
+       they reviewed it.
      - Applied: green, with Undo. Superseded: collapsed, linking to the
        proposal that replaced it. Discarded and sent back: muted.
 
@@ -45,6 +49,13 @@
         if (data !== null) selected = [...data.selection];
     });
     const sameAsStaged = $derived(data !== null && selected.length === data.selection.length && selected.every((i) => data.selection.includes(i)));
+    // Issue #157: ticked by the user per staged proposal; a new body (restaged,
+    // re-read) asks again.
+    let includeAck = $state(false);
+    $effect(() => {
+        if (data !== null) includeAck = false;
+    });
+    const includeGate = $derived(data !== null && data.includeChanges.length > 0 && !includeAck);
     const choosing = $derived(data !== null && data.edits.length > 1 && canApprove);
 
     function toggle(index: number, on: boolean): void {
@@ -62,7 +73,7 @@
     const undoError = $derived(changeset === null ? null : (proposals.undoErrors[changeset] ?? null));
 
     function approve(): void {
-        if (!canApprove || selected.length === 0 || chat.busy) return;
+        if (!canApprove || includeGate || selected.length === 0 || chat.busy) return;
         void proposals.approve(item.sessionId, item.proposalId, sameAsStaged ? undefined : selected);
     }
 
@@ -186,13 +197,38 @@
             </section>
         {/if}
 
+        {#if pending && data.includeChanges.length > 0}
+            <div class="alert flex flex-col items-start alert-error" role="alert" data-testid="proposal-include-warning">
+                <p class="font-semibold">This change alters which files your books are read from.</p>
+                <ul class="flex flex-col gap-1">
+                    {#each data.includeChanges as change, i (i)}
+                        <li data-testid="proposal-include-change" data-change={change.change}>
+                            {#if change.change === "added"}
+                                Adds <code>{change.line}</code> to {change.file}: Ledgeline (and hledger) will read that file as part of your books, even if it
+                                is outside this folder.
+                            {:else}
+                                Removes <code>{change.line}</code> from {change.file}: that file will no longer be read.
+                            {/if}
+                        </li>
+                    {/each}
+                </ul>
+                <p>Review it carefully before approving.</p>
+                {#if canApprove}
+                    <label class="flex cursor-pointer items-center gap-2">
+                        <input type="checkbox" class="checkbox checkbox-sm" bind:checked={includeAck} data-testid="proposal-include-ack" />
+                        <span>I've reviewed the include change</span>
+                    </label>
+                {/if}
+            </div>
+        {/if}
+
         {#if canApprove}
             <div class="flex flex-wrap items-center gap-2">
                 <button
                     type="button"
                     class="btn btn-primary btn-sm"
                     onclick={approve}
-                    disabled={busy !== null || chat.busy || selected.length === 0}
+                    disabled={busy !== null || chat.busy || selected.length === 0 || includeGate}
                     data-testid="proposal-approve"
                 >
                     {#if busy === "approve"}<span class="loading loading-xs loading-spinner"></span>{/if}

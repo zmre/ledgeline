@@ -223,8 +223,43 @@ impl CoordinatedVault {
                 hint: None,
             });
         }
+        // An include that left the folder by a path (`../shared/x.journal`,
+        // `/Users/me/x.journal`, `~/x.journal`; #157): asked for by that
+        // spelling, which is also the key its pick is stored under.
+        if path.is_outside() {
+            return Some(LocateItem {
+                path: path.to_string(),
+                kind: LocateKind::File,
+                hint: None,
+            });
+        }
         unreachable_link(self.root(), path)
             .or_else(|| missing.then(|| missing_unit(self.root(), path)))
+    }
+
+    /// The FOLDER to ask the user to locate for `dir`, an outside folder a
+    /// glob include walks (`include ../shared/*.journal`): one pick serves
+    /// every file the glob matches there. `None` for a folder inside the
+    /// grant, or one located already that is still there.
+    #[must_use]
+    pub fn locate_folder(&self, dir: &VaultPath) -> Option<LocateItem> {
+        if !dir.is_outside() {
+            return None;
+        }
+        if let Some(mapping) = self.mapped(dir) {
+            return (mapping.kind == LocateKind::Folder && !mapping.target.is_dir()).then(|| {
+                LocateItem {
+                    path: mapping.at.to_string(),
+                    kind: mapping.kind,
+                    hint: None,
+                }
+            });
+        }
+        Some(LocateItem {
+            path: dir.to_string(),
+            kind: LocateKind::Folder,
+            hint: None,
+        })
     }
 
     /// A create, unconditional write or removal at or below a located name:
@@ -327,6 +362,7 @@ fn named(path: &VaultPath, error: VaultError) -> VaultError {
         VaultError::OutsideRoot { .. } => VaultError::OutsideRoot { path },
         VaultError::HiddenTarget { .. } => VaultError::HiddenTarget { path },
         VaultError::SystemTarget { .. } => VaultError::SystemTarget { path },
+        VaultError::NetworkTarget { .. } => VaultError::NetworkTarget { path },
         VaultError::ReadOnly { .. } => VaultError::ReadOnly { path },
         VaultError::Changed { .. } => VaultError::Changed { path },
         VaultError::Io { source, .. } => VaultError::Io { path, source },
@@ -517,12 +553,14 @@ impl Vault for CoordinatedVault {
                 entry,
             }));
         }
-        match unreachable_link(self.root(), path) {
-            Some(_) => Err(VaultError::OutsideRoot {
+        // A path out of the folder (#157) is never readable from the grant
+        // unless it was located; its segments are not walked.
+        if path.is_outside() || unreachable_link(self.root(), path).is_some() {
+            return Err(VaultError::OutsideRoot {
                 path: path.to_string(),
-            }),
-            None => Ok(None),
+            });
         }
+        Ok(None)
     }
 
     fn read(&self, path: &VaultPath) -> Result<Vec<u8>, VaultError> {

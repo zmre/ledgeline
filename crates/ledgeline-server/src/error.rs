@@ -220,7 +220,11 @@ impl From<EditError> for AppError {
             | EditError::Unsupported(_)
             | EditError::ParseInvalidAfterEdit(_)
             | EditError::RoundTripMismatch(_)
-            | EditError::LineRefused { .. } => Self::BadRequest(message),
+            | EditError::LineRefused { .. }
+            // A refusal the user can read and act on, never a fault: an
+            // automatic write would have reached a shared file outside the
+            // books (#157).
+            | EditError::OutsideFolder { .. } => Self::BadRequest(message),
             EditError::TransactionNotFound(_) | EditError::PostingNotFound { .. } => {
                 Self::NotFound(message)
             }

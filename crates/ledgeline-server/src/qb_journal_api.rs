@@ -1378,7 +1378,12 @@ fn auto_sort(state: &AppState, touched: &[PathBuf]) -> usize {
     let moved: usize = touched
         .iter()
         .filter_map(|path| {
-            let file = location.path_of(path)?;
+            // A file outside the books' folder is never re-sorted by the app
+            // (#157), even one a review edit of the user's touched.
+            let file = location.path_of(path).filter(|file| {
+                file.starts_with(&location.root_dir())
+                    && !matches!(location.vault().follow_link_out(file), Ok(Some(_)))
+            })?;
             let id = journal_handle(&snapshot.journal, path);
             crate::import_api::sort_in_place(&**location.vault(), &file, &id)
                 .map_err(|error| {

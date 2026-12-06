@@ -89,20 +89,24 @@ fn record(
     main: &VaultPath,
     found: &mut BTreeMap<String, LocateItem>,
 ) -> bool {
+    // Folders first: a glob's base is refused as a link too, and is one
+    // folder to locate, not a file.
+    let folders = tracking
+        .take_refused_folders()
+        .into_iter()
+        .filter_map(|dir| locator.locate_folder(&dir));
     let refused = tracking
         .take_refused_links()
         .into_iter()
-        .map(|path| (path, false));
+        .filter_map(|path| locator.locate_item(&path, false));
     let missing = tracking
         .take_missing_includes()
         .into_iter()
         .filter(|path| path != main)
-        .map(|path| (path, true));
+        .filter_map(|path| locator.locate_item(&path, true));
     let mut fresh = false;
-    for (path, missing) in refused.chain(missing) {
-        if let Some(item) = locator.locate_item(&path, missing)
-            && !found.contains_key(&item.path)
-        {
+    for item in folders.chain(refused).chain(missing).collect::<Vec<_>>() {
+        if !found.contains_key(&item.path) {
             found.insert(item.path.clone(), item);
             fresh = true;
         }
@@ -138,7 +142,7 @@ struct ProbeVault {
 impl ProbeVault {
     fn stands_in(&self, path: &VaultPath) -> bool {
         self.stand_ins.iter().any(|item| {
-            VaultPath::new(&item.path).is_ok_and(|at| match item.kind {
+            VaultPath::from_spelling(&item.path).is_ok_and(|at| match item.kind {
                 LocateKind::File => *path == at,
                 LocateKind::Folder => path.starts_with(&at),
             })
@@ -174,8 +178,14 @@ impl Vault for ProbeVault {
 
     fn follow_link_out(&self, path: &VaultPath) -> Result<Option<LinkedOut>, VaultError> {
         if self.stands_in(path) {
+            // Never a real place: an outside spelling's `..` or leading `/`
+            // is kept as text, so no stand-in can resolve onto another.
+            let name = path
+                .as_str()
+                .trim_start_matches('/')
+                .replace("..", "%2E%2E");
             return Ok(Some(LinkedOut {
-                target: PathBuf::from(STAND_IN_ROOT).join(path.as_str()),
+                target: PathBuf::from(STAND_IN_ROOT).join(name),
                 entry: None,
             }));
         }
@@ -257,6 +267,10 @@ impl Vault for ProbeVault {
 
     fn vault_path(&self, key: &Path) -> Result<VaultPath, VaultError> {
         self.inner.vault_path(key)
+    }
+
+    fn home_dir(&self) -> Option<PathBuf> {
+        self.inner.home_dir()
     }
 }
 

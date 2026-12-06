@@ -187,11 +187,12 @@ async fn an_alias_save_refuses_a_symlink_swapped_in_after_the_read() {
 }
 
 /// A file `include`d through a symlink that leads OUT of the journal folder
-/// (the desktop follows those, as hledger does): a new transaction that lands
-/// in it is written to the link's TARGET, the link stays a link, and nothing
-/// the server answers names the target.
+/// (the desktop follows those, as hledger does): a new transaction whose date
+/// neighbours live there is placed in the main file instead (#157: nothing
+/// automatic writes outside the folder), the linked file and the link are
+/// untouched, and nothing the server answers names the target.
 #[tokio::test]
-async fn a_transaction_added_to_a_linked_out_file_is_written_to_its_target() {
+async fn a_transaction_added_beside_a_linked_out_file_stays_in_the_folder() {
     let dir = TempDir::new().expect("temp dir");
     let books = dir.path().join("books");
     let elsewhere = dir.path().join("elsewhere");
@@ -213,11 +214,12 @@ async fn a_transaction_added_to_a_linked_out_file_is_written_to_its_target() {
     );
 
     assert!(is_symlink(&link), "the link survives the save");
-    let text = std::fs::read_to_string(&target).expect("read target");
-    assert!(text.contains("2026-02-01 * Coffee"), "{text}");
-    assert!(text.starts_with(JOURNAL), "nothing else moved: {text}");
     assert_eq!(
-        std::fs::read_to_string(&main).expect("main"),
-        "include shared.journal\n"
+        std::fs::read_to_string(&target).expect("read target"),
+        JOURNAL,
+        "the linked file is not written"
     );
+    let main_text = std::fs::read_to_string(&main).expect("main");
+    assert!(main_text.starts_with("include shared.journal\n"), "{main_text}");
+    assert!(main_text.contains("2026-02-01 * Coffee"), "{main_text}");
 }
