@@ -1203,7 +1203,7 @@
                         </details>
                     {/if}
                     {#if !calendar}
-                        <ColumnMenu />
+                        <ColumnMenu cards={mode === "card"} />
                     {/if}
                 </div>
             </div>
@@ -1339,7 +1339,7 @@
             <!-- `ml-auto`: on a line of its own (a wrapped toolbar) it stays on the right, where its menu opens leftwards. -->
             <div class="ml-auto flex items-center gap-1">
                 {#if !calendar}
-                    <ColumnMenu />
+                    <ColumnMenu cards={mode === "card"} />
                 {/if}
                 <!-- The view toggle sits last, so hiding the column menu in the calendar does not move it. -->
                 {#if calendarAllowed}
