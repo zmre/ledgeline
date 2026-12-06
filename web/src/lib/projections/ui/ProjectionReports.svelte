@@ -36,7 +36,7 @@
     import ExportButton from "#lib/reports/ui/ExportButton.svelte";
     import {projectionExport} from "../export";
     import type {AmountStyle} from "#lib/domain/types.js";
-    import {styleOf} from "#lib/format/amounts.js";
+    import {commodityName, styleOf} from "#lib/format/amounts.js";
     import {formatChartValue, formatCompactChartValue} from "#lib/insights/series.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
@@ -229,7 +229,8 @@
             />
             {#if unchartedCommodities.length > 0}
                 <p class="text-xs text-muted" data-testid="projection-uncharted">
-                    Charted in {commodity} only. This projection also holds {unchartedCommodities.join(", ")}, which no future price can value into {commodity}.
+                    Charted in {commodityName(commodity)} only. This projection also holds {unchartedCommodities.map(commodityName).join(", ")}, which no future
+                    price can value into {commodityName(commodity)}.
                 </p>
             {/if}
         </div>
@@ -307,7 +308,8 @@
             />
             {#if unchartedCommodities.length > 0}
                 <p class="text-xs text-muted" data-testid="projection-uncharted">
-                    Charted in {commodity} only. This projection also holds {unchartedCommodities.join(", ")}, which no future price can value into {commodity}.
+                    Charted in {commodityName(commodity)} only. This projection also holds {unchartedCommodities.map(commodityName).join(", ")}, which no future
+                    price can value into {commodityName(commodity)}.
                 </p>
             {/if}
         </div>

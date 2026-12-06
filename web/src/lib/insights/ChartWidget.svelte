@@ -20,6 +20,7 @@
     import {DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
     import {chartColors} from "#lib/format/chartColors.svelte.js";
     import type {ChartData, JournalSummary, PieDatum} from "#lib/journalView/types.js";
+    import {journal} from "#lib/stores/journal.svelte.js";
     import {journalView} from "#lib/stores/journalView.svelte.js";
     import {formatChartValue, formatCompactChartValue, OTHER, type Interval} from "./series";
 
@@ -45,7 +46,9 @@
     let chosenGroup = $state<RootCategory | "all" | null>(null);
 
     const commodities = $derived(summary?.commodities ?? []);
-    const commodity = $derived(chosenCommodity !== null && commodities.includes(chosenCommodity) ? chosenCommodity : (commodities[0] ?? "$"));
+    const commodity = $derived(
+        chosenCommodity !== null && commodities.includes(chosenCommodity) ? chosenCommodity : (commodities[0] ?? journal.dominantCommodity)
+    );
     const entry = $derived(summary?.perCommodity.find((candidate) => candidate.commodity === commodity) ?? null);
     const style = $derived(entry?.style ?? DEFAULT_AMOUNT_STYLE);
 

@@ -146,7 +146,7 @@ describe("UNIT editMapping — form ⇆ body", () => {
         });
     });
 
-    it("never emits a blank commodity — a cleared commodity falls back to the default", () => {
+    it("a cleared commodity falls back to the default, so a symbol book never gets a bare number", () => {
         const form = blankForm("2026-07-20", "EUR");
         // A row whose commodity the user cleared, plus a row that keeps a value.
         form.postings[0] = row("expenses:food", "50", "  ");
@@ -160,12 +160,16 @@ describe("UNIT editMapping — form ⇆ body", () => {
         }
     });
 
-    it("falls back to $ when both the row commodity and the supplied default are blank", () => {
-        const form = blankForm("2026-07-20", "$");
-        form.postings[0] = row("expenses:x", "1", "");
-        form.postings[1].account = "assets:y";
-        const body = formToBody(form, "   ");
-        expect(body.postings[0].amount).toEqual({commodity: "$", quantity: {mantissa: "1", places: 0}});
+    it("writes a bare number when the default is the bare-number commodity, never inventing $", () => {
+        // The journal's dominant commodity is "" only when its amounts are bare
+        // numbers (`2,500.00`); `$` there would put a currency in books that
+        // never use one. An empty journal's default is `$`, from the engine.
+        const form = blankForm("2026-07-20", "");
+        form.postings[0] = row("expenses:food", "84.12", "");
+        form.postings[1].account = "assets:checking";
+        const body = formToBody(form, "");
+        expect(body.postings[0].amount).toEqual({commodity: "", quantity: {mantissa: "8412", places: 2}});
+        expect(formToBody(form, "   ").postings[0].amount?.commodity).toBe("");
     });
 
     it("omits an unmarked status and empty optional fields, and forwards a position", () => {

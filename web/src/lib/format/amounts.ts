@@ -50,6 +50,15 @@ export function styleOf(styles: ReadonlyMap<string, AmountStyle>, commodity: str
     return styles.get(commodity) ?? DEFAULT_AMOUNT_STYLE;
 }
 
+/**
+ * A commodity's name in a sentence ("Charted in $ only"). Amounts in the
+ * bare-number commodity `""` show with no label at all, but a sentence that
+ * names it needs a word: "bare numbers".
+ */
+export function commodityName(commodity: string): string {
+    return commodity === "" ? "bare numbers" : commodity;
+}
+
 /** Format one commodity amount, e.g. "$1,234.56". */
 export function fmt(commodity: string, qty: Dec, styles: ReadonlyMap<string, AmountStyle>): string {
     return formatAmount({commodity, qty, style: styleOf(styles, commodity)});
