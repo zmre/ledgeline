@@ -115,8 +115,8 @@ fn record(
 pub fn needs_locate_message(items: &[LocateItem]) -> String {
     let names: Vec<&str> = items.iter().map(|item| item.path.as_str()).collect();
     let (what, them) = match items {
-        [one] if one.kind == LocateKind::Folder => ("folder", "it"),
-        [_] => ("file", "it"),
+        [one] if one.kind == LocateKind::Folder => ("a folder", "it"),
+        [_] => ("a file", "it"),
         _ => ("files", "each one"),
     };
     format!(
