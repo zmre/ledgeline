@@ -1024,6 +1024,9 @@ fn proposal_body(proposal: &Proposal) -> serde_json::Value {
         "approvable": proposal.staged.approvable() && proposal.state == ProposalState::Pending,
         "files": proposal.staged.files,
         "checks": proposal.staged.checks,
+        // Lines that change which files the books are read from: the card
+        // warns about each before it lets the user approve.
+        "includeChanges": super::proposal::include_changes(&proposal.staged.files),
     })
 }
 

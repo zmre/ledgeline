@@ -81,9 +81,12 @@
 //!   needs no `cfg`: no other read returns it.
 //! - **Containment at the boundary.** A [`VaultPath`] cannot name anything
 //!   outside the vault lexically, so a value of that type is the proof that a
-//!   path was checked. A vault that follows links out lets such a path *lead*
-//!   outside only through a symlink that is already in the tree — never through
-//!   an absolute path or a `..` (see the section above).
+//!   path was checked — except an [outside](VaultPath#outside-paths) path,
+//!   which only the parser builds (for an `include` with `..`, an absolute
+//!   path or `~`, #157), and which every vault refuses unless it follows it on
+//!   purpose, exactly as it follows a symlink out (the section above: the same
+//!   guards, plus network and device paths refused by their text, and regular
+//!   files only).
 //! - **`local_path` for subprocesses.** `hledger -f` needs a real path.
 //!   [`Vault::local_path`] returns one where it exists; a vault without one
 //!   (iOS, [`MemVault`]) cannot run it, and callers say so.
@@ -270,6 +273,14 @@ pub enum VaultError {
     #[error("links into a system location: {path}")]
     SystemTarget { path: String },
 
+    /// The path is, or leads through a symlink to, a network share or a
+    /// device namespace (`\\server\share`, `//server/share`, `\\?\`,
+    /// `\\.\`; see [`network_or_device`]), which no vault opens — on Windows
+    /// merely resolving a UNC path sends the user's credentials to the server.
+    /// `path` names what the caller asked for, never the resolved target.
+    #[error("leads to a network or device path: {path}")]
+    NetworkTarget { path: String },
+
     /// The vault (or this part of it) cannot be written.
     #[error("read-only: {path}")]
     ReadOnly { path: String },
@@ -339,6 +350,7 @@ impl VaultError {
             | Self::OutsideRoot { .. }
             | Self::HiddenTarget { .. }
             | Self::SystemTarget { .. }
+            | Self::NetworkTarget { .. }
             | Self::ReadOnly { .. } => io::ErrorKind::PermissionDenied,
             Self::NotDownloaded { .. } => io::ErrorKind::WouldBlock,
             Self::InvalidPath(_) => io::ErrorKind::InvalidInput,
@@ -499,6 +511,14 @@ pub trait Vault: Send + Sync + fmt::Debug {
         None
     }
 
+    /// The home directory an `include ~/…` expands against, as hledger
+    /// expands it — `None` (the default) for a vault that cannot know one (a
+    /// phone, an in-memory vault), where such an include is named
+    /// home-relative ([`VaultPath#outside-paths`]) and cannot be read.
+    fn home_dir(&self) -> Option<PathBuf> {
+        None
+    }
+
     /// The whole file as UTF-8. Invalid UTF-8 is an [`VaultError::Io`] of kind
     /// `InvalidData`, never a lossy decode.
     fn read_to_string(&self, path: &VaultPath) -> Result<String, VaultError> {
@@ -517,12 +537,22 @@ pub trait Vault: Send + Sync + fmt::Debug {
 
     /// The vault path for a key — the inverse of [`Vault::key`]. Lexical: it
     /// does not resolve symlinks.
+    ///
+    /// A key outside the root (a file an `include` reached with `..`, an
+    /// absolute path or `~`) comes back as the [outside](VaultPath#outside-paths)
+    /// path that names it — never usable for I/O on a vault that did not
+    /// follow it ([`Vault::follow_link_out`]).
     fn vault_path(&self, key: &Path) -> Result<VaultPath, VaultError> {
-        VaultPath::from_absolute(self.root(), key).map_err(|e| match e {
-            VaultPathError::NotUnderRoot { path, .. } => VaultError::OutsideRoot {
-                path: path.display().to_string(),
-            },
-            other => VaultError::InvalidPath(other),
+        VaultPath::from_absolute(self.root(), key).or_else(|e| match e {
+            VaultPathError::NotUnderRoot { path, .. } => {
+                VaultPath::reaching(self.root(), &lexically_normalize(&path))
+                    .ok()
+                    .filter(VaultPath::is_outside)
+                    .ok_or_else(|| VaultError::OutsideRoot {
+                        path: path.display().to_string(),
+                    })
+            }
+            other => Err(VaultError::InvalidPath(other)),
         })
     }
 
@@ -657,10 +687,36 @@ pub fn system_location(target: &Path) -> bool {
     }
 }
 
+/// Whether `path` names a network share or a device namespace rather than a
+/// file on a local disk: a UNC path (`\\server\share\…`, `//server/share/…`,
+/// any mix of the two separators), the Win32 device and verbatim prefixes
+/// (`\\?\…`, `\\.\…`, `\\?\UNC\…`), the NT object namespace (`\??\…`), and
+/// the Unix automounter's host map (`/net/host/…`, which mounts a remote
+/// share on first access).
+///
+/// Judged on the TEXT, before anything touches the filesystem, and the same
+/// on every platform — an `include` must mean the same thing wherever the
+/// books are opened, and on Windows merely resolving a UNC path sends the
+/// user's NTLM credentials to whoever runs that server.
+#[must_use]
+pub fn network_or_device(path: &str) -> bool {
+    let separator = |c: char| c == '/' || c == '\\';
+    let mut chars = path.chars();
+    let doubled = matches!(
+        (chars.next(), chars.next()),
+        (Some(a), Some(b)) if separator(a) && separator(b)
+    );
+    doubled || path.starts_with("\\??\\") || path == "/net" || path.starts_with("/net/")
+}
+
 /// Every path a symlink on the way to `path` turns it into, in order: each
 /// link's target made absolute, with the rest of the path still to resolve
 /// appended, normalized, before it is itself resolved further. Directory
 /// links part-way down count as well as a link at the end.
+///
+/// A link whose target is a network or device path
+/// ([`network_or_device`]) ends the walk: that target is the last hop, as
+/// written, and nothing is resolved through it.
 ///
 /// For [`system_location`], which must judge the whole chain and not only
 /// where it ends: on nix-darwin `/etc/hosts` is itself a link into
@@ -694,6 +750,12 @@ pub fn link_hops(path: &Path) -> Vec<PathBuf> {
         let Ok(target) = std::fs::read_link(&next) else {
             break;
         };
+        // A network or device target is recorded and never resolved further:
+        // on Windows even a `stat` of a UNC path authenticates to its server.
+        if network_or_device(&target.to_string_lossy()) {
+            hops.push(target);
+            break;
+        }
         let absolute = lexically_normalize(&resolved.join(&target));
         // Judged as the whole path it now names — the link's target plus
         // what is left to resolve — so macOS's `/var -> private/var` is
@@ -731,9 +793,10 @@ pub fn place_native(vault: &dyn Vault, native: &Path) -> Option<VaultPath> {
         return None;
     }
     let normalized = lexically_normalize(native);
-    vault.vault_path(&normalized).ok().or_else(|| {
+    let inside = |path: &Path| vault.vault_path(path).ok().filter(|p| !p.is_outside());
+    inside(&normalized).or_else(|| {
         vault.local_path(&VaultPath::root())?;
-        vault.vault_path(&canonicalize_deepest(&normalized)).ok()
+        inside(&canonicalize_deepest(&normalized))
     })
 }
 

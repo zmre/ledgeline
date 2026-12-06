@@ -141,7 +141,12 @@ it shows up:
   unit by its place in the folder (`path`: `shared.journal`, or `archive` for
   a folder link on the way to `archive/2026.journal`), says whether to pick a
   file or a folder (`kind`), and may carry the last component of where the
-  link pointed (`hint`). One failed open lists all of them: Rust re-parses
+  link pointed (`hint`). An include that leaves the folder by a path
+  (`include ../shared/rules.journal`, an absolute path, `~/x.journal`) is
+  named by that path from the folder (`../shared/rules.journal`; absolute when
+  it shares nothing with the folder; `~/x.journal` as written), and a glob
+  out of the folder by its base folder (`kind: Folder`). Treat `path` as an
+  opaque key. One failed open lists all of them: Rust re-parses
   with each found item standing in as an empty file to reach the next (at
   most 16 re-parses). Keep each pick as a security-scoped bookmark, resolve
   and `startAccessingSecurityScopedResource()` them before the next `open()`,

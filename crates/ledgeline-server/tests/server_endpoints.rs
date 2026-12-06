@@ -1001,3 +1001,46 @@ async fn a_panicking_handler_still_answers() {
         "a caught panic's response must still carry the security headers"
     );
 }
+
+/// `/api/journal` lists the files the journal reads from outside its folder
+/// (#157), by the path the journal wrote, relative to the folder — and an
+/// empty list for books that keep to their folder.
+#[tokio::test]
+async fn journal_lists_the_files_it_reads_outside_its_folder() {
+    let root = tempfile::TempDir::new().expect("temp dir");
+    let books = root.path().join("2026");
+    let shared = root.path().join("shared");
+    std::fs::create_dir_all(&books).expect("books");
+    std::fs::create_dir_all(&shared).expect("shared");
+    std::fs::write(
+        shared.join("rules.journal"),
+        "= expenses:food\n    (budget:food)  *-1\n",
+    )
+    .expect("rules");
+    std::fs::write(books.join("q1.journal"), "").expect("q1");
+    let text = "include ../shared/rules.journal\ninclude q1.journal\n";
+    let main = books.join("main.journal");
+    std::fs::write(&main, text).expect("main");
+    let journal = ledgeline_core::parse_journal(text, &main.to_string_lossy()).expect("parses");
+    let response = app(&journal)
+        .oneshot(
+            Request::builder()
+                .uri("/api/journal")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("responds");
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).expect("json");
+    assert_eq!(body["outsideFiles"], json!(["../shared/rules.journal"]));
+
+    let inside =
+        journal_info_for("books", "main.journal", "2026-01-01 t\n    a  $1\n    b\n").await;
+    assert_eq!(inside["outsideFiles"], json!([]));
+}

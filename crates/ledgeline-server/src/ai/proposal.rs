@@ -1173,6 +1173,12 @@ pub(crate) fn apply_and_sort(
     keep_sorted: bool,
 ) -> Result<Plan, String> {
     let plan = apply_edits(editor, edits)?;
+    // Nothing the assistant writes may reach a shared file outside the books'
+    // folder (#157): an edit or deletion of a transaction that lives there is
+    // refused here, at staging, so it can never be approved.
+    editor
+        .check_within_folder()
+        .map_err(|error| error.to_string())?;
     if keep_sorted {
         let changed = editor.dirty_sources();
         editor
@@ -1444,6 +1450,72 @@ pub(crate) struct FileChange {
     pub(crate) diff: String,
 }
 
+/// One `include` line a proposal adds or removes — a change to WHICH files
+/// the books are read from, which the approval card warns about in full
+/// before it lets the user approve (#157). A changed include is one removed
+/// and one added.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IncludeChange {
+    /// The file the line is in, as [`FileChange::id`] shows it.
+    pub(crate) file: String,
+    /// `"added"` or `"removed"`.
+    pub(crate) change: &'static str,
+    /// The line, trimmed (`include ../shared/rules.journal`).
+    pub(crate) line: String,
+}
+
+/// Whether `line` is an `include` directive (hledger also reads `!include`).
+fn is_include_line(line: &str) -> bool {
+    let line = line.trim_start();
+    line.strip_prefix("include")
+        .or_else(|| line.strip_prefix("!include"))
+        .is_some_and(|rest| rest.starts_with([' ', '\t']))
+}
+
+/// Every `include` line `files` add or remove, compared as a multiset per
+/// file so moving a line is no change. Today no edit kind writes an include
+/// ([`EditInput::EditLine`] refuses one); this is the backstop that makes any
+/// future one impossible to approve unseen.
+pub(crate) fn include_changes(files: &[FileChange]) -> Vec<IncludeChange> {
+    let counts = |text: &str| {
+        text.lines().filter(|line| is_include_line(line)).fold(
+            HashMap::<String, i64>::new(),
+            |mut counts, line| {
+                *counts.entry(line.trim().to_string()).or_insert(0) += 1;
+                counts
+            },
+        )
+    };
+    let mut changes: Vec<IncludeChange> = files
+        .iter()
+        .flat_map(|file| {
+            let before = counts(&file.before);
+            let after = counts(&file.after);
+            let lines: std::collections::BTreeSet<&String> =
+                before.keys().chain(after.keys()).collect();
+            lines
+                .into_iter()
+                .flat_map(|line| {
+                    let delta = after.get(line).copied().unwrap_or(0)
+                        - before.get(line).copied().unwrap_or(0);
+                    let change = if delta > 0 { "added" } else { "removed" };
+                    std::iter::repeat_n(
+                        IncludeChange {
+                            file: file.id.clone(),
+                            change,
+                            line: line.clone(),
+                        },
+                        usize::try_from(delta.unsigned_abs()).unwrap_or(0),
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    changes.sort_by(|a, b| (&a.file, a.change, &a.line).cmp(&(&b.file, b.change, &b.line)));
+    changes
+}
+
 /// One check's outcome. `ok: None` = not run (and doesn't block).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Check {
@@ -1568,6 +1640,14 @@ fn untouched_check(base: &JournalEditor, staged: &JournalEditor, plan: &Plan) ->
 fn materialize(editor: &JournalEditor, dir: &Path) -> Result<PathBuf, String> {
     let vault = editor.vault();
     for (path, _) in editor.source_fingerprints() {
+        // A file outside the books' folder has no place in the copy (its
+        // spelling climbs out of `dir`), and hledger would read the real one.
+        if path.is_outside() || path.to_native(dir).strip_prefix(dir).is_err() {
+            return Err(format!(
+                "the books include {path}, outside the journal folder, so hledger's checks \
+                 can't run on a copy of them"
+            ));
+        }
         let text = match editor.file_text(path) {
             Some(text) => text.into_bytes(),
             None => vault
@@ -2116,6 +2196,42 @@ pub(crate) fn stage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every include a proposal adds or removes is named, per file; a moved
+    /// line is no change, and a comment mentioning include is not one.
+    #[test]
+    fn include_changes_name_every_added_and_removed_include() {
+        let file = |id: &str, before: &str, after: &str| FileChange {
+            id: id.to_string(),
+            path: VaultPath::root(),
+            before: before.to_string(),
+            after: after.to_string(),
+            diff: String::new(),
+        };
+        let changes = include_changes(&[
+            file(
+                "main.journal",
+                "include a.journal\ninclude b.journal\n",
+                "include b.journal\n; include not.journal\ninclude ../x.journal\n",
+            ),
+            file(
+                "2026.journal",
+                "include q1.journal\nx\n",
+                "x\ninclude q1.journal\n",
+            ),
+        ]);
+        let seen: Vec<(&str, &str, &str)> = changes
+            .iter()
+            .map(|c| (c.file.as_str(), c.change, c.line.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                ("main.journal", "added", "include ../x.journal"),
+                ("main.journal", "removed", "include a.journal"),
+            ]
+        );
+    }
 
     #[test]
     fn an_include_outside_the_scratch_copy_is_found() {
