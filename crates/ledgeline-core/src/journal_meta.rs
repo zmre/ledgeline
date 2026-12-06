@@ -8,7 +8,7 @@
 //! that TypeScript before it was deleted — pins them.
 
 use crate::decimal::Dec;
-use crate::model::{Amount, AmountStyle, Commodity, DigitGroups, Journal};
+use crate::model::{Amount, AmountStyle, Commodity, DigitGroups, Journal, Transaction};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -173,21 +173,33 @@ pub fn digit_grouping(journal: &Journal) -> HashMap<Commodity, Option<Arc<DigitG
 /// this journal in" (the edit form's default, a chart's fallback when a view
 /// has nothing of its own to rank).
 ///
-/// **The rule:** count posting amounts per commodity, skipping the empty
-/// (commodity-less) symbol; the highest count wins, a tie going to the
+/// **The rule:** count posting amounts per commodity, the empty (bare-number)
+/// commodity `""` included; the highest count wins, a tie going to the
 /// commodity seen first in file order. `$` for a journal with no posted
 /// commodity at all.
 ///
 /// Posting count rather than value, because values in different commodities
 /// cannot be compared without prices, and rather than "first seen", because one
 /// opening-balance posting in a foreign currency must not repaint the journal.
+///
+/// `""` counts like any other commodity: books written in bare numbers are in
+/// `""`, and answering `$` for them labelled their totals in a currency they
+/// never use and valued every bare amount as an unpriced `$` holding.
 #[must_use]
 pub fn dominant_commodity(journal: &Journal) -> String {
+    most_posted_commodity(&journal.transactions, |_| true).unwrap_or_else(|| "$".to_string())
+}
+
+/// [`dominant_commodity`]'s count over `txns`, among the commodities `keep`
+/// accepts; `None` when none of them is posted. Holdings uses it to pick a
+/// valuation commodity for a book with no prices, among its currencies.
+#[must_use]
+pub fn most_posted_commodity(txns: &[Transaction], keep: impl Fn(&str) -> bool) -> Option<String> {
     let mut counts: Vec<(&str, usize)> = Vec::new();
     let mut slot: HashMap<&str, usize> = HashMap::new();
-    for amount in posting_amounts(journal) {
+    for amount in written_amounts(txns).map(|(_, amount)| amount) {
         let symbol = amount.commodity.0.as_str();
-        if symbol.is_empty() {
+        if !keep(symbol) {
             continue;
         }
         let index = *slot.entry(symbol).or_insert_with(|| {
@@ -203,7 +215,7 @@ pub fn dominant_commodity(journal: &Journal) -> String {
             Some((_, best_count)) if best_count >= count => best,
             _ => Some((symbol, count)),
         })
-        .map_or_else(|| "$".to_string(), |(symbol, _)| symbol.to_string())
+        .map(|(symbol, _)| symbol.to_string())
 }
 
 /// The earliest and latest primary transaction dates, `None` for an empty
@@ -217,20 +229,19 @@ pub fn date_span(journal: &Journal) -> Option<(&str, &str)> {
     }))
 }
 
-/// Every amount the journal WROTE. A posting an `=` rule generated is left
-/// out: its exact product (`$333.33 * 0.1` is `$33.333`) is not a precision
-/// anyone typed, and hledger's own reports keep `$-33.33` for it (verified
-/// 2026-10-28, `bal --auto`).
-fn posting_amounts(journal: &Journal) -> impl Iterator<Item = &Amount> {
-    posting_amounts_inferred(journal).map(|(_, amount)| amount)
+/// [`written_amounts`] over the journal's transactions, each with whether the
+/// parser inferred it (an elided posting's amount).
+fn posting_amounts_inferred(journal: &Journal) -> impl Iterator<Item = (bool, &Amount)> {
+    written_amounts(&journal.transactions)
 }
 
-/// [`posting_amounts`], each with whether the parser inferred it (an elided
-/// posting's amount).
-fn posting_amounts_inferred(journal: &Journal) -> impl Iterator<Item = (bool, &Amount)> {
-    journal
-        .transactions
-        .iter()
+/// Every posting amount in `txns`, each with whether the parser inferred it
+/// (an elided posting's amount). A posting an `=` rule generated is left out:
+/// its exact product (`$333.33 * 0.1` is `$33.333`) is not a precision anyone
+/// typed, and hledger's own reports keep `$-33.33` for it (verified
+/// 2026-10-28, `bal --auto`).
+fn written_amounts(txns: &[Transaction]) -> impl Iterator<Item = (bool, &Amount)> {
+    txns.iter()
         .flat_map(|txn| &txn.postings)
         .filter(|posting| posting.generated.is_none())
         .flat_map(|posting| {
@@ -263,12 +274,47 @@ mod tests {
     }
 
     #[test]
-    fn dominant_defaults_to_dollars_and_skips_bare_numbers() {
+    fn dominant_defaults_to_dollars_only_when_nothing_is_posted() {
         assert_eq!(dominant_commodity(&journal("")), "$");
         assert_eq!(
-            dominant_commodity(&journal("2026-01-01 a\n    x  10\n    y  -10\n")),
-            "$"
+            dominant_commodity(&journal("commodity 1,000.00\n")),
+            "$",
+            "a declaration alone posts nothing"
         );
+    }
+
+    #[test]
+    fn bare_number_books_are_in_the_empty_commodity() {
+        let bare = "2026-01-01 a\n    x  10\n    y  -10\n";
+        assert_eq!(dominant_commodity(&journal(bare)), "");
+        let declared = format!("commodity 1,000.00\n\n{bare}");
+        assert_eq!(dominant_commodity(&journal(&declared)), "");
+    }
+
+    #[test]
+    fn bare_numbers_compete_with_symbols_by_posting_count() {
+        // Two bare amounts against one `$` pair's two: a tie, so the first
+        // seen (bare) wins; one more `$` posting tips it.
+        let tie = "2026-01-01 a\n    x  10\n    y  -10\n\n2026-01-02 b\n    x  $1\n    y  $-1\n";
+        assert_eq!(dominant_commodity(&journal(tie)), "");
+        let more = format!("{tie}\n2026-01-03 c\n    x  $1\n    z  $1\n    y  $-2\n");
+        assert_eq!(dominant_commodity(&journal(&more)), "$");
+    }
+
+    #[test]
+    fn most_posted_commodity_honours_the_filter() {
+        let j = journal(
+            "2026-01-01 a\n    x  10 AAPL\n    y  -10 AAPL\n\n2026-01-02 b\n    x  5\n    y\n",
+        );
+        assert_eq!(
+            most_posted_commodity(&j.transactions, |_| true).as_deref(),
+            Some("AAPL")
+        );
+        assert_eq!(
+            most_posted_commodity(&j.transactions, |c| c != "AAPL").as_deref(),
+            Some("")
+        );
+        assert_eq!(most_posted_commodity(&j.transactions, |_| false), None);
     }
 
     #[test]

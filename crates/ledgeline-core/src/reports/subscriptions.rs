@@ -34,6 +34,8 @@ use super::account_types::{AccountType, account_decls, declared_types, resolve_a
 use super::periods::{add_months, days_between, parts};
 use super::prices::base_target;
 use crate::decimal::Dec;
+use crate::holdings::Currencies;
+use crate::holdings::engine::fallback_base;
 use crate::model::{Commodity, Journal, Posting, Transaction};
 use std::collections::BTreeMap;
 
@@ -128,6 +130,10 @@ pub struct Subscription {
 /// Detected subscriptions, split by cadence and sorted by annual cost desc.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubscriptionsReport {
+    /// The commodity every amount below is in: the one detection counted
+    /// charges in. Served so the screen labels them with it rather than
+    /// guessing (`""` for a book in bare numbers).
+    pub base: Commodity,
     /// Inclusive end of the scanned window.
     pub as_of: String,
     /// Inclusive start of the scanned window.
@@ -472,20 +478,28 @@ pub fn detect_subscriptions(
     journal: &Journal,
     opts: &SubscriptionOpts,
 ) -> Result<SubscriptionsReport, ReportError> {
-    // The most frequent price target, `$` when the journal prices nothing —
-    // the same commodity `insights::base_commodity` used to hand back, but
-    // COUNTED rather than derived from a freshly built price database.
-    // Detection reads one string off it and nothing else, while
-    // `infer_market_prices` + `PriceDb::build` charged a sort of the whole
-    // journal plus a deep clone of every directive to produce it (11.5 ms +
-    // 1.7 ms on the 200k corpus).
-    let base = base_target(&journal.transactions, &journal.prices)?
-        .unwrap_or_else(|| Commodity("$".to_string()));
+    // The most frequent price target — the same commodity
+    // `insights::base_commodity` used to hand back, but COUNTED rather than
+    // derived from a freshly built price database. Detection reads one string
+    // off it and nothing else, while `infer_market_prices` + `PriceDb::build`
+    // charged a sort of the whole journal plus a deep clone of every directive
+    // to produce it (11.5 ms + 1.7 ms on the 200k corpus).
+    //
+    // When the journal prices nothing, the book's own money (bare numbers' `""`
+    // included), as Insights and holdings value in: a hard `$` found no
+    // subscriptions at all in a book kept in `EUR` or in bare numbers.
     let lookback_start = add_months(opts.as_of, -opts.lookback_months);
     let horizons = account_horizons(&journal.transactions, opts.as_of);
     // Effective account types, so costs booked outside an `expenses:` root still
     // count (see [`expense_charge`]).
     let declared = declared_types(&account_decls(journal));
+    let base = match base_target(&journal.transactions, &journal.prices)? {
+        Some(base) => base,
+        None => fallback_base(
+            &journal.transactions,
+            &Currencies::from_declared(&journal.transactions, &declared),
+        ),
+    };
 
     // Lowercased once; the descriptions are compared case-insensitively.
     let excluded: Vec<String> = opts
@@ -684,6 +698,7 @@ pub fn detect_subscriptions(
     annual.sort_by(by_cost);
 
     Ok(SubscriptionsReport {
+        base,
         as_of: opts.as_of.to_string(),
         lookback_start,
         monthly,

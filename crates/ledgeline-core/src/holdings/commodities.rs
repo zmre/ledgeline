@@ -12,7 +12,8 @@
 //! alone would treat a BND holding as cash and drop it from the portfolio. So an
 //! ISO code is a currency only when the journal USES it as money — see
 //! [`Currencies`]. The glyphs (`$`, `€`, `US$`, …) name nothing else and are
-//! always currencies.
+//! always currencies, and so is the empty commodity of bare-number amounts
+//! (`2,500.00` with no symbol): books written that way keep their money in it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -78,11 +79,14 @@ impl Currencies {
         Self::from_journal(txns, |account| resolve_account_type(account, declared))
     }
 
-    /// True when `commodity` is a currency in this journal: a currency glyph, or
-    /// an ISO-4217 code the journal uses as money.
+    /// True when `commodity` is a currency in this journal: a currency glyph,
+    /// the empty (bare-number) commodity, or an ISO-4217 code the journal uses
+    /// as money.
     #[must_use]
     pub fn is_currency(&self, commodity: &str) -> bool {
-        is_glyph(commodity) || (is_iso_code(commodity) && self.money.contains(commodity))
+        commodity.is_empty()
+            || is_glyph(commodity)
+            || (is_iso_code(commodity) && self.money.contains(commodity))
     }
 }
 
@@ -373,9 +377,7 @@ mod tests {
         for code in ["EUR", "GBP", "CHF"] {
             assert!(known.is_currency(code), "{code} is used as money");
         }
-        for commodity in [
-            "AAPL", "VTI", "GLD", "BRK.B", "usd", "eur", "", "ZZZ", "NESN",
-        ] {
+        for commodity in ["AAPL", "VTI", "GLD", "BRK.B", "usd", "eur", "ZZZ", "NESN"] {
             assert!(!known.is_currency(commodity), "{commodity} is a stock");
         }
     }
@@ -407,5 +409,12 @@ mod tests {
             &[],
         )];
         assert!(currencies(&banked).is_currency("BND"));
+    }
+
+    /// Bare-number amounts are money wherever they sit, like a glyph: a book
+    /// written in them has no holdings to price.
+    #[test]
+    fn the_empty_commodity_is_always_money() {
+        assert!(Currencies::default().is_currency(""));
     }
 }

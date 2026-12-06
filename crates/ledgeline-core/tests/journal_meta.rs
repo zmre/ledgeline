@@ -59,7 +59,8 @@ fn journal_info_matches_the_captured_typescript_metadata() {
 
         assert_eq!(info["txnCount"], case["txnCount"], "{rel}: txnCount");
         assert_eq!(
-            info["dominantCommodity"], case["dominantCommodity"],
+            info["dominantCommodity"],
+            common::recount_bare(&case["dominantCommodity"], &journal),
             "{rel}: dominantCommodity"
         );
 
