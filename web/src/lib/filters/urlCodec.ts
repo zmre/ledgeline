@@ -90,11 +90,14 @@ export function searchToFilter(search: string, dflt: JournalFilter, today: ISODa
     };
 }
 
-/** `bal`/`balc` → a pin. A blank `bal` is no pin; `balc` without `bal` means nothing on its own. */
+/**
+ * `bal`/`balc` → a pin. A blank `bal` is no pin; `balc` without `bal` means
+ * nothing on its own. A blank `balc` is the bare-number commodity `""`, a
+ * commodity like any other; only an absent one is the engine's default.
+ */
 function parsePin(params: URLSearchParams, fallback: RunningPin | null): RunningPin | null {
     const account = params.get("bal");
     if (account === null) return fallback;
     if (account === "") return null;
-    const commodity = params.get("balc");
-    return {account, commodity: commodity === null || commodity === "" ? null : commodity};
+    return {account, commodity: params.get("balc")};
 }

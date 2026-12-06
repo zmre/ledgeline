@@ -293,12 +293,12 @@ export function txnToForm(txn: Transaction): TxnForm {
  * minimal. Comments lose only their trailing whitespace: a comment that starts
  * on its own `;` line (a leading `\n`) keeps it, and stays there.
  *
- * A posting amount NEVER carries a blank commodity: a bare number re-parses
- * under a journal `D` default-commodity directive (or is inferred) to a
- * different commodity/precision, which the engine's round-trip guard would
- * reject. Any row with an amount but a cleared commodity falls back to
- * `defaultCommodity` (the journal's dominant commodity, itself defaulting to
- * `$`).
+ * A row with an amount but a cleared commodity takes `defaultCommodity` (the
+ * journal's dominant commodity, `$` for an empty journal). That is `""` only
+ * in books written in bare numbers, where a bare number is what the journal
+ * means; elsewhere it stays a symbol, because a bare number re-parses under a
+ * journal `D` default-commodity directive (or is inferred) to a different
+ * commodity/precision, which the engine's round-trip guard would reject.
  *
  * `type` and `balanceAssertion` are echoed back verbatim. The engine writes a
  * posting exactly as it is sent, so NOT sending them is what erased balance
@@ -311,7 +311,7 @@ export function txnToForm(txn: Transaction): TxnForm {
  * (`assets:cash  = $99.00`), which goes back exactly so.
  */
 export function formToBody(form: TxnForm, defaultCommodity: string, position?: InsertPosition): AddTransactionBody {
-    const fallbackCommodity = defaultCommodity.trim() || "$";
+    const fallbackCommodity = defaultCommodity.trim();
     const postings: WirePostingInput[] = [];
     for (const row of form.postings) {
         const account = row.account.trim();

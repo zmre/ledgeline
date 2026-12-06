@@ -132,6 +132,12 @@ describe("UNIT urlCodec", () => {
             expect(roundTrip(filter({pin: {account: "assets:broker", commodity: null}})).pin).toEqual({account: "assets:broker", commodity: null});
         });
 
+        it("round-trips a pin on the bare-number commodity as that commodity, not as the default", () => {
+            const search = filterToSearch(filter({pin: {account: "assets:checking", commodity: ""}}), dflt);
+            expect(new URLSearchParams(search).get("balc")).toBe("");
+            expect(searchToFilter(search, dflt).pin).toEqual({account: "assets:checking", commodity: ""});
+        });
+
         it("round-trips awkward names: commas, spaces, ampersands, quoted commodities", () => {
             const pin = {account: "assets:Joint, Savings & Co", commodity: '"ACME 1"'};
             expect(roundTrip(filter({pin})).pin).toEqual(pin);

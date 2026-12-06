@@ -2266,6 +2266,8 @@ impl From<&Subscription> for WireSubscription {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireSubscriptionsReport {
+    /// The commodity every amount is in (`""` for bare numbers).
+    base: String,
     as_of: String,
     lookback_start: String,
     monthly: Vec<WireSubscription>,
@@ -2275,6 +2277,7 @@ pub(crate) struct WireSubscriptionsReport {
 impl From<&SubscriptionsReport> for WireSubscriptionsReport {
     fn from(report: &SubscriptionsReport) -> Self {
         Self {
+            base: report.base.0.clone(),
             as_of: report.as_of.clone(),
             lookback_start: report.lookback_start.clone(),
             monthly: report.monthly.iter().map(WireSubscription::from).collect(),

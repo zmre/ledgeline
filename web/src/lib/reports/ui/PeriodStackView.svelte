@@ -6,7 +6,7 @@
 <script lang="ts">
     import PeriodStackChart from "#lib/components/PeriodStackChart.svelte";
     import type {AmountStyle} from "#lib/domain/types.js";
-    import {styleOf} from "#lib/format/amounts.js";
+    import {commodityName, styleOf} from "#lib/format/amounts.js";
     import {chartColors} from "#lib/format/chartColors.svelte.js";
     import {formatChartValue, formatCompactChartValue} from "#lib/insights/series.js";
     import type {PeriodReport} from "../types";
@@ -53,6 +53,6 @@
 />
 {#if stack.omitted.length > 0}
     <p class="text-xs text-muted" data-testid="{testid}-omitted">
-        Charted in {stack.commodity} only; {stack.omitted.join(", ")} not shown.
+        Charted in {commodityName(stack.commodity)} only; {stack.omitted.map(commodityName).join(", ")} not shown.
     </p>
 {/if}

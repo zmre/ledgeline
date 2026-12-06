@@ -136,6 +136,29 @@ describe("UNIT LedgelineApi — query building", () => {
             "http://127.0.0.1:5000/api/holdings/series?accounts=assets%3Abroker%2Cassets%3Aira&mode=include&interval=monthly&count=12"
         );
     });
+
+    describe('the bare-number commodity "" is sent, not dropped as an empty param', () => {
+        const noFilter = {from: null, to: null, accounts: new Set<string>(), query: ""};
+
+        it("asks the chart for commodity= (the engine requires the field)", async () => {
+            const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}));
+            vi.stubGlobal("fetch", fetchMock);
+            await new LedgelineApi("http://127.0.0.1:5000").journalChart(noFilter, {mode: "pie", commodity: "", depth: 2});
+            expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/journal/chart?mode=pie&commodity=&depth=2");
+        });
+
+        it('pins the running balance to "" on the rows and the series, and leaves a null pin to the engine', async () => {
+            const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({})));
+            vi.stubGlobal("fetch", fetchMock);
+            const api = new LedgelineApi("http://127.0.0.1:5000");
+            await api.journalRows(noFilter, {offset: 0, limit: 5, today: "2026-03-31"}, {account: "assets:checking", commodity: ""});
+            expect(new URL(lastUrl(fetchMock)).searchParams.get("balanceCommodity")).toBe("");
+            await api.journalRunningSeries({account: "assets:checking", commodity: "", from: null, to: null, today: "2026-03-31"});
+            expect(new URL(lastUrl(fetchMock)).searchParams.get("commodity")).toBe("");
+            await api.journalRunningSeries({account: "assets:checking", commodity: null, from: null, to: null, today: "2026-03-31"});
+            expect(new URL(lastUrl(fetchMock)).searchParams.has("commodity")).toBe(false);
+        });
+    });
 });
 
 describe("UNIT LedgelineApi — error taxonomy", () => {

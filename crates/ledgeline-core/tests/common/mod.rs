@@ -210,6 +210,27 @@ pub fn regroup(value: &mut Value, journal: &Journal) {
     regroup_with(value, &grouping);
 }
 
+/// The second deliberate change: bare numbers are a commodity (`""`) like any
+/// other in [`ledgeline_core::journal_meta::dominant_commodity`]. The captured
+/// TypeScript skipped them and answered `$` for a journal that posts nothing
+/// else, which labelled such books in dollars (GitHub #161). So where the
+/// journal's amounts are ALL bare numbers, the captured `$` becomes `""`. A
+/// journal that also posts a symbol keeps its recorded answer.
+pub fn recount_bare(dominant: &Value, journal: &Journal) -> Value {
+    let mut amounts = journal
+        .transactions
+        .iter()
+        .flat_map(|txn| &txn.postings)
+        .flat_map(|posting| &posting.amounts)
+        .peekable();
+    let only_bare = amounts.peek().is_some() && amounts.all(|amount| amount.commodity.0.is_empty());
+    if only_bare && dominant == "$" {
+        Value::String(String::new())
+    } else {
+        dominant.clone()
+    }
+}
+
 /// Each undeclared commodity's grouping as the goldens write it:
 /// `[mark, [sizes]]`, or `null` for none.
 pub fn grouping_json(journal: &Journal) -> std::collections::HashMap<String, Value> {

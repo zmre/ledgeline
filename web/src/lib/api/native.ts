@@ -835,13 +835,19 @@ function usableErrorBody(body: string): string {
 
 type QueryValue = string | number | undefined;
 
-/** Build a `?a=1&b=2` string, dropping undefined and empty-string values (no leading "?" when empty). */
-function queryString(values: Record<string, QueryValue>): string {
+/**
+ * Build a `?a=1&b=2` string, dropping undefined and empty-string values (no
+ * leading "?" when empty) — except the keys in `keepEmpty`, which are sent even
+ * when empty. A commodity is one: `""` is the commodity of bare-number amounts
+ * (`2,500.00`), and dropping it made `/api/journal/chart` refuse the request
+ * and the running-balance pin fall back to the subtree's default commodity.
+ */
+export function queryString(values: Record<string, QueryValue>, keepEmpty: readonly string[] = []): string {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(values)) {
         if (value === undefined) continue;
         const text = typeof value === "number" ? String(value) : value;
-        if (text !== "") params.set(key, text);
+        if (text !== "" || keepEmpty.includes(key)) params.set(key, text);
     }
     const encoded = params.toString();
     return encoded === "" ? "" : `?${encoded}`;
@@ -1465,13 +1471,16 @@ export class LedgelineApi {
         const {collapse, ...rest} = window;
         const running = pin === null ? {} : {balance: pin.account, balanceCommodity: pin.commodity ?? undefined};
         return this.getJson(
-            `/api/journal/rows${queryString({
-                ...filterParams(filter),
-                ...rest,
-                ...running,
-                collapse: collapse === false ? "false" : undefined,
-                ...recognitionParams(recognition),
-            })}`
+            `/api/journal/rows${queryString(
+                {
+                    ...filterParams(filter),
+                    ...rest,
+                    ...running,
+                    collapse: collapse === false ? "false" : undefined,
+                    ...recognitionParams(recognition),
+                },
+                ["balanceCommodity"]
+            )}`
         );
     }
 
@@ -1514,13 +1523,16 @@ export class LedgelineApi {
      */
     journalRunningSeries(query: {account: string; commodity: string | null; from: string | null; to: string | null; today: string}): Promise<unknown> {
         return this.getJson(
-            `/api/journal/running/series${queryString({
-                account: query.account,
-                commodity: query.commodity ?? undefined,
-                from: query.from ?? undefined,
-                to: query.to ?? undefined,
-                today: query.today,
-            })}`
+            `/api/journal/running/series${queryString(
+                {
+                    account: query.account,
+                    commodity: query.commodity ?? undefined,
+                    from: query.from ?? undefined,
+                    to: query.to ?? undefined,
+                    today: query.today,
+                },
+                ["commodity"]
+            )}`
         );
     }
 
@@ -1540,7 +1552,7 @@ export class LedgelineApi {
         filter: JournalQueryFilter,
         chart: {mode: "pie" | "line"; commodity: string; depth: number; category?: string; interval?: string; max?: number}
     ): Promise<unknown> {
-        return this.getJson(`/api/journal/chart${queryString({...filterParams(filter), ...chart})}`);
+        return this.getJson(`/api/journal/chart${queryString({...filterParams(filter), ...chart}, ["commodity"])}`);
     }
 
     /** Where the transaction with tindex `index` sits in the filtered view (decode with `decodeRowPosition`). */
