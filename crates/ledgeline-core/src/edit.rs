@@ -979,17 +979,21 @@ impl JournalEditor {
 
     /// Whether `path`, one of this journal's sources, is OUTSIDE the main
     /// journal's own folder (#157): reached by an include with `..`, an
-    /// absolute path or `~`, or (on a phone granted the folder above the
-    /// books) beside the folder. The user's own edit of what such a file holds
-    /// writes through to it; nothing automatic does — a new transaction is
-    /// never placed there, a sort never reorders it, and an automatic writer
-    /// checks [`Self::check_within_folder`] before it saves.
-    ///
-    /// A link in the folder that leads out is NOT outside here: the user put
-    /// it in their folder, and it is an import target by its in-folder name.
+    /// absolute path or `~`, through a link in the folder that leads out, or
+    /// (on a phone granted the folder above the books) beside the folder. The
+    /// user's own edit of what such a file holds writes through to it;
+    /// nothing automatic does — a new transaction is never placed there, a
+    /// sort never reorders it, and an automatic writer checks
+    /// [`Self::check_within_folder`] before it saves.
     #[must_use]
     pub fn is_outside_folder(&self, path: &VaultPath) -> bool {
-        path.is_outside() || !path.starts_with(&self.main.parent().unwrap_or_default())
+        // The main journal IS the folder's, whatever its spelling resolves to.
+        if *path == self.main {
+            return false;
+        }
+        path.is_outside()
+            || !path.starts_with(&self.main.parent().unwrap_or_default())
+            || matches!(self.vault.follow_link_out(path), Ok(Some(_)))
     }
 
     /// [`Self::is_outside_folder`] for a source key the parse recorded. A key
@@ -1047,8 +1051,23 @@ impl JournalEditor {
     /// folder — then `body` is appended to the main file instead. A new
     /// transaction is never written into a shared file outside the books,
     /// however close its date neighbours there are.
-    fn keep_in_folder(&self, placement: Placement, body: &str) -> Result<Placement, EditError> {
-        if self.key_outside_folder(&placement.file_key) {
+    fn keep_in_folder(
+        &self,
+        placement: Placement,
+        body: &str,
+        judged: &mut HashMap<PathBuf, bool>,
+    ) -> Result<Placement, EditError> {
+        // Judged once per file for a batch: asking whether a file leads out
+        // resolves its links.
+        let outside = match judged.get(&placement.file_key) {
+            Some(&outside) => outside,
+            None => {
+                let outside = self.key_outside_folder(&placement.file_key);
+                judged.insert(placement.file_key.clone(), outside);
+                outside
+            }
+        };
+        if outside {
             self.append_to_main(body)
         } else {
             Ok(placement)
@@ -2053,6 +2072,7 @@ impl JournalEditor {
         let mut placements: Vec<Placement> = Vec::with_capacity(transactions.len());
         let order = DateOrder::of(&self.journal.transactions);
         let mut lines: HashMap<PathBuf, Lines<'_>> = HashMap::new();
+        let mut judged: HashMap<PathBuf, bool> = HashMap::new();
         for txn in transactions {
             let body = format_transaction(txn);
             placements.push(
@@ -2063,7 +2083,7 @@ impl JournalEditor {
                         order.neighbors(&self.journal.transactions, &txn.date);
                     let placement =
                         self.place_between(&txn.date, predecessor, successor, &body, &mut lines)?;
-                    self.keep_in_folder(placement, &body)?
+                    self.keep_in_folder(placement, &body, &mut judged)?
                 },
             );
         }
@@ -3283,7 +3303,7 @@ impl JournalEditor {
             .min_by(|a, b| a.date.cmp(&b.date));
         let placement =
             self.place_between(&txn.date, predecessor, successor, body, &mut HashMap::new())?;
-        self.keep_in_folder(placement, body)
+        self.keep_in_folder(placement, body, &mut HashMap::new())
     }
 
     /// Where a transaction goes between its date neighbours (see
