@@ -62,7 +62,34 @@ pub enum VaultPathError {
 ///   ever produce a path *under* the root it is given.
 ///
 /// Together these mean a `VaultPath` cannot name anything outside its vault
-/// **lexically**. Symlinks are a separate question, answered where untrusted
+/// **lexically** — with one deliberate, separately-constructed exception.
+///
+/// # Outside paths
+///
+/// hledger reads `include ../shared/rules.journal`, `include /data/x.journal`
+/// and `include ~/x.journal`, and books are kept that way (#157). The parser
+/// names such a file with an **outside** path ([`VaultPath::is_outside`]),
+/// which only [`VaultPath::reaching`] and [`VaultPath::from_spelling`] build —
+/// never [`VaultPath::new`], [`VaultPath::from_absolute`] or any other
+/// constructor that parses a caller's string, so a request path can still
+/// never become one. Its spelling is one of:
+///
+/// - **`..`-relative** to the vault root (`../shared/rules.journal`): one or
+///   more leading `..` segments, then plain segments — whenever the file shares
+///   any directory with the root but the filesystem's own root;
+/// - **absolute** (`/Volumes/x/y.journal`, `D:/books/y.journal` on Windows)
+///   when it shares nothing else (another volume or drive);
+/// - **home-relative** (`~/x.journal`) only on a vault that knows no home
+///   directory (a phone), which cannot place it anywhere else.
+///
+/// An outside path is NOT a proof of containment: every [`super::Vault`]
+/// refuses I/O on one ([`super::VaultError::OutsideRoot`]) unless it follows
+/// it on purpose ([`super::Vault::follow_link_out`]) — the desktop vault, under
+/// the same guards as a symlink out. It never [`VaultPath::starts_with`] an
+/// inside path (the root included), so every "is it under the include root?"
+/// test answers no for it.
+///
+/// Symlinks are a separate question, answered where untrusted
 /// input enters: [`super::Vault::canonicalize`] resolves them and reports
 /// [`super::VaultError::OutsideRoot`] for a link that leaves the vault. Reads
 /// do not re-check, for the reason the desktop scanner never has: it reads
@@ -83,12 +110,22 @@ pub enum VaultPathError {
 /// target as the journal wrote it, an id a directory scan produced — and
 /// decoding again would turn a literal `%2e%2e` file name into a traversal.
 #[derive(Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct VaultPath(String);
+pub struct VaultPath {
+    /// The `/`-separated spelling: root-relative inside the vault, or one of
+    /// the outside forms (see [`VaultPath::is_outside`]).
+    path: String,
+    /// Whether this names a file OUTSIDE the vault root. Never set by
+    /// [`VaultPath::new`] or any other constructor that parses a caller's
+    /// string as a vault path — only by [`VaultPath::reaching`] and
+    /// [`VaultPath::from_spelling`], which the parser and the phone's located
+    /// files use.
+    outside: bool,
+}
 
 impl VaultPath {
     /// The vault root itself (the empty path).
     pub fn root() -> Self {
-        Self(String::new())
+        Self::inside(String::new())
     }
 
     /// Parses a root-relative path, normalizing it lexically.
@@ -125,7 +162,7 @@ impl VaultPath {
                 }
             }
         }
-        Ok(Self(normalized))
+        Ok(Self::inside(normalized))
     }
 
     /// Converts a root-relative **native** path into a vault path.
@@ -163,7 +200,7 @@ impl VaultPath {
                 }
             }
         }
-        Ok(Self(normalized))
+        Ok(Self::inside(normalized))
     }
 
     /// Converts an absolute native path under `root` into a vault path.
@@ -182,28 +219,255 @@ impl VaultPath {
         Self::from_relative_native(relative)
     }
 
-    /// The path as a `/`-separated string; empty for the root.
+    /// The vault path that reaches `native` — an absolute, lexically
+    /// normalized native path — from the vault `root`: an inside path when
+    /// `native` is under `root` (exactly [`Self::from_absolute`]), else an
+    /// [outside](Self#outside-paths) one: `..`-relative when the two share a
+    /// directory below the filesystem's root, absolute otherwise. A relative
+    /// `native` whose first component is `~` is the home-relative form, for a
+    /// vault with no home directory to expand it against.
+    ///
+    /// Purely lexical, like [`Self::from_absolute`]: `root` and `native` must
+    /// be spelled in the same base (the parser builds `native` from a key of
+    /// the same vault, or from what a journal wrote).
+    ///
+    /// # Errors
+    /// [`VaultPathError::NotUnderRoot`] for any other relative `native`, or an
+    /// absolute one whose prefix is not a drive letter (a UNC share or a
+    /// device namespace — see [`super::network_or_device`]);
+    /// [`VaultPathError::Escapes`] when a home-relative path climbs above `~`;
+    /// the segment errors of [`Self::new`] for a name no vault path can hold.
+    pub fn reaching(root: &Path, native: &Path) -> Result<Self, VaultPathError> {
+        let not_under = || VaultPathError::NotUnderRoot {
+            path: native.to_path_buf(),
+            root: root.to_path_buf(),
+        };
+        let names = |components: &[Component<'_>]| -> Result<Vec<String>, VaultPathError> {
+            components
+                .iter()
+                .map(|component| match component {
+                    Component::Normal(name) => name
+                        .to_str()
+                        .map(str::to_string)
+                        .ok_or_else(|| VaultPathError::NotUtf8(native.to_path_buf())),
+                    Component::ParentDir => Ok("..".to_string()),
+                    Component::CurDir => Ok(".".to_string()),
+                    Component::RootDir | Component::Prefix(_) => Err(not_under()),
+                })
+                .collect()
+        };
+        let parts: Vec<Component<'_>> = native.components().collect();
+        if let Some(Component::Normal(first)) = parts.first()
+            && *first == "~"
+        {
+            let rest = names(&parts[1..])?;
+            return Self::outside_from("~", rest.iter().map(String::as_str), &native.display());
+        }
+        if !native.is_absolute() {
+            return Err(not_under());
+        }
+        if native.starts_with(root) {
+            return Self::from_absolute(root, native);
+        }
+        let root_parts: Vec<Component<'_>> = root.components().collect();
+        let shared = root_parts
+            .iter()
+            .zip(&parts)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let shared_names = root_parts[..shared]
+            .iter()
+            .filter(|component| matches!(component, Component::Normal(_)))
+            .count();
+        let shown = native.display();
+        if shared_names > 0 {
+            let ups = root_parts.len() - shared;
+            let rest = names(&parts[shared..])?;
+            return Self::outside_from(
+                "",
+                std::iter::repeat_n("..", ups).chain(rest.iter().map(String::as_str)),
+                &shown,
+            );
+        }
+        let (head, body) = match parts.as_slice() {
+            [Component::RootDir, body @ ..] => ("/".to_string(), body),
+            [Component::Prefix(prefix), Component::RootDir, body @ ..] => match prefix.kind() {
+                std::path::Prefix::Disk(letter) | std::path::Prefix::VerbatimDisk(letter) => {
+                    (format!("{}:/", char::from(letter)), body)
+                }
+                _ => return Err(not_under()),
+            },
+            _ => return Err(not_under()),
+        };
+        // `/..` is `/` (POSIX, and `C:\..` is `C:\`): a climb past the
+        // filesystem's root stays there.
+        let body: Vec<Component<'_>> = body
+            .iter()
+            .skip_while(|component| matches!(component, Component::ParentDir))
+            .copied()
+            .collect();
+        let rest = names(&body)?;
+        Self::outside_from(&head, rest.iter().map(String::as_str), &shown)
+    }
+
+    /// Parses a spelling [`Self::as_str`] produced — inside or
+    /// [outside](Self#outside-paths) — back into a vault path: what a host
+    /// that stored one (the phone's located files, keyed by the include's
+    /// spelling) hands back. `../x`, `/x`, `C:/x` and `~/x` are outside;
+    /// anything else is [`Self::new`]. (So a folder literally named `~` cannot
+    /// be addressed this way; hledger itself reads `~/` as home.)
+    ///
+    /// # Errors
+    /// As [`Self::new`]; [`VaultPathError::Absolute`] for a network or device
+    /// path ([`super::network_or_device`]), which nothing may name.
+    pub fn from_spelling(spelling: &str) -> Result<Self, VaultPathError> {
+        if spelling.contains('\0') {
+            return Err(VaultPathError::Nul(spelling.to_string()));
+        }
+        if super::network_or_device(spelling) {
+            return Err(VaultPathError::Absolute(spelling.to_string()));
+        }
+        let mut parts = spelling.split(['/', '\\']);
+        let bytes = spelling.as_bytes();
+        let first = parts.clone().next().unwrap_or("");
+        if first == "~" {
+            parts.next();
+            return Self::outside_from("~", parts, &spelling);
+        }
+        if spelling.starts_with(['/', '\\']) {
+            return Self::outside_from("/", parts, &spelling);
+        }
+        if bytes.len() >= 3 && is_bare_drive(first) && matches!(bytes[2], b'/' | b'\\') {
+            parts.next();
+            return Self::outside_from(&format!("{first}/"), parts, &spelling);
+        }
+        if first == ".." {
+            return Self::outside_from("", parts, &spelling);
+        }
+        Self::new(spelling)
+    }
+
+    /// An outside path under `head` (`""` for `..`-relative to the root, `/`,
+    /// `X:/` or `~`), from `segments` normalized lexically: `.` dropped, `..`
+    /// pops a name, and at the start of a root-relative path climbs one more
+    /// level. A root-relative path that climbs nowhere is an inside one.
+    fn outside_from<'a>(
+        head: &str,
+        segments: impl IntoIterator<Item = &'a str>,
+        shown: &dyn fmt::Display,
+    ) -> Result<Self, VaultPathError> {
+        let mut ups = 0usize;
+        let mut names: Vec<&str> = Vec::new();
+        for segment in segments {
+            match segment {
+                "" | "." => {}
+                ".." => {
+                    if names.pop().is_none() {
+                        if !head.is_empty() {
+                            return Err(VaultPathError::Escapes(shown.to_string()));
+                        }
+                        ups += 1;
+                    }
+                }
+                name => {
+                    if name.contains('\\') {
+                        return Err(VaultPathError::InvalidSegment {
+                            path: shown.to_string(),
+                            segment: name.to_string(),
+                        });
+                    }
+                    check_segment(name)
+                        .map_err(|problem| problem.error(&shown.to_string(), name))?;
+                    names.push(name);
+                }
+            }
+        }
+        let path = match head {
+            "" if ups == 0 => return Ok(Self::inside(names.join("/"))),
+            "" => std::iter::repeat_n("..", ups)
+                .chain(names.iter().copied())
+                .collect::<Vec<_>>()
+                .join("/"),
+            "~" if names.is_empty() => "~".to_string(),
+            "~" => format!("~/{}", names.join("/")),
+            absolute => format!("{absolute}{}", names.join("/")),
+        };
+        Ok(Self {
+            path,
+            outside: true,
+        })
+    }
+
+    /// An inside path from an already-normalized spelling.
+    fn inside(path: String) -> Self {
+        Self {
+            path,
+            outside: false,
+        }
+    }
+
+    /// Whether this names a file OUTSIDE the vault root — see the
+    /// [type docs](Self#outside-paths).
+    pub fn is_outside(&self) -> bool {
+        self.outside
+    }
+
+    /// An outside path's head (`""` for `..`-relative, `/`, `X:/` or `~`) and
+    /// the rest of its spelling.
+    fn outside_head(&self) -> (&str, &str) {
+        let path = self.path.as_str();
+        let bytes = path.as_bytes();
+        if path == "~" {
+            ("~", "")
+        } else if let Some(rest) = path.strip_prefix("~/") {
+            ("~", rest)
+        } else if let Some(rest) = path.strip_prefix('/') {
+            ("/", rest)
+        } else if bytes.len() >= 3 && is_bare_drive(&path[..2]) && bytes[2] == b'/' {
+            (&path[..3], &path[3..])
+        } else {
+            ("", path)
+        }
+    }
+
+    /// How many leading `..` segments a `..`-relative outside path climbs.
+    fn ups(&self) -> usize {
+        if !self.outside {
+            return 0;
+        }
+        self.segments()
+            .take_while(|segment| *segment == "..")
+            .count()
+    }
+
+    /// The path as a `/`-separated string; empty for the root. For an outside
+    /// path, its spelling (`../shared/x.journal`).
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.path
     }
 
     /// Whether this is the vault root.
     pub fn is_root(&self) -> bool {
-        self.0.is_empty()
+        !self.outside && self.path.is_empty()
     }
 
-    /// The segments, outermost first. Empty for the root.
+    /// The segments, outermost first. Empty for the root. An outside path's
+    /// head is a segment too (`..`, `~`, `C:`), except a leading `/`.
     pub fn segments(&self) -> impl DoubleEndedIterator<Item = &str> {
-        self.0.split('/').filter(|segment| !segment.is_empty())
+        self.path.split('/').filter(|segment| !segment.is_empty())
     }
 
-    /// The last segment, or `None` for the root.
+    /// The last segment, or `None` for the root — and for an outside path
+    /// that ends at its head (`..`, `~`, `/`, `C:/`), which names no entry.
     pub fn file_name(&self) -> Option<&str> {
         if self.is_root() {
-            None
-        } else {
-            self.0.rsplit('/').next()
+            return None;
         }
+        let last = self.path.rsplit('/').next()?;
+        if self.outside && (last.is_empty() || last == ".." || last == "~" || is_bare_drive(last)) {
+            return None;
+        }
+        Some(last)
     }
 
     /// The final extension of [`Self::file_name`], as [`Path::extension`]
@@ -214,42 +478,85 @@ impl VaultPath {
             .and_then(|ext| ext.to_str())
     }
 
-    /// The containing directory, or `None` for the root.
+    /// The containing directory, or `None` for the root. An outside path's
+    /// parent is outside too, and one that ends at its head has none here.
     pub fn parent(&self) -> Option<Self> {
         if self.is_root() {
             return None;
         }
-        Some(match self.0.rfind('/') {
-            Some(idx) => Self(self.0[..idx].to_string()),
+        if self.outside {
+            self.file_name()?;
+            let idx = self.path.rfind('/')?;
+            let head = &self.path[..idx];
+            let path = if head.is_empty() {
+                "/".to_string()
+            } else if is_bare_drive(head) {
+                format!("{head}/")
+            } else {
+                head.to_string()
+            };
+            return Some(Self {
+                path,
+                outside: true,
+            });
+        }
+        Some(match self.path.rfind('/') {
+            Some(idx) => Self::inside(self.path[..idx].to_string()),
             None => Self::root(),
         })
     }
 
-    /// This path and each ancestor, innermost first, ending at the root.
+    /// This path and each ancestor, innermost first, ending at the root (or,
+    /// for an outside path, at its head).
     pub fn ancestors(&self) -> impl Iterator<Item = Self> {
         std::iter::successors(Some(self.clone()), Self::parent)
     }
 
     /// Appends a relative path (parsed with [`Self::new`], so it may hold
     /// several segments or `..`). A `..` may climb back out of `self` but never
-    /// past the vault root.
+    /// past the vault root — unless `self` is outside already, when the result
+    /// is outside too, normalized the same way.
     pub fn join(&self, relative: &str) -> Result<Self, VaultPathError> {
-        if self.is_root() {
-            return Self::new(relative);
-        }
         if relative.starts_with(['/', '\\']) {
             return Err(VaultPathError::Absolute(relative.to_string()));
         }
-        Self::new(&format!("{}/{relative}", self.0))
+        if self.outside {
+            let (head, rest) = self.outside_head();
+            return Self::outside_from(
+                head,
+                rest.split('/').chain(relative.split(['/', '\\'])),
+                &format!("{}/{relative}", self.path),
+            );
+        }
+        if self.is_root() {
+            return Self::new(relative);
+        }
+        Self::new(&format!("{}/{relative}", self.path))
     }
 
     /// Appends another vault path. Infallible: both sides already satisfy the
-    /// invariants, and concatenating valid segments cannot break them.
+    /// invariants, and concatenating valid segments cannot break them. An
+    /// outside `other` is returned as it is (it is not relative to `self`).
     pub fn join_path(&self, other: &Self) -> Self {
-        match (self.is_root(), other.is_root()) {
+        if other.outside {
+            return other.clone();
+        }
+        match (self.path.is_empty(), other.is_root()) {
             (_, true) => self.clone(),
             (true, false) => other.clone(),
-            (false, false) => Self(format!("{}/{}", self.0, other.0)),
+            (false, false) => Self {
+                path: self.joined(&other.path),
+                outside: self.outside,
+            },
+        }
+    }
+
+    /// `self`'s spelling with `tail` appended after one separator.
+    fn joined(&self, tail: &str) -> String {
+        if self.path.ends_with('/') {
+            format!("{}{tail}", self.path)
+        } else {
+            format!("{}/{tail}", self.path)
         }
     }
 
@@ -257,10 +564,10 @@ impl VaultPath {
     /// [`Self::join`], separators are refused rather than split on, so a Unix
     /// file called `a\b` cannot become the two segments `a/b`.
     pub fn child(&self, name: &str) -> Result<Self, VaultPathError> {
-        let full = if self.is_root() {
+        let full = if self.path.is_empty() {
             name.to_string()
         } else {
-            format!("{}/{name}", self.0)
+            self.joined(name)
         };
         if name.contains('\0') {
             return Err(VaultPathError::Nul(full));
@@ -272,7 +579,10 @@ impl VaultPath {
             });
         }
         check_segment(name).map_err(|problem| problem.error(&full, name))?;
-        Ok(Self(full))
+        Ok(Self {
+            path: full,
+            outside: self.outside,
+        })
     }
 
     /// Refuse a final segment Windows could not create — `Chase: checking.rules`
@@ -293,7 +603,7 @@ impl VaultPath {
         match portability_problem(name) {
             None => Ok(()),
             Some(reason) => Err(VaultPathError::NotPortable {
-                path: self.0.clone(),
+                path: self.path.clone(),
                 segment: name.to_string(),
                 reason,
             }),
@@ -301,27 +611,56 @@ impl VaultPath {
     }
 
     /// Whether `prefix` is this path or one of its ancestors (segment-wise:
-    /// `a/bc` does not start with `a/b`).
+    /// `a/bc` does not start with `a/b`). An inside path and an outside one
+    /// never start with each other — so no outside path is under the root.
     pub fn starts_with(&self, prefix: &Self) -> bool {
-        prefix.is_root()
-            || self.0 == prefix.0
-            || (self.0.starts_with(&prefix.0)
-                && self.0.as_bytes().get(prefix.0.len()) == Some(&b'/'))
+        if self.outside != prefix.outside {
+            return false;
+        }
+        if prefix.is_root() || self.path == prefix.path {
+            return true;
+        }
+        // `../../x` is not below `..`: an outside prefix climbs exactly as far.
+        if self.outside && self.ups() != prefix.ups() {
+            return false;
+        }
+        self.path.starts_with(&prefix.path)
+            && (prefix.path.ends_with('/')
+                || self.path.as_bytes().get(prefix.path.len()) == Some(&b'/'))
     }
 
     /// The native path for this vault path under `root`.
     ///
-    /// Always `root` itself or a descendant of it: no segment can be a root, a
-    /// prefix or a `..` (see the type's invariants), so appending the segments
-    /// with the platform separator is exactly what pushing them one at a time
-    /// would produce — built in one allocation, because every index key and
-    /// every vault I/O goes through here.
+    /// For an inside path, always `root` itself or a descendant of it: no
+    /// segment can be a root, a prefix or a `..` (see the type's invariants),
+    /// so appending the segments with the platform separator is exactly what
+    /// pushing them one at a time would produce — built in one allocation,
+    /// because every index key and every vault I/O goes through here.
+    ///
+    /// For an [outside](Self#outside-paths) path: the `..`-relative form
+    /// joined to `root` and normalized lexically (the root is canonical, so
+    /// that is where the kernel would land too); the absolute form as itself;
+    /// the home-relative form as a RELATIVE path (`~/x.journal`), which no
+    /// vault opens.
     pub fn to_native(&self, root: &Path) -> PathBuf {
+        let native_spelling = |spelling: &str| {
+            if std::path::MAIN_SEPARATOR == '/' {
+                PathBuf::from(spelling)
+            } else {
+                PathBuf::from(spelling.replace('/', std::path::MAIN_SEPARATOR_STR))
+            }
+        };
+        if self.outside {
+            return match self.outside_head().0 {
+                "" => super::lexically_normalize(&root.join(native_spelling(&self.path))),
+                _ => native_spelling(&self.path),
+            };
+        }
         if self.is_root() {
             return root.to_path_buf();
         }
         let root = root.as_os_str();
-        let mut native = std::ffi::OsString::with_capacity(root.len() + 1 + self.0.len());
+        let mut native = std::ffi::OsString::with_capacity(root.len() + 1 + self.path.len());
         native.push(root);
         let ends_with_separator = root
             .as_encoded_bytes()
@@ -331,9 +670,9 @@ impl VaultPath {
             native.push(std::path::MAIN_SEPARATOR_STR);
         }
         if std::path::MAIN_SEPARATOR == '/' {
-            native.push(&self.0);
+            native.push(&self.path);
         } else {
-            native.push(self.0.replace('/', std::path::MAIN_SEPARATOR_STR));
+            native.push(self.path.replace('/', std::path::MAIN_SEPARATOR_STR));
         }
         PathBuf::from(native)
     }
@@ -516,25 +855,29 @@ fn is_bare_drive(segment: &str) -> bool {
 
 impl fmt::Debug for VaultPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "VaultPath({:?})", self.0)
+        if self.outside {
+            write!(f, "VaultPath(outside {:?})", self.path)
+        } else {
+            write!(f, "VaultPath({:?})", self.path)
+        }
     }
 }
 
 impl fmt::Display for VaultPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.path)
     }
 }
 
 impl AsRef<str> for VaultPath {
     fn as_ref(&self) -> &str {
-        &self.0
+        &self.path
     }
 }
 
 impl serde::Serialize for VaultPath {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0)
+        serializer.serialize_str(&self.path)
     }
 }
 
@@ -553,6 +896,83 @@ mod tests {
 
     fn vp(s: &str) -> VaultPath {
         VaultPath::new(s).unwrap_or_else(|e| panic!("{s:?}: {e}"))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reaching_names_inside_and_outside_paths() {
+        let root = Path::new("/books/2026");
+        let reach = |native: &str| VaultPath::reaching(root, Path::new(native)).unwrap();
+        let inside = reach("/books/2026/q1.journal");
+        assert!(!inside.is_outside());
+        assert_eq!(inside, vp("q1.journal"));
+        let shared = reach("/books/shared/rules.journal");
+        assert!(shared.is_outside());
+        assert_eq!(shared.as_str(), "../shared/rules.journal");
+        assert_eq!(
+            shared.to_native(root),
+            Path::new("/books/shared/rules.journal")
+        );
+        // Nothing shared but `/`: absolute, as written.
+        let volume = reach("/Volumes/x/y.journal");
+        assert_eq!(volume.as_str(), "/Volumes/x/y.journal");
+        assert_eq!(volume.to_native(root), Path::new("/Volumes/x/y.journal"));
+        assert_eq!(reach("/../etc/hosts").as_str(), "/etc/hosts", "/.. is /");
+        // Home-relative: a vault with no home keeps the spelling.
+        let home = reach("~/fin/x.journal");
+        assert!(home.is_outside());
+        assert_eq!(home.as_str(), "~/fin/x.journal");
+        assert!(!home.to_native(root).is_absolute(), "never opened");
+        assert!(VaultPath::reaching(root, Path::new("~/../x")).is_err());
+        assert!(VaultPath::reaching(root, Path::new("relative/x")).is_err());
+    }
+
+    #[test]
+    fn an_outside_path_is_never_under_an_inside_one() {
+        let shared = VaultPath::from_spelling("../shared/x.journal").unwrap();
+        assert!(!shared.starts_with(&VaultPath::root()));
+        assert!(!vp("shared/x.journal").starts_with(&shared));
+        let dir = VaultPath::from_spelling("../shared").unwrap();
+        assert!(shared.starts_with(&dir));
+        let higher = VaultPath::from_spelling("../../shared/x.journal").unwrap();
+        assert!(!higher.starts_with(&dir), "../.. is not below ..");
+        // `new` never builds one: a request path stays a request path.
+        assert!(VaultPath::new("../x").is_err());
+    }
+
+    #[test]
+    fn outside_paths_walk_parents_joins_and_children() {
+        let p = |s: &str| VaultPath::from_spelling(s).unwrap();
+        let shared = p("../shared/x.journal");
+        assert_eq!(shared.file_name(), Some("x.journal"));
+        assert_eq!(shared.parent(), Some(p("../shared")));
+        assert_eq!(p("../shared").parent(), Some(p("..")));
+        assert_eq!(p("..").parent(), None, "ends at its head");
+        assert_eq!(p("..").file_name(), None);
+        assert_eq!(p("/x.journal").parent(), Some(p("/")));
+        assert_eq!(p("/").file_name(), None);
+        assert_eq!(p("~/x").parent(), Some(p("~")));
+        assert_eq!(
+            p("../shared").join("sub/y.journal").unwrap(),
+            p("../shared/sub/y.journal")
+        );
+        assert_eq!(p("../shared").join("../../z").unwrap(), p("../../z"));
+        assert!(
+            p("/a").join("../../z").is_err(),
+            "an absolute path never climbs past /"
+        );
+        assert_eq!(p("..").child("y.journal").unwrap(), p("../y.journal"));
+        assert_eq!(p("/").child("y").unwrap().as_str(), "/y");
+        assert_eq!(p("../shared/x.journal").ancestors().count(), 3);
+        // Round trips through its spelling; a network path is never one.
+        for spelling in ["../a/b", "/a/b", "~/a", "~", "C:/a/b", "a/b"] {
+            assert_eq!(p(spelling).as_str(), spelling);
+        }
+        assert!(!p("a/b").is_outside());
+        for refused in ["//server/share/x", r"\\?\C:\x", r"\\server\share"] {
+            assert!(VaultPath::from_spelling(refused).is_err(), "{refused}");
+        }
+        assert_ne!(p("~/x"), vp("~/x"), "a folder named ~ is a different path");
     }
 
     #[test]

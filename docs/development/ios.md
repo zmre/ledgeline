@@ -53,10 +53,16 @@ copies its old list and config folder into the group once and leaves the old
 copies in place. Without the group (a build signed without it), the app falls
 back to its own list and folder, and the log says so.
 
-An include outside the granted folder (a symlink out of it, a broken link, or
-a file iCloud didn't sync) fails the open with `MobileError.NeedsLocate`.
+An include outside the granted folder (a symlink out of it, a broken link, a
+file iCloud didn't sync, or a path out of the folder: `../shared/x.journal`,
+`/Users/me/x.journal`, `~/x.journal`) fails the open with
+`MobileError.NeedsLocate`. A `LocateItem.path` is the in-folder name, or for a
+path out of the folder its spelling from the folder (`..`-relative when it
+shares a folder with the grant, else absolute; `~/` as written, since the
+phone has no home folder), and a glob out of the folder is one `Folder` item
+for its base. Swift treats the path as an opaque key and label.
 `BooksScreen` offers **Locate…** per item; `BooksStore.locate` keeps the pick
-as a per-app bookmark in the entry's `located` map (in-folder name → bundle id
+as a per-app bookmark in the entry's `located` map (that key → bundle id
 → bookmark, decoded as empty from older entries), `BooksSession.open`
 resolves and accesses the picks for the session's lifetime and passes their
 paths as `located`. The long-press menu's **Located Files** forgets one. The

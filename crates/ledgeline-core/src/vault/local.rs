@@ -23,6 +23,18 @@
 //! replaced. Everything else (`stat`, listings, creates, `write_atomic`,
 //! removal) still acts on the link itself.
 //!
+//! # Outside paths
+//!
+//! An [outside](VaultPath#outside-paths) path — what the parser names a file
+//! an `include` reached with `..`, an absolute path or `~` — is treated as a
+//! link out that is already there: followed only on a vault that follows
+//! links out, only once [`Vault::follow_link_out`] admitted it (or, for a
+//! listing, a folder above it), and under the same guards (network, hidden,
+//! system at every hop, regular files only). Every other operation on one —
+//! a create, an app-owned write, a removal, `canonicalize` — is refused with
+//! [`VaultError::OutsideRoot`] on every vault: nothing is ever created
+//! outside the folder.
+//!
 //! The resolve and the open are two steps, so a directory on the target's path
 //! swapped for a link in between is followed. That needs write access to the
 //! target's own directories, which is the user's, and the final component is
@@ -60,6 +72,10 @@ pub struct LocalVault {
     /// so the editor's vault and every handle on it agree. Grows with the
     /// journal's includes, which are bounded by the parser's file budget.
     followed: Arc<Mutex<HashSet<VaultPath>>>,
+    /// The home directory a `~/` include expands against
+    /// ([`Vault::home_dir`]): the user's, on a vault that follows links out,
+    /// unless a test pinned another ([`LocalVault::with_home_dir`]).
+    home: Option<PathBuf>,
 }
 
 impl LocalVault {
@@ -78,6 +94,7 @@ impl LocalVault {
             probe: None,
             follow_links_out: false,
             followed: Arc::default(),
+            home: None,
         }
     }
 
@@ -97,9 +114,23 @@ impl LocalVault {
     /// and hledger itself follows its links, so Ledgeline does too. A vault the
     /// host builds over a granted folder (iOS wraps a plain [`LocalVault::new`])
     /// must not reach past the grant, and a scratch vault has no reason to.
+    ///
+    /// Such a vault also knows the user's home directory, which a `~/`
+    /// include expands against ([`Vault::home_dir`]), as hledger expands it.
     #[must_use]
     pub fn following_links_out(mut self) -> Self {
         self.follow_links_out = true;
+        if self.home.is_none() {
+            self.home = std::env::home_dir().filter(|home| home.is_absolute());
+        }
+        self
+    }
+
+    /// Expand `~/` includes against `home` instead of the user's home
+    /// directory — for tests, which must never read the real one.
+    #[must_use]
+    pub fn with_home_dir(mut self, home: impl Into<PathBuf>) -> Self {
+        self.home = Some(home.into());
         self
     }
 
@@ -183,56 +214,121 @@ impl LocalVault {
 
     /// Where `path` leads when that is outside the root and this vault
     /// follows it there: the canonical target, its deepest existing ancestor
-    /// resolved when the tail is missing. `Ok(None)` when it stays inside (or
-    /// cannot be resolved at all — the I/O then reports why).
+    /// resolved when the tail is missing. `Ok(None)` when an inside path stays
+    /// inside (or cannot be resolved at all — the I/O then reports why). An
+    /// [outside](VaultPath#outside-paths) path always answers with its target,
+    /// even one that turns out to be back inside the root.
+    ///
+    /// The guards, in order — each before anything further is resolved:
+    /// a network or device path, as written or at any symlink on the way
+    /// ([`super::network_or_device`]; resolving one may already authenticate
+    /// to its server); a hidden location ([`super::hidden_beyond`], judged on
+    /// the target and, for an outside path, on its own spelling too); a system
+    /// location at the target or at any hop ([`super::system_location`],
+    /// [`super::link_hops`]).
     fn link_out_target(&self, path: &VaultPath) -> Result<Option<PathBuf>, VaultError> {
         if !self.follow_links_out {
             return Err(VaultError::OutsideRoot {
                 path: path.to_string(),
             });
         }
-        let target = super::canonicalize_deepest(&self.native(path));
-        if target.starts_with(&self.root) || !target.is_absolute() {
+        let native = self.native(path);
+        if path.is_outside() && !native.is_absolute() {
+            // A home-relative spelling: no home to expand it against.
+            return Err(VaultError::OutsideRoot {
+                path: path.to_string(),
+            });
+        }
+        let refused = |guard: fn(String) -> VaultError| Err(guard(path.to_string()));
+        let hops = super::link_hops(&native);
+        if super::network_or_device(&native.to_string_lossy())
+            || hops
+                .iter()
+                .any(|hop| super::network_or_device(&hop.to_string_lossy()))
+        {
+            return refused(|path| VaultError::NetworkTarget { path });
+        }
+        let target = super::canonicalize_deepest(&native);
+        if !target.is_absolute() {
             return Ok(None);
         }
-        if super::hidden_beyond(&self.root, &target).is_some() {
-            return Err(VaultError::HiddenTarget {
-                path: path.to_string(),
-            });
+        if !path.is_outside() && target.starts_with(&self.root) {
+            return Ok(None);
+        }
+        if super::hidden_beyond(&self.root, &target).is_some()
+            || (path.is_outside() && super::hidden_beyond(&self.root, &native).is_some())
+        {
+            return refused(|path| VaultError::HiddenTarget { path });
         }
         if super::system_location(&target)
-            || super::link_hops(&self.native(path))
-                .iter()
-                .any(|hop| super::system_location(hop))
+            || super::system_location(&native)
+            || hops.iter().any(|hop| super::system_location(hop))
         {
-            return Err(VaultError::SystemTarget {
-                path: path.to_string(),
-            });
+            return refused(|path| VaultError::SystemTarget { path });
         }
         Ok(Some(target))
     }
 
-    /// The native path a read or a [`Vault::replace`] of `path` opens: the
-    /// link-out target when `path` was followed out and still leads out, else
-    /// `path` itself. Resolved afresh every time, so the hidden rule is applied
-    /// to wherever the link points NOW.
-    fn io_path(&self, path: &VaultPath) -> Result<PathBuf, VaultError> {
-        let followed = self.follow_links_out
+    /// Whether [`Vault::follow_link_out`] admitted `path` itself.
+    fn is_followed(&self, path: &VaultPath) -> bool {
+        self.follow_links_out
             && self
                 .followed
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .contains(path);
-        if !followed {
+                .contains(path)
+    }
+
+    /// Whether `path`, an outside path, may be described or listed: it, or a
+    /// folder above it, was admitted ([`Vault::follow_link_out`]), and it still
+    /// passes the guards. What a glob over `../shared/*.journal` walks.
+    fn outside_listable(&self, path: &VaultPath) -> Result<PathBuf, VaultError> {
+        if !path.ancestors().any(|ancestor| self.is_followed(&ancestor)) {
+            return Err(VaultError::OutsideRoot {
+                path: path.to_string(),
+            });
+        }
+        self.link_out_target(path)?;
+        Ok(self.native(path))
+    }
+
+    /// The native path a read or a [`Vault::replace`] of `path` opens: the
+    /// link-out target when `path` was followed out and still leads out, else
+    /// `path` itself. Resolved afresh every time, so the guards are applied to
+    /// wherever the link points NOW. An outside path that was not followed is
+    /// [`VaultError::OutsideRoot`].
+    fn io_path(&self, path: &VaultPath) -> Result<PathBuf, VaultError> {
+        if !self.is_followed(path) {
+            if path.is_outside() {
+                return Err(VaultError::OutsideRoot {
+                    path: path.to_string(),
+                });
+            }
             return Ok(self.native(path));
         }
         match self.link_out_target(path) {
             Ok(Some(target)) => Ok(target),
-            Err(refused @ (VaultError::HiddenTarget { .. } | VaultError::SystemTarget { .. })) => {
-                Err(refused)
-            }
+            Err(
+                refused @ (VaultError::HiddenTarget { .. }
+                | VaultError::SystemTarget { .. }
+                | VaultError::NetworkTarget { .. }),
+            ) => Err(refused),
+            _ if path.is_outside() => Err(VaultError::OutsideRoot {
+                path: path.to_string(),
+            }),
             Ok(None) | Err(_) => Ok(self.native(path)),
         }
+    }
+
+    /// [`VaultError::OutsideRoot`] for an outside path: what every operation
+    /// that is not a followed read, replace or listing answers for one.
+    fn inside_only(path: &VaultPath) -> Result<(), VaultError> {
+        if path.is_outside() {
+            return Err(VaultError::OutsideRoot {
+                path: path.to_string(),
+            });
+        }
+        Ok(())
     }
 
     fn revision(pin: &pinned::Pin, bytes: &[u8]) -> Revision {
@@ -252,7 +348,12 @@ impl Vault for LocalVault {
     }
 
     fn stat(&self, path: &VaultPath) -> Result<Option<Entry>, VaultError> {
-        match fs::symlink_metadata(self.native(path)) {
+        let native = if path.is_outside() {
+            self.outside_listable(path)?
+        } else {
+            self.native(path)
+        };
+        match fs::symlink_metadata(native) {
             Ok(metadata) => Ok(Some(self.entry(path.clone(), &metadata))),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(VaultError::from_io(path, e)),
@@ -260,7 +361,11 @@ impl Vault for LocalVault {
     }
 
     fn list_dir(&self, dir: &VaultPath, cap: Option<usize>) -> Result<Vec<Entry>, VaultError> {
-        let native = self.native(dir);
+        let native = if dir.is_outside() {
+            self.outside_listable(dir)?
+        } else {
+            self.native(dir)
+        };
         let entries = fs::read_dir(&native).map_err(|e| VaultError::from_io(dir, e))?;
         Ok(entries
             .filter_map(Result::ok)
@@ -278,6 +383,17 @@ impl Vault for LocalVault {
     }
 
     fn canonicalize(&self, path: &VaultPath) -> Result<VaultPath, VaultError> {
+        Self::inside_only(path)?;
+        // Never resolve through a link to a network share: on Windows that
+        // alone authenticates to its server.
+        if super::link_hops(&self.native(path))
+            .iter()
+            .any(|hop| super::network_or_device(&hop.to_string_lossy()))
+        {
+            return Err(VaultError::NetworkTarget {
+                path: path.to_string(),
+            });
+        }
         let canonical =
             fs::canonicalize(self.native(path)).map_err(|e| VaultError::from_io(path, e))?;
         VaultPath::from_absolute(&self.root, &canonical).map_err(|_| VaultError::OutsideRoot {
@@ -294,6 +410,21 @@ impl Vault for LocalVault {
         let entry = fs::symlink_metadata(&target)
             .ok()
             .map(|metadata| self.entry(path.clone(), &metadata));
+        // Only a regular file or a folder is ever followed: a FIFO with no
+        // writer would hang a read, and a device is not a file at all. Judged
+        // from the `lstat` above, before anything opens it.
+        if entry
+            .as_ref()
+            .is_some_and(|entry| entry.kind == EntryKind::Other)
+        {
+            return Err(VaultError::Io {
+                path: path.to_string(),
+                source: io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "the path is not a regular file",
+                ),
+            });
+        }
         self.followed
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -337,12 +468,14 @@ impl Vault for LocalVault {
     }
 
     fn write_atomic(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        Self::inside_only(path)?;
         let written = pinned::replace(&self.native(path), bytes, &pinned::Pin::none())
             .map_err(|e| VaultError::from_write(path, e))?;
         Ok(Self::revision(&written, bytes))
     }
 
     fn create_new(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        Self::inside_only(path)?;
         // Whatever route named it: nothing Ledgeline creates may break the
         // folder on Windows. See `VaultPath::check_portable_name`.
         path.check_portable_name()?;
@@ -352,6 +485,7 @@ impl Vault for LocalVault {
     }
 
     fn create_new_shared(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        Self::inside_only(path)?;
         path.check_portable_name()?;
         let created = pinned::create_new_shared_pinned(&self.native(path), bytes)
             .map_err(|e| VaultError::from_io(path, e))?;
@@ -359,14 +493,19 @@ impl Vault for LocalVault {
     }
 
     fn create_dir_all(&self, path: &VaultPath) -> Result<(), VaultError> {
+        Self::inside_only(path)?;
         fs::create_dir_all(self.native(path)).map_err(|e| VaultError::from_io(path, e))
     }
 
     fn remove_file(&self, path: &VaultPath) -> Result<(), VaultError> {
+        Self::inside_only(path)?;
         fs::remove_file(self.native(path)).map_err(|e| VaultError::from_io(path, e))
     }
 
     fn availability(&self, path: &VaultPath) -> super::Availability {
+        if path.is_outside() && !self.is_followed(path) {
+            return super::Availability::Unknown;
+        }
         match self.probe {
             None => super::Availability::Local,
             Some(probe) => fs::symlink_metadata(self.native(path))
@@ -375,7 +514,14 @@ impl Vault for LocalVault {
     }
 
     fn local_path(&self, path: &VaultPath) -> Option<PathBuf> {
-        Some(self.native(path))
+        if path.is_outside() && !self.follow_links_out {
+            return None;
+        }
+        Some(self.native(path)).filter(|native| native.is_absolute() || !path.is_outside())
+    }
+
+    fn home_dir(&self) -> Option<PathBuf> {
+        self.home.clone()
     }
 }
 
@@ -640,11 +786,26 @@ mod tests {
         assert_eq!(vault.key(&vp("sub/a.journal")), native);
         assert_eq!(vault.vault_path(&native).unwrap(), vp("sub/a.journal"));
         assert_eq!(place_native(&vault, &native), Some(vp("sub/a.journal")));
-        let outside = std::env::temp_dir().join("elsewhere.journal");
+        // A key outside the root is an OUTSIDE path, which a vault that does
+        // not follow it refuses to read, list or write.
+        let outside = vault.root().parent().unwrap().join("elsewhere.journal");
+        let named = vault.vault_path(&outside).unwrap();
+        assert!(named.is_outside());
+        assert_eq!(named.as_str(), "../elsewhere.journal");
+        assert_eq!(vault.key(&named), outside);
         assert!(matches!(
-            vault.vault_path(&outside),
+            vault.read(&named),
             Err(VaultError::OutsideRoot { .. })
         ));
+        assert!(matches!(
+            vault.stat(&named),
+            Err(VaultError::OutsideRoot { .. })
+        ));
+        assert!(matches!(
+            vault.create_new(&named, b"x"),
+            Err(VaultError::OutsideRoot { .. })
+        ));
+        assert_eq!(place_native(&vault, &outside), None, "never placed inside");
     }
 
     #[cfg(unix)]

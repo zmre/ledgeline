@@ -103,6 +103,61 @@ describe("COMPONENT ProposalCard", () => {
         expect(screen.getByTestId("proposal-approve")).toBeTruthy();
     });
 
+    it("has no include warning when the proposal changes no include", async () => {
+        mount(proposalBody());
+        await screen.findByTestId("proposal-approve");
+        expect(screen.queryByTestId("proposal-include-warning")).toBeNull();
+        expect(screen.queryByTestId("proposal-include-ack")).toBeNull();
+    });
+
+    it("warns loudly about an added or removed include, and approves only once ticked (issue #157)", async () => {
+        const approve = vi.fn(async () => ({
+            applied: true as const,
+            changeset: "c1",
+            proposal: proposalBody({state: {state: "applied", changeset: "c1"}, approvable: false}),
+        }));
+        const body = proposalBody({
+            includeChanges: [
+                {file: "main.journal", change: "removed", line: "include prices.journal"},
+                {file: "main.journal", change: "added", line: "include ../shared/prices.journal"},
+            ],
+        });
+        mount(body, proposalItem(), {approve});
+        const button = (await screen.findByTestId("proposal-approve")) as HTMLButtonElement;
+        const warning = screen.getByTestId("proposal-include-warning");
+        expect(warning.getAttribute("role")).toBe("alert");
+        expect(warning.textContent).toContain("This change alters which files your books are read from.");
+        const lines = screen.getAllByTestId("proposal-include-change").map((li) => li.textContent?.replace(/\s+/g, " ").trim());
+        expect(lines).toEqual([
+            "Removes include prices.journal from main.journal: that file will no longer be read.",
+            "Adds include ../shared/prices.journal to main.journal: Ledgeline (and hledger) will read that file as part of your books, even if it is outside this folder.",
+        ]);
+        expect(warning.textContent).toContain("Review it carefully before approving.");
+
+        expect(button.disabled).toBe(true);
+        await fireEvent.click(button);
+        expect(approve).not.toHaveBeenCalled();
+
+        const ack = screen.getByTestId("proposal-include-ack") as HTMLInputElement;
+        expect(ack.checked).toBe(false);
+        await fireEvent.click(ack);
+        expect(button.disabled).toBe(false);
+        await fireEvent.click(button);
+        await vi.waitFor(() => expect(approve).toHaveBeenCalledWith("s1", "p1", undefined));
+    });
+
+    it("still shows the include warning on a blocked proposal, with nothing to tick", async () => {
+        const body = proposalBody({
+            approvable: false,
+            checks: [{name: "journal parses", ok: false, detail: "x", declared: false, note: false}],
+            includeChanges: [{file: "main.journal", change: "added", line: "include ~/x.journal"}],
+        });
+        mount(body, proposalItem({approvable: false, failed: ["journal parses"]}));
+        await screen.findByTestId("proposal-blocked");
+        expect(screen.getByTestId("proposal-include-warning")).toBeTruthy();
+        expect(screen.queryByTestId("proposal-include-ack")).toBeNull();
+    });
+
     it("has no Approve at all when a check failed (A10), only Send back and Discard", async () => {
         const failing = proposalBody({
             approvable: false,

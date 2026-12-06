@@ -1029,6 +1029,16 @@ fn apply_replacements(
     replacements: &[Replacement],
 ) -> Result<(), (String, EditError)> {
     replacements.iter().try_for_each(|replacement| {
+        // An update the export asks for is the app's write, not the user's
+        // edit: never into a shared file outside the books (#157).
+        if let Some(file) = editor.outside_folder_source(replacement.index) {
+            return Err((
+                replacement.label.clone(),
+                EditError::OutsideFolder {
+                    file: file.to_string(),
+                },
+            ));
+        }
         // A replacement is built whole from the export, every amount
         // explicit; a leg the journal leaves blank stays blank (plan 32 D35
         // moved this choice out of the core replace, which now writes what
