@@ -315,12 +315,12 @@ fn a_link_into_a_hidden_location_is_refused_without_naming_it() {
 
 #[test]
 fn a_link_into_a_system_location_is_refused_without_naming_it() {
-    // Real system paths, present on every Unix this runs on: a file under
-    // /etc and a directory link to /usr.
+    // Real system paths, present even in the Linux Nix build sandbox (which
+    // has no /usr): a file link into /etc and a directory link to /etc.
     let layout = Layout::new("system_target");
-    symlink("/etc/hosts", layout.books().join("hosts.journal")).expect("link to /etc");
-    symlink("/usr", layout.books().join("usr")).expect("link to /usr");
-    for include in ["hosts.journal", "usr/bin/env"] {
+    symlink("/etc/hosts", layout.books().join("hosts.journal")).expect("link to /etc/hosts");
+    symlink("/etc", layout.books().join("etc")).expect("link to /etc");
+    for include in ["hosts.journal", "etc/hosts"] {
         let main = layout.main(&format!("include {include}\n"));
         let err = parse(&main).expect_err("system locations are never followed");
         assert!(err.contains("is a link into a system location"), "{err}");
