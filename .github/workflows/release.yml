@@ -854,133 +854,18 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          notes=$(cat <<'EOF'
-          ### Install on macOS
-
-          Download the DMG, open it, and drag **Ledgeline** to Applications:
-          `Ledgeline-<version>-arm64.dmg`. Apple Silicon Macs (M1 and later)
-          with macOS 14 or later: Intel Macs are no longer supported as of 0.4.0. On an Intel
-          Mac, `cargo install` (below) still builds both apps from source.
-
-          ### Ledgeline Invoicer
-
-          Plain-text invoices linked into your hledger books. Download
-          `LedgelineInvoicer-<version>-arm64.dmg`, open it, and drag
-          **Ledgeline Invoicer** to Applications. Apple Silicon Macs only.
-
-          Every DMG is signed with a Developer ID certificate and notarized by
-          Apple, so they open normally — no right-click-Open workaround needed.
-          `SHA256SUMS.txt` lists the checksum of each.
-
-          `hledger` 2.0 is bundled inside Ledgeline, so CSV/statement imports work with
-          nothing else installed. If you prefer your own build, point at it in
-          Settings.
-
-          ### Install on Windows
-
-          | Your PC | Ledgeline | Ledgeline Invoicer |
-          | --- | --- | --- |
-          | Intel or AMD (most PCs) | `Ledgeline-<version>-windows-x64.msi` | `LedgelineInvoicer-<version>-windows-x64.msi` |
-          | Arm (Snapdragon, Copilot+ PCs) | `Ledgeline-<version>-windows-arm64.msi` | `LedgelineInvoicer-<version>-windows-arm64.msi` |
-
-          Not sure? Settings → System → About → System type. Each installs for
-          your user only (no administrator prompt) and adds a Start menu entry.
-          The installers are **not signed yet**, so Windows SmartScreen says
-          "Windows protected your PC": choose **More info → Run anyway**.
-          `hledger` 2.0 is bundled with Ledgeline, as on macOS. Both apps need the
-          Microsoft Edge WebView2 runtime, which Windows 11 includes; on
-          Windows 10, the app links to Microsoft's installer if it's missing.
-
-          ### Portable Windows build
-
-          `Ledgeline-<version>-windows-x64-portable.zip` (or `-arm64-`) holds
-          Ledgeline, Ledgeline Invoicer and `hledger` in one `Ledgeline` folder.
-          Unzip it anywhere you can write to, a USB stick included, and run
-          `ledgeline.exe`: settings stay in the folder's `data` subfolder, and
-          nothing is installed. Bank-sync and AI keys are kept in Windows
-          Credential Manager, so they stay on each PC: set them up again on a
-          new one. Windows marks files from a downloaded zip, so SmartScreen
-          asks about each app the first time; to skip that, right-click the zip
-          → Properties → **Unblock** before unzipping.
-
-          ### Linux and other platforms
-
-          Both apps install from crates.io:
-
-          ```sh
-          # Ledgeline, headless: serves the UI over HTTP, open it in your own browser.
-          cargo install ledgeline --no-default-features --features watcher,external-tools
-
-          # Ledgeline with the desktop window
-          # (Linux needs webkitgtk-4.1, gtk3, libsoup-3, libxdo; Windows needs
-          # Visual Studio Build Tools with the C++ workload).
-          cargo install ledgeline
-
-          # Ledgeline Invoicer, headless (no PDF export): run it with --server
-          # and open the address it prints.
-          cargo install ledgeline-invoicer --no-default-features --features server
-
-          # Ledgeline Invoicer with the desktop window (the same Linux libraries).
-          cargo install ledgeline-invoicer
-          ```
-
-          Nix users can skip all of that:
-
-          ```sh
-          nix profile install github:zmre/ledgeline
-          ```
-
-          Install `hledger` yourself for Ledgeline's imports; everything else
-          works without it, and the invoicer never needs it. The Nix package
-          installs Ledgeline Invoicer too (`ledgeline-invoicer`).
-
-          On Windows, the desktop builds (the MSIs, and `cargo install` with the
-          default features) are windowed apps: typed at a prompt they print
-          nothing. For the command line there, install the headless build.
-
-          ### Upgrading to 0.5: hledger 2
-
-          Ledgeline now reads every journal the way hledger 2.0 reads it, and
-          bundles hledger 2.0 on macOS and Windows. A journal without lots
-          (no `{…}` annotations and no `lots:` tags) shows the same numbers
-          as before. Journals that use hledger 2's new syntax (dated or
-          labelled lots, amount expressions, `_` digit groups, `assert`,
-          `apply year`) now open instead of failing.
-
-          - **Lots.** A commodity with a `lots:` tag, or with `{…}` lot
-            annotations, is tracked by lot as hledger 2 does: sales take lots
-            by FIFO, LIFO, HIFO, AVERAGE or SPECID, and hledger's inferred
-            gain postings appear in the journal (in italic) and the reports.
-            Holdings → Stocks shows each lot with `L`, `T` turns tracking on
-            for a holding, and the editor can date, label, split and pick
-            lots.
-          - **Your journal's `alias` lines now apply** in the journal view and
-            reports, as they do in hledger.
-          - **New problems:** failed `assert` rules, syntax hledger 2 refuses,
-            included CSV files, and lot-tracking errors. A book always opens.
-          - **hledger 1.x** (1.40 or newer) still works for imports. On a book
-            with lots, Problems warns that its reports read the book
-            differently.
-          - **CSV export** puts `debit` before `credit`, as hledger 2 does.
-
-          The manual's "hledger 2" page has the details.
-
-          ### Upgrading from 0.3: invoice templates
-
-          The invoicer now renders invoices with Tera 2 (via mbr 0.8). Starter
-          templates you haven't edited are upgraded for you. One you **have**
-          edited may no longer render: `ledgeline-invoicer check` flags it
-          (`old-template-syntax`), and the "Upgrading from 0.3 or earlier"
-          section of the invoicer's template docs lists the changes
-          (`as_str` → `str`, `linebreaksbr` → `newlines_to_br`, and a few more).
-          EOF
-          )
+          # The body is docs/changelog.md's section for this version plus a
+          # short downloads footer; `release.sh notes` builds it (and refuses a
+          # missing, empty or still-unreleased entry). Preview it locally with
+          # `scripts/release.sh notes X.Y.Z`.
+          ./scripts/release.sh notes "$VERSION" > release-notes.md
+          cat release-notes.md
           # `*.dmg`, not `Ledgeline-*.dmg`: that glob misses
           # `LedgelineInvoicer-…`. The step above has asserted the directory
           # holds exactly the eight.
           gh release create "$GITHUB_REF_NAME" \
             --title "Ledgeline $VERSION" \
-            --notes "$notes" \
+            --notes-file release-notes.md \
             dist/*.dmg dist/*.msi dist/*.zip dist/SHA256SUMS.txt
 
   # crates.io, which is how everyone who is not on a Mac installs

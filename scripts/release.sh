@@ -6,6 +6,7 @@
 #                                         (and, given a tag, that it matches)
 #   scripts/release.sh set X.Y.Z          rewrite every reference
 #   scripts/release.sh set X.Y.Z --commit ...and commit + tag it
+#   scripts/release.sh notes [X.Y.Z]      print the GitHub Release body
 #
 # # Why this exists
 #
@@ -47,6 +48,10 @@ CARGO_TOML="Cargo.toml"
 PACKAGE_JSONS=("web/package.json" "invoicer/web/package.json")
 BUN_LOCK_MEMBERS=("web" "invoicer/web")
 BUN_LOCK="bun.lock"
+# Release notes: one `## X.Y.Z` section per version. `notes` publishes the
+# section, so `check` insists it exists (see "changelog" below).
+CHANGELOG="docs/changelog.md"
+DOCS_URL="https://zmre.github.io/ledgeline/"
 # The workspace crates whose versioned [workspace.dependencies] entry
 # (`name = { path = "...", version = "..." }`) must follow the workspace, and
 # every workspace crate Cargo.lock records.
@@ -98,6 +103,71 @@ read_lock_version() {
         $0 == "name = \"" crate "\"" { found = 1; next }
         found && /^version = / { gsub(/[",]/, "", $3); print $3; exit }
     ' Cargo.lock
+}
+
+# --- changelog ---------------------------------------------------------------
+# docs/changelog.md holds a `## X.Y.Z` section per version (`## X.Y.Z
+# (unreleased)` while it is a draft). The /release-notes skill drafts it from
+# scripts/release-notes-input.sh, the maintainer edits it in the bump PR, and
+# the release workflow publishes it with `notes`.
+
+# The body of `$1`'s section: the lines after its heading, up to the next `## `
+# heading, without leading or trailing blank lines. Prints nothing if absent.
+read_changelog_section() {
+    VERSION="$1" perl -ne '
+        BEGIN { our ($in, @lines) = (0) }
+        if (/^## /) {
+            last if $in;
+            $in = 1 if /^## \Q$ENV{VERSION}\E( |$)/;
+            next;
+        }
+        push @lines, $_ if $in;
+        END {
+            shift @lines while @lines && $lines[0] =~ /^\s*$/;
+            pop @lines while @lines && $lines[-1] =~ /^\s*$/;
+            print @lines;
+        }
+    ' "$CHANGELOG"
+}
+
+# `$1`'s heading line, e.g. `## 0.5.0 (unreleased)`.
+read_changelog_heading() {
+    VERSION="$1" perl -ne 'if (/^## \Q$ENV{VERSION}\E( |$)/) { print; exit }' "$CHANGELOG"
+}
+
+# Problems with `$1`'s entry, one per line. With `$2` = strict (a release is
+# being cut), the draft marker and unresolved `<!-- check` notes count too.
+changelog_problems() {
+    local version="$1" strict="${2:-}" heading body
+    heading=$(read_changelog_heading "$version")
+    if [ -z "$heading" ]; then
+        echo "$CHANGELOG has no '## $version' section (draft one with /release-notes)"
+        return
+    fi
+    body=$(read_changelog_section "$version")
+    [ -n "$body" ] || echo "$CHANGELOG's '## $version' section is empty"
+    if [ "$strict" = strict ]; then
+        case "$heading" in
+            *unreleased*) echo "$CHANGELOG still marks $version unreleased ($heading)" ;;
+        esac
+        if grep -q '<!-- check' <<<"$body"; then
+            echo "$CHANGELOG's '## $version' section has unresolved <!-- check --> notes"
+        fi
+    fi
+}
+
+# Relative links in the changelog point at pages beside it in docs/. In a GitHub
+# Release they need the site's address: `holdings/lots.md#x` becomes
+# `<site>holdings/lots/#x`, and `index.md#install` becomes `<site>#install`.
+absolute_doc_links() {
+    DOCS_URL="$DOCS_URL" perl -pe '
+        s{\]\((?![a-z][a-z0-9+.-]*:|#|/)([^)\s#]+)\.md(#[^)\s]*)?\)}{
+            my ($path, $anchor) = ($1, $2 // "");
+            $path =~ s{(^|/)index$}{$1};
+            $path .= "/" if $path ne "" && $path !~ m{/$};
+            "]($ENV{DOCS_URL}$path$anchor)"
+        }ge
+    '
 }
 
 # --- commands ----------------------------------------------------------------
@@ -168,6 +238,17 @@ cmd_check() {
             echo "  ok       $workflow HLEDGER_VERSION = $wf_hledger"
         fi
     done
+
+    # The release notes. Given a tag, a release is being cut, so the entry must
+    # also be final; on a PR it only has to exist (the bump PR adds it).
+    local problem changelog_ok=1
+    while IFS= read -r problem; do
+        [ -n "$problem" ] || continue
+        echo "  MISSING  $problem" >&2
+        failures=$((failures + 1))
+        changelog_ok=0
+    done < <(changelog_problems "$version" "${expected_tag:+strict}")
+    [ "$changelog_ok" = 0 ] || echo "  ok       $CHANGELOG has $version"
 
     if [ "$failures" -gt 0 ]; then
         echo >&2
@@ -250,10 +331,43 @@ cmd_set() {
     fi
 }
 
+# The GitHub Release body: the version's changelog section (checked strictly),
+# then a fixed footer naming the downloads and pointing at the install docs.
+# The full install instructions live in docs/index.md#install, not here.
+cmd_notes() {
+    local version="${1:-}" problems
+    [ -n "$version" ] || version=$(read_workspace_version)
+    version="${version#v}"
+    problems=$(changelog_problems "$version" strict)
+    [ -z "$problems" ] || die "$problems"
+
+    read_changelog_section "$version" | absolute_doc_links
+    cat <<FOOTER
+
+---
+
+### Downloads
+
+| Your computer                       | Ledgeline                                    | Ledgeline Invoicer                               |
+|-------------------------------------|----------------------------------------------|--------------------------------------------------|
+| Mac with Apple silicon, macOS 14+   | \`Ledgeline-$version-arm64.dmg\`               | \`LedgelineInvoicer-$version-arm64.dmg\`           |
+| Windows PC, Intel or AMD (most PCs) | \`Ledgeline-$version-windows-x64.msi\`         | \`LedgelineInvoicer-$version-windows-x64.msi\`     |
+| Windows PC, Arm (Snapdragon)        | \`Ledgeline-$version-windows-arm64.msi\`       | \`LedgelineInvoicer-$version-windows-arm64.msi\`   |
+| Windows, portable, no install       | \`Ledgeline-$version-windows-x64-portable.zip\` | in the same zip (also \`-arm64-portable.zip\`)    |
+
+The DMGs are signed and notarized. The Windows downloads aren't signed yet, so SmartScreen asks before the first run. \`SHA256SUMS.txt\` lists every file's checksum.
+
+On Linux or an Intel Mac, install from crates.io with \`cargo install ledgeline\` and \`cargo install ledgeline-invoicer\`. With Nix, \`nix profile install github:zmre/ledgeline\` installs both apps.
+
+[Install](${DOCS_URL}#install) covers requirements, SmartScreen, the portable zip and headless builds. Every release's notes are in the [changelog](${DOCS_URL}changelog/).
+FOOTER
+}
+
 case "${1:-}" in
     current) cmd_current ;;
     check)   shift; cmd_check "${1:-}" ;;
     set)     shift; cmd_set "${1:-}" "${2:-}" ;;
+    notes)   shift; cmd_notes "${1:-}" ;;
     *)
         cat >&2 <<'USAGE'
 usage: scripts/release.sh <command>
@@ -263,6 +377,8 @@ usage: scripts/release.sh <command>
                        argument, also assert the tag matches
   set X.Y.Z            rewrite every version reference
   set X.Y.Z --commit   ...and commit + tag (does not push)
+  notes [X.Y.Z]        print the GitHub Release body: the version's
+                       docs/changelog.md section plus the downloads footer
 USAGE
         exit 2
         ;;
