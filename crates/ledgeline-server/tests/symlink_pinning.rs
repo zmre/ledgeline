@@ -220,6 +220,9 @@ async fn a_transaction_added_beside_a_linked_out_file_stays_in_the_folder() {
         "the linked file is not written"
     );
     let main_text = std::fs::read_to_string(&main).expect("main");
-    assert!(main_text.starts_with("include shared.journal\n"), "{main_text}");
+    assert!(
+        main_text.starts_with("include shared.journal\n"),
+        "{main_text}"
+    );
     assert!(main_text.contains("2026-02-01 * Coffee"), "{main_text}");
 }
