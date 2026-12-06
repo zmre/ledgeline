@@ -1219,7 +1219,8 @@ pub(crate) async fn running_series_route(
         .map(|interval| reports_api::parse_interval(Some(&interval)))
         .transpose()?;
     let root = query.account;
-    let requested = query.commodity.filter(|commodity| !commodity.is_empty());
+    // `""` is a commodity (bare-number amounts), not "none asked": absent is.
+    let requested = query.commodity;
     let snapshot = state.snapshot();
     let etag = dated_etag(&snapshot, &today);
     conditional_tagged(snapshot, etag, &headers, move |snapshot| {

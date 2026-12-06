@@ -1112,13 +1112,17 @@ async fn unknown_posting_type_is_400_and_file_unchanged() {
 }
 
 /// A malformed balance assertion is a `400` before it can reach the core: a
-/// blank commodity (which would render as a bare number and re-read as whatever
-/// the journal defaults to), and the SEC-5 amount bounds applied to the asserted
-/// amount as well as the posting amount. (An assertion on the elided leg is
-/// not malformed: see [`an_assertion_on_the_elided_leg_round_trips`].)
+/// blank commodity under a `D` directive (which would render as a bare number
+/// and re-read as the default commodity), and the SEC-5 amount bounds applied
+/// to the asserted amount as well as the posting amount. (An assertion on the
+/// elided leg is not malformed: see
+/// [`an_assertion_on_the_elided_leg_round_trips`]. Nor is a blank commodity
+/// without a `D`: it asserts the bare-number commodity, as hledger reads it.)
 #[tokio::test]
 async fn malformed_balance_assertion_is_400_and_file_unchanged() {
-    let (state, path) = state_for(ASSERTIONS_AND_VIRTUALS);
+    // The `D` line makes the blank-commodity case ambiguous; the fixture's
+    // amounts all carry `$`, so it changes nothing else.
+    let (state, path) = state_for(&format!("D $1,000.00\n\n{ASSERTIONS_AND_VIRTUALS}"));
     let before = std::fs::read_to_string(&path).unwrap();
 
     let cash_with_assertion = |assertion: Value, with_amount: bool| {
