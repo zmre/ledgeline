@@ -43,6 +43,18 @@ The two buttons next to the gear switch between this list and a month [calendar]
 
 The table only draws the rows on screen, so it stays fast on journals with tens of thousands of transactions.
 
+### How amounts look
+
+A `commodity` directive such as `commodity $1,000.00` sets how its amounts look everywhere: the symbol's side, the decimal mark and the thousands separator. Without one, each amount keeps the symbol and decimal mark it was written with, and the thousands separator comes from your books:
+
+- from the first amount written with one, such as `$2,500.00`, even if smaller amounts come first;
+- none, if you write amounts of 1,000 or more without one, such as `$2500`;
+- otherwise, with every amount under 1,000, groups of three: `,` when the decimal mark is `.`, and `.` when it is `,`.
+
+The first two are how hledger reads it too. The last is Ledgeline's guess where hledger shows no separator. A search finds an amount with or without its separators: `2500` and `2,500` both find `$2,500.00`.
+
+A number with one mark and three digits after it, such as `$1,000`, is one dollar to hledger and to Ledgeline: the single mark is read as the decimal mark. Write `$1,000.00`, or declare the commodity, to mean a thousand.
+
 ## Compact rows and posting lines
 
 A transaction that moves money from one account to another stays on one line, as described above. Any other transaction, such as a paycheck split into taxes or an invoice with several revenue lines, gets a header line and then one line per posting, in the same columns:
