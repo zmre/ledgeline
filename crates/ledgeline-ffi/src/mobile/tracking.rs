@@ -39,6 +39,9 @@ struct Seen {
     not_downloaded: BTreeSet<VaultPath>,
     missing: BTreeSet<VaultPath>,
     refused_links: BTreeSet<VaultPath>,
+    /// Folders outside the grant a listing was refused for: the base of a
+    /// glob include that leaves the folder (`include ../shared/*.journal`).
+    refused_folders: BTreeSet<VaultPath>,
     /// Paths [`Vault::canonicalize`] found nothing at, or that
     /// [`Vault::follow_link_out`] followed: what the parser asks about an
     /// `include` before reading it, and nothing else does on the way to a
@@ -97,6 +100,15 @@ impl TrackingVault {
             .collect()
     }
 
+    /// The folders outside the grant whose listing was refused since the last
+    /// call, cleared: a glob include's base, to be located as a folder
+    /// ([`crate::CoordinatedVault::locate_folder`]).
+    pub fn take_refused_folders(&self) -> Vec<VaultPath> {
+        std::mem::take(&mut self.seen().refused_folders)
+            .into_iter()
+            .collect()
+    }
+
     /// Clear every record.
     pub fn reset(&self) {
         *self.seen() = Seen::default();
@@ -130,7 +142,15 @@ impl Vault for TrackingVault {
     }
 
     fn list_dir(&self, dir: &VaultPath, cap: Option<usize>) -> Result<Vec<Entry>, VaultError> {
-        self.inner.list_dir(dir, cap)
+        let listed = self.inner.list_dir(dir, cap);
+        if dir.is_outside() && matches!(&listed, Err(VaultError::OutsideRoot { .. })) {
+            self.seen().refused_folders.insert(dir.clone());
+        }
+        listed
+    }
+
+    fn home_dir(&self) -> Option<PathBuf> {
+        self.inner.home_dir()
     }
 
     fn canonicalize(&self, path: &VaultPath) -> Result<VaultPath, VaultError> {

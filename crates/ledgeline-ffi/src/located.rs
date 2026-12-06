@@ -69,7 +69,10 @@ pub enum LocateKind {
 #[cfg_attr(target_vendor = "apple", derive(uniffi::Record))]
 pub struct LocateItem {
     /// The in-folder name, relative to the granted folder (`shared.journal`,
-    /// `archive`): the key the app stores the pick under and passes back.
+    /// `archive`) — or, for an include that leaves the folder by a path, that
+    /// path as the journal names it from the folder (`../shared/rules.journal`,
+    /// `/Users/me/shared.journal`, `~/books/x.journal`): the key the app stores
+    /// the pick under and passes back.
     pub path: String,
     pub kind: LocateKind,
     /// The last component of where the link pointed (`shared.journal` for
@@ -241,7 +244,9 @@ impl Located {
         let mut mappings = located
             .iter()
             .map(|(at, native)| {
-                let at = VaultPath::new(at.trim_start_matches('/'))?;
+                // The include's spelling: an in-folder name, or a path out of
+                // the folder (`../shared/x.journal`, `/Users/me/x.journal`).
+                let at = VaultPath::from_spelling(at)?;
                 let given = PathBuf::from(native);
                 let target = std::fs::canonicalize(&given).unwrap_or(given);
                 if at.is_root() || !target.is_absolute() {

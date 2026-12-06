@@ -7,8 +7,9 @@
 //! point and [`JournalEditor::open`] use) follows them, under four rules this
 //! file pins on a real filesystem:
 //!
-//! 1. only a link that is already in the folder leads out — never an absolute
-//!    path or a `..` a journal wrote (`tests/include_security.rs` keeps those);
+//! 1. a link that is already in the folder leads out (a `..`, absolute or `~/`
+//!    path a journal wrote does too, under the same guards:
+//!    `tests/outside_includes.rs`);
 //! 2. never into a hidden location, measured below the directory the target
 //!    shares with the journal folder;
 //! 3. no text of an outside file ever reaches an error;

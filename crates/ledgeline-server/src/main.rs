@@ -1067,6 +1067,38 @@ mod tests {
         assert!(current_sources(&state, &ghost).contains(&ghost));
     }
 
+    /// An include that leaves the folder by a path (`../shared/x.journal`,
+    /// #157) is keyed by where it is, so its own directory is watched and a
+    /// save there reloads — the same as a link out's target.
+    #[test]
+    fn an_include_outside_the_folder_is_watched_where_it_is() {
+        let base = temp_dir("outside_base");
+        let books = base.path().join("2026");
+        let shared = base.path().join("shared");
+        std::fs::create_dir_all(&books).unwrap();
+        std::fs::create_dir_all(&shared).unwrap();
+        let rules = shared.join("rules.journal");
+        std::fs::write(&rules, "2024-01-01 x\n    expenses:a  $1\n    assets:b\n").unwrap();
+        let main = books.join("main.journal");
+        std::fs::write(&main, "include ../shared/rules.journal\n").unwrap();
+        let state = AppState::from_journal(&parse_at(&main));
+        let canonical_main = main.canonicalize().unwrap();
+
+        let sources = current_sources(&state, &canonical_main);
+        let real = rules.canonicalize().unwrap();
+        assert!(sources.contains(&real), "{sources:?}");
+        let dirs: Vec<PathBuf> = sources.iter().map(|s| watch_dir(s)).collect();
+        assert!(dirs.contains(&shared.canonicalize().unwrap()), "{dirs:?}");
+        assert!(event_matches_source(&rules, &sources));
+        assert!(!event_matches_source(
+            &shared.join("other.journal"),
+            &sources
+        ));
+        let before = stamp_sources(&sources);
+        std::fs::write(&rules, "2024-01-01 y\n    expenses:a  $1\n    assets:b\n").unwrap();
+        assert_ne!(before, stamp_sources(&sources));
+    }
+
     /// A file reached through a link out of the folder is saved in the
     /// target's own directory, so that directory has to be watched and an
     /// event there has to match — not only the link's.

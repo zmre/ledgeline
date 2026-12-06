@@ -404,6 +404,19 @@ impl std::fmt::Debug for Loaded {
 }
 
 impl Loaded {
+    /// Save the editor — unless anything it changed is outside the main
+    /// journal's folder (#157): every write here is the app's (a posting run,
+    /// a recognition, a settlement link), never the user's own edit of a
+    /// shared file, so it refuses ([`EditError::OutsideFolder`]) and writes
+    /// nothing. New entries are already placed inside the folder
+    /// ([`JournalEditor::check_within_folder`]); this is what catches an edit
+    /// of an entry that lives outside.
+    fn save_within_folder(&mut self) -> Result<(), OpsError> {
+        self.editor.check_within_folder()?;
+        self.editor.save()?;
+        Ok(())
+    }
+
     /// The editor, with whatever this `Loaded` wrote: after a write it is in
     /// step with the files, so a caller holding a long-lived editor can adopt
     /// it rather than re-read the journal. A `Loaded` is spent after one write;
@@ -781,7 +794,7 @@ impl Loaded {
     /// [`OpsError::RulesNotWritten`] — the journal was written.
     pub fn save(&mut self, request: &SaveRequest) -> Result<SavePlan, OpsError> {
         let plan = self.plan_save(request)?;
-        self.editor.save()?;
+        self.save_within_folder()?;
         // A missing file stays missing unless a schedule needs it: a write
         // with nothing to schedule (a bill, a plain invoice) never creates
         // a file the person didn't ask for.
@@ -1278,7 +1291,7 @@ impl Loaded {
         )])?;
         self.editor
             .add_transactions(std::slice::from_ref(&reversal), InsertPosition::DateOrdered)?;
-        self.editor.save()?;
+        self.save_within_folder()?;
         Ok(Voided {
             transaction: reversal,
             link,
@@ -1421,7 +1434,7 @@ impl Loaded {
             .collect::<Result<Vec<_>, _>>()?;
         self.forget_documents();
         self.editor.apply_batch(&edits)?;
-        self.editor.save()?;
+        self.save_within_folder()?;
         Ok(id)
     }
 
@@ -1469,7 +1482,7 @@ impl Loaded {
             .find(|txn| txn.index == request.tindex)
             .cloned()
             .ok_or(OpsError::Stale)?;
-        self.editor.save()?;
+        self.save_within_folder()?;
         Ok(AppliedPayment {
             transaction,
             received: planned.received,
@@ -1516,7 +1529,7 @@ impl Loaded {
             undo.fingerprint.clone(),
             vec![EditOp::SetText(undo.original_text.clone())],
         )])?;
-        self.editor.save()?;
+        self.save_within_folder()?;
         Ok(())
     }
 
@@ -1583,7 +1596,7 @@ impl Loaded {
         }
         self.editor
             .add_transactions(&transactions, InsertPosition::DateOrdered)?;
-        self.editor.save()?;
+        self.save_within_folder()?;
         Ok(Posted {
             entries: open
                 .into_iter()
@@ -1714,7 +1727,7 @@ impl Loaded {
             })
             .collect::<Result<_, _>>()?;
         self.editor.apply_batch(&edits)?;
-        self.editor.save()?;
+        self.save_within_folder()?;
         Ok(out)
     }
 }

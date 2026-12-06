@@ -155,6 +155,19 @@ pub enum EditError {
     /// well-formed journal); surfaced instead of panicking.
     #[error("internal edit error: {0}")]
     Internal(String),
+    /// An automatic write would have touched a file OUTSIDE the main journal's
+    /// folder (#157) — one an `include` reached with `..`, an absolute path or
+    /// `~`. Only the user's own edit of what such a file holds writes there;
+    /// nothing was written. `file` is the file as the journal names it
+    /// (`../shared/rules.journal`).
+    #[error(
+        "{file} is outside the journal folder, and Ledgeline changes a file there only when \
+         you edit what it holds; nothing was written"
+    )]
+    OutsideFolder {
+        /// The file, by its spelling relative to the folder.
+        file: String,
+    },
     /// [`JournalEditor::edit_lines`] refused one line: it isn't the text the
     /// caller expected, sits inside a transaction or rule, or isn't (or would
     /// not stay) a comment, blank line or account declaration.
@@ -964,6 +977,84 @@ impl JournalEditor {
             .collect()
     }
 
+    /// Whether `path`, one of this journal's sources, is OUTSIDE the main
+    /// journal's own folder (#157): reached by an include with `..`, an
+    /// absolute path or `~`, or (on a phone granted the folder above the
+    /// books) beside the folder. The user's own edit of what such a file holds
+    /// writes through to it; nothing automatic does — a new transaction is
+    /// never placed there, a sort never reorders it, and an automatic writer
+    /// checks [`Self::check_within_folder`] before it saves.
+    ///
+    /// A link in the folder that leads out is NOT outside here: the user put
+    /// it in their folder, and it is an import target by its in-folder name.
+    #[must_use]
+    pub fn is_outside_folder(&self, path: &VaultPath) -> bool {
+        path.is_outside() || !path.starts_with(&self.main.parent().unwrap_or_default())
+    }
+
+    /// [`Self::is_outside_folder`] for a source key the parse recorded. A key
+    /// that names no vault path is treated as outside: refusing is the safe
+    /// answer for a write.
+    fn key_outside_folder(&self, key: &Path) -> bool {
+        key != self.main_key
+            && self
+                .vault
+                .vault_path(key)
+                .map_or(true, |path| self.is_outside_folder(&path))
+    }
+
+    /// The file transaction `index` lives in, when that file is outside the
+    /// main journal's folder ([`Self::is_outside_folder`]) — for an automatic
+    /// writer that would rewrite an existing transaction to refuse it by name
+    /// before it starts. `None` for a transaction in the folder, or none.
+    #[must_use]
+    pub fn outside_folder_source(&self, index: Tindex) -> Option<VaultPath> {
+        let txn = self
+            .journal
+            .transactions
+            .iter()
+            .find(|t| t.index == index)?;
+        if !self.key_outside_folder(&txn.source_file) {
+            return None;
+        }
+        Some(
+            self.vault
+                .vault_path(&txn.source_file)
+                .unwrap_or_else(|_| VaultPath::root()),
+        )
+    }
+
+    /// Refuse ([`EditError::OutsideFolder`]) when any file this editor has
+    /// changed is outside the main journal's folder
+    /// ([`Self::is_outside_folder`]). What every AUTOMATIC writer — an
+    /// import, a posting run, the assistant, lot tracking — asks before it
+    /// saves, so nothing it does can reach a shared file outside the books.
+    ///
+    /// # Errors
+    /// [`EditError::OutsideFolder`] naming the first such file.
+    pub fn check_within_folder(&self) -> Result<(), EditError> {
+        let mut dirty = self.dirty_sources();
+        dirty.sort();
+        match dirty.into_iter().find(|path| self.is_outside_folder(path)) {
+            Some(path) => Err(EditError::OutsideFolder {
+                file: path.to_string(),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// `placement`, unless it lands in a file outside the main journal's
+    /// folder — then `body` is appended to the main file instead. A new
+    /// transaction is never written into a shared file outside the books,
+    /// however close its date neighbours there are.
+    fn keep_in_folder(&self, placement: Placement, body: &str) -> Result<Placement, EditError> {
+        if self.key_outside_folder(&placement.file_key) {
+            self.append_to_main(body)
+        } else {
+            Ok(placement)
+        }
+    }
+
     /// The current in-memory text of the source file at `path`, edits
     /// included, or `None` when the editor holds no buffer for it (a file
     /// that contributes only directives is read, never buffered). For plan
@@ -1311,6 +1402,13 @@ impl JournalEditor {
             return Ok(false);
         }
         match (chosen.or(first_untagged), method) {
+            // The directive lives in a shared file outside the books: tracking
+            // lots is not an edit of what that file holds (#157).
+            (Some((path, _)), _) if self.is_outside_folder(&path) => {
+                return Err(EditError::OutsideFolder {
+                    file: path.to_string(),
+                });
+            }
             (Some((path, edit)), _) => {
                 let key = self.buffer(&path)?;
                 let rope = self.rope_for(&key)?;
@@ -1398,8 +1496,11 @@ impl JournalEditor {
         paths: &[VaultPath],
         follow: &[Tindex],
     ) -> Result<(usize, Vec<Tindex>), EditError> {
+        // A file outside the main journal's folder is never reordered: a sort
+        // is never the user's own edit of what it holds (#157).
         let planned: Vec<(PathBuf, String, usize)> = paths
             .iter()
+            .filter(|path| !self.is_outside_folder(path))
             .filter_map(|path| self.files.iter().find(|(_, file)| file.path == *path))
             .map(|(key, file)| {
                 let text = file.rope.to_string();
@@ -1960,7 +2061,9 @@ impl JournalEditor {
                 } else {
                     let (predecessor, successor) =
                         order.neighbors(&self.journal.transactions, &txn.date);
-                    self.place_between(&txn.date, predecessor, successor, &body, &mut lines)?
+                    let placement =
+                        self.place_between(&txn.date, predecessor, successor, &body, &mut lines)?;
+                    self.keep_in_folder(placement, &body)?
                 },
             );
         }
@@ -3178,7 +3281,9 @@ impl JournalEditor {
             .iter()
             .filter(|existing| existing.date.as_str() > txn.date.as_str())
             .min_by(|a, b| a.date.cmp(&b.date));
-        self.place_between(&txn.date, predecessor, successor, body, &mut HashMap::new())
+        let placement =
+            self.place_between(&txn.date, predecessor, successor, body, &mut HashMap::new())?;
+        self.keep_in_folder(placement, body)
     }
 
     /// Where a transaction goes between its date neighbours (see

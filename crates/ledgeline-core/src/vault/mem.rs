@@ -404,16 +404,30 @@ impl MemVault {
     }
 }
 
+/// An in-memory vault holds nothing outside its root: an
+/// [outside](VaultPath#outside-paths) path is refused before it is looked up,
+/// so it can never alias an entry inside.
+fn outside_refused(path: &VaultPath) -> Result<(), VaultError> {
+    if path.is_outside() {
+        return Err(VaultError::OutsideRoot {
+            path: path.to_string(),
+        });
+    }
+    Ok(())
+}
+
 impl Vault for MemVault {
     fn root(&self) -> &Path {
         &self.root
     }
 
     fn stat(&self, path: &VaultPath) -> Result<Option<Entry>, VaultError> {
+        outside_refused(path)?;
         Ok(Self::entry_in(&self.read_state(), path))
     }
 
     fn list_dir(&self, dir: &VaultPath, cap: Option<usize>) -> Result<Vec<Entry>, VaultError> {
+        outside_refused(dir)?;
         let state = self.read_state();
         if !state.dirs.contains(dir) {
             return Err(if state.occupied(dir) {
@@ -446,10 +460,12 @@ impl Vault for MemVault {
     }
 
     fn canonicalize(&self, path: &VaultPath) -> Result<VaultPath, VaultError> {
+        outside_refused(path)?;
         Self::resolve(&self.read_state(), path)
     }
 
     fn read_prefix(&self, path: &VaultPath, max_len: u64) -> Result<Vec<u8>, VaultError> {
+        outside_refused(path)?;
         self.reads.fetch_add(1, Ordering::Relaxed);
         let state = self.read_state();
         let bytes = &Self::readable(&state, path)?.bytes;
@@ -464,6 +480,7 @@ impl Vault for MemVault {
         path: &VaultPath,
         cap: Option<u64>,
     ) -> Result<(Vec<u8>, Revision), VaultError> {
+        outside_refused(path)?;
         self.reads.fetch_add(1, Ordering::Relaxed);
         let state = self.read_state();
         let file = Self::readable(&state, path)?;
@@ -483,6 +500,7 @@ impl Vault for MemVault {
         bytes: &[u8],
         expected: &Revision,
     ) -> Result<Revision, VaultError> {
+        outside_refused(path)?;
         let mut state = self.write_state();
         let changed = || VaultError::Changed {
             path: path.to_string(),
@@ -505,6 +523,7 @@ impl Vault for MemVault {
     }
 
     fn write_atomic(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        outside_refused(path)?;
         let mut state = self.write_state();
         Self::require_parent(&state, path)?;
         if state.links.contains_key(path) || state.dirs.contains(path) {
@@ -522,6 +541,7 @@ impl Vault for MemVault {
     }
 
     fn create_new(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        outside_refused(path)?;
         // As `LocalVault` refuses it, so a route tested here refuses it there.
         path.check_portable_name()?;
         let mut state = self.write_state();
@@ -541,6 +561,7 @@ impl Vault for MemVault {
     }
 
     fn create_dir_all(&self, path: &VaultPath) -> Result<(), VaultError> {
+        outside_refused(path)?;
         let mut state = self.write_state();
         if let Some(blocker) = path
             .ancestors()
@@ -558,6 +579,7 @@ impl Vault for MemVault {
     }
 
     fn remove_file(&self, path: &VaultPath) -> Result<(), VaultError> {
+        outside_refused(path)?;
         let mut state = self.write_state();
         if state.files.remove(path).is_some() || state.links.remove(path).is_some() {
             Ok(())

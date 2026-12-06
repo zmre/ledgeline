@@ -483,40 +483,81 @@ fn a_located_file_still_in_the_cloud_is_downloaded_where_it_is() {
     );
 }
 
-/// An include that names a place outside the folder by `..` or an absolute
-/// path, with no link involved, is refused as on the desktop: an open error,
-/// not a Locate… offer, and nothing of the file it names is read or quoted.
+/// An include that leaves the folder by a path (#157) — `..`, an absolute
+/// path, `~/` — cannot be read on a phone, which reads only the grant: it is
+/// offered for Locate… by its spelling from the folder, nothing of the file is
+/// read or quoted, and once located it is read from the pick.
 #[test]
-fn a_dotdot_or_absolute_include_is_refused_not_offered_for_locate() {
-    for include in [
-        "../elsewhere/shared.journal".to_string(),
-        "../../other.journal".to_string(),
-    ] {
-        let tree = Tree::new(&format!("include {include}\n"));
-        let error = tree.open(HashMap::new(), None).err().expect("refused");
-        let MobileError::Open { message } = &error else {
-            panic!("expected an open error for {include}, got {error:?}");
-        };
-        assert!(
-            message.contains("outside the journal directory"),
-            "{message}"
-        );
-        assert!(!message.contains("shared rent"), "{message}");
-    }
+fn a_dotdot_absolute_or_home_include_is_offered_for_locate_by_its_spelling() {
     let tree = Tree::new("");
     let absolute = tree.elsewhere.join("shared.journal");
-    std::fs::write(
-        tree.books.join("main.journal"),
-        format!("include {}\n", absolute.display()),
-    )
-    .unwrap();
-    let error = tree.open(HashMap::new(), None).err().expect("refused");
-    let MobileError::Open { message } = &error else {
-        panic!("expected an open error for an absolute include, got {error:?}");
-    };
-    assert!(
-        message.contains("outside the journal directory"),
-        "{message}"
+    for (include, asked) in [
+        (
+            "../elsewhere/shared.journal".to_string(),
+            "../elsewhere/shared.journal".to_string(),
+        ),
+        (
+            absolute.display().to_string(),
+            "../elsewhere/shared.journal".to_string(),
+        ),
+        (
+            "~/books/shared.journal".to_string(),
+            "~/books/shared.journal".to_string(),
+        ),
+    ] {
+        std::fs::write(
+            tree.books.join("main.journal"),
+            format!("include {include}\n"),
+        )
+        .unwrap();
+        let (items, message) = needs_locate(tree.open(HashMap::new(), None));
+        assert_eq!(
+            items,
+            vec![item(&asked, LocateKind::File, None)],
+            "{include}"
+        );
+        assert!(message.contains(&asked), "{message}");
+        assert!(!message.contains("shared rent"), "{message}");
+
+        // Located: read from the pick, keyed by that spelling.
+        let app = tree
+            .open(tree.located(&[(&asked, "shared.journal")]), None)
+            .unwrap_or_else(|e| panic!("{include}: {e:?}"));
+        assert_eq!(transaction_count(&app), 1, "{include}");
+    }
+}
+
+/// A glob include out of the folder asks for the FOLDER it walks, once; the
+/// located folder is walked as the desktop walks it.
+#[test]
+fn a_glob_out_of_the_folder_asks_for_its_folder() {
+    let tree = Tree::new("include ../elsewhere/archive/*.journal\n");
+    let (items, _) = needs_locate(tree.open(HashMap::new(), None));
+    assert_eq!(
+        items,
+        vec![item("../elsewhere/archive", LocateKind::Folder, None)]
     );
-    assert!(!message.contains("shared rent"), "{message}");
+    let app = tree
+        .open(tree.located(&[("../elsewhere/archive", "archive")]), None)
+        .expect("the located folder is walked");
+    assert_eq!(transaction_count(&app), 1);
+}
+
+/// A pick for a path out of the folder keeps the guards of every pick: one in
+/// a hidden location is refused.
+#[test]
+fn a_located_outside_include_in_a_hidden_place_is_refused() {
+    let tree = Tree::new("include ../elsewhere/shared.journal\n");
+    let hidden = tree.elsewhere.join(".private");
+    std::fs::create_dir_all(&hidden).unwrap();
+    std::fs::write(hidden.join("shared.journal"), SHARED).unwrap();
+    let located = HashMap::from([(
+        "../elsewhere/shared.journal".to_string(),
+        hidden.join("shared.journal").to_string_lossy().into_owned(),
+    )]);
+    let error = tree.open(located, None).err().expect("refused");
+    assert!(
+        format!("{error:?}").contains("hidden location"),
+        "{error:?}"
+    );
 }

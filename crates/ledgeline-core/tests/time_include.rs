@@ -191,8 +191,9 @@ fn failures_are_located_and_guards_still_hold() {
     assert!(message.contains("already clocked in"), "{message}");
     let message = error(&[("main.journal", "include ../*.timedot\n")]);
     assert!(
-        message.contains("outside the journal directory"),
-        "{message}"
+        message.contains("is outside the journal folder")
+            && message.contains("can't be read on this device"),
+        "an in-memory vault reads nothing outside: {message}"
     );
     let message = error(&[
         ("main.journal", "include .hidden/*.timedot\n"),
