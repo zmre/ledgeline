@@ -406,12 +406,30 @@ pub fn haystack(txn: &Transaction, declared: &DeclaredStyles) -> String {
         parts.push(js_trim_end(&posting.comment).to_string());
         for amount in &posting.amounts {
             let style = declared.display_style(amount);
-            parts.push(format_amount(
+            let shown = format_amount(
                 &amount.commodity.0,
                 amount.quantity,
                 &style,
                 MAX_DISPLAY_DECIMALS,
-            ));
+            );
+            // A grouped amount is also findable as typed without separators:
+            // `2500` finds the `$2,500.00` on screen.
+            let plain = style.digit_groups.is_some().then(|| {
+                let plain = AmountStyle {
+                    digit_groups: None,
+                    ..style
+                };
+                format_amount(
+                    &amount.commodity.0,
+                    amount.quantity,
+                    &plain,
+                    MAX_DISPLAY_DECIMALS,
+                )
+            });
+            parts.push(shown);
+            if let Some(plain) = plain.filter(|plain| parts.last() != Some(plain)) {
+                parts.push(plain);
+            }
             parts.push(amount.commodity.0.clone());
         }
     }
@@ -870,6 +888,32 @@ fn debit_totals(journal: &Journal, positions: &[u32]) -> BTreeMap<String, Dec> {
         .into_iter()
         .map(|(commodity, sum)| (commodity.to_string(), sum))
         .collect()
+}
+
+#[cfg(test)]
+mod haystack_tests {
+    use super::*;
+    use crate::parse::parse_journal;
+
+    #[test]
+    fn an_amount_shows_with_the_commodity_grouping_and_is_found_either_way() {
+        let journal = parse_journal(
+            concat!(
+                "2026-01-01 a\n    x  $300.48\n    cash\n\n",
+                "2026-01-02 b\n    x  $2,500.00\n    cash\n\n",
+                "2026-01-03 c\n    y  $12345.67\n    cash\n",
+            ),
+            "t.journal",
+        )
+        .expect("parses");
+        let declared = DeclaredStyles::of(&journal);
+        let text = haystack(&journal.transactions[2], &declared);
+        assert!(text.contains("$12,345.67"), "{text}");
+        assert!(text.contains("$12345.67"), "{text}");
+        // Under 1,000 there is nothing to add.
+        let small = haystack(&journal.transactions[0], &declared);
+        assert_eq!(small.matches("300.48").count(), 2, "{small}");
+    }
 }
 
 #[cfg(test)]

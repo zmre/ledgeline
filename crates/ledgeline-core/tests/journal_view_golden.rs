@@ -47,6 +47,36 @@ fn numeric(value: Value) -> Value {
     }
 }
 
+/// `value` with each `formatted` label passed through [`common::ungrouped`].
+fn labels_ungrouped(value: Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.into_iter().map(labels_ungrouped).collect()),
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(key, value)| match (key.as_str(), value) {
+                    ("formatted", Value::String(text)) => {
+                        (key, Value::String(common::ungrouped(&text)))
+                    }
+                    (_, value) => (key, labels_ungrouped(value)),
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// Search text with grouping separators removed and the ungrouped copy of a
+/// grouped amount (the line after it) folded into it.
+fn haystack_ungrouped(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.split('\n').map(common::ungrouped) {
+        if lines.last() != Some(&line) {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
 fn golden(name: &str) -> Value {
     let path = fixtures_dir().join("journal-view").join(name);
     serde_json::from_str(&std::fs::read_to_string(path).expect("golden readable"))
@@ -157,12 +187,15 @@ fn filters_order_and_summaries_match_the_captured_typescript() {
                 "{label}: commodities"
             );
             assert_eq!(ours["maxDepth"], case["maxDepth"], "{label}: maxDepth");
+            // The capture predates the thousands-grouping rule.
+            let mut want = case.clone();
+            common::regroup(&mut want, &fixture.journal);
             assert_eq!(
-                ours["visibleNet"], case["visibleNet"],
+                ours["visibleNet"], want["visibleNet"],
                 "{label}: visibleNet"
             );
             assert_eq!(
-                ours["perCommodity"], case["perCommodity"],
+                ours["perCommodity"], want["perCommodity"],
                 "{label}: perCommodity"
             );
             views += 1;
@@ -201,9 +234,11 @@ fn charts_match_the_captured_typescript() {
             Some("pie") => {
                 assert_eq!(json!(ranked), case["ranked"], "{label}: ranked");
                 let pie = pie_data(fixture.view(), &positions, &filter, &spec, &ranked);
+                // Labels compare with grouping separators removed: the
+                // capture predates the thousands-grouping rule.
                 assert_eq!(
-                    numeric(serde_json::to_value(pie).expect("pie")),
-                    numeric(case["pie"].clone()),
+                    labels_ungrouped(numeric(serde_json::to_value(pie).expect("pie"))),
+                    labels_ungrouped(numeric(case["pie"].clone())),
                     "{label}: pie"
                 );
             }
@@ -276,13 +311,19 @@ fn rows_and_haystacks_match_the_captured_typescript() {
                 elided += usize::from(posting.elided);
             }
             let mut want = want.clone();
+            // The capture predates the thousands-grouping rule.
+            common::regroup(&mut want, &fixture.journal);
             let haystack = want
                 .as_object_mut()
                 .expect("object")
                 .remove("haystack")
                 .expect("a haystack");
             assert_eq!(ours, want, "{label}: row");
-            assert_eq!(json!(text.as_ref()), haystack, "{label}: haystack");
+            assert_eq!(
+                haystack_ungrouped(text),
+                haystack_ungrouped(haystack.as_str().expect("haystack text")),
+                "{label}: haystack"
+            );
             rows += 1;
         }
     }

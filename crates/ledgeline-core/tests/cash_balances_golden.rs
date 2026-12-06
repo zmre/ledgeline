@@ -76,10 +76,10 @@ fn cash_balances_match_the_captured_typescript() {
                 view["commodities"], case["commodities"],
                 "{rel} @ {as_of}: commodities"
             );
-            assert_eq!(
-                view["summaries"], case["summaries"],
-                "{rel} @ {as_of}: summaries"
-            );
+            // The capture predates the thousands-grouping rule.
+            let mut summaries = case["summaries"].clone();
+            common::regroup(&mut summaries, &journal);
+            assert_eq!(view["summaries"], summaries, "{rel} @ {as_of}: summaries");
             compared += 1;
         }
     }
