@@ -38,7 +38,7 @@ use super::classify::{
     resolve_holdings_class, resolve_valuation_role,
 };
 use super::commodities::Currencies;
-use super::engine::{FALLBACK_BASE, gain_pct, scope_accounts};
+use super::engine::{FallbackBase, gain_pct, scope_accounts};
 use super::performance::attach_point_flows;
 use super::series::{HoldingsPoint, HoldingsSeries};
 use super::types::HoldingsScope;
@@ -154,6 +154,8 @@ pub struct OtherInputs<'a> {
     row_roots: BTreeMap<String, String>,
     /// Which commodities this journal uses as money ([`Currencies`]).
     currencies: Currencies,
+    /// The base when there are no prices to choose one from ([`FallbackBase`]).
+    fallback_base: FallbackBase,
 }
 
 impl<'a> OtherInputs<'a> {
@@ -182,6 +184,7 @@ impl<'a> OtherInputs<'a> {
             classes,
             types,
             currencies,
+            fallback_base: FallbackBase::default(),
         })
     }
 
@@ -226,7 +229,7 @@ impl<'a> OtherInputs<'a> {
             .value_in
             .clone()
             .or_else(|| self.db.base_commodity().cloned())
-            .unwrap_or_else(|| Commodity(FALLBACK_BASE.to_string()))
+            .unwrap_or_else(|| self.fallback_base.get(self.txns, &self.currencies).clone())
     }
 }
 

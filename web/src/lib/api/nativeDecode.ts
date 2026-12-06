@@ -936,6 +936,7 @@ interface RawSubscription {
 }
 
 interface RawSubscriptionsReport {
+    base?: string;
     asOf?: string;
     lookbackStart?: string;
     monthly?: RawSubscription[];
@@ -3772,10 +3773,17 @@ function decodeSubscription(raw: RawSubscription | undefined, context: string): 
 
 export function decodeSubscriptionsReport(raw: unknown): SubscriptionsReport {
     const report = raw as RawSubscriptionsReport;
-    if (typeof report !== "object" || report === null || typeof report.asOf !== "string" || typeof report.lookbackStart !== "string") {
-        throw new ApiShapeError("subscriptions report: expected asOf/lookbackStart");
+    if (
+        typeof report !== "object" ||
+        report === null ||
+        typeof report.base !== "string" ||
+        typeof report.asOf !== "string" ||
+        typeof report.lookbackStart !== "string"
+    ) {
+        throw new ApiShapeError("subscriptions report: expected base/asOf/lookbackStart");
     }
     return Object.freeze({
+        base: report.base,
         asOf: report.asOf as ISODate,
         lookbackStart: report.lookbackStart as ISODate,
         monthly: frozen((report.monthly ?? []).map((row, i) => decodeSubscription(row, `subscriptions monthly[${i}]`))),

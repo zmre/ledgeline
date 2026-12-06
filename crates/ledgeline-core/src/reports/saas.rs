@@ -48,6 +48,8 @@ use super::periods::{Interval, add_days, bucket_end, days_between, parts};
 use super::prices::{PriceDb, ValuationMeta, value_at};
 use super::subscriptions::payee_of;
 use crate::decimal::Dec;
+use crate::holdings::Currencies;
+use crate::holdings::engine::fallback_base;
 use crate::model::{Commodity, Journal, Posting, Transaction};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -1378,13 +1380,15 @@ pub fn saas_metrics(journal: &Journal, opts: &SaasOpts) -> Result<SaasReport, Re
     let period = split_period(opts.start, opts.end)?;
     let prices = all_prices(journal)?;
     let db = PriceDb::build(&prices);
-    let base = db
-        .base_commodity()
-        .cloned()
-        .unwrap_or_else(|| Commodity("$".to_string()));
-
     let decls = account_decls(journal);
     let types = AccountTypes::from_declared(declared_types(&decls));
+    // With no prices, the book's own money (bare numbers' `""` included), as
+    // holdings and Insights value in; a hard `$` read every non-`$` book as 0.
+    let base = db.base_commodity().cloned().unwrap_or_else(|| {
+        let currencies =
+            Currencies::from_journal(&journal.transactions, |account| types.resolve(account));
+        fallback_base(&journal.transactions, &currencies)
+    });
     let kpi_declared = declared_kpi_roles(&journal.accounts);
     let kpi = kpi_resolver(&kpi_declared, &types);
     let sections = account_sections_from(&journal.accounts);

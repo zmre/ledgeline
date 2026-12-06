@@ -116,6 +116,8 @@ export interface Subscription {
  * scans a trailing window ending at `asOf`.
  */
 export interface SubscriptionsReport {
+    /** The commodity every amount is in: the one charges were detected in (`""` for bare numbers). */
+    base: string;
     asOf: ISODate;
     lookbackStart: ISODate;
     monthly: Subscription[];
