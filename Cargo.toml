@@ -14,7 +14,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 authors = ["Patrick Walsh"]
 license = "AGPL-3.0-or-later"
@@ -37,13 +37,13 @@ itertools = "0.15"
 # dependency's own version field — which makes it the one place the version is
 # duplicated. `scripts/release.sh` owns keeping it in step, and
 # `scripts/release.sh check` (a CI job) fails if it ever drifts.
-ledgeline-core = { path = "crates/ledgeline-core", version = "0.4.1" }
+ledgeline-core = { path = "crates/ledgeline-core", version = "0.5.0" }
 # The same arrangement for the shell `ledgeline` (and the invoicer) build on.
-ledgeline-shell = { path = "crates/ledgeline-shell", version = "0.4.1" }
+ledgeline-shell = { path = "crates/ledgeline-shell", version = "0.5.0" }
 # And for `ledgeline-invoicer` on invoicer-core (invoicer PLAN L7), published
 # as `ledgeline-invoicer-core`. Both are on crates.io since 0.4.0 (invoicer
 # PLAN I19, lifted).
-ledgeline-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.4.1" }
+ledgeline-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.5.0" }
 
 # Windows display/hand-off paths: `fs::canonicalize` answers `\\?\C:\…`
 # verbatim paths there, which hledger, menus and the SPA should see as `C:\…`.
