@@ -2051,6 +2051,7 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         lastDate: null,
         accounts: new Map(),
         generation: "g-1",
+        outsideFiles: [],
     };
 
     it("decodes the engine's title and the bare journal file name", () => {
@@ -2114,6 +2115,17 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         }
         expect(() => decodeJournalInfo({...META, accounts: {a: {type: "assets"}}})).toThrow(ApiShapeError);
         expect(() => decodeJournalInfo({...META, accounts: {a: {type: "liability", term: "long"}}})).toThrow(ApiShapeError);
+    });
+
+    it("decodes the files read outside the folder, leniently (issue #157)", () => {
+        expect(decodeJournalInfo({...META, outsideFiles: ["../shared/rules.journal", "shared.journal"]}).outsideFiles).toEqual([
+            "../shared/rules.journal",
+            "shared.journal",
+        ]);
+        // An older engine sends none; junk is a quiet notice gone, never a failed load.
+        expect(decodeJournalInfo({...META}).outsideFiles).toEqual([]);
+        expect(decodeJournalInfo({...META, outsideFiles: "../x.journal"}).outsideFiles).toEqual([]);
+        expect(decodeJournalInfo({...META, outsideFiles: [7, "/Volumes/Shared/x.journal", null]}).outsideFiles).toEqual(["/Volumes/Shared/x.journal"]);
     });
 
     it("throws rather than labelling the screen with whatever a non-string stringifies to", () => {
