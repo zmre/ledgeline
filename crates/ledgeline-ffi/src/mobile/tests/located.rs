@@ -482,3 +482,41 @@ fn a_located_file_still_in_the_cloud_is_downloaded_where_it_is() {
         ]
     );
 }
+
+/// An include that names a place outside the folder by `..` or an absolute
+/// path, with no link involved, is refused as on the desktop: an open error,
+/// not a Locate… offer, and nothing of the file it names is read or quoted.
+#[test]
+fn a_dotdot_or_absolute_include_is_refused_not_offered_for_locate() {
+    for include in [
+        "../elsewhere/shared.journal".to_string(),
+        "../../other.journal".to_string(),
+    ] {
+        let tree = Tree::new(&format!("include {include}\n"));
+        let error = tree.open(HashMap::new(), None).err().expect("refused");
+        let MobileError::Open { message } = &error else {
+            panic!("expected an open error for {include}, got {error:?}");
+        };
+        assert!(
+            message.contains("outside the journal directory"),
+            "{message}"
+        );
+        assert!(!message.contains("shared rent"), "{message}");
+    }
+    let tree = Tree::new("");
+    let absolute = tree.elsewhere.join("shared.journal");
+    std::fs::write(
+        tree.books.join("main.journal"),
+        format!("include {}\n", absolute.display()),
+    )
+    .unwrap();
+    let error = tree.open(HashMap::new(), None).err().expect("refused");
+    let MobileError::Open { message } = &error else {
+        panic!("expected an open error for an absolute include, got {error:?}");
+    };
+    assert!(
+        message.contains("outside the journal directory"),
+        "{message}"
+    );
+    assert!(!message.contains("shared rent"), "{message}");
+}
