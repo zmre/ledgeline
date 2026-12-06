@@ -154,9 +154,17 @@ fn an_include_out_of_the_main_folder_is_read_in_the_vault_and_refused_beyond_it(
             &vp("books/main.journal"),
             &no_overrides(),
         ));
+        // On Windows the in-memory root has no drive, so it is not absolute
+        // there and the spelling cannot be placed: refused all the same, in
+        // the parser's generic wording.
+        let unplaceable = cfg!(windows)
+            && err.contains(&format!(
+                "'{written}' is not a path Ledgeline can read an include from"
+            ));
         assert!(
-            err.contains(&format!("'{written}' is outside the journal folder"))
-                && err.contains("can't be read on this device"),
+            (err.contains(&format!("'{written}' is outside the journal folder"))
+                && err.contains("can't be read on this device"))
+                || unplaceable,
             "{written}: {err}"
         );
     }

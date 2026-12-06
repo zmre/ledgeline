@@ -191,8 +191,9 @@ fn failures_are_located_and_guards_still_hold() {
     assert!(message.contains("already clocked in"), "{message}");
     let message = error(&[("main.journal", "include ../*.timedot\n")]);
     assert!(
-        message.contains("is outside the journal folder")
-            && message.contains("can't be read on this device"),
+        (message.contains("is outside the journal folder")
+            && message.contains("can't be read on this device"))
+            || unplaceable_on_windows(&message),
         "an in-memory vault reads nothing outside: {message}"
     );
     let message = error(&[
@@ -250,4 +251,11 @@ fn account_aliases_in_force_reach_time_entries() {
     ]);
     let journal = parse(&vault, "main.journal").expect("parses");
     assert_eq!(time_accounts(&journal), ["clients:acme:dev", "dev"]);
+}
+
+/// On Windows the in-memory vault's root (`/books`) has no drive, so it is not
+/// an absolute path there and an outside spelling cannot be placed against it:
+/// the include is refused all the same, with the parser's generic wording.
+fn unplaceable_on_windows(message: &str) -> bool {
+    cfg!(windows) && message.contains("is not a path Ledgeline can read an include from")
 }

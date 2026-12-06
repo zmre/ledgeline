@@ -241,10 +241,10 @@ impl LocalVault {
         }
         let refused = |guard: fn(String) -> VaultError| Err(guard(path.to_string()));
         let hops = super::link_hops(&native);
-        if super::network_or_device(&native.to_string_lossy())
+        if super::network_or_device_resolved(&native.to_string_lossy())
             || hops
                 .iter()
-                .any(|hop| super::network_or_device(&hop.to_string_lossy()))
+                .any(|hop| super::network_or_device_resolved(&hop.to_string_lossy()))
         {
             return refused(|path| VaultError::NetworkTarget { path });
         }
@@ -388,7 +388,7 @@ impl Vault for LocalVault {
         // alone authenticates to its server.
         if super::link_hops(&self.native(path))
             .iter()
-            .any(|hop| super::network_or_device(&hop.to_string_lossy()))
+            .any(|hop| super::network_or_device_resolved(&hop.to_string_lossy()))
         {
             return Err(VaultError::NetworkTarget {
                 path: path.to_string(),

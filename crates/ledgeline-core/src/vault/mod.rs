@@ -709,6 +709,34 @@ pub fn network_or_device(path: &str) -> bool {
     doubled || path.starts_with("\\??\\") || path == "/net" || path.starts_with("/net/")
 }
 
+/// [`network_or_device`] for a path the SYSTEM produced — a canonicalized
+/// path, a resolved link hop or a link's target — rather than one a journal
+/// wrote. Windows canonicalizes every local path to the verbatim form
+/// `\\?\C:\…`, which is a file on a local disk; that one prefix is set
+/// aside here, so a journal under `C:\Users\…` is not taken for a network
+/// share. `\\?\UNC\…`, `\\.\…` and real UNC paths are still refused.
+///
+/// An `include` as written goes through the strict [`network_or_device`]: a
+/// journal has no reason to spell a local file `\\?\C:\…`.
+#[must_use]
+pub fn network_or_device_resolved(path: &str) -> bool {
+    network_or_device(strip_verbatim_disk(path))
+}
+
+/// `path` without a leading verbatim-disk prefix (`\\?\C:\` → `C:\`),
+/// unchanged otherwise.
+fn strip_verbatim_disk(path: &str) -> &str {
+    let Some(rest) = path.strip_prefix(r"\\?\") else {
+        return path;
+    };
+    let bytes = rest.as_bytes();
+    let disk = bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes.len() == 2 || matches!(bytes[2], b'\\' | b'/'));
+    if disk { rest } else { path }
+}
+
 /// Every path a symlink on the way to `path` turns it into, in order: each
 /// link's target made absolute, with the rest of the path still to resolve
 /// appended, normalized, before it is itself resolved further. Directory
@@ -752,7 +780,7 @@ pub fn link_hops(path: &Path) -> Vec<PathBuf> {
         };
         // A network or device target is recorded and never resolved further:
         // on Windows even a `stat` of a UNC path authenticates to its server.
-        if network_or_device(&target.to_string_lossy()) {
+        if network_or_device_resolved(&target.to_string_lossy()) {
             hops.push(target);
             break;
         }
@@ -886,6 +914,33 @@ pub fn canonicalize_existing_prefix(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows canonicalizes local paths to `\\?\C:\…`; those are local
+    /// disks, while every other device or network spelling stays refused.
+    #[test]
+    fn a_resolved_verbatim_disk_path_is_local_but_network_spellings_are_not() {
+        for local in [
+            r"\\?\C:\Users\me\books\x.journal",
+            r"\\?\d:/books/x.journal",
+            r"\\?\C:",
+            "/Users/me/books/x.journal",
+            r"C:\books\x.journal",
+        ] {
+            assert!(!network_or_device_resolved(local), "{local}");
+        }
+        for refused in [
+            r"\\?\UNC\server\share\x.journal",
+            r"\\.\pipe\x",
+            r"\\server\share\x.journal",
+            "//server/share/x.journal",
+            r"\\?\Volume{1234}\x.journal",
+            "/net/host/x.journal",
+        ] {
+            assert!(network_or_device_resolved(refused), "{refused}");
+        }
+        // A journal that WRITES the verbatim form is still refused.
+        assert!(network_or_device(r"\\?\C:\books\x.journal"));
+    }
 
     #[test]
     fn system_locations_are_refused_and_everything_else_is_trusted() {
