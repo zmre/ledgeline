@@ -16,7 +16,14 @@ use std::path::PathBuf;
 /// under float equality) and `sourceName` (an environment-specific absolute
 /// path). The exact decimal lives in `decimalMantissa`/`decimalPlaces`, which we
 /// still compare.
-pub const DEFAULT_IGNORED_KEYS: [&str; 2] = ["floatingPoint", "sourceName"];
+///
+/// Plus the two hledger 2 readings the wire carries that hledger 1.52's
+/// snapshots cannot (plan 55): `preal`, served beside `ptype` (D6), and
+/// `tprecedingcomment`, which 1.52 always left empty and hledger 2 fills with
+/// the comment lines above a transaction (D7). The 2.0 corpus
+/// (`tests/corpus.rs`) compares both.
+pub const DEFAULT_IGNORED_KEYS: [&str; 4] =
+    ["floatingPoint", "sourceName", "preal", "tprecedingcomment"];
 
 /// The repository `fixtures/` directory.
 #[must_use]

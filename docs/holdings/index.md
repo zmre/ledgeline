@@ -9,8 +9,12 @@ tags: [holdings]
 
 The Holdings tab has two sub-tabs:
 
-- **Stocks** shows securities, one row per commodity, with average-cost basis and
-  unrealized gain.
+- **Stocks** shows securities, one row per commodity, with cost basis,
+  unrealized gain and realized gain. The basis is the average cost, or the cost
+  of the lots still held for a commodity tracked [by lot](lots.md), whose lots
+  <kbd>Shift</kbd>+<kbd>L</kbd> lists. Unrealized plus realized is hledger's
+  `bal --gain`; [Cost basis and gains, compared with hledger](basis.md) explains
+  where the basis differs from `bal -B`.
 - **Other** shows everything else you own that is neither a security nor cash: a
   house, a car, a partnership interest, a receivable. It has one row per holding,
   with its value, its cost, and how much it has changed. A holding may be one
@@ -18,10 +22,12 @@ The Holdings tab has two sub-tabs:
 
 ![Holdings → Stocks: the filter bar, the Update prices button, the Insights summary and the value chart](images/stocks.png)
 
-This section has six pages:
+This section has eight pages:
 
 - this one: which tab an account lands on, what the columns mean, the period control and the value-over-time chart;
 - [The holdings and valuation tags](tags.md): moving an account between tabs, rolling several accounts into one holding, and separating cost from value;
+- [Lots](lots.md): tracking each purchase as a lot, the reduction methods, the per-lot view with realised and unrealised gains, and editing lots;
+- [Cost basis and gains, compared with hledger](basis.md): average cost against `bal -B`, costs in another currency, prices from your own trades, and `lots: NONE` accounts;
 - [Prices](prices.md): where valuations come from and the Update prices button;
 - [Allocation by category](allocation.md): the Divide by menu on the Stocks pie;
 - [Comparing against a benchmark](benchmarks.md): the index-fund lines on the Performance chart;
@@ -105,8 +111,11 @@ twelve-month chart never sits beside a one-week gain.
 Holdings opens on **12 months**; a link without `?gain=` means that too.
 
 Every window ends at the as-of date. Gain and change columns carry a suffix
-naming the window, such as `Gain (1wk)` or `Change (5yr)`, so a windowed number
-is never read as an all-time one.
+naming the window, such as `Unrealized (1wk)` or `Change (5yr)`, so a windowed
+number is never read as an all-time one. Over a window the Stocks tab splits the
+gain as `hledger holdings -b` does: the change in unrealized gain, and the gain
+that sales realized, including on holdings sold out during the period (see
+[Gains over a period](basis.md#gains-over-a-period)).
 
 | Period        | Gain measured from                     | Chart                                   |
 |---------------|----------------------------------------|-----------------------------------------|
@@ -163,10 +172,12 @@ The choice is part of the URL (`?view=perf`). The Other tab has only Value.
 two different questions, and agree only when no money moved in or out during
 the period.
 
-- **Gain %** (the box above the chart) is *money-weighted*: the period's gain
-  divided by the value at the start plus everything you put in, less what you
-  took out, during the period. Money that arrived last week counts as if it had
-  been invested all period. It answers "what did my money earn me".
+- **Gain %** (the box above the chart, marked *vs. start value + cost
+  added*) is the period's change in unrealized gain divided by the value at
+  the start plus the net cost you added during the period (purchases, less
+  the cost of the shares you sold).
+  Money that arrived last week counts as if it had been invested all period.
+  What sales made is in **Realized gain** beside it.
 - **Performance** is *time-weighted*: each step's return is measured against
   the money invested in that step, and the steps are multiplied together. When
   you added or withdrew money doesn't change it. It answers "how did my
@@ -176,7 +187,8 @@ the period.
 So a large purchase just before a rise lifts Gain % more than Performance, and
 a sale just before a fall does the opposite. Gain % also covers only what you
 still hold on the as-of date, while Performance includes a holding you sold
-during the period for the time you held it.
+during the period for the time you held it. Performance counts realized and
+unrealized gains alike.
 
 **The y-axis does not start at zero.** A seven-figure portfolio drawn from $0
 is a flat line along the top. Fitting the axis to the shown window alone has
@@ -199,10 +211,11 @@ chart's first point, but it can go below zero, so it has no floor. A thin line
 marks 0 %.
 
 **Colour shows whether the period made money.** On Value the line and the
-shading under it follow the **Gain** figure above the chart: green when the
-gain over the period is positive, red when it is negative, the plain text
+shading under it follow the period's gain above the chart, unrealized plus
+realized: green when it is positive, red when it is negative, the plain text
 colour when it is zero. A sale that leaves less value at the end does not turn
-a gaining period red. When the gain is unknown (a holding with no cost basis,
+a gaining period red, and neither does a profitable sale, which moves gain
+from unrealized to realized. When the gain is unknown (a holding with no cost basis,
 for example), the colour falls back to comparing the last point with the
 first. The Other tab always compares last with first, because its Change
 column is value-based. On Performance the colour is the sign of the last

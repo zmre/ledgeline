@@ -1,0 +1,7 @@
+fixtures/corpus/hledger2/lots/lots-none-06.journal:3:
+3 | commodity AAPL  ; lots: NONE
+
+lots: NONE is not supported on commodity declarations.
+To disable lot tracking of this commodity in particular accounts,
+add a lots: NONE tag to those accounts' declarations instead;
+to disable it everywhere, remove the commodity's lots: tag.

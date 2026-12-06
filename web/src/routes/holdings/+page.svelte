@@ -52,6 +52,13 @@
     import {pricesStore} from "#lib/stores/prices.svelte.js";
     import {loadJournalWhenReady} from "#lib/stores/serverWatch.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
+    import HoldingsLotsTable from "#lib/holdings/ui/HoldingsLotsTable.svelte";
+    import TrackLotsDialog from "#lib/holdings/ui/TrackLotsDialog.svelte";
+    import {trackedMethod} from "#lib/holdings/lots.js";
+    import {holdingsLots, lotsStatus, trackLots} from "#lib/stores/lots.svelte.js";
+    import {editing} from "#lib/stores/editing.svelte.js";
+    import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {PRIORITY} from "#ui/keys/types.js";
 
     // Reset the scope and tab from the URL (fresh visits open at today, on
     // Stocks), then mirror changes back (debounced replaceState). The reset
@@ -185,12 +192,16 @@
     // the engine's own totals over just those holdings, never a sum taken here.
     const filtered = $derived(holdingsData.filtered);
     const filteredShown = $derived(filtered === null ? null : partitionShortPositions(filtered.holdings).shown);
-    // The Value chart's colour is the Gain tile's sign (plan 47 A1a) — the same
-    // report the tiles read, so chart and tile can never disagree. Null (an
+    // The Value chart's colour is the sign of the period's gain (plan 47 A1a),
+    // read from the same report the tiles read. Since basis parity (plan 55)
+    // the tiles split it into unrealized and realized, as hledger does; "did
+    // the period make money" is their sum, so a sale at a profit — which turns
+    // unrealized gain into realized — does not paint the period red. Null (an
     // unknown gain) lets the chart fall back to value first-vs-last.
     const chartGain = $derived.by(() => {
-        const gain = (filtered ?? report)?.totals.gain ?? null;
-        return gain === null ? null : toNumber(gain);
+        const totals = (filtered ?? report)?.totals;
+        if (totals === undefined || totals.gain === null) return null;
+        return toNumber(totals.gain) + (totals.realised === null ? 0 : toNumber(totals.realised));
     });
 
     // The Holdings dropdown's options: the tab's own report rows, for the same
@@ -205,6 +216,63 @@
     const selectOne = (key: string): void => holdingsScope.selectHoldings([key]);
 
     let insightsOpen = $state(true);
+
+    // Plan 55 WP6: the per-lot view (`L`, as in hledger-ui), in memory only
+    // like the holdings filter. It reads `/api/holdings/lots` for the Stocks
+    // scope, fetched while it is on.
+    let lotsView = $state(false);
+    const lotsKey = $derived({url: settings.serverUrl, changes: journal.changes, scope: stockScope});
+    $effect(() => {
+        const {url, scope, changes} = lotsKey;
+        if (url === null || !lotsView || holdingsTab.value !== "stocks") return;
+        void holdingsLots.load(url, {asOf: scope.asOf, accounts: [...scope.accounts].join(","), mode: scope.mode, changes});
+    });
+
+    // "Track lots" (`T`): the `lots:` tag on a commodity's declaration.
+    let trackFor = $state<string | null>(null);
+    let trackSaving = $state(false);
+    let trackError = $state<string | null>(null);
+    const canTrack = $derived(editing.canEdit && lotsStatus.value !== null && lotsStatus.value.editable);
+    const trackChoices = $derived.by(() => {
+        const symbols = positions.shown.map((holding) => holding.symbol);
+        for (const tracked of lotsStatus.value?.tracked ?? []) if (!symbols.includes(tracked.commodity)) symbols.push(tracked.commodity);
+        if (trackFor !== null && !symbols.includes(trackFor)) symbols.unshift(trackFor);
+        return trackFor === null ? symbols : [trackFor, ...symbols.filter((symbol) => symbol !== trackFor)];
+    });
+    function openTrack(symbol: string | null): void {
+        if (!canTrack) return;
+        trackError = null;
+        trackFor = symbol ?? positions.shown[0]?.symbol ?? lotsStatus.value?.tracked[0]?.commodity ?? null;
+    }
+    async function saveTrack(commodity: string, method: string | null): Promise<void> {
+        const url = settings.serverUrl;
+        if (url === null) return;
+        trackSaving = true;
+        trackError = null;
+        try {
+            await trackLots(url, commodity, method);
+            trackFor = null;
+            await journal.refresh({force: true});
+        } catch (error) {
+            trackError = error instanceof Error ? error.message : String(error);
+        } finally {
+            trackSaving = false;
+        }
+    }
+
+    registerKeys({
+        id: "holdings-page",
+        priority: PRIORITY.page,
+        bindings: [
+            {
+                keys: "L",
+                label: "Show lots, or holdings",
+                group: "Holdings",
+                enabled: () => holdingsTab.value === "stocks",
+                run: () => (lotsView = !lotsView),
+            },
+        ],
+    });
 </script>
 
 <svelte:head><title>Ledgeline — Holdings</title></svelte:head>
@@ -250,7 +318,13 @@
                                 </span>
                             </div>
                             <div class="collapse-content flex flex-col gap-4">
-                                <HoldingsStats totals={(filtered ?? report).totals} holdings={filteredShown ?? positions.shown} {format} {gainPeriod} />
+                                <HoldingsStats
+                                    totals={(filtered ?? report).totals}
+                                    holdings={filteredShown ?? positions.shown}
+                                    closed={(filtered ?? report).closed}
+                                    {format}
+                                    {gainPeriod}
+                                />
                                 <div class="grid grid-cols-1 items-center gap-4 lg:grid-cols-2">
                                     <div>
                                         <HoldingsPie
@@ -288,7 +362,41 @@
                         </div>
                     {/if}
 
-                    {#if positions.shown.length === 0}
+                    {#if lotsView}
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h2 class="text-sm font-semibold">Lots</h2>
+                            <div class="flex items-center gap-2">
+                                {#if canTrack}
+                                    <button
+                                        type="button"
+                                        class="btn btn-ghost btn-xs"
+                                        onclick={() => openTrack(null)}
+                                        title="Track a commodity's lots (T on a holding)"
+                                    >
+                                        Track lots…
+                                    </button>
+                                {/if}
+                                <button type="button" class="btn btn-xs" aria-pressed="true" onclick={() => (lotsView = false)} title="Back to holdings (L)">
+                                    Lots <kbd class="kbd kbd-xs">L</kbd>
+                                </button>
+                            </div>
+                        </div>
+                        {#if holdingsLots.value !== null}
+                            <HoldingsLotsTable
+                                report={holdingsLots.value}
+                                styleOf={(commodity) => styleOf(journal.reportStyles, commodity)}
+                                onTrack={canTrack ? (symbol) => openTrack(symbol) : undefined}
+                            />
+                        {:else if holdingsLots.error !== null}
+                            <div class="alert alert-error" role="alert" data-testid="holdings-lots-error">
+                                Couldn't load the lots: {holdingsLots.error.message}
+                            </div>
+                        {:else}
+                            <p class="flex items-center gap-2 text-sm text-muted" role="status">
+                                <span class="loading loading-xs loading-spinner"></span> Loading lots…
+                            </p>
+                        {/if}
+                    {:else if positions.shown.length === 0}
                         <div class="card bg-base-200" data-testid="holdings-empty">
                             <div class="card-body items-center py-16 text-center">
                                 <h2 class="card-title">No stock holdings in scope</h2>
@@ -298,13 +406,32 @@
                             </div>
                         </div>
                     {:else}
-                        <div class="flex justify-end">
+                        <div class="flex items-center justify-end gap-2">
+                            <button
+                                type="button"
+                                class="btn btn-ghost btn-xs"
+                                aria-pressed="false"
+                                onclick={() => (lotsView = true)}
+                                title="One row per lot, with realised and unrealised gains (L)"
+                                data-testid="holdings-lots-toggle"
+                            >
+                                Lots <kbd class="kbd kbd-xs">L</kbd>
+                            </button>
                             <!-- The export is the full engine report, short rows included: a spreadsheet whose rows sum to its own totals. -->
                             <ExportButton
                                 run={() => exportHoldingsXlsx(report, {title: "Holdings", params: `As of ${report.asOf}`}, `holdings-${report.asOf}.xlsx`)}
                             />
                         </div>
-                        <HoldingsTable holdings={positions.shown} totals={report.totals} {format} {gainPeriod} {selected} onSelect={selectOne} />
+                        <HoldingsTable
+                            holdings={positions.shown}
+                            totals={report.totals}
+                            {format}
+                            {gainPeriod}
+                            {selected}
+                            onSelect={selectOne}
+                            onTrack={canTrack ? (symbol) => openTrack(symbol) : undefined}
+                            methodOf={(symbol) => trackedMethod(lotsStatus.value, symbol)}
+                        />
                     {/if}
                     <!-- Why the visible rows do not add up to the totals row above them. -->
                     {#if hiddenNote !== null}
@@ -383,5 +510,18 @@
         {/if}
     </div>
 </div>
+
+{#if trackFor !== null}
+    <TrackLotsDialog
+        commodities={trackChoices}
+        commodity={trackFor}
+        methodOf={(symbol) => trackedMethod(lotsStatus.value, symbol)}
+        methods={lotsStatus.value?.methods ?? ["FIFO"]}
+        saving={trackSaving}
+        error={trackError}
+        onSave={(commodity, method) => void saveTrack(commodity, method)}
+        onCancel={() => (trackFor = null)}
+    />
+{/if}
 
 <ErrorToast message={journal.status === "error" ? journal.error : null} onRetry={() => void journal.refresh({force: true})} />

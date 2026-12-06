@@ -1,0 +1,31 @@
+; Ledgeline plan 55 WP5: invented. Three accounts, one per method, each selling 15 of 30 units
+; bought at three costs.
+commodity XYZ  ; lots:
+account assets:fifo  ; lots: FIFO
+account assets:lifo  ; lots: LIFO
+account assets:hifo  ; lots: HIFO
+account revenues:capital gains  ; type: G
+
+2025-01-10 buy
+    assets:fifo    10 XYZ @ $20
+    assets:lifo    10 XYZ @ $20
+    assets:hifo    10 XYZ @ $20
+    assets:cash   $-600
+
+2025-02-10 buy
+    assets:fifo    10 XYZ @ $35.50
+    assets:lifo    10 XYZ @ $35.50
+    assets:hifo    10 XYZ @ $35.50
+    assets:cash
+
+2025-03-10 buy
+    assets:fifo    10 XYZ @ $28.25
+    assets:lifo    10 XYZ @ $28.25
+    assets:hifo    10 XYZ @ $28.25
+    assets:cash
+
+2025-06-01 sell
+    assets:fifo   -15 XYZ @ $40
+    assets:lifo   -15 XYZ @ $40
+    assets:hifo   -15 XYZ @ $40
+    assets:cash   $1800

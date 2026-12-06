@@ -1,0 +1,16 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 8: 8. Amounts are shown with their commodity's display precision.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity FUND ; lots:
+commodity GOLD ; lots:
+
+2026-01-01 buy fund units
+    assets:fund     9.216 FUND @@ $16600.00
+    assets:cash
+
+2026-02-01 buy more
+    assets:fund     7.777 FUND @@ $15000.00
+    assets:cash
+
+2026-03-01 buy gold
+    assets:gold     1.5 GOLD @@ $3000.33
+    assets:cash

@@ -59,7 +59,8 @@
 use crate::decimal::{Dec, DecError};
 use crate::model::{
     AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, CommoditySide, CostKind,
-    Journal, Posting, PostingType, Status, Tindex, Transaction,
+    DigitGroups, Journal, Lot, LotCost, LotNotation, Posting, PostingType, Status, Tindex,
+    Transaction,
 };
 use crate::parse::{
     ParseError, ParsedJournal, check_transaction_balances, parse_tags, resolve_source_file,
@@ -412,6 +413,12 @@ pub enum EditOp {
     /// given: one with no amount is written blank (elided), one with an
     /// amount carries it, whatever the file said before (plan 32 D35).
     Replace(Box<Transaction>),
+    /// A [`Self::Replace`] from a client that states every lot (the SPA's lot
+    /// editor, plan 55 WP6): each lot is settled for writing
+    /// ([`crate::lot_writer::settle_lots`]: kept as parsed when unchanged,
+    /// else written in the least syntax), and none is put back from the old
+    /// text, so a lot the client removed stays removed.
+    ReplaceWithLots(Box<Transaction>),
     /// Replace the WRITTEN postings `postings` (strictly ascending, at least
     /// one) — each one's line and the `;` lines under it — with `with` (at
     /// least one), rendered as [`format_transaction`] renders postings and
@@ -991,6 +998,42 @@ impl JournalEditor {
         Some(rope.slice(start..end).to_string())
     }
 
+    /// The transaction with `index` written out afresh by [`format_transaction`]
+    /// — every posting rendered, none kept verbatim, blank legs left blank —
+    /// spelled as its lines spell it ([`Spelling`]: inside `apply account`
+    /// without the prefix, with the account and commodity aliases it was
+    /// written with). `Ok(None)` when there is no such transaction.
+    ///
+    /// What a full re-render of it would write if every posting had changed:
+    /// the writers' round-trip tests check it reads back as the same
+    /// transaction.
+    ///
+    /// # Errors
+    /// [`EditError::Unsupported`] only if the model and its recorded
+    /// `apply account` parent disagree (a posting outside the parent).
+    pub fn render_transaction(&self, index: Tindex) -> Result<Option<String>, EditError> {
+        let Some(txn) = self.find_transaction(index) else {
+            return Ok(None);
+        };
+        let was = written_postings(txn);
+        let written = Transaction {
+            postings: was
+                .iter()
+                .map(|posting| Posting {
+                    amounts: if posting.elided {
+                        Vec::new()
+                    } else {
+                        posting.amounts.clone()
+                    },
+                    ..(*posting).clone()
+                })
+                .collect(),
+            ..txn.clone()
+        };
+        let written = Spelling::of(txn).transaction(&written, &was)?;
+        Ok(Some(format_transaction(&written)))
+    }
+
     fn find_transaction(&self, index: Tindex) -> Option<&Transaction> {
         self.journal.transactions.iter().find(|t| t.index == index)
     }
@@ -1207,6 +1250,107 @@ impl JournalEditor {
         candidate.insert(candidate.len_chars(), &format!("{separator}{text}\n"));
         let expected = self.journal.transactions.len();
         self.apply(&key, candidate, expected)
+    }
+
+    /// Track `commodity`'s lots by `method` (`FIFO`, …), or stop tracking them
+    /// (`None`): the `lots:` tag on its `commodity` directive, which is how
+    /// hledger 2 turns lot tracking on (plan 55 WP6, [`crate::lots::track`]).
+    /// A tag already written is changed in place; else the first directive
+    /// for the commodity gets one; else a directive is appended to the main
+    /// file. In memory like every edit; every transaction stays byte for
+    /// byte as it was. Returns whether anything changed.
+    ///
+    /// # Errors
+    /// [`EditError::Unsupported`] for a method hledger does not know, or a
+    /// tag the journal still reads otherwise afterwards (one written
+    /// somewhere this does not edit, such as a `D` directive's commodity);
+    /// as [`append_directives`](Self::append_directives) and
+    /// [`edit_lines`](Self::edit_lines) otherwise.
+    pub fn set_commodity_lots(
+        &mut self,
+        commodity: &Commodity,
+        method: Option<&str>,
+    ) -> Result<bool, EditError> {
+        use crate::lots::track::{Plan, method_name, new_directive, plan};
+        let method = match method {
+            Some(method) => Some(method_name(method).ok_or_else(|| {
+                EditError::Unsupported(format!(
+                    "`{method}` is not a lot method hledger knows; use one of {}",
+                    crate::lots::METHODS.join(", ")
+                ))
+            })?),
+            None => None,
+        };
+        let paths: Vec<VaultPath> = self.sources.iter().map(|(path, _)| path.clone()).collect();
+        let mut first_untagged: Option<(VaultPath, crate::lots::track::TagEdit)> = None;
+        let mut chosen: Option<(VaultPath, crate::lots::track::TagEdit)> = None;
+        let mut unchanged = false;
+        for path in paths {
+            let text = self.source_text(&path)?;
+            match plan(&text, commodity, method) {
+                Plan::Edit { edit, tagged: true } => {
+                    chosen = Some((path, edit));
+                    break;
+                }
+                Plan::Edit {
+                    edit,
+                    tagged: false,
+                } => {
+                    if first_untagged.is_none() {
+                        first_untagged = Some((path, edit));
+                    }
+                }
+                Plan::Unchanged => {
+                    unchanged = true;
+                    break;
+                }
+                Plan::NoDirective | Plan::Untagged => {}
+            }
+        }
+        if unchanged {
+            return Ok(false);
+        }
+        match (chosen.or(first_untagged), method) {
+            (Some((path, edit)), _) => {
+                let key = self.buffer(&path)?;
+                let rope = self.rope_for(&key)?;
+                let lines = Lines::new(rope);
+                let line0 = edit.line - 1;
+                let start = lines.line_to_char(line0)?;
+                let end = lines.line_to_char(line0 + 1)?;
+                let current = lines.text(line0).unwrap_or_default();
+                let terminator = if current.ends_with("\r\n") {
+                    "\r\n"
+                } else if current.ends_with('\n') {
+                    "\n"
+                } else {
+                    ""
+                };
+                if current[..current.len() - terminator.len()] != edit.expected {
+                    return Err(EditError::ExternalChange);
+                }
+                let mut candidate = rope.clone();
+                candidate.remove(start..end);
+                if let Some(new) = &edit.replacement {
+                    candidate.insert(start, &format!("{new}{terminator}"));
+                }
+                self.apply_untouched(&key, candidate)?;
+            }
+            (None, Some(method)) => self.append_directives(&new_directive(commodity, method))?,
+            (None, None) => return Ok(false),
+        }
+        let now = crate::lots::tracked_commodities(&self.journal)
+            .into_iter()
+            .find(|(tracked, _)| tracked == commodity)
+            .map(|(_, method)| method);
+        if now != method {
+            return Err(EditError::Unsupported(format!(
+                "{} still reads as tracked by {}; change its lots: tag in the journal file",
+                commodity.0,
+                now.unwrap_or("nothing")
+            )));
+        }
+        Ok(true)
     }
 
     /// Put each of `paths` back in date order with [`crate::sort`], in memory
@@ -1567,6 +1711,11 @@ impl JournalEditor {
 
     /// Delete the transaction with `index`.
     ///
+    /// The comment block written directly above it goes too: hledger 2 reads
+    /// it as part of the transaction (plan 55 D7), and left behind it would
+    /// describe whichever transaction came next. See [`carried_comment_start`]
+    /// for the lines that stay: an org heading, and a file's own preamble.
+    ///
     /// Removes the transaction's `source_span` from ITS OWN file's rope, plus any
     /// trailing indented comment lines that belong to it, plus **one** following
     /// blank line. That blank-line rule keeps a transaction sitting between two
@@ -1588,7 +1737,7 @@ impl JournalEditor {
                 .ok_or(EditError::TransactionNotFound(index.0))?;
             (
                 txn.source_file.clone(),
-                txn.source_span.0.line.saturating_sub(1) as usize,
+                carried_comment_start(txn),
                 txn.source_span.1.line.saturating_sub(1) as usize,
             )
         };
@@ -1625,7 +1774,9 @@ impl JournalEditor {
     /// Add `txn` to the journal at `position`.
     ///
     /// The transaction is formatted with [`format_transaction`] and inserted with
-    /// exactly one blank line of separation. It must balance (a single posting
+    /// exactly one blank line of separation. When an amount carries a lot, the
+    /// amountless leg beside it is written out first
+    /// ([`crate::lot_writer::with_explicit_balancing_leg`]). It must balance (a single posting
     /// may elide its amount — an empty `amounts` vec — to be inferred on
     /// re-parse). After insertion the whole journal is re-parsed and the new
     /// transaction is checked to balance and to round-trip to the intended
@@ -1650,6 +1801,9 @@ impl JournalEditor {
         txn: &Transaction,
         position: InsertPosition,
     ) -> Result<(), EditError> {
+        if let Cow::Owned(filled) = balancing_leg_written(txn)? {
+            return self.add_transaction(&filled, position);
+        }
         if txn.postings.iter().any(|p| p.amounts.len() > 1) {
             return Err(EditError::Unsupported(
                 "a posting carries multiple commodity amounts".to_string(),
@@ -1750,6 +1904,20 @@ impl JournalEditor {
     ) -> Result<(), EditError> {
         if transactions.is_empty() {
             return Ok(());
+        }
+        let filled: Vec<Cow<'_, Transaction>> = transactions
+            .iter()
+            .enumerate()
+            .map(|(index, txn)| {
+                balancing_leg_written(txn).map_err(|error| EditError::BulkTransaction {
+                    index,
+                    source: Box::new(error),
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        if filled.iter().any(|txn| matches!(txn, Cow::Owned(_))) {
+            let filled: Vec<Transaction> = filled.into_iter().map(Cow::into_owned).collect();
+            return self.add_transactions(&filled, position);
         }
 
         // 1. Structural validation for every input, before any rope is
@@ -2279,6 +2447,10 @@ impl JournalEditor {
     /// and status marker (skipping a leading `(`/`[` virtual bracket), and only
     /// those characters are replaced.
     ///
+    /// Both names are spelled as the entry's lines spell them ([`Spelling`]):
+    /// inside `apply account` without the parent, and an account another line
+    /// of the entry already writes under an alias with that alias.
+    ///
     /// ## Limitation with duplicate accounts
     /// The account is mapped to its line by **ordinal position** (the Nth posting
     /// line is the Nth posting), which is correct as long as each posting occupies
@@ -2297,7 +2469,7 @@ impl JournalEditor {
         posting_index: usize,
         new_account: &str,
     ) -> Result<(), EditError> {
-        let (source_file, header_line0, scan_end0, current_account) = {
+        let (source_file, header_line0, scan_end0, current_account, spelled) = {
             let txn = self
                 .find_transaction(index)
                 .ok_or(EditError::TransactionNotFound(index.0))?;
@@ -2308,11 +2480,17 @@ impl JournalEditor {
                     txn: index.0,
                     posting: posting_index,
                 })?;
+            // The line writes the account as written (inside `apply account`,
+            // or under an alias), and so must the new one ([`Spelling`]).
             (
                 txn.source_file.clone(),
                 txn.source_span.0.line.saturating_sub(1) as usize,
                 txn.source_span.1.line.saturating_sub(1) as usize,
-                posting.account.0.clone(),
+                posting
+                    .account_as_written
+                    .clone()
+                    .unwrap_or_else(|| posting.account.0.clone()),
+                Spelling::of(txn).account(new_account, None)?,
             )
         };
         let rope = self.rope_for(&source_file)?;
@@ -2330,7 +2508,7 @@ impl JournalEditor {
         let expected = self.journal.transactions.len();
         let mut candidate = rope.clone();
         candidate.remove(start..end);
-        candidate.insert(start, new_account);
+        candidate.insert(start, &spelled);
         let reparsed = self.validate_with(&source_file, &candidate, expected)?;
 
         // Same-count, same-order reparse ⇒ the target keeps its `tindex` and
@@ -2386,24 +2564,69 @@ impl JournalEditor {
         index: Tindex,
         txn: &Transaction,
     ) -> Result<(), EditError> {
+        self.replace_transaction_as(index, txn, false)
+    }
+
+    /// [`replace_transaction`](Self::replace_transaction) for a client that
+    /// states every lot ([`EditOp::ReplaceWithLots`]): each lot is settled for
+    /// writing ([`crate::lot_writer::settle_lots`]) and none is put back from
+    /// the old text.
+    ///
+    /// # Errors
+    /// As [`replace_transaction`](Self::replace_transaction), and
+    /// [`EditError::Unsupported`] for a lot that cannot be written.
+    pub fn replace_transaction_with_lots(
+        &mut self,
+        index: Tindex,
+        txn: &Transaction,
+    ) -> Result<(), EditError> {
+        let existing = self
+            .find_transaction(index)
+            .ok_or(EditError::TransactionNotFound(index.0))?;
+        let settled = crate::lot_writer::settle_lots(&self.journal, Some(existing), txn)
+            .map_err(|error| EditError::Unsupported(error.to_string()))?
+            .into_owned();
+        self.replace_transaction_as(index, &settled, true)
+    }
+
+    fn replace_transaction_as(
+        &mut self,
+        index: Tindex,
+        txn: &Transaction,
+        lots_as_given: bool,
+    ) -> Result<(), EditError> {
         if txn.postings.iter().any(|p| p.amounts.len() > 1) {
             return Err(EditError::Unsupported(
                 "a posting carries multiple commodity amounts".to_string(),
             ));
         }
         require_balanced(&txn.postings)?;
-        let (source_file, start, end) = {
+        let (source_file, start, end, txn, text) = {
             let existing = self
                 .find_transaction(index)
                 .ok_or(EditError::TransactionNotFound(index.0))?;
             let rope = self.rope_for(&existing.source_file)?;
             let lines = Lines::new(rope);
             let (start, end) = txn_char_range(&lines, existing)?;
-            (existing.source_file.clone(), start, end)
+            let written = written_postings(existing);
+            let txn = match restore_lots(&written, &txn.postings) {
+                Some(postings) if !lots_as_given => Cow::Owned(Transaction {
+                    postings,
+                    ..txn.clone()
+                }),
+                _ => Cow::Borrowed(txn),
+            };
+            if !lots_as_given {
+                refuse_lot_loss(&written, &txn.postings)?;
+            }
+            require_balanced(&txn.postings)?;
+            let old = rope.slice(start..end).to_string();
+            let text = render_replacement(existing, &old, &txn)?;
+            (existing.source_file.clone(), start, end, txn, text)
         };
 
         let rope = self.rope_for(&source_file)?;
-        let body = with_line_terminator(&format_transaction(txn), dominant_terminator(rope));
+        let body = with_line_terminator(&text, dominant_terminator(rope));
         let expected = self.journal.transactions.len();
         let mut candidate = rope.clone();
         candidate.remove(start..end);
@@ -2415,7 +2638,7 @@ impl JournalEditor {
         // an add.
         let replaced = locate_in_file(&candidate, &reparsed, &source_file, start)?;
         require_balanced(&replaced.postings)?;
-        if let Some(difference) = transaction_difference(txn, replaced) {
+        if let Some(difference) = transaction_difference(&txn, replaced) {
             return Err(EditError::RoundTripMismatch(Some(difference)));
         }
 
@@ -2767,6 +2990,21 @@ impl JournalEditor {
                 {
                     return Err(attributed(at, EditError::ExternalChange));
                 }
+                let settled;
+                let ops = match ops.first() {
+                    Some(EditOp::ReplaceWithLots(body)) => {
+                        let body = crate::lot_writer::settle_lots(&self.journal, Some(txn), body)
+                            .map_err(|error| {
+                                attributed(at, EditError::Unsupported(error.to_string()))
+                            })?
+                            .into_owned();
+                        settled = std::iter::once(EditOp::ReplaceWithLots(Box::new(body)))
+                            .chain(ops.iter().skip(1).cloned())
+                            .collect::<Vec<_>>();
+                        settled.as_slice()
+                    }
+                    _ => ops,
+                };
                 let rewrite = rewrite_transaction(txn, &old, ops, terminator)
                     .map_err(|error| attributed(at, error))?;
                 if rewrite.text != old {
@@ -3053,7 +3291,7 @@ impl JournalEditor {
     ) -> Result<Placement, EditError> {
         let (start, _) = txn_char_range(lines, successor)?;
         let header_line0 = successor.source_span.0.line.saturating_sub(1) as usize;
-        let anchor_line0 = comment_block_start(lines, header_line0);
+        let anchor_line0 = carried_comment_start(successor);
         let offset = if anchor_line0 == header_line0 {
             start
         } else {
@@ -3367,17 +3605,6 @@ impl<'a> Lines<'a> {
             .is_some_and(|text| text.starts_with([' ', '\t']) && !text.trim().is_empty())
     }
 
-    /// Whether `line0` is a comment line — `;` or `#` after any indentation.
-    /// hledger's third comment marker, a column-1 `*` org heading, is
-    /// deliberately excluded: an org outline structures the file, and treating
-    /// its headings as a transaction's note would move rows under the wrong one.
-    fn is_comment(&self, line0: usize) -> bool {
-        self.text(line0).is_some_and(|text| {
-            let trimmed = text.trim_start();
-            trimmed.starts_with([';', '#'])
-        })
-    }
-
     /// Whether `line0` is a posting line: indented, non-blank, and not a `;`
     /// comment line (mirrors the parser, which treats every indented non-`;`
     /// line in a transaction body as a posting).
@@ -3544,24 +3771,39 @@ fn shared_date_prefix(a: &str, b: &str) -> usize {
     a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count()
 }
 
-/// The first line of the comment block written directly above the transaction
-/// header on `header_line0`, or `header_line0` itself when there is none.
+/// The first line (0-based) of the comment block that belongs to `txn` and
+/// travels with it — on a delete, and when a date-ordered insert must go above
+/// it rather than between the note and what it describes (DL-6) — or its
+/// header line when there is none.
 ///
-/// A `;`/`#` line sitting immediately above a header is a note about the
-/// transaction below it, so a date-ordered insert has to go ABOVE the whole
-/// block rather than between the note and what it describes (DL-6).
+/// The block is the transaction's [`Transaction::preceding_comment`]: the
+/// comment lines directly above the header with no blank line between, which
+/// hledger 2 reads as part of the transaction (plan 55 D7). Two parts of it
+/// stay where they are, deliberately:
 ///
-/// A block that runs unbroken to the top of the file is left alone: that is the
-/// file's own preamble (`; My journal`), not a note about whichever transaction
-/// happens to come first, and pushing a new row above it would be the worse of
-/// the two rewrites.
-fn comment_block_start(lines: &Lines, header_line0: usize) -> usize {
-    let first = (0..header_line0)
+/// - **An org heading** (`* Section`) and everything above it. A heading
+///   structures the file; it sits over every transaction below it, not just
+///   the first, so deleting or displacing it with one would be the worse
+///   rewrite.
+/// - **A file's preamble**: a block that runs unbroken from the first line of
+///   the file is the file's own header (`; My journal`, which also titles the
+///   book), not a note about whichever transaction happens to come first.
+///
+/// Read from the model rather than rescanned, so a `;` line indented under the
+/// previous transaction's last posting — which belongs to that posting — can
+/// never be mistaken for part of this block.
+fn carried_comment_start(txn: &Transaction) -> usize {
+    let header_line0 = txn.source_span.0.line.saturating_sub(1) as usize;
+    let carried = txn
+        .preceding_comment
+        .lines()
         .rev()
-        .take_while(|line0| lines.is_comment(*line0))
-        .last()
-        .unwrap_or(header_line0);
-    if first == 0 { header_line0 } else { first }
+        .take_while(|line| !line.trim_start().starts_with('*'))
+        .count();
+    match header_line0.checked_sub(carried) {
+        Some(start) if start > 0 => start,
+        _ => header_line0,
+    }
 }
 
 /// The line terminator to write into `rope`: `\r\n` when CRLF lines outnumber
@@ -3760,11 +4002,14 @@ fn locate_in_file<'a>(
 ///     quantity: Dec::new(180_000, 2),
 ///     style: dollars,
 ///     cost: None,
+///     lot: None,
+///     commodity_as_written: None,
 /// };
 /// let posting = |account: &str, amt: Option<Amount>| Posting {
 ///     status: Status::Unmarked,
 ///     ptype: PostingType::Regular,
 ///     account: AccountName(account.into()),
+///     account_as_written: None,
 ///     amounts: amt.into_iter().collect(),
 ///     balance_assertion: None,
 ///     date: None,
@@ -3773,6 +4018,7 @@ fn locate_in_file<'a>(
 ///     tags: vec![],
 ///     generated: None,
 ///     elided: false,
+///     lot: None,
 /// };
 /// let txn = Transaction {
 ///     index: Tindex(1),
@@ -3788,6 +4034,7 @@ fn locate_in_file<'a>(
 ///         posting("expenses:housing:rent", Some(amount)),
 ///         posting("assets:bank:checking", None),
 ///     ],
+///     account_prefix: None,
 ///     source_span: (SourcePos { line: 1, column: 1 }, SourcePos { line: 3, column: 1 }),
 ///     source_file: std::path::PathBuf::new(),
 /// };
@@ -3799,6 +4046,12 @@ fn locate_in_file<'a>(
 /// ```
 #[must_use]
 pub fn format_transaction(txn: &Transaction) -> String {
+    format_transaction_keeping(txn, &[])
+}
+
+/// [`format_transaction`], except that posting `i` is written as `kept[i]`'s
+/// lines, verbatim, where that is `Some` ([`render_replacement`]).
+fn format_transaction_keeping(txn: &Transaction, kept: &[Option<Vec<String>>]) -> String {
     let mut out = format_header(txn);
     out.push('\n');
     let amount_col = txn
@@ -3809,7 +4062,14 @@ pub fn format_transaction(txn: &Transaction) -> String {
         .max()
         .unwrap_or(0);
     push_continuation_lines(&mut out, &txn.comment);
-    for posting in &txn.postings {
+    for (at, posting) in txn.postings.iter().enumerate() {
+        if let Some(lines) = kept.get(at).and_then(Option::as_ref) {
+            for line in lines {
+                out.push_str(line);
+                out.push('\n');
+            }
+            continue;
+        }
         for line in format_posting_lines(posting, amount_col) {
             out.push_str(&line);
             out.push('\n');
@@ -3817,6 +4077,292 @@ pub fn format_transaction(txn: &Transaction) -> String {
         push_continuation_lines(&mut out, &posting.comment);
     }
     out
+}
+
+/// `body`, re-rendered to replace `existing`, whose source text is `old` — but
+/// every posting that reads exactly as it did keeps its original lines, byte
+/// for byte (the `;` lines under it included).
+///
+/// The model keeps what hledger keeps, not how it was typed, so a full
+/// re-render can only write a posting back in its canonical spelling. For a
+/// posting nobody changed that is pure loss: an amount expression
+/// (`($92.00 + $15.00) / 3`) would be frozen into its result, digit groups
+/// (`1_000.00 EUR`) dropped, a Ledger lot reordered, a hand-aligned column
+/// re-aligned. Keeping the line keeps all of it. A posting that did change is
+/// rendered — writing its new value is the edit (plan 55 WP3).
+///
+/// Postings pair up by position, so nothing is kept when the count changed.
+///
+/// The rendered postings are spelled as the entry's lines spell them
+/// ([`Spelling`]): inside `apply account PREFIX` without the prefix, and with
+/// the account and commodity aliases an unchanged account or amount was
+/// written with, so they read back as they are.
+///
+/// # Errors
+/// [`EditError::Unsupported`] for an account outside the `apply account`
+/// scope the transaction is written in.
+fn render_replacement(
+    existing: &Transaction,
+    old: &str,
+    body: &Transaction,
+) -> Result<String, EditError> {
+    let written = written_postings(existing);
+    let spelled = Spelling::of(existing).transaction(body, &written)?;
+    if written.len() != body.postings.len() {
+        return Ok(format_transaction(&spelled));
+    }
+    let lines = span_lines(old);
+    let kept: Vec<Option<Vec<String>>> = written
+        .iter()
+        .zip(&body.postings)
+        .enumerate()
+        .map(|(at, (was, now))| {
+            if !same_posting(was, now) {
+                return None;
+            }
+            let first = posting_line_at(&lines, at).ok()?;
+            let last = (first + 1..lines.len())
+                .take_while(|&line| is_comment_content(&lines[line].content))
+                .last()
+                .unwrap_or(first);
+            Some(
+                lines[first..=last]
+                    .iter()
+                    .map(|line| line.content.clone())
+                    .collect(),
+            )
+        })
+        .collect();
+    Ok(format_transaction_keeping(&spelled, &kept))
+}
+
+/// How the lines of one transaction spell what the model names (plan 55, the
+/// WP3/WP4 merge seam).
+///
+/// The model keeps the names hledger reports: an account after the account
+/// aliases in force and the `apply account` parent, an amount in its
+/// canonical commodity. A line writes neither. Inside `apply account home` it
+/// writes `food` for `home:food`; under `alias checking = assets:bank:checking`
+/// it writes `checking`; under `commodity USD ; alias: $` it writes `$5` for
+/// `USD 5`. The parser records both facts ([`Transaction::account_prefix`],
+/// [`Posting::account_as_written`], [`Amount::commodity_as_written`]), and a
+/// re-render writes them back:
+///
+/// - An account the entry already holds is written the way one of its lines
+///   writes it — the paired posting's first, then any other. Every line of
+///   one entry reads under the same aliases and parent, so that spelling reads
+///   back as the same account. A posting moved to another account writes the
+///   new name as given, without the parent; an alias that would rewrite it is
+///   the round-trip guard's to refuse.
+/// - An amount's commodity is spelled as the same part (amount, cost, lot
+///   cost or assertion) of the paired posting spelled it, when that is the
+///   same commodity; otherwise canonically. Unlike an account, a canonical
+///   commodity always reads back as itself, so there is nothing to borrow
+///   from the entry's other lines.
+struct Spelling<'a> {
+    /// The `apply account` parent in force ([`Transaction::account_prefix`]).
+    prefix: Option<&'a str>,
+    /// The entry's written postings, as parsed.
+    was: Vec<&'a Posting>,
+}
+
+impl<'a> Spelling<'a> {
+    fn of(txn: &'a Transaction) -> Self {
+        Self {
+            prefix: txn.account_prefix.as_deref(),
+            was: written_postings(txn),
+        }
+    }
+
+    /// `postings` as their lines write them, each paired with the parsed
+    /// posting it replaces (`paired[i]`, when there is one).
+    ///
+    /// # Errors
+    /// As [`Self::account`].
+    fn postings(
+        &self,
+        postings: &[Posting],
+        paired: &[&Posting],
+    ) -> Result<Vec<Posting>, EditError> {
+        postings
+            .iter()
+            .enumerate()
+            .map(|(at, posting)| self.posting(posting, paired.get(at).copied()))
+            .collect()
+    }
+
+    /// `txn` with its postings as its lines write them ([`Self::postings`]).
+    ///
+    /// # Errors
+    /// As [`Self::account`].
+    fn transaction(
+        &self,
+        txn: &Transaction,
+        paired: &[&Posting],
+    ) -> Result<Transaction, EditError> {
+        Ok(Transaction {
+            postings: self.postings(&txn.postings, paired)?,
+            ..txn.clone()
+        })
+    }
+
+    fn posting(&self, posting: &Posting, paired: Option<&Posting>) -> Result<Posting, EditError> {
+        let paired_slots = paired.map(amount_slots);
+        let spell = |slot: usize, amount: &Amount| {
+            Self::amount(amount, paired_slots.as_ref().and_then(|slots| slots[slot]))
+        };
+        let amounts = match posting.amounts.as_slice() {
+            [amount] => {
+                let mut spelled = spell(0, amount);
+                if let Some(cost) = spelled.cost.as_deref_mut() {
+                    cost.amount = spell(1, &cost.amount);
+                }
+                if let Some(lot_cost) = spelled.lot.as_deref_mut().and_then(|lot| lot.cost.as_mut())
+                {
+                    lot_cost.amount = spell(2, &lot_cost.amount);
+                }
+                vec![spelled]
+            }
+            more => more.to_vec(),
+        };
+        let balance_assertion =
+            posting
+                .balance_assertion
+                .as_ref()
+                .map(|assertion| BalanceAssertion {
+                    amount: spell(3, &assertion.amount),
+                    ..assertion.clone()
+                });
+        Ok(Posting {
+            account: AccountName(self.account(&posting.account.0, paired)?),
+            account_as_written: None,
+            amounts,
+            balance_assertion,
+            ..posting.clone()
+        })
+    }
+
+    /// `account` as a line of this entry writes it.
+    ///
+    /// # Errors
+    /// [`EditError::Unsupported`] for an account the entry doesn't hold that
+    /// is not under its `apply account` parent: no line in the block can name
+    /// it.
+    fn account(&self, account: &str, paired: Option<&Posting>) -> Result<String, EditError> {
+        let spelled = paired
+            .into_iter()
+            .chain(self.was.iter().copied())
+            .find(|was| was.account.0 == account)
+            .map(|was| {
+                was.account_as_written
+                    .clone()
+                    .unwrap_or_else(|| was.account.0.clone())
+            });
+        match spelled {
+            Some(spelled) => Ok(spelled),
+            None => unscoped_account(account, self.prefix).map(str::to_string),
+        }
+    }
+
+    /// `amount` (its own commodity only) spelled as `paired`, the same part of
+    /// the posting it replaces, spelled that commodity.
+    fn amount(amount: &Amount, paired: Option<&Amount>) -> Amount {
+        let written = paired
+            .filter(|was| was.commodity == amount.commodity)
+            .and_then(|was| was.commodity_as_written.as_deref());
+        match written {
+            Some(written) => Amount {
+                commodity: written.symbol.clone(),
+                style: AmountStyle {
+                    precision: amount.style.precision,
+                    ..written.style.clone()
+                },
+                commodity_as_written: None,
+                ..amount.clone()
+            },
+            None => amount.clone(),
+        }
+    }
+}
+
+/// A one-amount posting's written amounts, by part: the amount, its cost, its
+/// lot cost and its balance assertion ([`Spelling`] pairs them up by part).
+fn amount_slots(posting: &Posting) -> [Option<&Amount>; 4] {
+    let amount = match posting.amounts.as_slice() {
+        [amount] if !posting.elided => Some(amount),
+        _ => None,
+    };
+    [
+        amount,
+        amount
+            .and_then(|amount| amount.cost.as_deref())
+            .map(|cost| &cost.amount),
+        amount
+            .and_then(|amount| amount.lot.as_deref())
+            .and_then(|lot| lot.cost.as_ref())
+            .map(|lot_cost| &lot_cost.amount),
+        posting
+            .balance_assertion
+            .as_ref()
+            .map(|assertion| &assertion.amount),
+    ]
+}
+
+/// `account` as a line inside `apply account PREFIX` writes it.
+///
+/// # Errors
+/// [`EditError::Unsupported`] when it is not under the prefix: no line in
+/// that block can name it.
+fn unscoped_account<'a>(account: &'a str, prefix: Option<&str>) -> Result<&'a str, EditError> {
+    let Some(prefix) = prefix else {
+        return Ok(account);
+    };
+    account
+        .strip_prefix(prefix)
+        .and_then(|rest| rest.strip_prefix(':'))
+        .ok_or_else(|| {
+            EditError::Unsupported(format!(
+                "this entry is written inside `apply account {prefix}`, so every account must \
+                 start with `{prefix}:`; `{account}` does not"
+            ))
+        })
+}
+
+/// Whether `now` says exactly what the parsed posting `was` says: account,
+/// type, status, comment, assertion, and amounts to the last decimal place
+/// (with costs and lots), or both left blank.
+fn same_posting(was: &Posting, now: &Posting) -> bool {
+    let amounts_same = if now.amounts.is_empty() {
+        was.elided
+    } else {
+        !was.elided
+            && was.amounts.len() == now.amounts.len()
+            && was.amounts.iter().zip(&now.amounts).all(|(a, b)| {
+                same_written_amount(a, b)
+                    && match (a.cost.as_deref(), b.cost.as_deref()) {
+                        (None, None) => true,
+                        (Some(x), Some(y)) => {
+                            x.kind == y.kind && same_written_amount(&x.amount, &y.amount)
+                        }
+                        _ => false,
+                    }
+                    && lots_equivalent(a.lot.as_deref(), b.lot.as_deref())
+            })
+    };
+    was.status == now.status
+        && was.ptype == now.ptype
+        && was.account == now.account
+        && was.comment == now.comment
+        && assertions_equivalent(
+            was.balance_assertion.as_ref(),
+            now.balance_assertion.as_ref(),
+        )
+        && amounts_same
+}
+
+/// Same commodity, same value, same number of places: what the line shows.
+fn same_written_amount(a: &Amount, b: &Amount) -> bool {
+    a.commodity == b.commodity && a.quantity == b.quantity && a.quantity.places == b.quantity.places
 }
 
 /// A header line rebuilt from `txn`, but keeping the ORIGINAL line's own date
@@ -3882,11 +4428,18 @@ fn format_header(txn: &Transaction) -> String {
 
 /// The account field of a posting: the (bracketed, for virtuals) account name,
 /// prefixed with a `*`/`!` posting status marker when present.
+///
+/// A lot read from a lot subaccount goes back into the account
+/// ([`lot_subaccount_suffix`]).
 fn account_field(posting: &Posting) -> String {
+    let account = match lot_subaccount_suffix(posting) {
+        Some(suffix) => format!("{}{suffix}", posting.account.0),
+        None => posting.account.0.clone(),
+    };
     let name = match posting.ptype {
-        PostingType::Regular => posting.account.0.clone(),
-        PostingType::Virtual => format!("({})", posting.account.0),
-        PostingType::BalancedVirtual => format!("[{}]", posting.account.0),
+        PostingType::Regular => account,
+        PostingType::Virtual => format!("({account})"),
+        PostingType::BalancedVirtual => format!("[{account}]"),
     };
     match posting.status {
         Status::Cleared => format!("* {name}"),
@@ -3910,13 +4463,18 @@ fn format_posting_lines(posting: &Posting, amount_col: usize) -> Vec<String> {
         push_comment(&mut line, comment);
         return vec![line];
     }
+    let lot_in_account = lot_subaccount_suffix(posting).is_some();
     posting
         .amounts
         .iter()
         .enumerate()
         .map(|(idx, amount)| {
             let pad = amount_col.saturating_sub(field.chars().count()) + 2;
-            let mut line = format!("    {field}{}{}", " ".repeat(pad), render_amount(amount));
+            let mut line = format!(
+                "    {field}{}{}",
+                " ".repeat(pad),
+                render_posting_amount(amount, lot_in_account)
+            );
             if idx == 0
                 && let Some(assertion) = &posting.balance_assertion
             {
@@ -4345,7 +4903,8 @@ fn rewrite_transaction(
     };
     for (at, op) in ops.iter().enumerate() {
         match op {
-            EditOp::Replace(body) => {
+            EditOp::Replace(body) | EditOp::ReplaceWithLots(body) => {
+                let lots_as_given = matches!(op, EditOp::ReplaceWithLots(_));
                 if at != 0 {
                     return Err(EditError::Unsupported(
                         "a replace must be the first edit of its transaction".to_string(),
@@ -4356,9 +4915,20 @@ fn rewrite_transaction(
                         "a posting carries multiple commodity amounts".to_string(),
                     ));
                 }
+                let written = written_postings(txn);
+                let body = match restore_lots(&written, &body.postings) {
+                    Some(postings) if !lots_as_given => Transaction {
+                        postings,
+                        ..(**body).clone()
+                    },
+                    _ => (**body).clone(),
+                };
+                if !lots_as_given {
+                    refuse_lot_loss(&written, &body.postings)?;
+                }
                 require_balanced(&body.postings)?;
-                text = with_line_terminator(&format_transaction(body), terminator);
-                expected.model = (**body).clone();
+                text = with_line_terminator(&render_replacement(txn, old, &body)?, terminator);
+                expected.model = body;
                 // What the reparse will say: a posting written with no amount
                 // comes back elided, and one with an amount does not.
                 for posting in &mut expected.model.postings {
@@ -4395,7 +4965,15 @@ fn rewrite_transaction(
                 for &posting in postings {
                     written_posting(&mut expected.model, txn.index, posting)?;
                 }
-                text = rewrite_postings(&text, postings, with, terminator)?;
+                let replaced: Vec<&Posting> = postings
+                    .iter()
+                    .filter_map(|&at| expected.model.postings.get(at))
+                    .collect();
+                let restored = restore_lots(&replaced, with);
+                let with = restored.as_deref().unwrap_or(with);
+                refuse_lot_loss(&replaced, with)?;
+                let spelled = Spelling::of(txn).postings(with, &replaced)?;
+                text = rewrite_postings(&text, postings, &spelled, terminator)?;
                 let first = postings[0];
                 for &posting in postings.iter().rev() {
                     expected.model.postings.remove(posting);
@@ -4469,8 +5047,14 @@ fn rewrite_transaction(
             }
             EditOp::SetPostingAccount { posting, account } => {
                 refuse_line_breaks("an account", account)?;
+                let spelled = Spelling::of(txn).account(account, None)?;
                 let target = written_posting(&mut expected.model, txn.index, *posting)?;
-                text = rewrite_posting_account(&text, *posting, &target.account.0, account)?;
+                let current = target
+                    .account_as_written
+                    .as_deref()
+                    .unwrap_or(&target.account.0);
+                text = rewrite_posting_account(&text, *posting, current, &spelled)?;
+                target.account_as_written = (spelled != *account).then_some(spelled);
                 target.account = AccountName(account.clone());
             }
             EditOp::SetPostingComment { posting, comment } => {
@@ -4597,6 +5181,15 @@ fn rewrite_postings(
         });
     lines.splice(first..first, new_lines);
     Ok(join_span(&lines))
+}
+
+/// A transaction the editor is about to CREATE, with the amountless leg
+/// beside any lot written out ([`crate::lot_writer::with_explicit_balancing_leg`]):
+/// hledger 2 gives an amountless equity leg the lot's units where Ledgeline
+/// infers its cost, so a new entry never leaves that to inference (plan 55 D9).
+fn balancing_leg_written(txn: &Transaction) -> Result<Cow<'_, Transaction>, EditError> {
+    crate::lot_writer::with_explicit_balancing_leg(txn)
+        .map_err(|error| EditError::Unsupported(error.to_string()))
 }
 
 /// `body` parsed on its own as the one transaction an [`EditOp::SetText`]
@@ -5474,28 +6067,178 @@ pub fn upsert_tag(comment: &str, name: &str, value: Option<&str>) -> String {
     }
 }
 
-/// Render one amount exactly as a journal line writes it.
+/// Render one amount exactly as a journal line writes it, with its lot
+/// annotation (plan 55 WP3) in the notation it was read in, then its `@`/`@@`.
 ///
 /// `pub` for [`crate::periodic`] and `ledgeline-server`'s `prices_api`, both of
 /// which splice amounts into hand-assembled lines (a `~` rule, a `P` directive)
 /// and must render them the same way a transaction edit does — two renderers
 /// would eventually disagree about a decimal mark, and the difference would
 /// land in someone's books.
+///
+/// A lot read from a lot SUBACCOUNT (`assets:broker:{2026-01-15, $50}`) is
+/// written here as hledger's own annotation, since an amount on its own has no
+/// account to carry it; [`format_transaction`] puts it back in the account.
+///
+/// The lot always comes before the `@`, as `hledger print` writes it: the
+/// model does not record which came first, and hledger reads both orders the
+/// same way.
 pub fn render_amount(amount: &Amount) -> String {
+    render_posting_amount(amount, false)
+}
+
+/// [`render_amount`], leaving out a lot the posting's account field already
+/// writes ([`lot_subaccount_suffix`]).
+fn render_posting_amount(amount: &Amount, lot_in_account: bool) -> String {
     let mut rendered = render_priced(&amount.commodity, amount.quantity, &amount.style);
+    if let Some(lot) = amount.lot.as_deref()
+        && !lot_in_account
+    {
+        rendered.push(' ');
+        rendered.push_str(&render_lot(lot));
+    }
     if let Some(cost) = &amount.cost {
         let op = match cost.kind {
             CostKind::Unit => " @ ",
             CostKind::Total => " @@ ",
         };
         rendered.push_str(op);
+        // A `@@` total is stored normalized (`$135.00` as `135`, as hledger
+        // does), so its written places come back from its style: padding
+        // only, never rounding.
+        let quantity = cost.amount.quantity;
+        let quantity = if quantity.places < cost.amount.style.precision {
+            quantity
+                .rounded(cost.amount.style.precision)
+                .unwrap_or(quantity)
+        } else {
+            quantity
+        };
         rendered.push_str(&render_priced(
             &cost.amount.commodity,
-            cost.amount.quantity,
+            quantity,
             &cost.amount.style,
         ));
     }
     rendered
+}
+
+/// A lot annotation in the notation it was read in: hledger's
+/// `{DATE, "LABEL", COST}` (also for a lot subaccount written on its own), or
+/// Ledger's `{COST} [DATE] (LABEL)`.
+fn render_lot(lot: &Lot) -> String {
+    match lot.notation {
+        LotNotation::Hledger | LotNotation::Subaccount => hledger_lot(lot),
+        LotNotation::Ledger => {
+            let mut out = lot.cost.as_ref().map(lot_cost_braces).unwrap_or_default();
+            push_ledger_date_label(&mut out, lot);
+            out
+        }
+    }
+}
+
+/// hledger's braces. `{{TOTAL}}` and `{=FIXED}` hold the cost alone, so a
+/// date or label beside one (only a caller-built lot has both) is written
+/// Ledger's way after them; hledger reads that as the same lot.
+fn hledger_lot(lot: &Lot) -> String {
+    match &lot.cost {
+        Some(cost) if cost.kind == CostKind::Total || cost.fixed => {
+            let mut out = lot_cost_braces(cost);
+            push_ledger_date_label(&mut out, lot);
+            out
+        }
+        cost => {
+            let parts: Vec<String> = [
+                lot.date.clone(),
+                lot.label.as_ref().map(|label| format!("\"{label}\"")),
+                cost.as_ref().map(render_lot_cost),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            format!("{{{}}}", parts.join(", "))
+        }
+    }
+}
+
+/// `{COST}`, `{{TOTAL}}`, `{=COST}` or `{{=TOTAL}}`.
+fn lot_cost_braces(cost: &LotCost) -> String {
+    let fixed = if cost.fixed { "=" } else { "" };
+    let body = render_lot_cost(cost);
+    match cost.kind {
+        CostKind::Unit => format!("{{{fixed}{body}}}"),
+        CostKind::Total => format!("{{{{{fixed}{body}}}}}"),
+    }
+}
+
+/// Ledger's ` [DATE]` and ` (LABEL)`, after whatever `out` holds.
+fn push_ledger_date_label(out: &mut String, lot: &Lot) {
+    let parts = [
+        lot.date.as_ref().map(|date| format!("[{date}]")),
+        lot.label.as_ref().map(|label| format!("({label})")),
+    ];
+    for part in parts.into_iter().flatten() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&part);
+    }
+}
+
+/// A lot's cost as its literal was written: side, spacing, decimal mark and
+/// digit groups ([`LotCost::basis_literal_style`]). hledger 2 reports that
+/// literal style on `acostbasis`, so dropping a group mark here — as every
+/// other amount's rendering does — would change what it prints.
+fn render_lot_cost(cost: &LotCost) -> String {
+    let literal = &cost.basis_literal_style;
+    let mark = literal
+        .decimal_mark
+        .or(cost.amount.style.decimal_mark)
+        .unwrap_or('.');
+    let number = render_dec(cost.amount.quantity, mark);
+    let number = match literal.digit_groups.as_deref() {
+        Some(groups) => grouped(&number, mark, groups),
+        None => number,
+    };
+    with_symbol(&cost.amount.commodity, number, literal)
+}
+
+/// `number` (as [`render_dec`] writes it) with its integer digits grouped.
+fn grouped(number: &str, mark: char, groups: &DigitGroups) -> String {
+    let (sign, unsigned) = match number.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", number),
+    };
+    let (int, frac) = match unsigned.split_once(mark) {
+        Some((int, frac)) => (int, Some(frac)),
+        None => (unsigned, None),
+    };
+    let int = crate::display::group_digits(int, groups);
+    match frac {
+        Some(frac) => format!("{sign}{int}{mark}{frac}"),
+        None => format!("{sign}{int}"),
+    }
+}
+
+/// The posting's lot written as a lot subaccount (`:{2026-01-15, $50}`),
+/// when that is how it was read and it is still one: a date and a unit cost,
+/// which is all hledger 2 accepts in an account name.
+fn lot_subaccount_suffix(posting: &Posting) -> Option<String> {
+    match posting.amounts.as_slice() {
+        [amount] => amount
+            .lot
+            .as_deref()
+            .filter(|lot| {
+                lot.notation == LotNotation::Subaccount
+                    && lot.date.is_some()
+                    && lot
+                        .cost
+                        .as_ref()
+                        .is_some_and(|cost| cost.kind == CostKind::Unit && !cost.fixed)
+            })
+            .map(|lot| format!(":{}", hledger_lot(lot))),
+        _ => None,
+    }
 }
 
 fn render_assertion(assertion: &BalanceAssertion) -> String {
@@ -5505,14 +6248,9 @@ fn render_assertion(assertion: &BalanceAssertion) -> String {
         (false, true) => "=*",
         (false, false) => "=",
     };
-    format!(
-        "  {op} {}",
-        render_priced(
-            &assertion.amount.commodity,
-            assertion.amount.quantity,
-            &assertion.amount.style,
-        )
-    )
+    // The whole amount: hledger keeps a cost (or lot) on an asserted amount
+    // (`= 10 AAA @ $5.00`, reported on `baamount`), so a re-render keeps it.
+    format!("  {op} {}", render_amount(&assertion.amount))
 }
 
 /// Render `commodity` + `quantity` per `style`'s side/spacing/decimal-mark.
@@ -5534,6 +6272,11 @@ pub fn render_commodity(symbol: &str) -> std::borrow::Cow<'_, str> {
 
 fn render_priced(commodity: &Commodity, quantity: Dec, style: &AmountStyle) -> String {
     let number = render_dec(quantity, style.decimal_mark.unwrap_or('.'));
+    with_symbol(commodity, number, style)
+}
+
+/// `number` with `commodity`'s symbol on `style`'s side and spacing.
+fn with_symbol(commodity: &Commodity, number: String, style: &AmountStyle) -> String {
     if commodity.0.is_empty() {
         return number;
     }
@@ -5821,26 +6564,17 @@ fn imbalance(postings: &[Posting]) -> Result<Option<Imbalance>, DecError> {
         if elided == 1 {
             continue;
         }
-        let mut sums: Vec<(Commodity, Dec, &AmountStyle)> = Vec::new();
-        for posting in &group {
-            for amount in &posting.amounts {
-                let (commodity, quantity) = amount_contribution(amount)?;
-                let style = amount
-                    .cost
-                    .as_ref()
-                    .map_or(&amount.style, |cost| &cost.amount.style);
-                match sums.iter_mut().find(|(c, _, _)| *c == commodity) {
-                    Some((_, total, _)) => *total = total.add(quantity)?,
-                    None => sums.push((commodity, quantity, style)),
-                }
-            }
-        }
-        let residual: Vec<String> = sums
-            .iter()
-            .filter(|(_, total, _)| !total.is_zero())
-            .map(|(commodity, total, style)| render_priced(commodity, *total, style))
-            .collect();
-        if !residual.is_empty() {
+        let residual = group_residual(&group, crate::parse::cost_value)?;
+        // hledger 2 also accepts a sale written with its basis and its price
+        // whose gain is written out: it balances at the basis (as the parser
+        // checks it).
+        // WP5: real disposal classification replaces this.
+        let sells_at_basis = group.iter().flat_map(|p| &p.amounts).any(|amount| {
+            amount.cost.is_some() && amount.lot.is_some() && amount.quantity.mantissa < 0
+        });
+        if !residual.is_empty()
+            && !(sells_at_basis && group_residual(&group, crate::parse::basis_value)?.is_empty())
+        {
             return Ok(Some(Imbalance {
                 residual,
                 ..Imbalance::default()
@@ -5850,34 +6584,34 @@ fn imbalance(postings: &[Posting]) -> Result<Option<Imbalance>, DecError> {
     Ok(None)
 }
 
+/// How a balance check values one amount, as the parser's: at cost
+/// ([`crate::parse::cost_value`]) or, for a sale written out at its basis,
+/// at the basis ([`crate::parse::basis_value`]).
+type Valuation = fn(&Amount) -> Result<(&Commodity, Dec, &AmountStyle), DecError>;
+
+/// Each commodity's non-zero sum over `group`, valued by `value`, rendered in
+/// the style of the first amount that contributed to it.
+fn group_residual(group: &[&Posting], value: Valuation) -> Result<Vec<String>, DecError> {
+    let mut sums: Vec<(&Commodity, Dec, &AmountStyle)> = Vec::new();
+    for amount in group.iter().flat_map(|posting| &posting.amounts) {
+        let (commodity, quantity, style) = value(amount)?;
+        match sums.iter_mut().find(|(c, _, _)| *c == commodity) {
+            Some((_, total, _)) => *total = total.add(quantity)?,
+            None => sums.push((commodity, quantity, style)),
+        }
+    }
+    Ok(sums
+        .iter()
+        .filter(|(_, total, _)| !total.is_zero())
+        .map(|(commodity, total, style)| render_priced(commodity, *total, style))
+        .collect())
+}
+
 /// [`EditError::Unbalanced`], saying by how much, unless `postings` balance.
 fn require_balanced(postings: &[Posting]) -> Result<(), EditError> {
     match imbalance(postings)? {
         Some(imbalance) => Err(EditError::Unbalanced(imbalance)),
         None => Ok(()),
-    }
-}
-
-/// A posting amount's contribution to the transaction balance: its cost value in
-/// the cost commodity when priced, otherwise the amount itself. Mirrors the
-/// parser's balancing semantics (`@` multiplies, `@@` is the signed total).
-fn amount_contribution(amount: &Amount) -> Result<(Commodity, Dec), DecError> {
-    match &amount.cost {
-        None => Ok((amount.commodity.clone(), amount.quantity)),
-        Some(cost) => {
-            let quantity = match cost.kind {
-                CostKind::Unit => amount.quantity.mul(cost.amount.quantity)?,
-                CostKind::Total => {
-                    let magnitude = cost.amount.quantity.abs()?;
-                    if amount.quantity.mantissa < 0 {
-                        magnitude.neg()?
-                    } else {
-                        magnitude
-                    }
-                }
-            };
-            Ok((cost.amount.commodity.clone(), quantity))
-        }
     }
 }
 
@@ -6057,11 +6791,133 @@ fn amount_value_equivalent(input: &Amount, parsed: &Amount) -> bool {
 }
 
 fn costs_equivalent(input: &Amount, parsed: &Amount) -> bool {
-    match (&input.cost, &parsed.cost) {
+    let costs = match (&input.cost, &parsed.cost) {
         (None, None) => true,
         (Some(a), Some(b)) => a.kind == b.kind && amount_value_equivalent(&a.amount, &b.amount),
         _ => false,
+    };
+    costs && lots_equivalent(input.lot.as_deref(), parsed.lot.as_deref())
+}
+
+/// Whether a re-parsed lot annotation is the intended one: the same date,
+/// label and cost (unit or total, fixed or not, same commodity and value) —
+/// or no lot on either side. A lot appearing from nowhere is a mismatch too:
+/// an account name ending in `:{…}` would otherwise turn into a lot unseen.
+///
+/// The notation is not compared: it is spelling, and hledger reads every
+/// spelling the same way. The writers keep it anyway ([`render_lot`]).
+fn lots_equivalent(input: Option<&Lot>, parsed: Option<&Lot>) -> bool {
+    match (input, parsed) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            a.date == b.date
+                && a.label == b.label
+                && match (&a.cost, &b.cost) {
+                    (None, None) => true,
+                    (Some(x), Some(y)) => {
+                        x.kind == y.kind
+                            && x.fixed == y.fixed
+                            && amount_value_equivalent(&x.amount, &y.amount)
+                    }
+                    _ => false,
+                }
+        }
+        _ => false,
     }
+}
+
+/// `new` (a full or partial re-render) with each lot of `old` put back where
+/// the caller rebuilt the posting without one: the same position, the same
+/// commodity, and no lot of its own. `None` when there is nothing to restore.
+///
+/// The edit wire carries no lot yet (WP6 adds lot editing), so a client that
+/// re-saves a lot posting sends it back plain, with the per-unit cost hledger
+/// 2 derives from the lot (`acost`) as if it were an `@`. Written as sent,
+/// `10 AAPL {$50}` would become `10 AAPL @ $50` — a plain conversion, which
+/// hledger 2 reads differently. So the lot comes back, and a cost that is
+/// exactly that derived one is dropped again; a cost the file wrote itself
+/// (`-5 AAPL {$50} @ $70`) is kept as sent.
+///
+/// Positions only pair up when the counts agree; otherwise nothing is
+/// restored and [`refuse_lot_loss`] decides.
+fn restore_lots(old: &[&Posting], new: &[Posting]) -> Option<Vec<Posting>> {
+    if old.len() != new.len() {
+        return None;
+    }
+    let mut restored: Option<Vec<Posting>> = None;
+    for (at, (was, now)) in old.iter().zip(new).enumerate() {
+        let [was_amount] = was.amounts.as_slice() else {
+            continue;
+        };
+        let [now_amount] = now.amounts.as_slice() else {
+            continue;
+        };
+        if let Some(amount) = restored_lot(was_amount, now_amount) {
+            restored.get_or_insert_with(|| new.to_vec())[at].amounts = vec![amount];
+        }
+    }
+    restored
+}
+
+/// `now` with `was`'s lot, when `was` had one and `now` names the same
+/// commodity without one (see [`restore_lots`]).
+fn restored_lot(was: &Amount, now: &Amount) -> Option<Amount> {
+    let lot = was.lot.as_ref()?;
+    if now.lot.is_some() || now.commodity != was.commodity {
+        return None;
+    }
+    let derived = was.cost.is_none()
+        && match (now.cost.as_deref(), was.effective_cost()) {
+            (Some(sent), Some(derived)) => {
+                sent.kind == derived.kind
+                    && sent.amount.commodity == derived.amount.commodity
+                    && sent.amount.quantity == derived.amount.quantity
+            }
+            _ => false,
+        };
+    Some(Amount {
+        lot: Some(lot.clone()),
+        cost: if derived { None } else { now.cost.clone() },
+        ..now.clone()
+    })
+}
+
+/// Refuse a re-render that would write a lot posting of `old` as a plain
+/// amount: `new` has a posting on the same account, in the same commodity,
+/// with no lot. That is the silent downgrade (`{$50}` to `@ $50`, or to
+/// nothing) hledger 2 reads as a different transaction. Removing the posting,
+/// or moving it to another account, is a visible change and is allowed; so is
+/// a lot that changed, which the caller wrote on purpose.
+fn refuse_lot_loss(old: &[&Posting], new: &[Posting]) -> Result<(), EditError> {
+    let lost = old.iter().enumerate().find_map(|(at, was)| {
+        let lot = was.amounts.iter().find(|amount| amount.lot.is_some())?;
+        new.iter()
+            .any(|now| {
+                now.account == was.account
+                    && now
+                        .amounts
+                        .iter()
+                        .any(|amount| amount.lot.is_none() && amount.commodity == lot.commodity)
+            })
+            .then_some((at, lot))
+    });
+    match lost {
+        Some((at, lot)) => Err(EditError::Unsupported(format!(
+            "posting {} holds the lot {}, and this edit would write it without one; edit lots \
+             in the journal file",
+            at + 1,
+            render_amount(lot)
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// The postings of `txn` its file writes: not those an `=` rule generated.
+fn written_postings(txn: &Transaction) -> Vec<&Posting> {
+    txn.postings
+        .iter()
+        .filter(|posting| posting.generated.is_none())
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -6115,15 +6971,18 @@ mod tests {
 
     fn dollars(mantissa: i128, places: u32) -> Amount {
         Amount {
+            commodity_as_written: None,
             commodity: Commodity("$".into()),
             quantity: Dec::new(mantissa, places),
             style: dollar_style(),
             cost: None,
+            lot: None,
         }
     }
 
     fn posting(account: &str, amounts: Vec<Amount>) -> Posting {
         Posting {
+            account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
             account: AccountName(account.into()),
@@ -6135,11 +6994,13 @@ mod tests {
             tags: vec![],
             generated: None,
             elided: false,
+            lot: None,
         }
     }
 
     fn txn(date: &str, description: &str, postings: Vec<Posting>) -> Transaction {
         Transaction {
+            account_prefix: None,
             index: Tindex(1),
             date: date.into(),
             date2: None,
@@ -6242,10 +7103,12 @@ mod tests {
                 posting(
                     "expenses:travel:lodging",
                     vec![Amount {
+                        commodity_as_written: None,
                         commodity: Commodity("EUR".into()),
                         quantity: Dec::new(64500, 2),
                         style: eur_style(),
                         cost: None,
+                        lot: None,
                     }],
                 ),
                 posting("assets:bank:wise:eur", vec![]),
@@ -6273,6 +7136,7 @@ mod tests {
                 posting(
                     "assets:broker:taxable:aapl",
                     vec![Amount {
+                        commodity_as_written: None,
                         commodity: Commodity("AAPL".into()),
                         quantity: Dec::new(10, 0),
                         style: AmountStyle {
@@ -6286,6 +7150,7 @@ mod tests {
                             kind: CostKind::Unit,
                             amount: dollars(22000, 2),
                         })),
+                        lot: None,
                     }],
                 ),
                 posting("assets:broker:taxable:cash", vec![]),
@@ -6334,6 +7199,7 @@ mod tests {
             posting(
                 "assets:broker:aapl",
                 vec![Amount {
+                    commodity_as_written: None,
                     commodity: Commodity("AAPL".into()),
                     quantity: Dec::new(10, 0),
                     style: dollar_style(),
@@ -6341,6 +7207,7 @@ mod tests {
                         kind: CostKind::Unit,
                         amount: dollars(22000, 2),
                     })),
+                    lot: None,
                 }],
             ),
             posting("assets:broker:cash", vec![dollars(-220_000, 2)]),
@@ -6366,10 +7233,12 @@ mod tests {
                 posting(
                     "assets:bank:checking",
                     vec![Amount {
+                        commodity_as_written: None,
                         commodity: Commodity(String::new()),
                         quantity: Dec::new(-50, 0),
                         style: dollar_style(),
                         cost: None,
+                        lot: None,
                     }],
                 ),
                 posting("expenses:food", vec![]),
@@ -6447,10 +7316,12 @@ mod tests {
             vec![posting(
                 "a",
                 vec![Amount {
+                    commodity_as_written: None,
                     commodity: Commodity("EUR".into()),
                     quantity: Dec::new(50, 0),
                     style: eur_style(),
                     cost: None,
+                    lot: None,
                 }],
             )],
         );

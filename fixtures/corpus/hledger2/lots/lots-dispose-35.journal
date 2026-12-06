@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 35: 37. A dispose posting whose amount is inferred from a balance
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2026-01-01 buy
+    equity:open-close   -$10
+    assets:broker1      2.3 ABC
+
+2026-02-01 sell all
+    assets:broker1      = 0 ABC
+    assets:cash         $25

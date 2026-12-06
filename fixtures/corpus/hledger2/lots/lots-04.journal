@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots.test, input 4: 4. Partial: date only. An acquisition annotation with no cost or price
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01
+    assets:investment    10 AAPL {2026-01-01}
+    assets:cash

@@ -1,0 +1,21 @@
+account assets:checking  ; type: C
+account assets:savings   ; type: A
+account liabilities:card ; type: L
+account expenses:food    ; type: X
+account income:salary    ; type: R
+
+2026-01-05 salary
+    assets:checking   $3000
+    income:salary
+2026-01-10 groceries
+    expenses:food   $200
+    assets:checking
+2026-02-03 overspend
+    expenses:food   $3500
+    assets:checking
+2026-02-20 card
+    expenses:food:dining   $40
+    liabilities:card
+2026-03-02 salary
+    assets:checking   $3000
+    income:salary

@@ -1,0 +1,52 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 84,
+  "title": "84. A report interval shows totals at each period end, with gains since acquisition as before.",
+  "journal": "holdings-79.journal",
+  "args": [
+    "holdings",
+    "-b",
+    "2026-01-01",
+    "-e",
+    "2026-03-01",
+    "-M"
+  ],
+  "output": [
+    {
+      "avgcost": null,
+      "date": "2026-01-31",
+      "rgain": null,
+      "totalcost": "$200",
+      "totalvalue": "$220",
+      "ugain": "$20",
+      "ugainpct": {
+        "decimalMantissa": 100,
+        "decimalPlaces": 1
+      },
+      "unitprice": null,
+      "units": null,
+      "unpriced": [],
+      "xirr": 219.12123860930967
+    },
+    {
+      "avgcost": "$11.67",
+      "date": "2026-02-28",
+      "rgain": "$5",
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$95",
+      "ugainpct": {
+        "decimalMantissa": 543,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": 1169.7976264098504
+    }
+  ],
+  "output_e": null
+}

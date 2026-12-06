@@ -1,0 +1,16 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 54: 54. The totals row's RGain is the same in list mode, where the fully
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity 1.NVDA  ; lots:
+commodity 1.AAPL  ; lots:
+
+2026-09-01 Buy Apple
+  assets   -10e
+  stocks:aapl   2AAPL {}
+
+2026-09-02 Buy Nvidia
+  assets   -20e
+  stocks:nvda   2NVDA {}
+
+2026-09-04 Sell Apple
+  assets   40e
+  stocks:aapl   -2AAPL {}

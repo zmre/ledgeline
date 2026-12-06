@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/journal/lots-methods.test, input 30: 30. A redundant account tag declaring the same global method is fine.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots: FIFOALL
+account assets:b  ; lots: FIFOALL
+
+2026-01-15 buy
+    assets:a    10 AAPL {$50}
+    assets:checking
+
+2026-02-01 buy
+    assets:b    10 AAPL {$60}
+    assets:checking

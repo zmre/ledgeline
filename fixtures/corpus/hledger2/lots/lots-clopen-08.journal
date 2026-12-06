@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-clopen.test, input 8: 8. close --lots with --show-costs: lot subaccount balances are still
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2021-03-08 buy
+     assets:cash    -$10
+     assets:broker1   3 ABC

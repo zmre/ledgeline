@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-short-11.journal:9:
+9 | 2026-02-02 cover at 90
+  |     liabilities:broker:XYZ                        10 XYZ @ $90
+  |     assets:broker:cash                         $-900
+  |     revenues:gain                               $-50
+
+This disposal's realised gain amount is wrong.
+  written:    $-50
+  calculated: $-100
+
+Postings were read as: dispose, unclassified, gain.

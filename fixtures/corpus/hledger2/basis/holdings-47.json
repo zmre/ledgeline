@@ -1,0 +1,54 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 47,
+  "title": "47. Assets held in a lots:NONE account do not appear in the holdings report,",
+  "journal": "holdings-47.journal",
+  "args": [
+    "holdings",
+    "-1",
+    "-e",
+    "2026-02-01"
+  ],
+  "output": [
+    {
+      "account": "assets",
+      "age": 30,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$10",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets",
+      "age": 30,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$10",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

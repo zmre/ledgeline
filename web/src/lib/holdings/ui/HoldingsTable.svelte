@@ -1,5 +1,6 @@
 <!-- Holdings details table (WP-10): one row per held stock. Columns: Name,
-     Symbol, Shares, Basis, Price, Price date, Market value, Gain ($), Gain %.
+     Symbol, Shares, Basis, Price, Price date, Market value, Unrealized ($),
+     Gain %, Realized ($).
      Default order is the engine's (market value desc, unpriced last);
      clicking a header sorts client-side via sortHoldings — numeric columns
      start desc, text/date columns asc, second click flips, nulls always
@@ -17,7 +18,10 @@
      totals row (always below the body, whatever the sort) shows the ENGINE's
      totals — never recomputed here, so the honest-totals rule holds: basis
      is an em-dash when any holding is tainted or unpriced, matching the stat
-     tiles. Only Basis and Market value get totals. -->
+     tiles. Basis, Market value and Realized get totals; the Realized total
+     also counts positions sold out over the period, which have no row
+     (`report.closed`), so it can exceed the column's sum. Unrealized + Realized
+     is hledger's `bal --gain` (basis parity, plan 55). -->
 <script lang="ts">
     import {toNumber, type Dec} from "#lib/domain/money.js";
     import {signClass} from "#lib/format/sign.js";
@@ -36,6 +40,8 @@
         gainPeriod = "all",
         selected = new Set<string>(),
         onSelect,
+        onTrack,
+        methodOf,
     }: {
         holdings: Holding[];
         totals: HoldingsReport["totals"];
@@ -45,13 +51,18 @@
         selected?: ReadonlySet<string>;
         /** A row was clicked (or `f` pressed on the cursor row): filter the chart to that symbol. */
         onSelect?: (symbol: string) => void;
+        /** `T` on a row: track that holding's lots (plan 55 WP6). Absent when the book can't be edited. */
+        onTrack?: (symbol: string) => void;
+        /** The lot method a `lots:` tag tracks a symbol by, or null: shown as a badge on the row. */
+        methodOf?: (symbol: string) => string | null;
     } = $props();
 
-    // Window tag on the Gain header so a YTD/12mo gain number isn't read as all-time.
-    const gainHeader = $derived(`Gain${gainWindowSuffix(gainPeriod)}`);
+    // Window tag on the gain headers so a YTD/12mo gain number isn't read as all-time.
+    const gainHeader = $derived(`Unrealized${gainWindowSuffix(gainPeriod)}`);
+    const realisedHeader = $derived(`Realized${gainWindowSuffix(gainPeriod)}`);
 
     /** Columns whose first click sorts desc (big numbers first); the rest start asc. */
-    const DESC_FIRST: ReadonlySet<SortKey> = new Set(["shares", "basis", "price", "marketValue", "gain", "gainPct"]);
+    const DESC_FIRST: ReadonlySet<SortKey> = new Set(["shares", "basis", "price", "marketValue", "gain", "gainPct", "realised"]);
 
     let sort = $state<{key: SortKey; dir: "asc" | "desc"} | null>(null); // null = engine default order (market value desc)
     const rows = $derived(sort === null ? holdings : sortHoldings(holdings, sort.key, sort.dir));
@@ -101,6 +112,16 @@
                 run: () => {
                     const holding = cursor.item;
                     if (holding !== null) onSelect?.(holding.symbol);
+                },
+            },
+            {
+                keys: "T",
+                label: "Track lots for this holding…",
+                group: "Holdings",
+                enabled: () => onTrack !== undefined && cursor.item !== null,
+                run: () => {
+                    const holding = cursor.item;
+                    if (holding !== null) onTrack?.(holding.symbol);
                 },
             },
             {
@@ -177,6 +198,7 @@
                 <th scope="col" class="text-right" aria-sort={ariaSort("marketValue")}>{@render sortButton("marketValue", "Market value")}</th>
                 <th scope="col" class="text-right" aria-sort={ariaSort("gain")}>{@render sortButton("gain", gainHeader)}</th>
                 <th scope="col" class="text-right" aria-sort={ariaSort("gainPct")}>{@render sortButton("gainPct", "Gain %")}</th>
+                <th scope="col" class="text-right" aria-sort={ariaSort("realised")}>{@render sortButton("realised", realisedHeader)}</th>
             </tr>
         </thead>
         <tbody>
@@ -192,7 +214,14 @@
                     <th class="min-w-32 font-normal whitespace-normal md:whitespace-nowrap" title={h.accounts.join(", ")}>
                         {h.name}{#if h.name !== h.symbol}<span class="block text-xs font-medium text-muted md:hidden">{h.symbol}</span>{/if}
                     </th>
-                    <th class="hidden font-medium md:table-cell">{h.symbol}</th>
+                    <th class="hidden font-medium md:table-cell">
+                        {h.symbol}
+                        {#if methodOf?.(h.symbol)}
+                            <span class="ml-1 badge badge-ghost badge-xs font-normal" title="Lots tracked by {methodOf(h.symbol)} (L shows them)">
+                                {methodOf(h.symbol)}
+                            </span>
+                        {/if}
+                    </th>
                     <td class="text-right font-mono whitespace-nowrap tabular-nums" data-testid="shares-{h.symbol}">{formatShares(h.shares)}</td>
                     <td class="text-right font-mono whitespace-nowrap tabular-nums">
                         {#if h.firstBasisDate === null}
@@ -227,6 +256,7 @@
                     <td class="text-right font-mono whitespace-nowrap tabular-nums">
                         <span class={h.gainPct === null ? "text-muted" : signClass(h.gainPct)}>{formatGainPct(h.gainPct)}</span>
                     </td>
+                    <td class="text-right font-mono whitespace-nowrap tabular-nums" data-testid="realised-{h.symbol}">{@render gainMoney(h.realised)}</td>
                 </tr>
             {/each}
         </tbody>
@@ -241,6 +271,7 @@
                 <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(totals.marketValue)}</td>
                 <td></td>
                 <td></td>
+                <td class="text-right font-mono whitespace-nowrap tabular-nums" data-testid="realised-total">{@render gainMoney(totals.realised)}</td>
             </tr>
         </tfoot>
     </table>

@@ -1,0 +1,109 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2024-01-01",
+    "tdate2": null,
+    "tdescription": "lunch",
+    "tindex": 1,
+    "tpostings": [
+      {
+        "paccount": "expenses:food",
+        "pamount": [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 5,
+              "decimalPlaces": 0,
+              "floatingPoint": 5
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "alias",
+            "$"
+          ],
+          [
+            "alias",
+            "US$"
+          ]
+        ],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "assets:cash",
+        "pamount": [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -5,
+              "decimalPlaces": 0,
+              "floatingPoint": -5
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "alias",
+            "$"
+          ],
+          [
+            "alias",
+            "US$"
+          ]
+        ],
+        "ptransaction_": "1"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 5,
+        "sourceName": "fixtures/corpus/hledger2/commodity-alias.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 8,
+        "sourceName": "fixtures/corpus/hledger2/commodity-alias.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  }
+]

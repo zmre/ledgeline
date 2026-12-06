@@ -1,0 +1,85 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 57,
+  "title": "57. Tree-mode csv output keeps the flat position records: no",
+  "journal": "holdings-56.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-03-01",
+    "--tree"
+  ],
+  "output": [
+    {
+      "account": "assets:broker",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$53.00",
+      "totalvalue": "$60.00",
+      "ugain": "$7.00",
+      "ugainpct": {
+        "decimalMantissa": 132,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10.60",
+      "unitprice": "$12.00",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 118.41136713258757
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$53.00",
+      "totalvalue": "$60.00",
+      "ugain": "$7.00",
+      "ugainpct": {
+        "decimalMantissa": 132,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10.60",
+      "unitprice": "$12.00",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 118.41136713258757
+    },
+    {
+      "account": "assets:other:broker2",
+      "age": null,
+      "commodity": "BBB",
+      "date": null,
+      "rgain": "$1.00",
+      "totalcost": "0",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": null,
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

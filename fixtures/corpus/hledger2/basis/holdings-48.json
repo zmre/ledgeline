@@ -1,0 +1,110 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 48,
+  "title": "48. A zero-cost lot (eg bonus shares / a stock dividend) is fully valued: its name keeps",
+  "journal": "holdings-48.journal",
+  "args": [
+    "holdings",
+    "--lots",
+    "-e",
+    "2026-01-02"
+  ],
+  "output": [
+    {
+      "account": "assets:broker:{2025-01-01, $10}",
+      "age": 365,
+      "commodity": "AAA",
+      "date": "2025-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$110",
+      "ugain": "$10",
+      "ugainpct": {
+        "decimalMantissa": 100,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$11",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 667,
+        "decimalPlaces": 1
+      },
+      "xirr": 10.007104860706661
+    },
+    {
+      "account": "assets:broker:{2025-02-01, $0}",
+      "age": 334,
+      "commodity": "AAA",
+      "date": "2025-02-01",
+      "rgain": null,
+      "totalcost": "0",
+      "totalvalue": "$55",
+      "ugain": "$55",
+      "ugainpct": null,
+      "unitcost": "0",
+      "unitprice": "$11",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 333,
+        "decimalPlaces": 1
+      },
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker:{2025-01-01, $10}",
+      "age": 365,
+      "commodity": "AAA",
+      "date": "2025-01-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$110",
+      "ugain": "$10",
+      "ugainpct": {
+        "decimalMantissa": 100,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$11",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 667,
+        "decimalPlaces": 1
+      },
+      "xirr": 10.007104860706661
+    },
+    {
+      "account": "assets:broker:{2025-02-01, $0}",
+      "age": 334,
+      "commodity": "AAA",
+      "date": "2025-02-01",
+      "rgain": null,
+      "totalcost": "0",
+      "totalvalue": "$55",
+      "ugain": "$55",
+      "ugainpct": null,
+      "unitcost": "0",
+      "unitprice": "$11",
+      "units": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 333,
+        "decimalPlaces": 1
+      },
+      "xirr": null
+    }
+  ]
+}

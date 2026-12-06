@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-dispose-43.journal:9:
+9 | 2026-03-01 transfer
+  |     assets:stocks                                 -5 AAPL
+  |     assets:broker                                  5 AAPL
+  |     revenues:gain                              $-100
+
+This disposal's realised gain amount is wrong.
+  written:    $-100
+  calculated: 0
+
+Postings were read as: transfer-from, transfer-to, gain.

@@ -1,0 +1,6 @@
+; hledger 2 refuses an account name with an empty part.
+account x::y
+
+2026-01-01 a
+    a::b      1 EUR
+    b

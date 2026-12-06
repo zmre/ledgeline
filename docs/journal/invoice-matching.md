@@ -120,7 +120,7 @@ Unlike a transfer, a linked invoice and payment stay two rows in the journal. Se
 
 ## Open invoices with hledger
 
-The links are plain tags, so hledger can list what's still open: every receivable posting with no `match:` tag. On the synthetic books in `fixtures/accrual/`, with hledger 1.52:
+The links are plain tags, so hledger can list what's still open: every receivable posting with no `match:` tag. On the synthetic books in `fixtures/accrual/`, with hledger 2.0 (1.52 gives the same output):
 
 ```
 $ hledger -f books.journal reg tag:kpi=receivable not:tag:match

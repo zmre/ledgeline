@@ -1,0 +1,25 @@
+; the file's header, separated by a blank line: not attached
+
+; attached to one
+# also attached
+* org heading, attached
+2026-01-01 one
+    a  1
+    b
+; directly after one, so attached to two
+2026-01-02 two
+    a  1
+    b
+    ; indented: belongs to b, not to three
+
+  ; an indented top-level comment, attached to three
+2026-01-03 three
+    a  1
+    b
+
+comment
+a comment block is not a preceding comment
+end comment
+2026-01-04 four
+    a  1
+    b

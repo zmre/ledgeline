@@ -1,0 +1,22 @@
+; hledger 2.0 hledger/test/journal/lots-short.test, input 26: 26. close --clopen --lots moves short lots to and from equity, preserving them.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity XYZ  ; lots:
+
+2026-01-02 short 10 at 100
+    liabilities:broker:XYZ   -10 XYZ @ $100
+    assets:broker:cash
+
+2026-01-31 closing balances  ; clopen:24
+    assets:broker:cash                         $-1000     = $0
+    liabilities:broker:XYZ:{2026-01-02, $100}      10 XYZ
+    equity:opening/closing balances
+
+2026-02-01 opening balances  ; clopen:24
+    assets:broker:cash                         $1000     = $1000
+    liabilities:broker:XYZ:{2026-01-02, $100}    -10 XYZ
+    equity:opening/closing balances
+
+2026-02-02 cover at 90
+    liabilities:broker:XYZ    10 XYZ @ $90
+    assets:broker:cash
+    revenues:gain

@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-clopen.test, input 5: 5. `close --clopen --lots` output round-trips: no per-lot-subaccount
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity avocados  ; lots:
+
+2026-07-12 Buy avocados
+    assets:fruit        100.00 avocados @@ 250 €
+    assets:cash

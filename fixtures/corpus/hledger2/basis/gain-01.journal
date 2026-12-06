@@ -1,0 +1,21 @@
+; hledger 2.0 hledger/test/journal/gain.test, input of case 1: 1. multicolumn balance report showing changes in gain
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+P 1999/12/01 stock  1 A
+P 2000/01/01 stock  2 A
+P 2000/02/01 stock  3 A
+
+P 1999/12/01 B      1 A
+P 2000/01/01 B      5 A
+P 2000/02/01 B      6 A
+
+1999/12/01
+  (assets:fake)     1 stock
+  (assets:fake)     1 A
+  (assets:fake)     1 B
+
+1999/12/01
+  (assets:old)      2 stock @ 2 A
+
+2000/01/01
+  (assets:new)      1 stock @ 3 A
+  (assets:b)        1 stock @ 3 B

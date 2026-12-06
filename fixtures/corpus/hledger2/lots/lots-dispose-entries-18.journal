@@ -1,0 +1,9 @@
+; hledger 2.0 hledger/test/journal/lots-dispose-entries.test, input 18: 18. method-1 inferred gain is rounded to the entry's local precision,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2017-04-09 buy
+    assets:fund    9.216 FUND {Rs1801.215277778}
+    assets:savings                   Rs-16600.00
+
+2019-07-10 sell
+    assets:savings                                     Rs19403.24
+    assets:fund    -9.216 FUND {Rs1801.215277778} @@ Rs19403.24

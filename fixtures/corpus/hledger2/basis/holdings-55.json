@@ -1,0 +1,73 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 55,
+  "title": "55. Likewise in tree mode (where the fully disposed sibling also",
+  "journal": "holdings-54.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-10-07",
+    "-t"
+  ],
+  "output": [
+    {
+      "account": "stocks:nvda",
+      "age": 34,
+      "commodity": "NVDA",
+      "date": "2026-09-02",
+      "rgain": null,
+      "totalcost": "20e",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "10e",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "stocks:aapl",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": "30e",
+      "totalcost": "0",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": null,
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "stocks:nvda",
+      "age": 34,
+      "commodity": "NVDA",
+      "date": "2026-09-02",
+      "rgain": null,
+      "totalcost": "20e",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "10e",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

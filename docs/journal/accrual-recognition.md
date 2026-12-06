@@ -194,7 +194,7 @@ Six [Problems](problems.md) checks cover the schedules: the recognition file inc
 
 ## Check it with hledger
 
-Everything here is plain hledger, so you can check it without Ledgeline. The output below is hledger 1.52 on the synthetic books in `fixtures/accrual/`, as of 2026-11-17.
+Everything here is plain hledger, so you can check it without Ledgeline. The output below is hledger 2.0 on the synthetic books in `fixtures/accrual/`, as of 2026-11-17. hledger 1.52 gives the same output.
 
 Plain reports read only what was posted. The rules in the recognition file are ignored unless you name the file:
 

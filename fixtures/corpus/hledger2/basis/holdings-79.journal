@@ -1,0 +1,26 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 79: 79. With a report start date, the gain columns cover the period since then:
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity A  ; lots:
+commodity B  ; lots:
+P 2026-01-01 A $10
+P 2026-01-31 A $12
+P 2026-02-10 A $15
+P 2026-02-28 A $18
+P 2026-01-01 B $5
+P 2026-02-28 B $4
+
+2026-01-01 buy
+    assets:cash
+    assets:inv        10 A {$10}
+    assets:inv        20 B {$5}
+
+2026-02-10 buy more A, sell half of B at a loss
+    assets:inv         5 A {$15}
+    assets:inv       -10 B {$5} @ $4.5
+    assets:cash
+    revenues:gains
+
+2026-02-20 sell the rest of B at a gain
+    assets:inv       -10 B {$5} @ $6
+    assets:cash
+    revenues:gains

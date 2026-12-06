@@ -1,0 +1,54 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 50,
+  "title": "50. RGain is shown with the cost commodity's display style, even when",
+  "journal": "holdings-50.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-03-01",
+    "--lots"
+  ],
+  "output": [
+    {
+      "account": "assets:broker:{2026-01-01, $33.33333333}",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": "$16.67",
+      "totalcost": "$66.67",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$33.33",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker:{2026-01-01, $33.33333333}",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": "$16.67",
+      "totalcost": "$66.67",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$33.33",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

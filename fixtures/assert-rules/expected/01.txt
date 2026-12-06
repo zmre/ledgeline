@@ -1,0 +1,13 @@
+This assert directive failed in 27 of 57 periods: 2026-02-03, 2026-02-04, 2026-02-05, 2026-02-06, 2026-02-07 and 22 more.
+These balances matched:
+  2026-02-03  assets:checking  $-700
+  2026-02-04  assets:checking  $-700
+  2026-02-05  assets:checking  $-700
+  2026-02-06  assets:checking  $-700
+  2026-02-07  assets:checking  $-700
+  2026-02-08  assets:checking  $-700
+  2026-02-09  assets:checking  $-700
+  2026-02-10  assets:checking  $-700
+  2026-02-11  assets:checking  $-700
+  2026-02-12  assets:checking  $-700
+  ...and 17 more.

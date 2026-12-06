@@ -159,6 +159,16 @@ export default defineConfig({
             url: "http://127.0.0.1:5090/",
             reuseExistingServer: false,
         },
+        {
+            // The lots engine (plan 55 WP6, e2e/lots.e2e.ts): fixtures/lots-e2e/
+            // in a SCRATCH COPY (target/e2e-lots/, gitignored) staged fresh on
+            // every run, because the spec writes a lot onto the opening balance
+            // and a `lots:` tag onto a commodity.
+            command: `rm -rf ../target/e2e-lots && mkdir -p ../target && cp -R ../fixtures/lots-e2e ../target/e2e-lots && exec ${process.env.LEDGELINE_BIN ?? "../target/debug/ledgeline"} --server ../target/e2e-lots/books.journal --port 5089 --allow-origin http://localhost:4173`,
+            env: ENGINE_ENV,
+            url: "http://127.0.0.1:5089/",
+            reuseExistingServer: false,
+        },
         {command: "bun run build && bun run preview", port: 4173},
     ],
     // With multiple webServers playwright does not infer baseURL from `port`.

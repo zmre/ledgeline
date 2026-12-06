@@ -1,0 +1,68 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 72,
+  "title": "72. change: tests the line's change in units during the report period",
+  "journal": "holdings-68.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-02-01",
+    "-b",
+    "2026-01-15",
+    "change:>0"
+  ],
+  "output": [
+    {
+      "account": "assets:x:a",
+      "age": null,
+      "commodity": "A",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$1300",
+      "totalvalue": "$2500",
+      "ugain": "$200",
+      "ugainpct": {
+        "decimalMantissa": 87,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$52",
+      "unitprice": "$100",
+      "units": {
+        "decimalMantissa": 25,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 962,
+        "decimalPlaces": 1
+      },
+      "xirr": 553.2078850979909
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:x:a",
+      "age": null,
+      "commodity": "A",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$1300",
+      "totalvalue": "$2500",
+      "ugain": "$200",
+      "ugainpct": {
+        "decimalMantissa": 87,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$52",
+      "unitprice": "$100",
+      "units": {
+        "decimalMantissa": 25,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 962,
+        "decimalPlaces": 1
+      },
+      "xirr": 553.2078850979909
+    }
+  ]
+}

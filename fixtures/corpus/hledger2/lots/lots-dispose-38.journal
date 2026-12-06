@@ -1,0 +1,16 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 38: 40. Also with several priceless disposals feeding one receiving posting. #2692
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2020-03-08 buy1
+    assets:cash        -$12
+    assets:broker1      3 ABC
+
+2020-03-09 buy2
+    assets:cash        -$10
+    assets:broker1      2 ABC
+
+2020-06-01 donate two lots
+    assets:broker1       -3 ABC {2020-03-08}
+    assets:broker1       -2 ABC {2020-03-09}
+    expenses:charity      5 ABC

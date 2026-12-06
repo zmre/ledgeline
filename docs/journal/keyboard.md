@@ -96,6 +96,7 @@ These work in the [review](review.md) of the journal or of an import. Most are s
 | <kbd>a</kbd> | Edit the unknown account, or the first posting's |
 | <kbd>1</kbd> to <kbd>9</kbd> | Edit that posting's account |
 | <kbd>$</kbd> | Edit the first posting's amount |
+| <kbd>Shift</kbd>+<kbd>L</kbd> | Add or edit a posting's lot: its date, label and cost |
 | <kbd>t</kbd> | Add a tag |
 | <kbd>m</kbd> | Edit the comment. <kbd>Enter</kbd> in it starts a new line. |
 | <kbd>Shift</kbd>+<kbd>D</kbd> | Edit the date, status, code and secondary date |
@@ -168,6 +169,7 @@ The [transaction editor](index.md#the-transaction-editor) is the review card on 
 | <kbd>a</kbd> | Edit the unknown account, or the first posting's |
 | <kbd>1</kbd> to <kbd>9</kbd> | Edit that posting's account |
 | <kbd>$</kbd> | Edit the first posting's amount |
+| <kbd>Shift</kbd>+<kbd>L</kbd> | Add or edit a posting's lot: its date, label and cost |
 | <kbd>t</kbd> | Add a tag |
 | <kbd>m</kbd> | Edit the comment |
 | <kbd>Shift</kbd>+<kbd>D</kbd> | Edit the date |
@@ -192,15 +194,17 @@ A new transaction opens with the description focused, so you can start typing at
 
 ## Holdings
 
-| Keys                         | Action                                          |
-| ---------------------------- | ----------------------------------------------- |
-| <kbd>1</kbd>, <kbd>2</kbd>   | Switch to the Stocks or Other tab               |
-| <kbd>j</kbd> or <kbd>↓</kbd> | Next holding                                    |
-| <kbd>k</kbd> or <kbd>↑</kbd> | Previous holding                                |
-| <kbd>g</kbd> <kbd>g</kbd>    | First holding                                   |
-| <kbd>G</kbd>                 | Last holding                                    |
-| <kbd>Esc</kbd>               | Clear the cursor                                |
-| <kbd>Enter</kbd>             | Show this holding's transactions in the journal |
+| Keys                          | Action                                          |
+| ----------------------------- | ----------------------------------------------- |
+| <kbd>1</kbd>, <kbd>2</kbd>    | Switch to the Stocks or Other tab               |
+| <kbd>j</kbd> or <kbd>↓</kbd>  | Next holding                                    |
+| <kbd>k</kbd> or <kbd>↑</kbd>  | Previous holding                                |
+| <kbd>g</kbd> <kbd>g</kbd>     | First holding                                   |
+| <kbd>G</kbd>                  | Last holding                                    |
+| <kbd>Esc</kbd>                | Clear the cursor                                |
+| <kbd>Enter</kbd>              | Show this holding's transactions in the journal |
+| <kbd>Shift</kbd>+<kbd>L</kbd> | Show the lots held, or the holdings again       |
+| <kbd>Shift</kbd>+<kbd>T</kbd> | Track this holding's lots, or change the method |
 
 ## Projections
 

@@ -1,0 +1,8 @@
+; plan 55 §3.2: a lot subaccount. hledger 2 reads it as the annotation
+; `10 AAPL {2026-01-15, $50.00}` on the parent account.
+; (declared so the decimal mark is not the separate `precision` gap)
+commodity 1. AAPL
+
+2026-01-15 Buy
+    assets:stocks:{2026-01-15, $50.00}   10 AAPL
+    assets:cash                       $-500.00

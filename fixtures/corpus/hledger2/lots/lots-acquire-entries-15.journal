@@ -1,0 +1,6 @@
+; hledger 2.0 hledger/test/journal/lots-acquire-entries.test, input 15: 15. acquire: {{$53}}. Total cost basis divides cleanly to a fractional unit basis;
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+2026-01-01 buy
+    assets:broker    5 AAPL {{$53}}
+    assets:cash     -$53

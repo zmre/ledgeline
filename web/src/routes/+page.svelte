@@ -135,25 +135,10 @@
     // the URL identical (the engine restarted on the same port), and latching on
     // the URL alone is why a reconnect never re-probed (FE-5d). `onServerReady`
     // owns that latch now, for all three pages.
-    onServerReady(() => {
-        void journal.refresh();
-        // Detect the native write endpoints so edit affordances only show
-        // against the Ledgeline engine (not a plain, read-only hledger-web).
-        void editing.probe();
-    });
-
-    // A probe that could not reach the server left `canEdit` a guess rather than
-    // a fact (FE-5g). Re-ask on the next round that DID reach it, so a transient
-    // blip costs the edit affordances one refresh, not the session. Keyed on
-    // `fetchedAt` so it fires once per successful round; `probeError` is read
-    // untracked so re-probing cannot re-trigger this effect.
-    let lastProbedAt: number | null = null;
-    $effect(() => {
-        const at = journal.fetchedAt;
-        if (at === null || at === lastProbedAt) return;
-        lastProbedAt = at;
-        if (untrack(() => editing.probeError) !== null) void editing.probe();
-    });
+    // The write-route probe (`editing.probe`) lives in the layout: Holdings and
+    // the Problems drawer gate on `editing.canEdit` too, and a page opened
+    // directly (a reload, a bookmark) never ran this one.
+    onServerReady(() => void journal.refresh());
 </script>
 
 <svelte:head><title>Ledgeline — Journal</title></svelte:head>

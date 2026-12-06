@@ -1,0 +1,103 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 39,
+  "title": "39. Lots are valued individually, each in its own cost commodity;",
+  "journal": "holdings-39.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01"
+  ],
+  "output": [
+    {
+      "account": "assets:eu:stocks",
+      "age": 58,
+      "commodity": "AAPL",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "€450",
+      "totalvalue": "€600",
+      "ugain": "€150",
+      "ugainpct": {
+        "decimalMantissa": 333,
+        "decimalPlaces": 1
+      },
+      "unitcost": "€45",
+      "unitprice": "€60",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": 512.0556667235968
+    },
+    {
+      "account": "assets:us:stocks",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": null,
+      "totalcost": "$500",
+      "totalvalue": "$720",
+      "ugain": "$220",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": 490.50704695367943
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:eu:stocks",
+      "age": 58,
+      "commodity": "AAPL",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "€450",
+      "totalvalue": "€600",
+      "ugain": "€150",
+      "ugainpct": {
+        "decimalMantissa": 333,
+        "decimalPlaces": 1
+      },
+      "unitcost": "€45",
+      "unitprice": "€60",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": 512.0556667235968
+    },
+    {
+      "account": "assets:us:stocks",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": null,
+      "totalcost": "$500",
+      "totalvalue": "$720",
+      "ugain": "$220",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$50",
+      "unitprice": "$72",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": 490.50704695367943
+    }
+  ]
+}

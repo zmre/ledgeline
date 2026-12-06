@@ -93,7 +93,7 @@ The 4 shares cost $800 and sold for $1,000, so $200 is a realized gain. Writing 
 
 If you bought the same investment several times at different prices, each purchase is a **lot** with its own cost. A sale then needs a rule for which lots it uses, such as first in, first out (FIFO), specific lots you choose, or the average cost of all of them. The rule you may use for tax depends on your country and, sometimes, on the kind of investment.
 
-Ledgeline's [Holdings](../holdings/index.md) tab shows average-cost basis. For tax reporting, follow your broker's cost-basis statements, which apply the rules for your jurisdiction.
+Ledgeline's [Holdings](../holdings/index.md) tab shows average-cost basis unless you track a commodity [by lot](../holdings/lots.md). hledger 2 can track lots by FIFO, LIFO, highest cost first, average cost or lots you name, and works out each sale's realised gain for you. For tax reporting, follow your broker's cost-basis statements, which apply the rules for your jurisdiction.
 
 ## Dividends and interest from investments
 

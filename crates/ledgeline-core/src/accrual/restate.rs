@@ -220,6 +220,7 @@ fn adjustment_postings(
             .map(|party| format!("{}: {}\n", party.kind.tag(), party.name))
             .unwrap_or_default();
         Posting {
+            account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
             account: crate::model::AccountName(account.to_string()),
@@ -231,6 +232,7 @@ fn adjustment_postings(
             comment,
             generated: None,
             elided: false,
+            lot: None,
         }
     };
     let mut out = Vec::new();

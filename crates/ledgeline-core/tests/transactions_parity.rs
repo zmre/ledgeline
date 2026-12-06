@@ -18,8 +18,10 @@ use std::path::PathBuf;
 use ledgeline_core::{parse_journal, wire};
 use serde_json::Value;
 
-/// Keys ignored anywhere in the JSON tree (see module docs).
-const IGNORED_KEYS: [&str; 2] = ["floatingPoint", "sourceName"];
+/// Keys ignored anywhere in the JSON tree (see module docs), plus the two
+/// hledger 2 readings a 1.52 snapshot cannot hold: `preal` (plan 55 D6) and
+/// `tprecedingcomment` (D7).
+const IGNORED_KEYS: [&str; 4] = ["floatingPoint", "sourceName", "preal", "tprecedingcomment"];
 
 fn fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

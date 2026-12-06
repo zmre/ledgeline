@@ -1,0 +1,10 @@
+fixtures/corpus/hledger2/lots/lots-dispose-44.journal:9-13:
+9 | 2026-03-01 sell
+  |     assets:stocks                                 -5 AAPL @ $70
+  |     assets:cash                                 $350
+  |     revenues:gain                              $-100
+  |     equity:unrealised-gain                      $100
+
+This multi-commodity transaction is unbalanced.
+The real postings' sum should be 0 but is $100
+  $-350  +  $350  +  $100  =  $100  (excluding gain postings)

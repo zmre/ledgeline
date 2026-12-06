@@ -1,0 +1,10 @@
+fixtures/corpus/hledger2/lots/lots-errors-10.journal:4:
+  | 2026-01-01 literal brace account
+4 |     assets:project:{not a lot}                    $1
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     equity:opening                               $-1
+
+invalid lot name: not a lot
+
+A final account name part enclosed in { } must be a valid lot subaccount name.
+Please adjust the account name, or use --ignore-lots/-I.

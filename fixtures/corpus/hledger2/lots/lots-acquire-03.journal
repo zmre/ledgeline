@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 3: 3. Non-Asset account - should not be recognised even with cost basis
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-05 Equity
+    equity:conversion   10 AAPL {$100}
+    assets:cash        -$1000

@@ -10,10 +10,13 @@
     import AssistantPanel from "#lib/assistant/ui/AssistantPanel.svelte";
     import ProblemsBadge from "#lib/checks/ProblemsBadge.svelte";
     import ProblemsDrawer from "#lib/checks/ProblemsDrawer.svelte";
+    import LotsNotice from "#lib/holdings/ui/LotsNotice.svelte";
+    import {lotsStatus} from "#lib/stores/lots.svelte.js";
     import {syncStore} from "#lib/sync/syncStore.svelte.js";
     import SyncStatusDot from "#lib/sync/ui/SyncStatusDot.svelte";
     import ServerSetupModal from "#lib/components/ServerSetupModal.svelte";
     import {rulesStore} from "#lib/imports/rulesStore.svelte.js";
+    import {editing} from "#lib/stores/editing.svelte.js";
     import ChordIndicator from "#ui/keys/ChordIndicator.svelte";
     import {formatKeys} from "#ui/keys/chord.js";
     import KeyHelp from "#ui/keys/KeyHelp.svelte";
@@ -71,6 +74,26 @@
     // dedupes on (server, reconnect), so this is a prefetch and not a second
     // directory walk.
     onServerReady((url) => void rulesStore.ensureIndex(url, settings.serverNonce));
+
+    // Detect the native write endpoints so edit affordances only show against
+    // the Ledgeline engine (not a plain, read-only hledger-web). Here, not on
+    // the journal page: Holdings (Track lots, plan 55 WP6) and the Problems
+    // drawer gate on `editing.canEdit` as well, and a page opened directly
+    // never visited the journal to probe.
+    onServerReady(() => void editing.probe());
+
+    // A probe that could not reach the server left `canEdit` a guess rather than
+    // a fact (FE-5g). Re-ask on the next round that DID reach it, so a transient
+    // blip costs the edit affordances one refresh, not the session. Keyed on
+    // `fetchedAt` so it fires once per successful round; `probeError` is read
+    // untracked so re-probing cannot re-trigger this effect.
+    let lastProbedAt: number | null = null;
+    $effect(() => {
+        const at = journal.fetchedAt;
+        if (at === null || at === lastProbedAt) return;
+        lastProbedAt = at;
+        if (untrack(() => editing.probeError) !== null) void editing.probe();
+    });
 
     // The assistant (plan 49): whether it exists at all comes from the engine,
     // once per connection (Settings re-reads it after every change). Off means
@@ -192,6 +215,17 @@
         const generation = journal.generation;
         if (serverUrl === null || generation === null) return;
         void problems.load(serverUrl, generation, localToday());
+    });
+
+    // Lots (plan 55 WP6): whether the book uses them and how the configured
+    // hledger reads them, once per journal generation, for the one-time
+    // notice and the Problems badge's hledger 1.x warning.
+    $effect(() => {
+        const serverUrl = settings.serverUrl;
+        const generation = journal.generation;
+        if (serverUrl === null || generation === null) return;
+        if (lotsStatus.query?.generation === generation) return;
+        void lotsStatus.load(serverUrl, {generation});
     });
 
     // The accrual helpers' gate and badge counts (plan 45), once per journal
@@ -500,6 +534,8 @@
         </div>
     </div>
 {/if}
+
+<LotsNotice />
 
 {#if !native}
     <UpdatePrompts checker={updates} {ledgerOpen} settingsPlace="Settings → General" />

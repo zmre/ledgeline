@@ -1,0 +1,21 @@
+; Ledgeline plan 55 WP5: invented. A wallet transfer paying its fee in the coin (auto-split,
+; priced, so its gain is inferred), and a short sale covered later.
+commodity BTC  ; lots:
+commodity XYZ  ; lots:
+
+2025-01-05 buy
+    assets:exchange    0.5 BTC @ $40000
+    assets:cash
+
+2025-04-05 to the wallet
+    assets:exchange   -0.5 BTC
+    assets:wallet      0.4995 BTC
+    expenses:fees      0.0005 BTC @ $60000
+
+2025-05-01 sell short
+    liabilities:broker:XYZ   -10 XYZ @ $100
+    assets:broker:cash
+
+2025-06-01 cover
+    liabilities:broker:XYZ    10 XYZ @ $80
+    assets:broker:cash

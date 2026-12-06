@@ -173,11 +173,37 @@ pub struct Holding {
     pub price: Option<HoldingPrice>,
     /// `shares × price`; `None` when unpriced.
     pub market_value: Option<Dec>,
-    /// `market_value − basis`; `None` when either is missing.
+    /// The UNREALISED gain: `market_value − basis`, or under a `gain_since`
+    /// window its change over the window (value change, less money in and
+    /// out, less [`Self::realised`]: hledger 2's `holdings -b` UGain).
+    /// `None` when an input is missing.
     pub gain: Option<Dec>,
-    /// `gain / basis × 100` (display-boundary float); `None` when basis
-    /// missing/zero.
+    /// `gain` over the capital it was earned on × 100 (display-boundary
+    /// float): the basis, or under a window the value at its start plus the
+    /// net cost added since (hledger's UGain%). `None` when that is not
+    /// positive.
     pub gain_pct: Option<f64>,
+    /// The gain realised by sales: each sale's proceeds less the basis that
+    /// left with it (the average cost of the shares sold; on a lot book, the
+    /// sold lots' own cost). All time, or inside the `gain_since` window.
+    /// `None` when a sale's gain could not be known (sold from an unknown
+    /// basis, or at a price with no rate to the base). `gain + realised` is
+    /// hledger's `bal --gain`.
+    pub realised: Option<Dec>,
+}
+
+/// A position with no shares left whose sales realised a gain over the
+/// report's period (all time, or the `gain_since` window): it has no row, but
+/// its realised gain counts in the totals, as hledger's `holdings` counts a
+/// closed position's RGain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosedPosition {
+    /// The commodity symbol.
+    pub symbol: String,
+    /// The `name:` tag if seen, else the symbol.
+    pub name: String,
+    /// The realised gain; `None` when unknowable (see [`Holding::realised`]).
+    pub realised: Option<Dec>,
 }
 
 /// The kind of a scope-local holdings warning.
@@ -245,6 +271,10 @@ pub struct HoldingsTotals {
     pub gain: Option<Dec>,
     /// `gain / reference-sum × 100` over the qualifying rows, or `None`.
     pub gain_pct: Option<f64>,
+    /// Sum of the known realised gains, held rows and [`ClosedPosition`]s
+    /// alike (no price needed); `None` only when there are some and none is
+    /// known.
+    pub realised: Option<Dec>,
 }
 
 /// The full holdings report for a scope at `as_of`.
@@ -257,6 +287,8 @@ pub struct HoldingsReport {
     /// Holdings with `shares != 0`, sorted by market value desc (unpriced last,
     /// then by symbol).
     pub holdings: Vec<Holding>,
+    /// Positions closed over the period that realised a gain (by symbol).
+    pub closed: Vec<ClosedPosition>,
     /// Every account that could hold a security, over the whole journal and
     /// ignoring the scope — the scope chooser's option list, sorted.
     ///

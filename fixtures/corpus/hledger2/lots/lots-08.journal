@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots.test, input 8: 8. Parsing: like 7, but with the cost's commodity symbol on the right.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2000-01-01 buy
+    assets:{2026-01-01, "a, b, b", 1,5 "an, odd, commodity"}     2 AAA
+    assets

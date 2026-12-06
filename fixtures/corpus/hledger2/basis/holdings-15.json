@@ -1,0 +1,67 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 15,
+  "title": "15. -X/--value=end,COMM value holdings in the given commodity:",
+  "journal": "holdings-15.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01",
+    "-X",
+    "€"
+  ],
+  "output": [
+    {
+      "account": "assets:stocks",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": null,
+      "totalcost": "€456.15",
+      "totalvalue": "€656.86",
+      "ugain": "€200.71",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "€45.62",
+      "unitprice": "€65.69",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:stocks",
+      "age": 75,
+      "commodity": "AAPL",
+      "date": "2026-01-15",
+      "rgain": null,
+      "totalcost": "€456.15",
+      "totalvalue": "€656.86",
+      "ugain": "€200.71",
+      "ugainpct": {
+        "decimalMantissa": 440,
+        "decimalPlaces": 1
+      },
+      "unitcost": "€45.62",
+      "unitprice": "€65.69",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": null
+    }
+  ]
+}

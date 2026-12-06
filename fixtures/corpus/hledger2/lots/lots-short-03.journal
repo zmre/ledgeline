@@ -1,0 +1,7 @@
+; hledger 2.0 hledger/test/journal/lots-short.test, input 3: 3. A bare short open in a lotful commodity gets its basis from the price.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity XYZ  ; lots:
+
+2026-01-02 short 10 at 100
+    liabilities:broker:XYZ   -10 XYZ @ $100
+    assets:broker:cash

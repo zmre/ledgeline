@@ -1,0 +1,8 @@
+fixtures/corpus/hledger2/lots/lots-12.journal:5:
+  | 2026-01-01
+  |     assets:broker                                 10 AAPL {}
+5 |     assets:cash
+
+no AAPL lots available for transfer from account assets:cash on 2026-01-01
+
+Postings were read as: transfer-to, transfer-from.

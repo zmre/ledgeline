@@ -17,6 +17,14 @@ const wireDec = (d: Dec): {m: string; p: number} => ({m: d.m.toString(), p: d.p}
 export function wireAmount(amount: Amount): Record<string, unknown> {
     const out: Record<string, unknown> = {commodity: amount.commodity, qty: wireDec(amount.qty), style: amount.style};
     if (amount.cost !== undefined) out.cost = {commodity: amount.cost.commodity, qty: wireDec(amount.cost.qty), per: amount.cost.per};
+    if (amount.lot !== undefined) {
+        const lot = amount.lot;
+        out.lot = {
+            ...(lot.date === undefined ? {} : {date: lot.date}),
+            ...(lot.label === undefined ? {} : {label: lot.label}),
+            ...(lot.cost === undefined ? {} : {cost: {commodity: lot.cost.commodity, qty: wireDec(lot.cost.qty), per: lot.cost.per}}),
+        };
+    }
     return out;
 }
 
@@ -50,6 +58,22 @@ export function wireRow(txn: Transaction, flags: Pick<Problem, "rule" | "severit
                   }),
             ...(posting.generated === undefined ? {} : {generated: posting.generated}),
             ...(posting.elided === true ? {elided: true} : {}),
+            ...(posting.lot === undefined
+                ? {}
+                : {
+                      lot: {
+                          role: posting.lot.role,
+                          ...(posting.lot.generated === true ? {generated: true} : {}),
+                          lots: posting.lot.lots.map((fragment) => ({
+                              account: fragment.account,
+                              ...(fragment.date === undefined ? {} : {date: fragment.date}),
+                              ...(fragment.label === undefined ? {} : {label: fragment.label}),
+                              amount: wireAmount(fragment.amount),
+                              ...(fragment.basis === undefined ? {} : {basis: wireAmount(fragment.basis)}),
+                          })),
+                      },
+                  }),
+            ...(posting.written === undefined ? {} : {written: posting.written.map(wireAmount)}),
         })),
         flags,
     };

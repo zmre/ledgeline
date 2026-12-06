@@ -1,0 +1,12 @@
+fixtures/corpus/hledger2/lots/lots-acquire-27.journal:4:
+  | 2026-01-01 weird buy
+4 |     assets:broker                                  7 AAPL {$7.57142857} @@ $50
+  |     ^^^^^^^^^^^^^
+  |     assets:cash                                 $-50
+
+This acquire posting's cost basis ($7.57142857) differs from its transacted cost ($7.14285714).
+Options:
+  - drop {} or {{}} so basis is inferred from the transacted cost
+  - drop @ or @@ so transacted cost is inferred from the basis
+  - use {{TotalCost}} or write the per-unit basis at higher precision
+  - if the difference is real (gift, NSO, RSU, etc.), fund it via a separate posting

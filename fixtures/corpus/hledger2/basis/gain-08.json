@@ -1,0 +1,61 @@
+{
+  "source": "hledger 2.0 hledger/test/journal/gain.test (GPL-3.0-or-later)",
+  "case": 8,
+  "title": "8. With bare @ (no lot notation), --gain accumulates realised gain",
+  "journal": "gain-08.journal",
+  "args": [
+    "bal",
+    "--gain",
+    "-e",
+    "2024",
+    "assets:stock"
+  ],
+  "output": [
+    [
+      [
+        "assets:stock",
+        "assets:stock",
+        0,
+        [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 35,
+              "decimalPlaces": 0
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "HardRounding"
+            }
+          }
+        ]
+      ]
+    ],
+    [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 35,
+          "decimalPlaces": 0
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  "output_e": null
+}

@@ -2345,6 +2345,7 @@ mod tests {
                 "journalRows": "auto",
                 "journalDetail": false,
                 "journalAmounts": "signed",
+                "lotsNoticeSeen": false,
             })
         );
     }

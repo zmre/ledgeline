@@ -347,8 +347,18 @@ jobs:
           # Nested code first, the bundle last — a signature over the bundle
           # seals its contents, so signing a nested binary afterwards invalidates
           # the outer one. The same Developer ID identity signs both apps: it
-          # is the team's, not tied to a bundle id. Ledgeline's bundled
-          # hledger is the only nested binary; the invoicer has none.
+          # is the team's, not tied to a bundle id. Ledgeline's nested code is
+          # the bundled hledger and the dylibs it loads from Contents/Frameworks
+          # (plan 55 WP7: our own hledger 2 build vendors gmp, ncursesw, zlib
+          # and libffi plus its trampolines). Dylibs before the binary that
+          # links them. With the hardened runtime, library validation then
+          # requires each of them to carry this same team's signature, which
+          # it does. The invoicer has no nested code.
+          if [ -d "$APP_BUNDLE/Contents/Frameworks" ]; then
+            for dylib in "$APP_BUNDLE"/Contents/Frameworks/*.dylib; do
+              sign "$dylib"
+            done
+          fi
           if [ -e "$APP_BUNDLE/Contents/MacOS/hledger" ]; then
             sign "$APP_BUNDLE/Contents/MacOS/hledger"
           fi
@@ -588,8 +598,8 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       # hledger publishes Windows x64 only; Windows on Arm runs it emulated.
-      HLEDGER_VERSION: "1.52.4"
-      HLEDGER_WINDOWS_SHA256: "2921b1c61b4d8ff32622b5eff01de4d5e7e166cb456e89002d42640f474b6fde"
+      HLEDGER_VERSION: "2.0"
+      HLEDGER_WINDOWS_SHA256: "6f75d41cc6ac560cb4661906d8af12f0c431ab30a122fb66bb482d369f0b4008"
       WIX_VERSION: "5.0.2"
     defaults:
       run:
@@ -672,7 +682,7 @@ jobs:
       - name: Fetch hledger ${{ env.HLEDGER_VERSION }}
         run: |
           $zip = "$env:RUNNER_TEMP\hledger.zip"
-          Invoke-WebRequest "https://github.com/simonmichael/hledger/releases/download/$env:HLEDGER_VERSION/hledger-windows-x64.zip" -OutFile $zip
+          Invoke-WebRequest "https://github.com/hledgerorg/hledger/releases/download/$env:HLEDGER_VERSION/hledger-windows-x64.zip" -OutFile $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:HLEDGER_WINDOWS_SHA256) { throw "hledger zip: expected $env:HLEDGER_WINDOWS_SHA256, got $hash" }
           Expand-Archive $zip -DestinationPath hledger-dist
@@ -849,7 +859,7 @@ jobs:
 
           Download the DMG, open it, and drag **Ledgeline** to Applications:
           `Ledgeline-<version>-arm64.dmg`. Apple Silicon Macs (M1 and later)
-          only: Intel Macs are no longer supported as of 0.4.0. On an Intel
+          with macOS 14 or later: Intel Macs are no longer supported as of 0.4.0. On an Intel
           Mac, `cargo install` (below) still builds both apps from source.
 
           ### Ledgeline Invoicer
@@ -862,7 +872,7 @@ jobs:
           Apple, so they open normally — no right-click-Open workaround needed.
           `SHA256SUMS.txt` lists the checksum of each.
 
-          `hledger` is bundled inside Ledgeline, so CSV/statement imports work with
+          `hledger` 2.0 is bundled inside Ledgeline, so CSV/statement imports work with
           nothing else installed. If you prefer your own build, point at it in
           Settings.
 
@@ -877,7 +887,7 @@ jobs:
           your user only (no administrator prompt) and adds a Start menu entry.
           The installers are **not signed yet**, so Windows SmartScreen says
           "Windows protected your PC": choose **More info → Run anyway**.
-          `hledger` is bundled with Ledgeline, as on macOS. Both apps need the
+          `hledger` 2.0 is bundled with Ledgeline, as on macOS. Both apps need the
           Microsoft Edge WebView2 runtime, which Windows 11 includes; on
           Windows 10, the app links to Microsoft's installer if it's missing.
 
@@ -927,6 +937,33 @@ jobs:
           On Windows, the desktop builds (the MSIs, and `cargo install` with the
           default features) are windowed apps: typed at a prompt they print
           nothing. For the command line there, install the headless build.
+
+          ### Upgrading to 0.5: hledger 2
+
+          Ledgeline now reads every journal the way hledger 2.0 reads it, and
+          bundles hledger 2.0 on macOS and Windows. A journal without lots
+          (no `{…}` annotations and no `lots:` tags) shows the same numbers
+          as before. Journals that use hledger 2's new syntax (dated or
+          labelled lots, amount expressions, `_` digit groups, `assert`,
+          `apply year`) now open instead of failing.
+
+          - **Lots.** A commodity with a `lots:` tag, or with `{…}` lot
+            annotations, is tracked by lot as hledger 2 does: sales take lots
+            by FIFO, LIFO, HIFO, AVERAGE or SPECID, and hledger's inferred
+            gain postings appear in the journal (in italic) and the reports.
+            Holdings → Stocks shows each lot with `L`, `T` turns tracking on
+            for a holding, and the editor can date, label, split and pick
+            lots.
+          - **Your journal's `alias` lines now apply** in the journal view and
+            reports, as they do in hledger.
+          - **New problems:** failed `assert` rules, syntax hledger 2 refuses,
+            included CSV files, and lot-tracking errors. A book always opens.
+          - **hledger 1.x** (1.40 or newer) still works for imports. On a book
+            with lots, Problems warns that its reports read the book
+            differently.
+          - **CSV export** puts `debit` before `credit`, as hledger 2 does.
+
+          The manual's "hledger 2" page has the details.
 
           ### Upgrading from 0.3: invoice templates
 

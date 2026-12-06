@@ -1,0 +1,64 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 79,
+  "title": "79. With a report start date, the gain columns cover the period since then:",
+  "journal": "holdings-79.journal",
+  "args": [
+    "holdings",
+    "-b",
+    "2026-02-01",
+    "-e",
+    "2026-03-01",
+    "-E"
+  ],
+  "output": [
+    {
+      "account": "assets:inv",
+      "age": null,
+      "commodity": "A",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$75",
+      "ugainpct": {
+        "decimalMantissa": 385,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$11.67",
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 13185.529885253223
+    },
+    {
+      "account": "assets:inv",
+      "age": null,
+      "commodity": "B",
+      "date": null,
+      "rgain": "$5",
+      "totalcost": "0",
+      "totalvalue": "0",
+      "ugain": "0",
+      "ugainpct": null,
+      "unitcost": null,
+      "unitprice": "$4",
+      "units": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 1
+      },
+      "xirr": 211.67735789064307
+    }
+  ],
+  "output_e": null
+}

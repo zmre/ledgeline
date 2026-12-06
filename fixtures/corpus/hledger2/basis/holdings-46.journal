@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 46: 46. The cost column's heading matches what is shown: with --lots it is
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:AVERAGE
+commodity MSFT  ; lots:
+
+2026-01-01 buy AAPL
+    assets:cash     -$100
+    assets:broker    10 AAPL @ $10
+
+2026-01-02 buy MSFT
+    assets:cash     -$200
+    assets:broker     1 MSFT @ $200

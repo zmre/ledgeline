@@ -71,10 +71,10 @@ If the file changed on disk after you opened it, perhaps because you edited it i
 
 ## Other rules-file details to know
 
-These come from hledger itself, checked against hledger 1.52:
+These come from hledger itself, checked against hledger 2.0 and 1.52:
 
 - A matcher line must start in the first column. Body lines (the assignments) must be indented.
-- A `#` or `;` line between matchers is a regex to hledger 1.52, but a comment to hledger 2.
+- A `#` or `;` line between matchers is a regex to hledger 1.52, but a comment to hledger 2.0.
 - An assignment's value runs to the end of the line. `account2 x ; note` assigns the literal text `x ; note`.
 - The `&` that starts an AND line can be written `&B`, `& B` or `&  B`. Inside a pattern, as in `%description &COFFEE`, `&` is an ordinary character.
 - A same-line `&&` is always an AND, with no way to escape it. `A&B && C` means "A&B" and "C".

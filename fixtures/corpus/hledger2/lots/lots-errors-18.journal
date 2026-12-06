@@ -1,0 +1,55 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 18: 18. A generic (unselected) outflow with insufficient lots reports just
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ADA ; lots:
+
+2026-01-01 reward
+    assets:wallet    2 ADA @ $0.41
+    revenues:staking
+
+2026-01-02 reward
+    assets:wallet    2 ADA @ $0.42
+    revenues:staking
+
+2026-01-03 reward
+    assets:wallet    2 ADA @ $0.43
+    revenues:staking
+
+2026-01-04 reward
+    assets:wallet    2 ADA @ $0.44
+    revenues:staking
+
+2026-01-05 reward
+    assets:wallet    2 ADA @ $0.45
+    revenues:staking
+
+2026-01-06 reward
+    assets:wallet    2 ADA @ $0.46
+    revenues:staking
+
+2026-01-07 reward
+    assets:wallet    2 ADA @ $0.47
+    revenues:staking
+
+2026-01-08 reward
+    assets:wallet    2 ADA @ $0.48
+    revenues:staking
+
+2026-01-09 reward
+    assets:wallet    2 ADA @ $0.49
+    revenues:staking
+
+2026-01-10 reward
+    assets:wallet    2 ADA @ $0.50
+    revenues:staking
+
+2026-01-11 reward
+    assets:wallet    2 ADA @ $0.51
+    revenues:staking
+
+2026-01-12 reward
+    assets:wallet    2 ADA @ $0.52
+    revenues:staking
+
+2026-02-01 sell too much
+    assets:wallet   -60 ADA @ $0.50
+    assets:cash     $30

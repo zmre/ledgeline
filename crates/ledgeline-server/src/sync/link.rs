@@ -1393,6 +1393,8 @@ fn print_with(
     }
     let output = hledger
         .invoke(["-f".as_ref(), dir.join("sync.csv").as_os_str()])
+        // As the rules wrote them (plan 55 WP5; see `Hledger::as_written`).
+        .args(hledger.as_written())
         .arg("--rules")
         .arg(dir.join("sync.csv.rules"))
         .arg("print")
@@ -1773,6 +1775,7 @@ fn identity_check(
     let print = |rules: &std::path::Path| {
         hledger
             .invoke(["-f".as_ref(), csv.as_os_str()])
+            .args(hledger.as_written())
             .arg("--rules")
             .arg(rules)
             .arg("print")

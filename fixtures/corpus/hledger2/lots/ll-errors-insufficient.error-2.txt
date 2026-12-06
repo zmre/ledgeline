@@ -1,0 +1,8 @@
+fixtures/corpus/hledger2/lots/ll-errors-insufficient.journal:8:
+8 | 2025-02-10 sell too many
+  |     assets:broker                                 -8 XYZ @ $25
+  |     assets:cash
+
+Insufficient lots for commodity XYZ in account assets:broker: need 8 but only 5 available
+
+Postings were read as: dispose, unclassified.

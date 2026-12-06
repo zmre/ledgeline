@@ -58,6 +58,7 @@ fn rules(text: &str, name: &str) -> Vec<PeriodicTransaction> {
 /// `$n` in the style the budget fixtures are written in.
 fn usd(quantity: Dec) -> Amount {
     Amount {
+        commodity_as_written: None,
         commodity: Commodity("$".into()),
         quantity,
         style: AmountStyle {
@@ -68,6 +69,7 @@ fn usd(quantity: Dec) -> Amount {
             precision: 0,
         },
         cost: None,
+        lot: None,
     }
 }
 

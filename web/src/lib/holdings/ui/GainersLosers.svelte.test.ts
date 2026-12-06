@@ -19,6 +19,7 @@ function holding(symbol: string, gainPct: number): Holding {
         firstBasisDate: null,
         price: null,
         marketValue: dec(10000n + BigInt(gainPct * 100), 2),
+        realised: null,
         gain: dec(BigInt(gainPct * 100), 2),
         gainPct,
     };
@@ -31,8 +32,9 @@ const REPORT: HoldingsReport = {
     asOf: "2026-11-26",
     base: "$",
     holdings: [UP, DOWN],
+    closed: [],
     accounts: [],
-    totals: {marketValue: dec(0n, 0), basis: null, gain: null, gainPct: null},
+    totals: {marketValue: dec(0n, 0), basis: null, gain: null, gainPct: null, realised: null},
     topGainers: [UP],
     topLosers: [DOWN],
     warnings: [],

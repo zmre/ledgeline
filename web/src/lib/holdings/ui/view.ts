@@ -152,7 +152,7 @@ export function untotaledBasisCount(holdings: readonly Holding[]): number {
 }
 
 /** Sortable holdings-table columns; `price`/`priceDate` read the nested price field. */
-export type SortKey = "name" | "symbol" | "shares" | "basis" | "firstBasisDate" | "price" | "priceDate" | "marketValue" | "gain" | "gainPct";
+export type SortKey = "name" | "symbol" | "shares" | "basis" | "firstBasisDate" | "price" | "priceDate" | "marketValue" | "gain" | "gainPct" | "realised";
 
 /** The raw sortable value for a column, null when the holding has none. */
 function sortValue(h: Holding, key: SortKey): Dec | number | string | null {
@@ -177,6 +177,8 @@ function sortValue(h: Holding, key: SortKey): Dec | number | string | null {
             return h.gain;
         case "gainPct":
             return h.gainPct;
+        case "realised":
+            return h.realised;
     }
 }
 

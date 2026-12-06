@@ -138,6 +138,6 @@ Because the closing entry falls inside the year, it cancels the year's figures i
 
 ## Carrying balances to a new file with hledger close --clopen
 
-If you keep one journal file per year, `hledger close --clopen` prints two transactions, one closing the asset and liability balances at the end of the old year, and one reopening them on the first day of the new year. Put the closing transaction at the end of the old file and the opening one at the start of the new file. hledger 1.52 also accepts `--migrate` for this.
+If you keep one journal file per year, `hledger close --clopen` prints two transactions, one closing the asset and liability balances at the end of the old year, and one reopening them on the first day of the new year. Put the closing transaction at the end of the old file and the opening one at the start of the new file. hledger 2.0 and 1.52 also accept `--migrate` for this.
 
 Ledgeline handles multi-year books either way. It follows `include` directives, so one main file that includes each year's file is a common setup.

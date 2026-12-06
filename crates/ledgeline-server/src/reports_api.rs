@@ -25,12 +25,13 @@ use axum::extract::{Query, State};
 use ledgeline_core::Dec;
 use ledgeline_core::holdings::engine::prices_any_held_other;
 use ledgeline_core::holdings::{
-    AnchorHorizon, Holding, HoldingPrice, HoldingsPoint, HoldingsReport, HoldingsScope,
-    HoldingsSeries, HoldingsTotals, HoldingsWarning, OtherHolding, OtherHoldingsReport,
-    OtherHoldingsTotals, OtherHoldingsWarning, OtherInputs, OtherWarningKind, PriceSource,
-    ReturnIncome, ReturnRange, ScopeMode, SeriesWindow, ValueRange, WarningKind, anchor_range,
-    anchor_window, auto_interval, compute_holdings, first_holding_date, holdings_series,
-    last_held_dates, other_holdings, prices_any_held, return_anchor_range, series_count,
+    AnchorHorizon, ClosedPosition, Holding, HoldingPrice, HoldingsPoint, HoldingsReport,
+    HoldingsScope, HoldingsSeries, HoldingsTotals, HoldingsWarning, OtherHolding,
+    OtherHoldingsReport, OtherHoldingsTotals, OtherHoldingsWarning, OtherInputs, OtherWarningKind,
+    PriceSource, ReturnIncome, ReturnRange, ScopeMode, SeriesWindow, ValueRange, WarningKind,
+    anchor_range, anchor_window, auto_interval, compute_holdings, first_holding_date,
+    holdings_series, last_held_dates, other_holdings, prices_any_held, return_anchor_range,
+    series_count,
 };
 use ledgeline_core::model::{Commodity, Journal, PriceDirective};
 use ledgeline_core::reports::outline::{OutlineKind, account_names};
@@ -2324,6 +2325,10 @@ struct WireHolding {
     market_value: Option<WireDec>,
     gain: Option<WireDec>,
     gain_pct: Option<f64>,
+    /// Basis parity (plan 55): the gain realised by sales, all time or in the
+    /// `gainSince` window; null when unknowable. `gain` is the unrealised
+    /// part, so `gain + realised` is hledger's `bal --gain`.
+    realised: Option<WireDec>,
 }
 
 impl From<&Holding> for WireHolding {
@@ -2339,6 +2344,27 @@ impl From<&Holding> for WireHolding {
             market_value: holding.market_value.map(WireDec::from),
             gain: holding.gain.map(WireDec::from),
             gain_pct: holding.gain_pct,
+            realised: holding.realised.map(WireDec::from),
+        }
+    }
+}
+
+/// A position closed over the report's period whose sales realised a gain:
+/// no row, but counted in `totals.realised` (basis parity, plan 55).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireClosedPosition {
+    symbol: String,
+    name: String,
+    realised: Option<WireDec>,
+}
+
+impl From<&ClosedPosition> for WireClosedPosition {
+    fn from(position: &ClosedPosition) -> Self {
+        Self {
+            symbol: position.symbol.clone(),
+            name: position.name.clone(),
+            realised: position.realised.map(WireDec::from),
         }
     }
 }
@@ -2409,6 +2435,8 @@ struct WireHoldingsTotals {
     basis: Option<WireDec>,
     gain: Option<WireDec>,
     gain_pct: Option<f64>,
+    /// Every known realised gain, held rows and closed positions alike.
+    realised: Option<WireDec>,
 }
 
 impl From<&HoldingsTotals> for WireHoldingsTotals {
@@ -2418,6 +2446,7 @@ impl From<&HoldingsTotals> for WireHoldingsTotals {
             basis: totals.basis.map(WireDec::from),
             gain: totals.gain.map(WireDec::from),
             gain_pct: totals.gain_pct,
+            realised: totals.realised.map(WireDec::from),
         }
     }
 }
@@ -2429,6 +2458,8 @@ pub(crate) struct WireHoldingsReport {
     as_of: String,
     base: String,
     holdings: Vec<WireHolding>,
+    /// Positions closed over the period with a realised gain (additive).
+    closed: Vec<WireClosedPosition>,
     accounts: Vec<String>,
     totals: WireHoldingsTotals,
     top_gainers: Vec<WireHolding>,
@@ -2445,6 +2476,7 @@ impl From<&HoldingsReport> for WireHoldingsReport {
             as_of: report.as_of.clone(),
             base: report.base.clone(),
             holdings: report.holdings.iter().map(WireHolding::from).collect(),
+            closed: report.closed.iter().map(WireClosedPosition::from).collect(),
             accounts: report.accounts.clone(),
             totals: (&report.totals).into(),
             top_gainers: report.top_gainers.iter().map(WireHolding::from).collect(),
@@ -4791,6 +4823,158 @@ pub(crate) async fn holdings(
         wire.warnings
             .extend(ticker_warnings(&quotes, journal, &report));
         Ok(WireHoldingsReport { live_at, ..wire })
+    })
+    .await
+}
+
+/// One lot held, as `GET /api/holdings/lots` serves it (plan 55 WP5).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireHeldLot {
+    account: String,
+    /// The lot subaccount, `assets:broker:{2026-01-15, $50}`.
+    lot_account: String,
+    commodity: String,
+    date: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+    units: WireDec,
+    /// The per-unit cost basis, in `costCommodity`.
+    unit_cost: WireDec,
+    cost_commodity: String,
+    /// `units × unitCost`.
+    cost: WireDec,
+    /// Gains realised so far by disposals from this lot, in `costCommodity`.
+    realised: Option<WireDec>,
+    /// The commodity's price in `base` on `asOf`, as `/api/holdings` priced it.
+    price: Option<WireHoldingPrice>,
+    /// `units × price`, when priced.
+    value: Option<WireDec>,
+    /// `value − cost`, when both are in `base`.
+    unrealised: Option<WireDec>,
+}
+
+/// Gains realised in one account, in one commodity.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireRealisedGain {
+    account: String,
+    commodity: String,
+    gain: WireDec,
+    gain_commodity: String,
+}
+
+/// `GET /api/holdings/lots`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireHoldingsLots {
+    as_of: String,
+    base: String,
+    lots: Vec<WireHeldLot>,
+    realised: Vec<WireRealisedGain>,
+}
+
+/// `GET /api/holdings/lots?asOf=&accounts=&mode=&valueIn=` — every lot held
+/// on `asOf` in the scope, with its cost basis, the gain realised from it, and
+/// its value and unrealised gain at `/api/holdings`' prices; and the gains
+/// realised per account (plan 55 WP5, hledger 2's `holdings --lots`). Empty
+/// for a book that tracks no lots. Additive: WP6 renders it.
+pub(crate) async fn holdings_lots(
+    State(state): State<AppState>,
+    Query(query): Query<HoldingsQuery>,
+) -> Result<Json<WireHoldingsLots>, AppError> {
+    let return_income = crate::ui_prefs::return_income(&state);
+    let snapshot = state.snapshot();
+    compute(move || {
+        let journal = &snapshot.journal;
+        let scope = holdings_scope(
+            journal,
+            HoldingsTab::Stocks,
+            query.accounts.as_deref(),
+            query.mode.as_deref(),
+            query.as_of,
+            None,
+            query.value_in.as_deref(),
+            return_income,
+        )?;
+        let in_scope = |account: &str| {
+            let matches = scope
+                .accounts
+                .iter()
+                .any(|selected| ledgeline_core::reports::account_matches(selected, account));
+            match scope.mode {
+                ledgeline_core::holdings::ScopeMode::Include => {
+                    scope.accounts.is_empty() || matches
+                }
+                ledgeline_core::holdings::ScopeMode::Exclude => !matches,
+            }
+        };
+        let report = compute_holdings(
+            &journal.transactions,
+            &journal.prices,
+            &journal.accounts,
+            &journal.commodity_tags,
+            &scope,
+        )?;
+        let prices: BTreeMap<&str, &ledgeline_core::holdings::HoldingPrice> = report
+            .holdings
+            .iter()
+            .filter_map(|holding| {
+                holding
+                    .price
+                    .as_ref()
+                    .map(|price| (holding.symbol.as_str(), price))
+            })
+            .collect();
+        let overflow = |_| AppError::Internal("lot arithmetic overflowed".to_string());
+        let lots = ledgeline_core::lots::holdings::held_lots(journal, &scope.as_of)
+            .map_err(overflow)?
+            .into_iter()
+            .filter(|lot| in_scope(&lot.account))
+            .map(|lot| {
+                let price = prices.get(lot.commodity.0.as_str()).copied();
+                let value = price.and_then(|price| lot.units.mul(price.qty).ok());
+                let unrealised = value
+                    .filter(|_| lot.unit_cost.commodity.0 == report.base)
+                    .and_then(|value| value.sub(lot.cost).ok());
+                WireHeldLot {
+                    account: lot.account,
+                    lot_account: lot.lot_account,
+                    commodity: lot.commodity.0,
+                    date: lot.date,
+                    label: lot.label,
+                    units: lot.units.into(),
+                    unit_cost: lot.unit_cost.quantity.into(),
+                    cost_commodity: lot.unit_cost.commodity.0,
+                    cost: lot.cost.into(),
+                    realised: lot.realised.map(|gain| gain.quantity.into()),
+                    price: price.map(WireHoldingPrice::from),
+                    value: value.map(WireDec::from),
+                    unrealised: unrealised.map(WireDec::from),
+                }
+            })
+            .collect();
+        let realised = ledgeline_core::lots::holdings::realised_gains(
+            &journal.transactions,
+            None,
+            &scope.as_of,
+        )
+        .map_err(overflow)?
+        .into_iter()
+        .filter(|gain| in_scope(&gain.account))
+        .map(|gain| WireRealisedGain {
+            account: gain.account,
+            commodity: gain.commodity.0,
+            gain: gain.gain.quantity.into(),
+            gain_commodity: gain.gain.commodity.0,
+        })
+        .collect();
+        Ok(WireHoldingsLots {
+            as_of: scope.as_of.clone(),
+            base: report.base.clone(),
+            lots,
+            realised,
+        })
     })
     .await
 }

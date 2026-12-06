@@ -1,0 +1,11 @@
+; hledger 2.0 hledger/test/journal/lots-transfer-entries.test, input 17: 14. transfer: bare acquire via @ price, {} on both transfer postings.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA 0.00  ; lots:
+
+2000-01-01 buy
+    assets:cash         -100 USD
+    assets:x1              1 AAA @ 100 USD
+
+2000-01-01 transfer
+    assets:x1                                     -0.02 AAA {}
+    assets:x2                                      0.02 AAA {}

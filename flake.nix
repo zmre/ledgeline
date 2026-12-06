@@ -227,7 +227,7 @@
       # closure into the binary's runtime closure. To opt out, set this to
       # `null` — resolution then falls through to $PATH and the preference,
       # and the UI's "set hledger path" banner covers the rest.
-      hledgerPath = "${pkgs.hledger}/bin/hledger";
+      hledgerPath = "${hledger2}/bin/hledger";
 
       # Applied ONLY to the two outputs that produce a runnable binary. It is
       # deliberately kept out of `commonArgs`: `cargoArtifacts` is the cached
@@ -362,7 +362,7 @@
       tests = craneLib.cargoTest (commonArgs
         // ciProfile
         // {
-          LEDGELINE_HLEDGER = "${pkgs.hledger}/bin/hledger";
+          LEDGELINE_HLEDGER = "${hledger2}/bin/hledger";
           cargoArtifacts = cargoArtifactsCi;
           cargoTestExtraArgs = mobileFeature;
         }
@@ -418,8 +418,8 @@
       # on EVERY system (macDist on darwin, linuxDist on Linux), so a stale hash
       # here breaks `nix build github:zmre/ledgeline` with no attribute at all.
       spaNodeModulesHashes = {
-        aarch64-darwin = "sha256-MBe8AsTFdpjBRs50TcDLF/AiYnnoobsFhmiWfwSUPyY=";
-        x86_64-linux = "sha256-0pB41xrZs/g46kY3fpPvExBpowbyMUro0tN2uBByAcI=";
+        aarch64-darwin = "sha256-ZnUZZsIle9xHZYNc2PI5k0m1EF5x72ycFDIAym820Qo=";
+        x86_64-linux = "sha256-3UeXzrAKLYacLsTGffs4gWhbtVPNPSeZHuV2pgUojEY=";
       };
 
       # Whether this system can build anything with a real SPA in it. Every
@@ -697,109 +697,205 @@
       #    not found". `hledger::sibling_hledger` (resolution step 4) is what
       #    finds this copy.
       #
-      #    WHY THE UPSTREAM RELEASE BINARY rather than `pkgs.hledger`: the Nix
-      #    one links five non-system dylibs (libz, libncursesw, libiconv,
-      #    libgmp, libffi) out of the store, so shipping it would mean
-      #    vendoring all five into Contents/Frameworks with @rpath install
-      #    names — the very de-nixing dance `macApp` does below, five times
-      #    over, across every nixpkgs bump. The binary hledger's own project
-      #    publishes links ONLY `/usr/lib/*` and system frameworks, verified by
-      #    the assertion below rather than assumed. It is also 83 MiB against
-      #    the Nix build's 158 MiB closure.
+      #    WHY OUR OWN BUILD rather than hledger's release binary (plan 55 D2,
+      #    WP7a): hledger's 2.0 mac-arm64 release binary is `minos 26.0`, and
+      #    Ledgeline runs on macOS 14. Built here from the same Hackage source,
+      #    with nixpkgs' darwin stdenv, it is `minos 14.0`, and its output is
+      #    byte-identical to the release binary's on every fixture (1,253
+      #    outputs compared). The price is the de-nixing in `bundledHledger`
+      #    below: four vendored dylibs and a retargeted libiconv.
       #
+      #    `bundledHledgerVersion` is also what `scripts/release.sh check` holds
+      #    the Windows pins (ci.yml/release.yml `HLEDGER_VERSION`) to.
       #    Apple Silicon only: there has been no Intel Mac build since 0.4.0.
-      #    Pinned by version + hash, so this is reproducible and offline after
-      #    the first fetch — a `fetchurl` is a fixed-output derivation, and the
-      #    hash is over the tarball, not over a moving "latest".
-      bundledHledgerVersion = "1.52.4";
-      hledgerAsset =
-        {
-          aarch64-darwin = {
-            file = "hledger-mac-arm64.tar.gz";
-            hash = "sha256-yQoP5FN0OelYzlMPcXXZN3SfXxJnWclMEhJ3Sr6euXE=";
-          };
-        }.${
-          system
-        } or null;
+      bundledHledgerVersion = "2.0";
 
+      # hledger 2, BUILT FROM SOURCE with the pinned nixpkgs Haskell set (plan
+      # 55 WP7a). The point is the macOS floor: hledger's own 2.0 mac-arm64
+      # binary is `minos 26.0`, while nixpkgs' darwin stdenv targets 14.0, so
+      # a nix build of the same source keeps Ledgeline on macOS 14 (D2).
+      #
+      # hledger-lib and hledger 2.0 are both on Hackage, and their bounds are
+      # met by the pinned set as-is (GHC 9.12, aeson 2.2.5.1, megaparsec 9.7),
+      # so this is just the two packages swapped in: no jailbreaks, no bumped
+      # deps, and the test suites still run, as they do for nixpkgs' 1.52.
+      # `callHackageDirect` fetches the sdist tarballs, pinned by hash.
+      #
+      # An `override` builds a SEPARATE package set, so nothing else built from
+      # `pkgs.haskellPackages` moves. This is THE hledger of this flake: the
+      # baked `hledgerPath`, the nix tests, the dev shell's `hledger`, and (de-
+      # nixed) the DMG's. nixpkgs' 1.52 stays in the dev shell as `hledger1`
+      # for the dual-version checks. Drop the override once nixpkgs' `hledger`
+      # is 2.x (its bump is automated; expected around 2027-01).
+      hledger2SrcHaskell = pkgs.haskellPackages.override {
+        overrides = self: _super: {
+          hledger-lib = self.callHackageDirect {
+            pkg = "hledger-lib";
+            ver = bundledHledgerVersion;
+            sha256 = "sha256-FNST89BqijvQuRqLvSwVGTes+xYff1W53wgEW6ggBzw=";
+          } {};
+          hledger = self.callHackageDirect {
+            pkg = "hledger";
+            ver = bundledHledgerVersion;
+            sha256 = "sha256-CM6xn4zI5l4pTN+A9vqhEe1X+QIUeqRhbhYlEF95/0k=";
+          } {};
+        };
+      };
+      # `justStaticExecutables`: only `bin/hledger`, with the Haskell
+      # libraries linked in (as nixpkgs does for its own `pkgs.hledger`). The C
+      # libraries (gmp, ffi, ncurses, zlib, iconv) stay dynamic, store-linked.
+      hledger2 = pkgs.haskell.lib.compose.justStaticExecutables hledger2SrcHaskell.hledger;
+
+      # Dev-shell names for the two hledgers: `hledger1` is nixpkgs' 1.52,
+      # `hledger2` is `hledger2` again. Plain `hledger` comes from `hledger2`.
+      hledgerWebOnly = pkgs.runCommand "hledger-web-only-${pkgs.hledger-web.version}" {} ''
+        mkdir -p "$out/bin"
+        ln -s ${pkgs.hledger-web}/bin/hledger-web "$out/bin/hledger-web"
+      '';
+      hledgerDevAliases = pkgs.runCommand "hledger-dev-aliases" {} ''
+        mkdir -p "$out/bin"
+        ln -s ${pkgs.hledger}/bin/hledger "$out/bin/hledger1"
+        ln -s ${hledger2}/bin/hledger "$out/bin/hledger2"
+      '';
+
+      # libffi for the bundle. nixpkgs' darwin libffi is Apple's, with one
+      # patch: the trampolines dylib it dlopens on the first closure
+      # allocation moves from /usr/lib to its own store path. Vendored as-is,
+      # that path is missing on a Mac without Nix, and libffi ABORTS
+      # (`Assertion failed: (trampoline_handle)`), measured in WP7a. The
+      # system /usr/lib/libffi.dylib is no way out either: it declares
+      # compatibility version 1.0.0 against the 9.0.0 our binary records.
+      # So this one dlopens `@loader_path/…`, i.e. next to itself in
+      # Frameworks/, where the bundle puts the trampolines. Same source, same
+      # ABI; only that string differs. hledger made no closure allocations in
+      # any command measured, so this guards a path rather than a known crash.
+      libffiBundled = pkgs.libffi.overrideAttrs (_old: {
+        postPatch = ''
+          substituteInPlace src/closures.c --replace-fail \
+            /usr/lib/libffi-trampolines.dylib @loader_path/libffi-trampolines.dylib
+        '';
+      });
+
+      # `hledger2` de-nixed for an app bundle; `macApp` ships it (plan 55 WP7). The output mirrors `Contents/`:
+      #
+      #   $out/MacOS/hledger        the binary
+      #   $out/Frameworks/*.dylib   the non-system dylibs it needs
+      #
+      # so `cp -R $out/* Ledgeline.app/Contents/` drops it in place. Each
+      # `/nix/store` load path is handled one of three ways:
+      #
+      #   * libiconv → /usr/lib/libiconv.2.dylib. nixpkgs' is Apple's
+      #     libiconv, exporting the same unprefixed `_iconv*` as the system
+      #     one, with the same compatibility version (7.0.0). The system copy
+      #     also finds its own i18n data, which a vendored copy would look for
+      #     in the store. `macApp` already does this for `ledgeline`, on
+      #     macOS 14. The `nm` check below keeps the premise honest.
+      #   * libffi → `libffiBundled` plus its trampolines (see above).
+      #   * anything else (today gmp, ncursesw, zlib) → copied as-is.
+      #
+      # Vendored paths become `@executable_path/../Frameworks/<name>`, in the
+      # binary and in each vendored dylib (its own id and its links to the
+      # others). The walk is breadth-first over the dylibs it copies, so a
+      # dependency of a dependency is vendored too. `@executable_path`, not
+      # `@rpath`: only this binary loads them, and it needs no LC_RPATH.
       bundledHledger =
         pkgs.runCommand "hledger-bundled-${bundledHledgerVersion}" {
-          src = pkgs.fetchurl {
-            url =
-              "https://github.com/simonmichael/hledger/releases/download/"
-              + "${bundledHledgerVersion}/${hledgerAsset.file}";
-            inherit (hledgerAsset) hash;
-          };
-          nativeBuildInputs = [pkgs.darwin.cctools];
+          nativeBuildInputs = [pkgs.darwin.cctools pkgs.darwin.sigtool];
         } ''
-          mkdir -p "$out/bin"
-          # The archive holds hledger, hledger-ui and hledger-web plus man/info
-          # pages. We run exactly one of them, so extract exactly one — the other
-          # two are ~50 MiB of download the user would carry for nothing.
-          tar xzf "$src" -C "$TMPDIR" hledger
-          install -m 0555 "$TMPDIR/hledger" "$out/bin/hledger"
+          mkdir -p "$out/MacOS" "$out/Frameworks"
+          bin="$out/MacOS/hledger"
+          fw="$out/Frameworks"
+          cp ${hledger2}/bin/hledger "$bin"
+          chmod u+w "$bin"
 
-          # The premise this whole choice rests on, asserted rather than trusted:
-          # every library it names must resolve on a stock Mac. If hledger's
-          # release build ever starts linking something else, this fails HERE —
-          # in the build that introduced it — instead of in dyld on a user's
-          # machine after they have downloaded the DMG. `for`, not a piped
-          # `while read`: a piped loop body runs in a subshell where `exit 1`
-          # would kill only the subshell and let the build go green.
-          for lib in $(otool -L "$out/bin/hledger" | awk 'NR > 1 { print $1 }'); do
-            case "$lib" in
-              /usr/lib/*|/System/Library/*) ;;
-              *)
-                echo "ERROR: bundled hledger ${bundledHledgerVersion} links a non-system library:" >&2
-                echo "         $lib" >&2
-                echo "  Ledgeline.app ships this binary to Macs with no Nix and no" >&2
-                echo "  Homebrew, so every load command has to resolve from the" >&2
-                echo "  base OS. Vendor the library into Contents/Frameworks with" >&2
-                echo "  an @rpath install name, or go back to a build that does" >&2
-                echo "  not need it." >&2
-                exit 1
-                ;;
-            esac
+          # Store links of one Mach-O. `NR > 1` drops the header line (the
+          # file's own path); for a dylib the next line is its own id, which
+          # is rewritten as soon as the dylib is copied, so it never shows.
+          storeLinks() {
+            otool -L "$1" | awk 'NR > 1 && index($1, "/nix/store") == 1 { print $1 }'
+          }
+
+          vendor() { # <source file> <name in Frameworks/>
+            cp -L "$1" "$fw/$2"
+            chmod u+w "$fw/$2"
+            install_name_tool -id "@executable_path/../Frameworks/$2" "$fw/$2"
+          }
+
+          queue=("$bin")
+          while [ ''${#queue[@]} -gt 0 ]; do
+            macho="''${queue[0]}"
+            queue=("''${queue[@]:1}")
+            for lib in $(storeLinks "$macho"); do
+              name=$(basename "$lib")
+              case "$name" in
+                libiconv.2.dylib)
+                  install_name_tool -change "$lib" /usr/lib/libiconv.2.dylib "$macho"
+                  continue
+                  ;;
+              esac
+              if [ ! -e "$fw/$name" ]; then
+                case "$name" in
+                  libffi.7.dylib)
+                    vendor ${libffiBundled}/lib/libffi.7.dylib "$name"
+                    vendor ${libffiBundled}/lib/libffi-trampolines.dylib libffi-trampolines.dylib
+                    ;;
+                  # `-L` in `vendor`: store dylibs are often symlinks; the
+                  # load path keeps the link's name.
+                  *) vendor "$lib" "$name" ;;
+                esac
+                queue+=("$fw/$name")
+              fi
+              install_name_tool -change "$lib" "@executable_path/../Frameworks/$name" "$macho"
+            done
+          done
+
+          # The libiconv retarget is sound only while the imports are Apple's
+          # unprefixed names. GNU libiconv exports `_libiconv_open` & co.,
+          # which /usr/lib/libiconv.2.dylib lacks: dyld would fail at launch.
+          # To a file, not a pipe, so a failing `nm` aborts (set -e).
+          nm -u "$bin" > "$TMPDIR/undefined-symbols.txt"
+          if grep -qE '_libiconv(_open|_close)?$' "$TMPDIR/undefined-symbols.txt"; then
+            echo "ERROR: hledger imports GNU-prefixed libiconv symbols; it may" >&2
+            echo "  not be retargeted at /usr/lib/libiconv.2.dylib. Vendor it." >&2
+            exit 1
+          fi
+
+          # The vendored libffi must not name the store (its trampolines path).
+          if grep -q /nix/store "$fw/libffi.7.dylib"; then
+            echo "ERROR: vendored libffi still names /nix/store:" >&2
+            strings -a "$fw/libffi.7.dylib" | grep /nix/store >&2
+            exit 1
+          fi
+
+          # install_name_tool broke every signature it touched, and arm64
+          # macOS will not load an unsigned (or wrongly signed) Mach-O.
+          # (sigtool's `codesign` signs only; it has no `--verify`. Check the
+          # result with /usr/bin/codesign outside the sandbox.)
+          for macho in "$bin" "$fw"/*; do
+            codesign -f -s - "$macho"
+          done
+
+          # The guarantee: every load path resolves on a stock Mac with only
+          # this directory beside it. System paths, or a vendored file that
+          # exists. `for`, not a piped `while read`, so `exit 1` fails the build.
+          for macho in "$bin" "$fw"/*; do
+            for lib in $(otool -L "$macho" | awk 'NR > 1 { print $1 }'); do
+              case "$lib" in
+                /usr/lib/*|/System/Library/*) ;;
+                @executable_path/../Frameworks/*)
+                  if [ ! -e "$fw/''${lib#@executable_path/../Frameworks/}" ]; then
+                    echo "ERROR: $macho links $lib, which was not vendored" >&2
+                    exit 1
+                  fi
+                  ;;
+                *)
+                  echo "ERROR: $macho links a path a stock Mac lacks: $lib" >&2
+                  exit 1
+                  ;;
+              esac
+            done
           done
         '';
-
-      # hledger 2, for the DEV SHELL only, as `hledger2` beside nixpkgs'
-      # `hledger` (1.52), so every hledger-backed check can run against both
-      # (plan 55 WP0): `just hledger-checks hledger2`. nixpkgs has no 2.0 yet,
-      # so this is hledger's own release binary, pinned by version and hash —
-      # static on Linux, system-libraries-only on macOS. Not bundled anywhere:
-      # the 2.0 mac build needs macOS 26 (plan 55 D2). Drop it once nixpkgs'
-      # `hledger` is 2.x and 1.52 moves here instead.
-      hledger2Version = "2.0";
-      hledger2Asset =
-        {
-          aarch64-darwin = {
-            file = "hledger-mac-arm64.tar.gz";
-            hash = "sha256-Axb1SBfO96YIvtjvalSJMMzqC+UQIzmVjGLi9p2ba9I=";
-          };
-          x86_64-linux = {
-            file = "hledger-linux-x64.tar.gz";
-            hash = "sha256-WYY7qPIMnbaXsVJHKk+WIyK2LzaHUafvm6MF73fP/HA=";
-          };
-        }.${
-          system
-        } or null;
-      hledger2 =
-        if hledger2Asset == null
-        then null
-        else
-          pkgs.runCommand "hledger2-${hledger2Version}" {
-            src = pkgs.fetchurl {
-              url =
-                "https://github.com/hledgerorg/hledger/releases/download/"
-                + "${hledger2Version}/${hledger2Asset.file}";
-              inherit (hledger2Asset) hash;
-            };
-          } ''
-            mkdir -p "$out/bin"
-            tar xzf "$src" -C "$TMPDIR" hledger
-            install -m 0555 "$TMPDIR/hledger" "$out/bin/hledger2"
-          '';
 
       # 6. Assemble Ledgeline.app in the STANDARD nix-darwin app layout:
       #    `$out/Applications/Ledgeline.app` (mirrors zmre/mbr-markdown-browser,
@@ -874,9 +970,13 @@
           # which is precisely where `hledger::sibling_hledger` looks. Not
           # Contents/Resources: `codesign --deep` and notarization both expect
           # executable code under MacOS/, and Resources/ is for data.
+          # Its non-system dylibs go to Contents/Frameworks/, where its
+          # `@executable_path/../Frameworks/` load paths point.
           ${lib.optionalString bundleHledger ''
-            cp ${bundledHledger}/bin/hledger "$app/Contents/MacOS/hledger"
-            chmod u+w "$app/Contents/MacOS/hledger"
+            mkdir -p "$app/Contents/Frameworks"
+            cp ${bundledHledger}/MacOS/hledger "$app/Contents/MacOS/hledger"
+            cp ${bundledHledger}/Frameworks/* "$app/Contents/Frameworks/"
+            chmod u+w "$app/Contents/MacOS/hledger" "$app/Contents/Frameworks/"*
           ''}
 
           # `for`, NOT `otool | while read`: a piped while-loop body runs in a
@@ -948,11 +1048,13 @@
           codesign -f -s - "$bin"
 
           # The guarantee, asserted rather than assumed. Covers every Mach-O in
-          # Contents/MacOS/ (the bundled hledger, where there is one):
-          # `bundledHledger` already made the same assertion, but this is the
-          # check that speaks for the ARTIFACT rather than for one of its inputs,
-          # so it keeps holding if the bundle later grows another Mach-O.
-          for macho in "$app"/Contents/MacOS/*; do
+          # Contents/MacOS/ and Contents/Frameworks/ (the bundled hledger and
+          # its dylibs, where there are any): `bundledHledger` already made the
+          # same assertion, but this is the check that speaks for the ARTIFACT
+          # rather than for one of its inputs, so it keeps holding if the bundle
+          # later grows another Mach-O.
+          shopt -s nullglob
+          for macho in "$app"/Contents/MacOS/* "$app"/Contents/Frameworks/*; do
             if otool -L "$macho" | tail -n +2 | grep -q /nix/store; then
               echo "ERROR: Nix store paths survived de-nixing in $macho:" >&2
               otool -L "$macho" >&2
@@ -1279,6 +1381,9 @@
           # `cargoArtifactsInvoicer` is the invoicer's release-profile layer,
           # chained on `cargoArtifacts`.
           inherit cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer;
+          # hledger 2 built from source (plan 55 WP7a): the one the baked
+          # path, the nix tests and the dev shell use. CI pushes it to cachix.
+          inherit hledger2;
           default = ledgeline;
         }
         # Linux-only: the wrapped desktop install, plus the SPA-in-Nix pieces it
@@ -1366,8 +1471,6 @@
             pkg-config # locates the Linux GUI libs below (no-op on macOS)
             nodejs_24 # runtime for vite/svelte tooling
             bun # package manager + script runner
-            hledger # CLI: golden fixture generation, journal validation, differential oracle
-            hledger-web # JSON API server for local dev + e2e + wire-parity oracle
             just # task runner (see justfile)
             playwright-driver.browsers # browsers for playwright e2e (version must match web/package.json @playwright/test — asserted in shellHook)
             poppler-utils # pdftotext: the invoicer e2e reads the text of an exported PDF
@@ -1377,8 +1480,16 @@
           # `pre-commit` itself plus every tool the hooks invoke. Without this
           # the installed hook exists but cannot run.
           ++ gitHooks.enabledPackages
-          # hledger 2 as `hledger2`, for the dual-version checks (plan 55 WP0).
-          ++ lib.optional (hledger2 != null) hledger2;
+          # `hledger` is 2.0, built here (plan 55 WP7): golden fixture
+          # generation, journal validation, differential oracle. nixpkgs' 1.52
+          # stays as `hledger1` for the dual-version checks
+          # (`just hledger-checks hledger1`), and `hledger2` names 2.0
+          # explicitly for scripts that compare the two.
+          ++ [hledger2 hledgerDevAliases]
+          # hledger-web (1.52, nixpkgs): JSON API server for local dev + e2e +
+          # wire-parity oracle. Only its binary: the package propagates
+          # nixpkgs' hledger 1.52, which would shadow 2.0 as `hledger`.
+          ++ [hledgerWebOnly];
 
         # Desktop GUI (wry/tao) native deps — the SAME list the package builds
         # against, rather than a hand-maintained subset. The subset that used

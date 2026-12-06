@@ -866,10 +866,12 @@ pub(crate) fn apply_update(
                 Outcome::Duplicate
             } else {
                 let amount = Amount {
+                    commodity_as_written: None,
                     commodity: plan.quote.clone(),
                     quantity,
                     style,
                     cost: None,
+                    lot: None,
                 };
                 // Quoted when it must be (`"PEPE24478"`): hledger rejects a
                 // bare symbol with a digit in it.
@@ -1283,6 +1285,7 @@ mod tests {
             date: date.to_string(),
             commodity: CoreCommodity(commodity.to_string()),
             price: Amount {
+                commodity_as_written: None,
                 commodity: CoreCommodity("$".to_string()),
                 quantity: Dec::new(100, 2),
                 style: AmountStyle {
@@ -1293,6 +1296,7 @@ mod tests {
                     precision: 2,
                 },
                 cost: None,
+                lot: None,
             },
             source_file: PathBuf::from(source_file),
         }
@@ -1316,6 +1320,9 @@ mod tests {
             aliases: vec![],
             commodity_styles: vec![],
             commodity_tags: vec![],
+            commodity_aliases: vec![],
+            assert_rules: vec![],
+            findings: vec![],
             prices,
             default_commodity: None,
             decimal_mark: None,
@@ -1330,6 +1337,7 @@ mod tests {
     fn fetched(text: &str, floor: u32) -> String {
         let quantity = fetched_quantity(Dec::parse(text, '.').unwrap(), floor);
         ledgeline_core::edit::render_amount(&Amount {
+            commodity_as_written: None,
             commodity: CoreCommodity("$".to_string()),
             quantity,
             style: ledgeline_core::model::AmountStyle {
@@ -1337,6 +1345,7 @@ mod tests {
                 ..default_dollar_style()
             },
             cost: None,
+            lot: None,
         })
     }
 

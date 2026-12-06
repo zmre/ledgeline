@@ -1,0 +1,13 @@
+fixtures/corpus/hledger2/lots/ll-errors-fifoall.journal:13:
+13 | 2025-03-10 sell from b first
+   |     assets:b                                      -2 XYZ @ $25
+   |     assets:cash
+
+FIFOALL: lot(s) on other account(s) have higher priority than the lots in assets:b:
+  assets:a: {2025-01-10, $20}  5
+Selected from assets:b:
+  {2025-02-10, $22}  2
+Consider disposing from the account(s) listed above first, or use FIFO for per-account scope.
+Using FIFOALL (from commodity tag on XYZ).
+
+Postings were read as: dispose, unclassified.

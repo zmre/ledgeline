@@ -1,0 +1,130 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 8,
+  "title": "8. Amounts are shown with their commodity's display precision.",
+  "journal": "holdings-08.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01",
+    "--lots"
+  ],
+  "output": [
+    {
+      "account": "assets:fund:{2026-01-01, $1801.21527778}",
+      "age": 89,
+      "commodity": "FUND",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$16600.00",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$1801.22",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 9216,
+        "decimalPlaces": 3
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:fund:{2026-02-01, $1928.76430500}",
+      "age": 58,
+      "commodity": "FUND",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "$15000.00",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$1928.76",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 7777,
+        "decimalPlaces": 3
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:gold:{2026-03-01, $2000.22}",
+      "age": 30,
+      "commodity": "GOLD",
+      "date": "2026-03-01",
+      "rgain": null,
+      "totalcost": "$3000.33",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$2000.22",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 1
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:fund:{2026-01-01, $1801.21527778}",
+      "age": 89,
+      "commodity": "FUND",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$16600.00",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$1801.22",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 9216,
+        "decimalPlaces": 3
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:fund:{2026-02-01, $1928.76430500}",
+      "age": 58,
+      "commodity": "FUND",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "$15000.00",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$1928.76",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 7777,
+        "decimalPlaces": 3
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:gold:{2026-03-01, $2000.22}",
+      "age": 30,
+      "commodity": "GOLD",
+      "date": "2026-03-01",
+      "rgain": null,
+      "totalcost": "$3000.33",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$2000.22",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 1
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

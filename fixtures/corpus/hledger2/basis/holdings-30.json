@@ -1,0 +1,55 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 30,
+  "title": "30. --drop omits leading account name parts in list mode.",
+  "journal": "holdings-29.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01",
+    "--drop",
+    "1"
+  ],
+  "output": [
+    {
+      "account": "assets:stocks",
+      "age": 58,
+      "commodity": "AAPL",
+      "date": "2026-02-01",
+      "rgain": "$200",
+      "totalcost": "$600",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$60",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:stocks",
+      "age": 58,
+      "commodity": "AAPL",
+      "date": "2026-02-01",
+      "rgain": "$200",
+      "totalcost": "$600",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$60",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

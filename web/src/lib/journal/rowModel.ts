@@ -38,13 +38,28 @@ function postingNetSign(posting: Posting): Sign | null {
 export type AccountFlow = {kind: "flow"; source: string; dest: string} | {kind: "list"; accounts: string[]};
 
 /**
- * The postings the journal file WRITES — everything but what an `=` rule
- * generated (`hledger --auto`, plan 30). The source→destination chips and the
- * displayed amount read only these, so a two-leg sale with a sales-tax rule
- * still reads `revenue:sales → assets:checking`, not a four-way split.
+ * Whether the file does NOT write this posting: an `=` rule generated it
+ * (`hledger --auto`, plan 30), or hledger 2's lot tracking did (an inferred
+ * gain leg, a transfer fee's split, plan 55). Neither is ever edited.
+ */
+export function isGeneratedPosting(posting: Posting): boolean {
+    return posting.generated !== undefined || posting.lot?.generated === true;
+}
+
+/**
+ * The postings the journal file WRITES — everything but what an `=` rule or
+ * lot tracking generated ({@link isGeneratedPosting}). The source→destination
+ * chips and the displayed amount read only these, so a two-leg sale with a
+ * sales-tax rule still reads `revenue:sales → assets:checking`, not a
+ * four-way split, and a stock sale's inferred gain leg is no third account.
  */
 export function writtenPostings(txn: Transaction): Posting[] {
-    return txn.postings.filter((posting) => posting.generated === undefined);
+    return txn.postings.filter((posting) => !isGeneratedPosting(posting));
+}
+
+/** The postings lot tracking generated (inferred gains, a transfer fee's split), in the order they are served. */
+export function lotGeneratedPostings(txn: Transaction): Posting[] {
+    return txn.postings.filter((posting) => posting.lot?.generated === true);
 }
 
 /** The postings `=` rules generated, in the order they are served. */

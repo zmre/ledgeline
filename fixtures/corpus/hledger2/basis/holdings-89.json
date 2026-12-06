@@ -1,0 +1,90 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 89,
+  "title": "89. In the single-date report, --historical/-H shows gains since acquisition, ignoring the start date.",
+  "journal": "holdings-79.journal",
+  "args": [
+    "holdings",
+    "-b",
+    "2026-02-01",
+    "-e",
+    "2026-03-01",
+    "-H"
+  ],
+  "output": [
+    {
+      "account": "assets:inv",
+      "age": null,
+      "commodity": "A",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$95",
+      "ugainpct": {
+        "decimalMantissa": 543,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$11.67",
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 3949.8984776364514
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:inv",
+      "age": null,
+      "commodity": "A",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$95",
+      "ugainpct": {
+        "decimalMantissa": 543,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$11.67",
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 3949.8984776364514
+    },
+    {
+      "account": "assets:inv",
+      "age": null,
+      "commodity": "B",
+      "date": null,
+      "rgain": "$5",
+      "totalcost": "0",
+      "totalvalue": "0",
+      "ugain": "0",
+      "ugainpct": null,
+      "unitcost": null,
+      "unitprice": "$4",
+      "units": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 1
+      },
+      "xirr": 47.68879303569782
+    }
+  ]
+}

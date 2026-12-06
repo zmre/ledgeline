@@ -1,0 +1,19 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 37: 37. A fully disposed account is hidden by default, but its realised
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+commodity DEF ; lots:
+
+2020-01-01 buy ABC in broker1
+     assets:cash         -$10
+     assets:broker1      1 ABC
+
+2020-01-01 buy DEF in broker2
+     assets:cash         -$10
+     assets:broker2      1 DEF
+
+P 2020-05-05 ABC $15
+P 2020-05-05 DEF $30
+
+2020-06-05 sell all of broker2s DEF
+     assets:broker2       -1 DEF
+     assets:cash          $30

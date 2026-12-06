@@ -1,0 +1,119 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 60,
+  "title": "60. --depth with --lots shows each depth-clipped position once;",
+  "journal": "holdings-59.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-03-01",
+    "--tree",
+    "--lots",
+    "--depth",
+    "1"
+  ],
+  "output": [
+    {
+      "account": "investments",
+      "age": 57,
+      "commodity": "BBB",
+      "date": "2026-01-02",
+      "rgain": null,
+      "totalcost": "$2000.00",
+      "totalvalue": "$2400.00",
+      "ugain": "$400.00",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$20.00",
+      "unitprice": "$24.00",
+      "units": {
+        "decimalMantissa": 100,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 990,
+        "decimalPlaces": 1
+      },
+      "xirr": 221.65103640882126
+    },
+    {
+      "account": "assets",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$20.00",
+      "totalvalue": "$24.00",
+      "ugain": "$4.00",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10.00",
+      "unitprice": "$12.00",
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 1
+      },
+      "xirr": 215.2368453371567
+    }
+  ],
+  "output_e": [
+    {
+      "account": "investments",
+      "age": 57,
+      "commodity": "BBB",
+      "date": "2026-01-02",
+      "rgain": null,
+      "totalcost": "$2000.00",
+      "totalvalue": "$2400.00",
+      "ugain": "$400.00",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$20.00",
+      "unitprice": "$24.00",
+      "units": {
+        "decimalMantissa": 100,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 990,
+        "decimalPlaces": 1
+      },
+      "xirr": 221.65103640882126
+    },
+    {
+      "account": "assets",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$20.00",
+      "totalvalue": "$24.00",
+      "ugain": "$4.00",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10.00",
+      "unitprice": "$12.00",
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 1
+      },
+      "xirr": 215.2368453371567
+    }
+  ]
+}

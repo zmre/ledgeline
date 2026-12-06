@@ -1,0 +1,188 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 35,
+  "title": "35. With --lots, lots of different commodities can share a subaccount",
+  "journal": "holdings-33.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-07-01",
+    "--lots"
+  ],
+  "output": [
+    {
+      "account": "assets:broker1:{2020-01-01, $10}",
+      "age": 2372,
+      "commodity": "ABC",
+      "date": "2020-01-01",
+      "rgain": null,
+      "totalcost": "$10",
+      "totalvalue": "$15",
+      "ugain": "$5",
+      "ugainpct": {
+        "decimalMantissa": 500,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$15",
+      "units": {
+        "decimalMantissa": 1,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 176,
+        "decimalPlaces": 1
+      },
+      "xirr": 6.442417216506691
+    },
+    {
+      "account": "assets:broker1:{2020-01-01, $10}",
+      "age": 2372,
+      "commodity": "GHI",
+      "date": "2020-01-01",
+      "rgain": null,
+      "totalcost": "$10",
+      "totalvalue": "$40",
+      "ugain": "$30",
+      "ugainpct": {
+        "decimalMantissa": 3000,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$40",
+      "units": {
+        "decimalMantissa": 1,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 471,
+        "decimalPlaces": 1
+      },
+      "xirr": 23.79658390498416
+    },
+    {
+      "account": "assets:broker1:{2020-06-06, $15}",
+      "age": 2215,
+      "commodity": "ABC",
+      "date": "2020-06-06",
+      "rgain": null,
+      "totalcost": "$30",
+      "totalvalue": "$30",
+      "ugain": "0",
+      "ugainpct": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$15",
+      "unitprice": "$15",
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 353,
+        "decimalPlaces": 1
+      },
+      "xirr": 0
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker1:{2020-01-01, $10}",
+      "age": 2372,
+      "commodity": "ABC",
+      "date": "2020-01-01",
+      "rgain": null,
+      "totalcost": "$10",
+      "totalvalue": "$15",
+      "ugain": "$5",
+      "ugainpct": {
+        "decimalMantissa": 500,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$15",
+      "units": {
+        "decimalMantissa": 1,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 176,
+        "decimalPlaces": 1
+      },
+      "xirr": 6.442417216506691
+    },
+    {
+      "account": "assets:broker1:{2020-01-01, $10}",
+      "age": 2372,
+      "commodity": "GHI",
+      "date": "2020-01-01",
+      "rgain": null,
+      "totalcost": "$10",
+      "totalvalue": "$40",
+      "ugain": "$30",
+      "ugainpct": {
+        "decimalMantissa": 3000,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$40",
+      "units": {
+        "decimalMantissa": 1,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 471,
+        "decimalPlaces": 1
+      },
+      "xirr": 23.79658390498416
+    },
+    {
+      "account": "assets:broker1:{2020-01-01, $10}",
+      "age": null,
+      "commodity": "DEF",
+      "date": null,
+      "rgain": "$20",
+      "totalcost": "0",
+      "totalvalue": "0",
+      "ugain": "0",
+      "ugainpct": null,
+      "unitcost": null,
+      "unitprice": "$30",
+      "units": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 1
+      },
+      "xirr": 1209.5015434843644
+    },
+    {
+      "account": "assets:broker1:{2020-06-06, $15}",
+      "age": 2215,
+      "commodity": "ABC",
+      "date": "2020-06-06",
+      "rgain": null,
+      "totalcost": "$30",
+      "totalvalue": "$30",
+      "ugain": "0",
+      "ugainpct": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$15",
+      "unitprice": "$15",
+      "units": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 353,
+        "decimalPlaces": 1
+      },
+      "xirr": 0
+    }
+  ]
+}

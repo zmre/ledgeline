@@ -1,0 +1,5 @@
+fixtures/corpus/hledger2/lots/check-lots-06.journal:3:
+3 | commodity AAPL  ; lots: BADMETHOD
+
+unrecognised lots: tag value "BADMETHOD".
+Use FIFO, LIFO, HIFO, AVERAGE, SPECID, FIFOALL, LIFOALL, HIFOALL, AVERAGEALL, or nothing (meaning FIFO)

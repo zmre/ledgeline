@@ -1,0 +1,13 @@
+fixtures/corpus/hledger2/lots/lots-transfer-50.journal:13:
+13 | 2020-04-05 transfer with fee
+   |     assets:broker1                                -4.9 ABC
+   |     assets:broker2                                 4.9 ABC
+   |     assets:broker1                                -0.1 ABC {2020-03-08, "0001", $5}
+   |     expenses:fees                                  0.1 ABC
+
+no lots matching {2020-03-08, "0001", $5} for commodity ABC in account assets:broker1 on 2020-04-05
+Available lots in this account:
+  {2020-03-08, "0002", $3.33333333}  0.1
+  Total: 0.1 ABC
+
+Postings were read as: transfer-from, transfer-to, dispose, unclassified.

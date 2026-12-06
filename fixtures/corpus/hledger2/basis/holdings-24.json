@@ -1,0 +1,65 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 24,
+  "title": "24. CSV/TSV amounts have no digit group marks; the decimal mark",
+  "journal": "holdings-24.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01"
+  ],
+  "output": [
+    {
+      "account": "assets:stocks",
+      "age": 75,
+      "commodity": "AAAA",
+      "date": "2026-01-15",
+      "rgain": null,
+      "totalcost": "2251,12 €",
+      "totalvalue": "3101,55 €",
+      "ugain": "850,42 €",
+      "ugainpct": {
+        "decimalMantissa": 378,
+        "decimalPlaces": 1
+      },
+      "unitcost": "2,25 €",
+      "unitprice": "3,10 €",
+      "units": {
+        "decimalMantissa": 10005,
+        "decimalPlaces": 1
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 376.2142650842738
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:stocks",
+      "age": 75,
+      "commodity": "AAAA",
+      "date": "2026-01-15",
+      "rgain": null,
+      "totalcost": "2251,12 €",
+      "totalvalue": "3101,55 €",
+      "ugain": "850,42 €",
+      "ugainpct": {
+        "decimalMantissa": 378,
+        "decimalPlaces": 1
+      },
+      "unitcost": "2,25 €",
+      "unitprice": "3,10 €",
+      "units": {
+        "decimalMantissa": 10005,
+        "decimalPlaces": 1
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": 376.2142650842738
+    }
+  ]
+}

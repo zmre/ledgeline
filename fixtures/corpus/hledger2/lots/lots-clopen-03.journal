@@ -1,0 +1,27 @@
+; hledger 2.0 hledger/test/journal/lots-clopen.test, input 3: 3. Full clopen round-trip: closing followed by opening, check --lots succeeds.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-01 starting balance
+    assets:cash     $1000
+    equity:start
+
+2026-01-15 buy
+    assets:stocks    10 AAPL {$50}
+    assets:cash
+
+2026-07-01 buy more
+    assets:stocks     5 AAPL {$70}
+    assets:cash
+
+2026-12-31 closing balances
+    assets:cash                               $-150 = $0
+    assets:stocks:{2026-01-15, $50}        -10 AAPL
+    assets:stocks:{2026-07-01, $70}         -5 AAPL
+    equity:start
+
+2027-01-01 opening balances
+    assets:cash                                $150
+    assets:stocks:{2026-01-15, $50}          10 AAPL
+    assets:stocks:{2026-07-01, $70}           5 AAPL
+    equity:start

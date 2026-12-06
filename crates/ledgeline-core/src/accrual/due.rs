@@ -183,6 +183,7 @@ pub(crate) fn new_transaction(
 ) -> Transaction {
     let tags = crate::parse::parse_tags(&comment);
     Transaction {
+        account_prefix: None,
         index: Tindex(0),
         date: date.to_string(),
         date2: None,

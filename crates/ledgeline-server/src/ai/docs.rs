@@ -524,17 +524,29 @@ hledger-1.52                       March 2026                         HLEDGER(1)
         assert!(!index.search("budget", None, 5).is_empty());
     }
 
-    /// The real manual of the hledger on PATH, when there is one.
+    /// The real manual of the hledger on PATH, when there is one, fetched the
+    /// way production fetches it ([`Hledger::manual`]), whose arguments
+    /// differ between hledger 1 and 2.
+    ///
+    /// [`Hledger::manual`]: crate::hledger::Hledger::manual
     #[test]
     fn the_real_manual_splits_sensibly() {
-        let Ok(output) = std::process::Command::new("hledger")
-            .args(["help", "--pager=n", "--color=n"])
+        use crate::hledger::{Hledger, Version};
+        let Ok(version) = std::process::Command::new("hledger")
+            .arg("--version")
             .stdin(std::process::Stdio::null())
             .output()
         else {
             return;
         };
-        let sections = split_hledger_manual(&String::from_utf8_lossy(&output.stdout));
+        let Some(version) = Version::parse(&String::from_utf8_lossy(&version.stdout)) else {
+            return;
+        };
+        let hledger = Hledger::for_tests_at(std::path::Path::new("hledger"), version);
+        let Ok(output) = hledger.manual() else {
+            return;
+        };
+        let sections = split_hledger_manual(&output.stdout_lossy());
         if sections.is_empty() {
             return;
         }

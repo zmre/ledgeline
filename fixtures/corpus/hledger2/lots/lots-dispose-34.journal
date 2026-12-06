@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 34: 36. When a declared commodity display style widens an inferred cost
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAAA ; lots:
+commodity 1.00 €
+
+2026-01-01
+    assets       100.00 AAAA @@ 250 €
+    cash
+
+2026-01-02
+    assets       -40.00 AAAA {} @ 3 €
+    cash

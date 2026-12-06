@@ -1,0 +1,8 @@
+fixtures/corpus/hledger2/lots/lots-transfer-entries-08.journal:9-11:
+9 | 2026-02-01 transfer
+  |     assets:broker1                               -10 AAPL {$50} @ $50
+  |     assets:broker2                                10 AAPL {$50}
+
+This transaction is unbalanced.
+The real postings' sum should be 0 but is $-500, 10 AAPL
+  $-500  +  10 AAPL  =  $-500, 10 AAPL

@@ -1,0 +1,35 @@
+; hledger 2.0 hledger/test/holdings.test, input 16: 33. An account holding several commodities gets one line per commodity,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+commodity DEF ; lots:
+commodity GHI ; lots:
+
+;; acquire
+2020-01-01 test
+     assets:cash         -$10
+     assets:broker1      1 ABC
+
+;; acquire
+2020-01-01 test
+     assets:cash         -$10
+     assets:broker1      1 DEF
+
+;; acquire
+2020-01-01 test
+     assets:cash         -$10
+     assets:broker1      1 GHI
+
+;; price rises
+P 2020-05-05 ABC $15
+P 2020-05-05 DEF $30
+P 2020-05-05 GHI $40
+
+;; sell DEF, buy ABC
+
+2020-06-05 sell DEF
+     assets:broker1       -1 DEF
+     assets:broker1:cash  $30
+
+2020-06-06 buy ABC
+     assets:broker1:cash   = $0
+     assets:broker1        2 ABC @ $15

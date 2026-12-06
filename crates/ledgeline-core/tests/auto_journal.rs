@@ -72,7 +72,11 @@ fn printed(journal: &Journal) -> Printed {
                         (
                             posting.account.0.clone(),
                             amount,
-                            posting.generated.as_ref().map(|origin| origin.rule),
+                            posting
+                                .generated
+                                .as_ref()
+                                .and_then(|origin| origin.rule())
+                                .map(|origin| origin.rule),
                         )
                     })
                     .collect(),
@@ -178,6 +182,7 @@ fn rules_come_from_the_included_file_and_postings_name_them() {
     let origin = journal.transactions[1].postings[1]
         .generated
         .as_ref()
+        .and_then(|origin| origin.rule())
         .expect("generated");
     assert!(origin.source_file.ends_with("auto-postings/rules.journal"));
     assert_eq!(origin.query, "expenses:subscriptions");

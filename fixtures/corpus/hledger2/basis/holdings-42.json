@@ -1,0 +1,53 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 42,
+  "title": "42. An AVERAGE account's Avg cost and Total cost columns show the pool's",
+  "journal": "holdings-42.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-04-01"
+  ],
+  "output": [
+    {
+      "account": "assets:broker",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": "$100",
+      "totalcost": "$300",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$20",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker",
+      "age": null,
+      "commodity": "AAPL",
+      "date": null,
+      "rgain": "$100",
+      "totalcost": "$300",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$20",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

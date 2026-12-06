@@ -1,0 +1,56 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 88,
+  "title": "88. --cumulative shows the gains since the report start date, at each period end.",
+  "journal": "holdings-79.journal",
+  "args": [
+    "holdings",
+    "-M",
+    "-b",
+    "2026-02-01",
+    "-e",
+    "2026-04-01",
+    "--cumulative"
+  ],
+  "output": [
+    {
+      "avgcost": "$11.67",
+      "date": "2026-02-28",
+      "rgain": "$5",
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$75",
+      "ugainpct": {
+        "decimalMantissa": 385,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": 5362.1047831378955
+    },
+    {
+      "avgcost": "$11.67",
+      "date": "2026-03-31",
+      "rgain": "$5",
+      "totalcost": "$175",
+      "totalvalue": "$270",
+      "ugain": "$75",
+      "ugainpct": {
+        "decimalMantissa": 385,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$18",
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": 657.4489989526563
+    }
+  ],
+  "output_e": null
+}

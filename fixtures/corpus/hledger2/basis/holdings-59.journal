@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 59: 59. With -S, the top-level accounts are also sorted by amount:
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+account investments  ; type:A
+commodity AAA  ; lots:
+commodity BBB  ; lots:
+P 2026-02-01 AAA $12.00
+P 2026-02-01 BBB $24.00
+
+2026-01-01 buy a
+    assets:broker       2 AAA @ $10.00
+    assets:cash
+
+2026-01-02 buy b
+    investments:x     100 BBB @ $20.00
+    investments:cash

@@ -9,6 +9,8 @@
     import {commentFreeText} from "#lib/api/editMapping.js";
     import {formatAmount} from "#lib/domain/money.js";
     import type {Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
+    import {DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
+    import {lotNote} from "./legs";
     import StatusBadge from "./StatusBadge.svelte";
 
     let {
@@ -32,6 +34,11 @@
     const amountText = (posting: Posting): string => (posting.amounts.length === 0 ? "—" : posting.amounts.map((amount) => formatAmount(amount)).join(", "));
     const txnComment = $derived(commentFreeText(txn.comment));
     const negative = (posting: Posting): boolean => posting.amounts.length > 0 && posting.amounts.every((amount) => amount.qty.m < 0n);
+    /** A commodity's style, from the transaction's own amounts (a lot's cost carries none). */
+    const styleOf = $derived.by(() => {
+        const styles = new Map(txn.postings.flatMap((posting) => posting.amounts.map((amount) => [amount.commodity, amount.style] as const)));
+        return (commodity: string) => styles.get(commodity) ?? DEFAULT_AMOUNT_STYLE;
+    });
 </script>
 
 <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
@@ -56,13 +63,15 @@
 <ul class="mt-3 flex flex-col divide-y divide-base-300 rounded-box border border-base-300" data-testid="detail-postings">
     {#each txn.postings as posting, index (index)}
         {@const postingComment = commentFreeText(posting.comment)}
+        {@const lot = lotNote(posting, styleOf)}
+        {@const lotGenerated = posting.lot?.generated === true}
         <li
             class={["flex min-w-0 flex-col gap-0.5 px-3 py-2", highlight === index && "border-l-4 border-l-primary bg-primary/10"]}
             aria-current={highlight === index ? "true" : undefined}
             data-highlighted={highlight === index ? "" : undefined}
         >
             <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
-                <span class="min-w-0 font-medium [overflow-wrap:anywhere]">
+                <span class={["min-w-0 font-medium [overflow-wrap:anywhere]", lotGenerated && "italic"]}>
                     {posting.account}
                     {#if posting.generated !== undefined}
                         <span class="badge border-dashed badge-ghost badge-sm font-normal italic" title="Added by = {posting.generated.query}">auto</span>
@@ -72,13 +81,20 @@
                     class={[
                         "ml-auto shrink-0 text-right font-mono text-sm tabular-nums",
                         negative(posting) && "text-error-text",
-                        posting.elided && "text-muted",
+                        (posting.elided || lotGenerated) && "text-muted italic",
                     ]}
-                    title={posting.elided ? "Not written in the file: the amount that balances the transaction" : undefined}
+                    title={posting.elided
+                        ? "Not written in the file: the amount that balances the transaction"
+                        : lotGenerated
+                          ? "Not written in the file: hledger 2's lot tracking infers it on every read"
+                          : undefined}
                 >
                     {amountText(posting)}
                 </span>
             </div>
+            {#if lot !== ""}
+                <span class="font-mono text-xs [overflow-wrap:anywhere] text-muted" data-testid="detail-posting-lot">{lot}</span>
+            {/if}
             {#if postingComment !== ""}
                 <span class="text-xs [overflow-wrap:anywhere] whitespace-pre-wrap text-muted" data-testid="detail-posting-comment">{postingComment}</span>
             {/if}

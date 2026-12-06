@@ -1,0 +1,65 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 67,
+  "title": "67. A holding bought on the report date with a partial loss has no XIRR (unlike a total loss; see test 65).",
+  "journal": "holdings-67.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2025-06-02"
+  ],
+  "output": [
+    {
+      "account": "assets:broker",
+      "age": 0,
+      "commodity": "F",
+      "date": "2025-06-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$50",
+      "ugain": "$-50",
+      "ugainpct": {
+        "decimalMantissa": -500,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$5",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker",
+      "age": 0,
+      "commodity": "F",
+      "date": "2025-06-01",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$50",
+      "ugain": "$-50",
+      "ugainpct": {
+        "decimalMantissa": -500,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$5",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 1000,
+        "decimalPlaces": 1
+      },
+      "xirr": null
+    }
+  ]
+}

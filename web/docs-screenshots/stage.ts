@@ -157,6 +157,9 @@ const SETS: Readonly<Record<string, FixtureSet>> = {
             ["crypto/prices.journal", "prices.journal"],
         ],
     },
+    // Plan 55: hledger 2 lot tracking. AAPL tracked FIFO with a sale whose
+    // gain is inferred, VTI untracked (the e2e lots book).
+    lots: {files: [["lots-e2e/books.journal", "books.journal"]]},
     accrual: {
         files: [
             ["accrual/books.journal", "books.journal"],

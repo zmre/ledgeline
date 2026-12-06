@@ -1,0 +1,8 @@
+fixtures/corpus/hledger2/lots/lots-errors-21.journal:12:
+12 | 2026-01-03 sell too much
+   |     assets:wallet                                 -5 ADA @ $1
+   |     assets:cash                                   $5
+
+Insufficient lots for commodity ADA in account assets:wallet: need 5 but only 2 available
+
+Postings were read as: dispose, unclassified.

@@ -1,0 +1,12 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 37: 39. A priceless disposal is allowed when it is an in-kind outflow:
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2020-03-08 buy
+    assets:cash        -$20
+    assets:broker1      5 ABC
+
+2020-06-01 donate from two programs
+    assets:broker1       -5 ABC {}
+    expenses:charity:a    3 ABC
+    expenses:charity:b    2 ABC

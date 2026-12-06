@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 10: 10. `check lots` re-enables validation even when -I is used.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 literal brace account
+    assets:project:{not a lot}    $1
+    equity:opening               $-1

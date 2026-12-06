@@ -1,0 +1,18 @@
+; hledger 2.0 hledger/test/journal/lots-methods.test, input 22: 22. AVERAGE: acquire-dispose-acquire uses the post-disposal pool quantity
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots: AVERAGE
+2026-01-15 buy 1
+    assets:stocks    10 AAPL {$40}
+    assets:checking
+
+2026-02-01 sell some
+    assets:stocks    -5 AAPL {} @ $50
+    assets:cash       $250
+
+2026-03-01 buy 2
+    assets:stocks    10 AAPL {$70}
+    assets:checking
+
+2026-04-01 sell at the new avg
+    assets:stocks    -5 AAPL {} @ $80
+    assets:cash       $400

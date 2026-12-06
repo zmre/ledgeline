@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-display-mode.test, input 3: 4. A balance assertion written on the base account survives in the
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 buy
+    assets:cash     $-500
+    assets:stocks    10 AAPL {$50} = 10 AAPL

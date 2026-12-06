@@ -1,0 +1,9 @@
+fixtures/corpus/hledger2/lots/lots-none-03.journal:12:
+   | 2026-02-01 move in kind out of the IRA
+   |     assets:ira                                   -10 AAPL
+12 |     assets:broker                                 10 AAPL
+
+AAPL is declared lotful (commodity lots: tag) but this posting was not classified as
+acquire, dispose, or transfer. Lot state will not be updated.
+Possible fixes: add a cost basis ({$X}), a price (@ $X),
+or check the account type declaration.

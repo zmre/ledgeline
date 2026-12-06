@@ -157,7 +157,7 @@ where
 
 /// One scan in progress.
 ///
-/// Iterative with an explicit stack, never recursive: the depth cap already
+/// Iterative with an explicit queue, never recursive: the depth cap already
 /// bounds a well-behaved tree, but recursion turns a *mistake* in that bound
 /// into a stack overflow, which is a `SIGABRT` and not a catchable panic. That
 /// is the failure mode SEC-4 fixed on the include path, and it is not worth
@@ -177,16 +177,20 @@ impl<T, D> Scan<'_, T, D>
 where
     D: FnMut(String, &str, &Entry) -> T,
 {
-    /// Walk the tree, depth-first, visiting each directory's entries in name
+    /// Walk the tree breadth-first, visiting each directory's entries in name
     /// order.
     ///
     /// The order matters for more than tidiness: when a cap trips, *which*
     /// entries were examined decides which files survive, and listing order is
     /// filesystem- and even run-dependent. Sorting each directory makes a
-    /// truncated result reproducible instead of arbitrary.
+    /// truncated result reproducible instead of arbitrary, and going
+    /// breadth-first makes it the RIGHT subset: the files nearest the journal
+    /// (a projection or rules file beside it) survive, rather than whatever a
+    /// deep, alphabetically early archive or test corpus filled the cap with
+    /// first.
     fn run(mut self) -> Scanned<T> {
-        let mut stack = vec![(self.root.clone(), 0usize)];
-        while let Some((dir, depth)) = stack.pop() {
+        let mut queue = std::collections::VecDeque::from([(self.root.clone(), 0usize)]);
+        while let Some((dir, depth)) = queue.pop_front() {
             let Some(children) = self.read_dir(&dir) else {
                 continue;
             };
@@ -201,8 +205,8 @@ where
                 self.examined += 1;
                 self.visit(entry, depth, &mut subdirs);
             }
-            // Reversed, so the stack pops them back in name order.
-            stack.extend(subdirs.into_iter().rev().map(|dir| (dir, depth + 1)));
+            // Queued in name order, behind every directory already at this depth.
+            queue.extend(subdirs.into_iter().map(|dir| (dir, depth + 1)));
         }
         self.finish()
     }
@@ -452,6 +456,26 @@ mod tests {
             vec!["linked.rules is a symbolic link and was skipped; only real files are read"]
         );
         assert_eq!(scanned.root, vp("books"));
+    }
+
+    #[test]
+    fn a_capped_walk_keeps_the_files_nearest_the_root() {
+        // A deep, alphabetically early directory used to fill the cap before a
+        // shallower sibling was reached (fixtures/corpus/ crowding out
+        // projections-parity/ in the e2e book).
+        let vault = MemVault::new()
+            .with_file("books/a-archive/x/1.rules", "")
+            .with_file("books/a-archive/x/2.rules", "")
+            .with_file("books/a-archive/x/3.rules", "")
+            .with_file("books/plans/p.rules", "")
+            .with_file("books/top.rules", "");
+        let spec = ScanSpec {
+            max_files: 2,
+            ..spec()
+        };
+        let scanned = scan(&vault, vp("books"), &spec, |id, _, _| id);
+        assert_eq!(scanned.files, vec!["top.rules", "plans/p.rules"]);
+        assert!(scanned.truncated);
     }
 
     #[test]

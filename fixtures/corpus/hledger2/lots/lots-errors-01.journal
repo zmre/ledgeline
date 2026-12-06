@@ -1,0 +1,6 @@
+; hledger 2.0 hledger/test/journal/lots-errors.test, input 1: 1. no lots available with --lots errors (exits 1)
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-02-01 sell
+    assets:stocks    -5 AAPL {$50} @ $55
+    assets:cash       $275
+    revenues:gains

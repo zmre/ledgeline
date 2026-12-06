@@ -150,7 +150,8 @@ test("holdings: the period drives the chart's window and survives the URL", asyn
 
     await page.getByLabel("Gain period").selectOption("1wk");
     await expect(heading).toContainText("last 7 days");
-    await expect(page.getByRole("columnheader", {name: /^Gain \(1wk\)/})).toBeVisible();
+    await expect(page.getByRole("columnheader", {name: /^Unrealized \(1wk\)/})).toBeVisible();
+    await expect(page.getByRole("columnheader", {name: /^Realized \(1wk\)/})).toBeVisible();
     await expect(page).toHaveURL(/gain=1wk/);
 
     // A reload restores the period from the URL.

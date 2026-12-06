@@ -1,0 +1,8 @@
+fixtures/corpus/hledger2/lots/lots-transfer-entries-09.journal:9:
+9 | 2026-02-01 transfer
+  |     assets:broker1                               -10 AAPL {$50} @ $50
+  |     assets:broker2                                10 AAPL {$50} @ $50
+
+lot transfers should have no transacted price
+
+Postings were read as: transfer-from, transfer-to.

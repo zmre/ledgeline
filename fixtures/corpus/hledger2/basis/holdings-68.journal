@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/holdings.test, input of case 68: 68. balance: and change: test each line (one commodity in one account). With no commodity symbol, its units,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity A  ; lots:
+commodity C  ; lots:
+P 2026-01-01 A $100
+
+2026-01-01 buy
+    assets:x        1 A {$50}
+    assets:x:a     20 A {$50}
+    assets:x:c      5 C {$10}
+    assets:cash
+
+2026-01-20 buy more
+    assets:x:a      5 A {$60}
+    assets:cash

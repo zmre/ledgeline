@@ -1,0 +1,91 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 52,
+  "title": "52. Avg cost is shown with the cost commodity's display precision,",
+  "journal": "holdings-52.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-03-01"
+  ],
+  "output": [
+    {
+      "account": "assets:even",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$1000.00",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$100.00",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:odd",
+      "age": 27,
+      "commodity": "AAA",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "$1505.00",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$100.33",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:even",
+      "age": 58,
+      "commodity": "AAA",
+      "date": "2026-01-01",
+      "rgain": null,
+      "totalcost": "$1000.00",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$100.00",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    },
+    {
+      "account": "assets:odd",
+      "age": 27,
+      "commodity": "AAA",
+      "date": "2026-02-01",
+      "rgain": null,
+      "totalcost": "$1505.00",
+      "totalvalue": null,
+      "ugain": null,
+      "ugainpct": null,
+      "unitcost": "$100.33",
+      "unitprice": null,
+      "units": {
+        "decimalMantissa": 15,
+        "decimalPlaces": 0
+      },
+      "weight": null,
+      "xirr": null
+    }
+  ]
+}

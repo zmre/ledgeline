@@ -1,0 +1,5 @@
+; hledger 2.0 hledger/test/journal/lots-acquire.test, input 27: 28. Total basis cost / transacted cost are shown as unit costs in the
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+2026-01-01 weird buy
+    assets:broker    7 AAPL {{$53}} @@ $50
+    assets:cash     -$50

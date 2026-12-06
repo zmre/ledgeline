@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-dispose-entries-10.journal:8:
+8 | 2026-02-01 sell
+  |     assets:broker                                 -5 AAPL {$50} @ $55
+  |     assets:cash                                 $275
+  |     revenue:gains                               $-30
+
+This disposal's realised gain amount is wrong.
+  written:    $-30
+  calculated: $-25
+
+Postings were read as: dispose, unclassified, gain.

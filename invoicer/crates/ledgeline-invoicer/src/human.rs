@@ -736,7 +736,7 @@ fn journal_styled(transaction: &str, money: &Money) -> String {
                 .then(|| postings.next())
                 .flatten()
                 .and_then(|p| match p.amounts.as_slice() {
-                    [amount] if amount.cost.is_none() => Some(amount),
+                    [amount] if !amount.is_annotated() => Some(amount),
                     _ => None,
                 })
                 .and_then(|amount| {

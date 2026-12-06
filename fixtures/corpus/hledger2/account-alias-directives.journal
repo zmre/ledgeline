@@ -1,0 +1,28 @@
+; plan 55 WP4: account alias directives as hledger 2 applies them. Plain
+; aliases match a whole name or a parent, case-sensitively; regex aliases
+; replace every match, case-insensitively, longest match first; the latest
+; alias applies first; `end aliases` stops them all, account tags included.
+
+2026-01-01 before any alias
+    checking   $1
+    savings
+
+alias checking = assets:bank:checking
+alias /^cc (.+)$/ = liabilities:cards:\1
+alias /food|food:dining/ = expenses:eating
+alias assets:bank:checking = assets:bank:main
+
+account assets:bank:savings  ; alias: savings
+
+2026-01-02 aliased
+    checking:sub   $10
+    CC Visa   $-5
+    Food:dining:out   $3
+    Checking   $1
+    savings
+
+end aliases
+
+2026-01-03 after end aliases
+    checking   $1
+    savings

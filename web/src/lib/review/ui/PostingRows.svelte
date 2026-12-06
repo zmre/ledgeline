@@ -17,6 +17,13 @@
     //   balances to as its placeholder ("auto · -6.75", `balancingHint`) and
     //   stays blank, so it stays elided. Typing a number makes it explicit;
     // - a cost stays read-only, noted under the row;
+    // - a lot (plan 55 WP6) is its own line under the row (`LotEditor`): the
+    //   `{…}` button (or `L` on the card) adds one, Remove takes it off, and
+    //   Split adds another posting of the same holding for a second lot. The
+    //   button shows on a row in a commodity other than the journal's own, or
+    //   one that has a lot;
+    // - lot tracking's generated legs (an inferred gain, a transfer fee's
+    //   split) are listed read-only beneath, with the rules' postings;
     // - the commodity of an elided leg is disabled until it has an amount:
     //   a blank leg writes no amount, so the commodity would go nowhere.
     //
@@ -26,18 +33,19 @@
     // stays unchanged (D15) and finds nothing left to complete, so the Tab ends
     // there. Anything the user has typed themselves goes to AccountInput as usual.
     import {tick} from "svelte";
-    import {emptyPosting, txnToForm, type PostingForm} from "#lib/api/editMapping.js";
+    import {emptyLot, emptyPosting, parseAmountInput, txnToForm, type PostingForm} from "#lib/api/editMapping.js";
     import type {AccountClasses} from "#lib/domain/accountClass.js";
     import type {Transaction} from "#lib/domain/types.js";
     import AmountCell from "#lib/journal/AmountCell.svelte";
     import AccountInput from "#ui/components/AccountInput.svelte";
-    import {generatedPostings} from "#lib/journal/rowModel.js";
+    import {generatedPostings, isGeneratedPosting, lotGeneratedPostings} from "#lib/journal/rowModel.js";
     import {formatKeys} from "#ui/keys/chord.js";
     import {balancingHint, isUncategorized, percent, recurringLabel, shortAccount, type Chips} from "../card";
     import type {Suggestion} from "../types";
     import {assertionLabel} from "#lib/api/editMapping.js";
     import CommodityInput from "./CommodityInput.svelte";
     import GrowingTextarea from "./GrowingTextarea.svelte";
+    import LotEditor from "./LotEditor.svelte";
     import ReviewIcon from "./ReviewIcon.svelte";
 
     let {
@@ -53,9 +61,12 @@
         onTabChip,
         onPickChip,
         onRule,
+        date = "",
     }: {
         postings?: PostingForm[];
         txn: Transaction;
+        /** The entry's date as the form has it: a sale's lots are the ones held the day before. */
+        date?: string;
         classes: AccountClasses;
         accountNames: string[];
         chips: Chips;
@@ -69,9 +80,9 @@
         onRule: (rule: number) => void;
     } = $props();
 
-    const generated = $derived(generatedPostings(txn));
+    const generated = $derived([...generatedPostings(txn), ...lotGeneratedPostings(txn)]);
     /** Whether the rows keep a slot for an assertion chip: the transaction has one, so removing it doesn't shift the amounts. */
-    const assertionSlot = $derived(txn.postings.some((posting) => posting.generated === undefined && posting.balanceAssertion !== undefined));
+    const assertionSlot = $derived(txn.postings.some((posting) => !isGeneratedPosting(posting) && posting.balanceAssertion !== undefined));
     /** Rows whose comment line stays up even when empty: ⋯ revealed it, or it has had focus (clearing it must not pull it away). */
     let revealed = $state<number[]>([]);
     const acceptKeys = formatKeys("mod+shift+Enter")
@@ -124,6 +135,38 @@
         if (!revealed.includes(at)) revealed = [...revealed, at];
         await tick();
         button.closest("li")?.querySelector<HTMLTextAreaElement>(`[data-review-field="posting-comment-${at}"] textarea`)?.focus();
+    }
+
+    /** Whether a row offers a lot: it has one, or its commodity is not the journal's own money. */
+    function lotOffered(posting: PostingForm): boolean {
+        return (posting.lot ?? null) !== null || (posting.commodity.trim() !== "" && posting.commodity.trim() !== defaultCommodity);
+    }
+
+    /** `{…}`: give the row a lot (blank, its cost in the journal's commodity), and put the caret in it. */
+    async function addLot(at: number): Promise<void> {
+        const row = postings[at];
+        if (row === undefined) return;
+        if ((row.lot ?? null) === null) row.lot = emptyLot(row.cost?.amount.commodity ?? defaultCommodity);
+        await tick();
+        document.querySelector<HTMLElement>(`[data-review-field="lot-${at}"] [data-review-focus]`)?.focus();
+    }
+
+    /** Split: another posting of the same holding right below, with a blank lot for the second one. */
+    async function splitLot(at: number): Promise<void> {
+        const row = postings[at];
+        if (row === undefined) return;
+        const copy: PostingForm = {
+            ...emptyPosting(row.commodity),
+            account: row.account,
+            status: row.status,
+            type: row.type,
+            cost: row.cost,
+            lot: emptyLot(row.lot?.costCommodity ?? defaultCommodity),
+        };
+        postings = [...postings.slice(0, at + 1), copy, ...postings.slice(at + 1)];
+        revealed = revealed.map((other) => (other > at ? other + 1 : other));
+        await tick();
+        document.querySelector<HTMLElement>(`[data-review-field="amount-${at + 1}"] input[inputmode="decimal"]`)?.focus();
     }
 
     /** The rows as the transaction has them, for `balancingHint`'s "is the engine's value still true?". */
@@ -203,6 +246,17 @@
                 {/if}
                 <button
                     type="button"
+                    class={["btn shrink-0 btn-ghost px-1 font-mono btn-xs", (!lotOffered(posting) || (posting.lot ?? null) !== null) && "invisible"]}
+                    aria-label="Add a lot to posting {at + 1}"
+                    title="Lot: when it was acquired, a label, its cost (L)"
+                    onclick={() => void addLot(at)}
+                    disabled={disabled || !lotOffered(posting) || (posting.lot ?? null) !== null}
+                    data-testid="review-add-lot"
+                >
+                    {"{…}"}
+                </button>
+                <button
+                    type="button"
                     class={["btn btn-square shrink-0 btn-ghost btn-xs", (posting.comment !== "" || revealed.includes(at)) && "invisible"]}
                     aria-label="Add a comment to posting {at + 1}"
                     title="Add a posting comment"
@@ -272,6 +326,21 @@
                     />
                 </div>
             {/if}
+            {#if posting.lot !== undefined && posting.lot !== null}
+                <LotEditor
+                    bind:lot={posting.lot}
+                    {at}
+                    account={posting.account}
+                    commodity={posting.commodity}
+                    sale={(parseAmountInput(posting.amount)?.m ?? 0n) < 0n}
+                    date={date || txn.date}
+                    {commodities}
+                    {defaultCommodity}
+                    {disabled}
+                    onSplit={() => void splitLot(at)}
+                    onRemove={() => (posting.lot = null)}
+                />
+            {/if}
             {#if posting.cost !== null || posting.type !== "regular"}
                 <p class="ml-8 text-xs text-muted">
                     {[
@@ -290,12 +359,20 @@
 </button>
 
 {#if generated.length > 0}
-    <ul class="mt-2 flex flex-col gap-1 rounded-box border border-dashed border-base-content/15 p-2" aria-label="Added by automatic posting rules">
+    <ul
+        class="mt-2 flex flex-col gap-1 rounded-box border border-dashed border-base-content/15 p-2"
+        aria-label="Added by automatic posting rules or lot tracking"
+    >
         {#each generated as posting, at (at)}
             {@const unknown = isUncategorized(posting.account, classes)}
             <li class="flex items-center gap-2 text-sm text-muted" data-testid="review-generated">
                 <span class={["min-w-0 grow truncate font-mono italic", unknown && "text-warning"]} title={posting.account}>{posting.account}</span>
                 <span class="shrink-0"><AmountCell amounts={posting.amounts} /></span>
+                {#if posting.lot?.generated === true}
+                    <span class="shrink-0 text-xs italic" title="hledger 2's lot tracking infers it on every read; change the lot postings it comes from">
+                        {posting.lot.role === "gain" ? "realised gain, inferred by lot tracking" : "transfer fee, split off by lot tracking"}
+                    </span>
+                {/if}
                 {#if posting.generated !== undefined}
                     {@const rule = posting.generated}
                     <button

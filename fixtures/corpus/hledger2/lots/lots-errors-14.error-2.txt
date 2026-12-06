@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-errors-14.journal:9:
+9 | 2026-08-10 closing balances
+  |     assets:broker1:{2021-03-08, "0001", $5}       -2 ABC {2021-03-08, "0001", $5}
+  |     equity:opening/closing balances
+
+no lots matching {2021-03-08, "0001", $5} for commodity ABC in account assets:broker1 on 2026-08-10
+Available lots in this account:
+  {2021-03-08, $5}  2
+  Total: 2 ABC
+
+Postings were read as: transfer-from, unclassified.

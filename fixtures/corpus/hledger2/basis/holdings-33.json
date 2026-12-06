@@ -1,0 +1,137 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 33,
+  "title": "33. An account holding several commodities gets one line per commodity,",
+  "journal": "holdings-33.journal",
+  "args": [
+    "holdings",
+    "-e",
+    "2026-07-01"
+  ],
+  "output": [
+    {
+      "account": "assets:broker1",
+      "age": null,
+      "commodity": "ABC",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$40",
+      "totalvalue": "$45",
+      "ugain": "$5",
+      "ugainpct": {
+        "decimalMantissa": 125,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$13.33",
+      "unitprice": "$15",
+      "units": {
+        "decimalMantissa": 3,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 529,
+        "decimalPlaces": 1
+      },
+      "xirr": 1.9266303671141571
+    },
+    {
+      "account": "assets:broker1",
+      "age": 2372,
+      "commodity": "GHI",
+      "date": "2020-01-01",
+      "rgain": null,
+      "totalcost": "$10",
+      "totalvalue": "$40",
+      "ugain": "$30",
+      "ugainpct": {
+        "decimalMantissa": 3000,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$40",
+      "units": {
+        "decimalMantissa": 1,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 471,
+        "decimalPlaces": 1
+      },
+      "xirr": 23.79658390498416
+    }
+  ],
+  "output_e": [
+    {
+      "account": "assets:broker1",
+      "age": null,
+      "commodity": "ABC",
+      "date": null,
+      "rgain": null,
+      "totalcost": "$40",
+      "totalvalue": "$45",
+      "ugain": "$5",
+      "ugainpct": {
+        "decimalMantissa": 125,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$13.33",
+      "unitprice": "$15",
+      "units": {
+        "decimalMantissa": 3,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 529,
+        "decimalPlaces": 1
+      },
+      "xirr": 1.9266303671141571
+    },
+    {
+      "account": "assets:broker1",
+      "age": 2372,
+      "commodity": "GHI",
+      "date": "2020-01-01",
+      "rgain": null,
+      "totalcost": "$10",
+      "totalvalue": "$40",
+      "ugain": "$30",
+      "ugainpct": {
+        "decimalMantissa": 3000,
+        "decimalPlaces": 1
+      },
+      "unitcost": "$10",
+      "unitprice": "$40",
+      "units": {
+        "decimalMantissa": 1,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 471,
+        "decimalPlaces": 1
+      },
+      "xirr": 23.79658390498416
+    },
+    {
+      "account": "assets:broker1",
+      "age": null,
+      "commodity": "DEF",
+      "date": null,
+      "rgain": "$20",
+      "totalcost": "0",
+      "totalvalue": "0",
+      "ugain": "0",
+      "ugainpct": null,
+      "unitcost": null,
+      "unitprice": "$30",
+      "units": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 0
+      },
+      "weight": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 1
+      },
+      "xirr": 1209.5015434843644
+    }
+  ]
+}

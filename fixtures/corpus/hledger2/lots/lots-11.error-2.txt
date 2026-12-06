@@ -1,0 +1,5 @@
+fixtures/corpus/hledger2/lots/lots-11.journal:4:61:
+  |
+4 |     assets:broker    10 AAPL {2026-01-01, $100} [2026-01-01]
+  |                                                             ^
+hledger lot syntax {...} cannot be combined with ledger-style [DATE] or (NOTE)

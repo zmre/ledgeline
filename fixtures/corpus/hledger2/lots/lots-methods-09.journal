@@ -1,0 +1,15 @@
+; hledger 2.0 hledger/test/journal/lots-methods.test, input 9: 9. FIFO multi-lot disposal within one account: oldest lots consumed first.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+account assets:broker  ; lots: FIFO
+
+2026-01-15 buy lot 1
+    assets:broker    10 AAPL {$50}
+    assets:checking
+
+2026-02-01 buy lot 2
+    assets:broker     5 AAPL {$50}
+    assets:checking
+
+2026-03-01 sell spanning lots
+    assets:broker   -12 AAPL {} @ $50
+    assets:cash      $600

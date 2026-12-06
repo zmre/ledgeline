@@ -1,0 +1,16 @@
+; hledger 2.0 hledger/test/journal/lots-transfer.test, input 36: 36. A transfer fee's dispose portion selects lots before the transfer
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity ABC ; lots:
+
+2020-03-08 one
+     assets:cash         -$10
+     assets:broker1      2 ABC
+
+2020-03-08 two
+     assets:cash         -$10
+     assets:broker1      3 ABC
+
+2020-04-05 transfer with fee
+     assets:broker1     -5 ABC = 0 ABC
+     assets:broker2      4.9 ABC
+     expenses:fees

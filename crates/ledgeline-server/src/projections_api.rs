@@ -1385,6 +1385,7 @@ fn amount_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
         )));
     }
     Ok(Amount {
+        commodity_as_written: None,
         commodity: Commodity(commodity.to_string()),
         quantity,
         // A style with only `precision` load-bearing. The engine reads nothing
@@ -1398,6 +1399,7 @@ fn amount_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
             precision,
         },
         cost: None,
+        lot: None,
     })
 }
 

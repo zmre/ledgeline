@@ -1,0 +1,19 @@
+; hledger 2.0 hledger/test/journal/lots-dispose.test, input 40: 42. Disposals balance at cost basis, with a single realised-gain posting
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-01 opening
+    equity:opening  $-500
+    assets:cash      $500
+
+2026-02-01 buy
+    assets:cash     $-500
+    assets:stocks      10 AAPL @ $50
+
+2026-03-01 sell
+    assets:stocks     -10 AAPL @ $70
+    assets:cash      $700
+
+2026-03-01 retain
+    revenues:gain     $200
+    equity:retained  $-200
