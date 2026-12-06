@@ -66,7 +66,7 @@ Ledgeline watches the journal for changes. If you edit it in another editor, the
 
 ## Getting around
 
-The top bar has a tab for each part of the app. You can do most things from the keyboard. <kbd>?</kbd> shows the shortcuts for the page you're on, and two-key sequences such as <kbd>g</kbd> <kbd>b</kbd> jump between tabs. See [Keyboard shortcuts](journal/keyboard.md).
+The top bar has a tab for each part of the app. You can do most things from the keyboard. <kbd>?</kbd> shows the shortcuts for the page you're on, and two-key sequences such as <kbd>g</kbd> <kbd>b</kbd> jump between tabs. See [Keyboard shortcuts](journal/keyboard.md). In the desktop app, the **Help** menu opens this manual, a few of its main pages, the release notes and the issue tracker in your browser.
 
 ## Map of the manual
 

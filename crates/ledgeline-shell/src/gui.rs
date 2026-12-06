@@ -381,6 +381,17 @@ pub struct MenuSpec<'a> {
     pub app_menu_items: &'a [&'a dyn IsMenuItem],
     /// Items placed in File right after Open Recent (Ledgeline's Export).
     pub after_recent: &'a [&'a dyn IsMenuItem],
+    /// The Help menu's links, in groups a separator divides. Each opens in the
+    /// system browser ([`AppMenu::help_url_for`]).
+    pub help: &'a [&'a [HelpLink]],
+}
+
+/// A Help-menu item: a page outside the app, opened in the system browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HelpLink {
+    pub label: &'static str,
+    /// A fixed `https:` page: the app's own constant, never user input.
+    pub url: &'static str,
 }
 
 /// The menu bar — the macOS app menu, then File / Edit / View — and the handles
@@ -397,6 +408,8 @@ pub struct AppMenu {
     pub zoom_in: MenuItem,
     pub zoom_out: MenuItem,
     pub actual_size: MenuItem,
+    /// Help's items, each with the page it opens.
+    help: Vec<(MenuItem, &'static str)>,
     /// Linux only: muda's predefined Quit is inert on GTK, so we dispatch our
     /// own. Elsewhere the native predefined item handles it and there is
     /// nothing to match against.
@@ -440,9 +453,18 @@ impl AppMenu {
             None
         }
     }
+
+    /// The page a Help item opens, when `id` is one.
+    #[must_use]
+    pub fn help_url_for(&self, id: &MenuId) -> Option<&'static str> {
+        self.help
+            .iter()
+            .find(|(item, _)| item.id() == id)
+            .map(|(_, url)| *url)
+    }
 }
 
-/// Build the application menu bar (macOS app menu + File/Edit/View).
+/// Build the application menu bar (macOS app menu + File/Edit/View/Help).
 fn build_menu(app: &AppIdentity, spec: &MenuSpec<'_>) -> AppMenu {
     let menu_bar = Menu::new();
 
@@ -612,17 +634,45 @@ fn build_menu(app: &AppIdentity, spec: &MenuSpec<'_>) -> AppMenu {
         ]),
     );
 
+    let help_menu = Submenu::new("&Help", true);
+    let help: Vec<(MenuItem, &'static str)> = spec
+        .help
+        .iter()
+        .flat_map(|group| group.iter())
+        .enumerate()
+        .map(|(index, link)| {
+            let item = MenuItem::with_id(format!("help-{index}"), link.label, true, None);
+            (item, link.url)
+        })
+        .collect();
+    let mut links = help.iter();
+    for (index, group) in spec.help.iter().enumerate() {
+        if index > 0 {
+            log_menu(
+                app,
+                "help menu",
+                help_menu.append(&PredefinedMenuItem::separator()),
+            );
+        }
+        for (item, _) in links.by_ref().take(group.len()) {
+            log_menu(app, "help menu", help_menu.append(item));
+        }
+    }
+
     #[cfg(target_os = "macos")]
     log_menu(
         app,
         "menu bar",
-        menu_bar.append_items(&[&app_menu, &file_menu, &edit_menu, &view_menu]),
+        menu_bar.append_items(&[&app_menu, &file_menu, &edit_menu, &view_menu, &help_menu]),
     );
+    // macOS adds its search field to the menu it is told is Help.
+    #[cfg(target_os = "macos")]
+    help_menu.set_as_help_menu_for_nsapp();
     #[cfg(not(target_os = "macos"))]
     log_menu(
         app,
         "menu bar",
-        menu_bar.append_items(&[&file_menu, &edit_menu, &view_menu]),
+        menu_bar.append_items(&[&file_menu, &edit_menu, &view_menu, &help_menu]),
     );
 
     AppMenu {
@@ -636,6 +686,7 @@ fn build_menu(app: &AppIdentity, spec: &MenuSpec<'_>) -> AppMenu {
         zoom_in,
         zoom_out,
         actual_size,
+        help,
         #[cfg(target_os = "linux")]
         quit,
     }

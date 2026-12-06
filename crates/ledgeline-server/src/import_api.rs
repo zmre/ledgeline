@@ -2447,26 +2447,6 @@ fn stage_upload(
         .and(account_hint(&tabular))
         .map_or_else(|| name.to_string(), |hint| per_account_name(name, hint));
     let defaults = defaults_for(state, &upload, candidates.first().map(|c| c.id.as_str()));
-    // Materialise under the default destination now, so a dry-run that accepts
-    // the defaults already has the right dedup state beside it; a dry-run that
-    // changes the destination re-materialises under the new name.
-    //
-    // BEST EFFORT, deliberately. This is a warm-up, not the thing the dry-run
-    // depends on — `run_dry_run` materialises unconditionally and propagates its
-    // own failure — so a default the user is about to change, naming a directory
-    // that does not exist yet, must not fail the upload they just made.
-    //
-    // Aligned to `skip 0`, i.e. not padded, and that is safe for one reason
-    // only: no rules file has been CHOSEN yet, and every route that hands this
-    // slot to hledger (`run_dry_run`, `preflight_assertion`) re-materialises it
-    // first with the plan's own `skip`. The `.latest` copy beside it is the
-    // whole point of running this early; the CSV is a placeholder.
-    if let Some(location) = location.as_deref()
-        && let Ok(destination) = resolve_destination(location, &defaults.csv_path)
-        && let Some((dir, file)) = destination.parent().zip(destination.file_name())
-    {
-        let _ = staged.materialize(RUN_WITH_LATEST, file, Some((&**location.vault(), &dir)), 0);
-    }
 
     Ok(WireStage {
         stage_id: id.as_str().to_string(),
@@ -3318,7 +3298,7 @@ fn run_dry_run(state: &AppState, request: &WireDryRunRequest) -> Result<WireDryR
     let (latest_vault, latest_dir) = plan.latest_dir();
     let staged = plan
         .staged
-        .materialize(
+        .run(
             RUN_WITH_LATEST,
             &plan.csv_name,
             Some((latest_vault, &latest_dir)),
@@ -3559,7 +3539,7 @@ fn bare_proposal(plan: &Plan) -> Result<Option<BareProposal>, AppError> {
     };
     let bare = plan
         .staged
-        .materialize(RUN_BARE, &plan.csv_name, None, plan.skip)
+        .run(RUN_BARE, &plan.csv_name, None, plan.skip)
         .map_err(stage_failed)?;
     let output = run(
         import_invocation(
@@ -4464,7 +4444,7 @@ fn preflight_overrides(
     let (latest_vault, latest_dir) = plan.latest_dir();
     let staged = plan
         .staged
-        .materialize(
+        .run(
             RUN_WITH_LATEST,
             &plan.csv_name,
             Some((latest_vault, &latest_dir)),
@@ -4931,7 +4911,7 @@ fn preflight_assertion(plan: &Plan, request: &WireDryRunRequest) -> Result<(), A
     let (latest_vault, latest_dir) = plan.latest_dir();
     let staged = plan
         .staged
-        .materialize(
+        .run(
             RUN_WITH_LATEST,
             &plan.csv_name,
             Some((latest_vault, &latest_dir)),

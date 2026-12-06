@@ -35,7 +35,7 @@ use ledgeline::{
     token_init_script, update_check,
 };
 use ledgeline_shell::gui::{
-    self as shell, AppMenu, MenuSpec, RecentMenu, Shortcut, appearance_init_script, perf,
+    self as shell, AppMenu, HelpLink, MenuSpec, RecentMenu, Shortcut, appearance_init_script, perf,
 };
 use muda::{IsMenuItem, MenuEvent};
 use notify::RecommendedWatcher;
@@ -355,6 +355,43 @@ fn show_open_error(path: &Path, error: &AppError) {
     );
 }
 
+/// Help → the manual's front page and a few of its most-used sections, then
+/// the project on GitHub.
+const HELP: [&[HelpLink]; 2] = [
+    &[
+        HelpLink {
+            label: "Ledgeline Manual",
+            url: "https://zmre.github.io/ledgeline/",
+        },
+        HelpLink {
+            label: "Keyboard Shortcuts",
+            url: "https://zmre.github.io/ledgeline/journal/keyboard/",
+        },
+        HelpLink {
+            label: "Importing Transactions",
+            url: "https://zmre.github.io/ledgeline/imports/",
+        },
+        HelpLink {
+            label: "Reports",
+            url: "https://zmre.github.io/ledgeline/reports/",
+        },
+    ],
+    &[
+        HelpLink {
+            label: "Release Notes",
+            url: "https://github.com/zmre/ledgeline/releases",
+        },
+        HelpLink {
+            label: "Report an Issue",
+            url: "https://github.com/zmre/ledgeline/issues",
+        },
+        HelpLink {
+            label: "Ledgeline on GitHub",
+            url: "https://github.com/zmre/ledgeline",
+        },
+    ],
+];
+
 /// Ledgeline's menu bar: the shell's standard one, with Export after Open
 /// Recent and (macOS) "Make Ledgeline the Default" in the app menu.
 fn build_menu() -> AppMenu {
@@ -374,6 +411,7 @@ fn build_menu() -> AppMenu {
             open_label: "&Open journal…",
             app_menu_items,
             after_recent: &after_recent,
+            help: &HELP,
         },
     )
 }
@@ -550,6 +588,8 @@ fn run_event_loop(
                         shell::stop_web_process(&webview);
                         *control_flow = ControlFlow::Exit;
                     }
+                } else if let Some(url) = menu.help_url_for(&menu_event.id) {
+                    shell::open_in_browser(&APP, url);
                 } else if let Some(path) = recent.picked(&menu_event.id) {
                     // An Open Recent item; `picked` has released the map's
                     // borrow, so opening (which rebuilds the submenu) is safe.
@@ -687,7 +727,20 @@ fn run_event_loop(
 
 #[cfg(test)]
 mod tests {
-    use super::{WINDOW_ICON, external_url};
+    use super::{DOCS_HOST, DOCS_PATH, HELP, WINDOW_ICON, external_url};
+
+    #[test]
+    fn help_links_are_plain_https_and_docs_ones_pass_the_link_allowlist() {
+        for link in HELP.iter().flat_map(|group| group.iter()) {
+            let url = ledgeline_shell::gui::plain_https(link.url)
+                .unwrap_or_else(|| panic!("{} is not plain https", link.url));
+            assert_eq!(url.as_str(), link.url, "{} re-serializes", link.label);
+            if url.host_str() == Some(DOCS_HOST) {
+                assert!(url.path().starts_with(DOCS_PATH), "{}", link.url);
+                assert_eq!(external_url(link.url, Vec::new), Some(url.to_string()));
+            }
+        }
+    }
 
     #[test]
     fn the_window_icons_decode_at_their_sizes() {
