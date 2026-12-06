@@ -165,10 +165,11 @@ pub fn writable_sources(vault: &dyn Vault, journal: &Journal) -> HashSet<PathBuf
 
 /// The source files of `journal` the USER's own edit of a transaction may
 /// change: [`writable_sources`], plus each file the journal reads from outside
-/// its folder by a path (`include ../shared/x.journal`, #157). An edit of what
-/// such a file holds writes through to it, as the editor does; but it is never
-/// a write TARGET — an import, a sync or a price update never picks it — so it
-/// stays out of [`writable_sources`] and [`targets_in`].
+/// its folder — by a path (`include ../shared/x.journal`, #157) or through a
+/// link in the folder that leads out. An edit of what such a file holds writes
+/// through to it, as the editor does; but it is never a write TARGET — an
+/// import, a sync or a price update never picks it — so it stays out of
+/// [`writable_sources`] and [`targets_in`].
 #[must_use]
 pub fn editable_sources(vault: &dyn Vault, journal: &Journal) -> HashSet<PathBuf> {
     let mut editable = writable_sources(vault, journal);
@@ -179,21 +180,29 @@ pub fn editable_sources(vault: &dyn Vault, journal: &Journal) -> HashSet<PathBuf
             .filter(|key| {
                 vault
                     .vault_path(key)
-                    .is_ok_and(|path| path.is_outside() && writable_file(vault, &path))
+                    .is_ok_and(|path| followed_out_to_a_file(vault, &path))
             })
             .cloned(),
     );
     editable
 }
 
-/// Whether `path` is a file a write may target: a regular file, or a link out
-/// of the folder to one that `vault` follows. See [`JournalTarget::writable`].
+/// Whether `path` is a file a write may TARGET: a regular file in the folder.
+/// A file reached through a link out of the folder (or by a path out of it)
+/// is not one: automatic writes never leave the folder (#157), and only the
+/// user's own edit writes through ([`editable_sources`]). See
+/// [`JournalTarget::writable`].
 fn writable_file(vault: &dyn Vault, path: &VaultPath) -> bool {
     vault.is_file(path)
-        || matches!(
-            vault.follow_link_out(path),
-            Ok(Some(crate::vault::LinkedOut { entry: Some(entry), .. })) if entry.is_file()
-        )
+}
+
+/// Whether `path` leads out of the folder — an outside path, or a link out —
+/// to a regular file `vault` follows.
+fn followed_out_to_a_file(vault: &dyn Vault, path: &VaultPath) -> bool {
+    matches!(
+        vault.follow_link_out(path),
+        Ok(Some(crate::vault::LinkedOut { entry: Some(entry), .. })) if entry.is_file()
+    )
 }
 
 /// The files `journal` reads from OUTSIDE its main file's folder, for the

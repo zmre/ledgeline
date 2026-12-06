@@ -124,11 +124,13 @@ fn a_file_link_out_is_read_and_keyed_by_its_in_folder_name() {
     );
 }
 
+/// Listed by its in-folder name, but never a write TARGET (#157): imports,
+/// sync and price updates stay in the folder. The user's own edits of what it
+/// holds still write through (`editable_sources`).
 #[test]
-fn a_linked_out_file_is_an_import_target_by_its_in_folder_name() {
+fn a_linked_out_file_is_listed_by_its_in_folder_name_but_is_no_import_target() {
     let layout = Layout::new("targets");
     layout.write("elsewhere/shared.journal", TXN);
-    layout.write(".hidden/x.journal", TXN);
     layout.link("books/shared.journal", "elsewhere/shared.journal");
     let main = layout.main("include shared.journal\n");
     let (vault, main_path) = LocalVault::for_journal(&main).expect("vault");
@@ -140,19 +142,14 @@ fn a_linked_out_file_is_an_import_target_by_its_in_folder_name() {
         .iter()
         .find(|target| target.id == "shared.journal")
         .expect("listed by its in-folder name");
-    assert!(shared.writable, "writes go through the link");
-    assert_eq!(shared.txn_count, 1);
-    assert_eq!(
-        ledgeline_core::journals::writable_sources(&vault, &journal).len(),
-        2
-    );
-    // The same journal on a vault that does not follow: not writable.
-    let strict = LocalVault::new(layout.books());
     assert!(
-        !ledgeline_core::journals::targets_in(&strict, &journal)
-            .iter()
-            .any(|target| target.id == "shared.journal" && target.writable)
+        !shared.writable,
+        "automatic writes never go through a link out"
     );
+    assert_eq!(shared.txn_count, 1);
+    let key = layout.books().join("shared.journal");
+    assert!(!ledgeline_core::journals::writable_sources(&vault, &journal).contains(&key));
+    assert!(ledgeline_core::journals::editable_sources(&vault, &journal).contains(&key));
 }
 
 #[test]
