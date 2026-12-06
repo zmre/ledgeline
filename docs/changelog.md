@@ -9,7 +9,9 @@ tags: []
 
 What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. Downloads are on the [GitHub releases page](https://github.com/zmre/ledgeline/releases), and [Install](index.md#install) has instructions for your system. This list starts at 0.4.0.
 
-## 0.5.0 (unreleased)
+## 0.5.0
+
+Released 2026-12-06.
 
 ### Upgrading
 
@@ -26,16 +28,25 @@ Ledgeline now reads every journal the way hledger 2.0 reads it, and bundles hled
 - **Lot tracking.** A commodity with a `lots:` tag, or with `{…}` lot annotations, is tracked by lot as hledger 2 does. Sales take lots by FIFO, LIFO, HIFO, AVERAGE or SPECID, and hledger's inferred gain postings appear in the journal (in italic) and the reports. See [Lots](holdings/lots.md). ([#163](https://github.com/zmre/ledgeline/pull/163))
 - **Lots in Holdings and the editor.** Holdings → Stocks shows each holding's lots with <kbd>L</kbd>, and <kbd>T</kbd> turns tracking on for a holding. The transaction editor can date, label, split and pick lots.
 - **Realized gains.** Holdings splits gains into unrealized and realized, with a Realized gain tile, and positions closed during the period now count. On a book with lots, a holding's cost basis comes from its lots. See [Cost basis](holdings/basis.md).
-- **New problems:** A book with problems still opens instead of causing launch to abort.
+- **Files outside the journal folder.** This is a major loosening of prior security restrictions. An `include` with a `../`, absolute, `~/` or glob path, or a symbolic link to a file or folder elsewhere, is read on the desktop as hledger reads it. Edits are saved to those files; imports, bank sync, prices, sorting, lot tracking and the assistant never write outside the main folder. Links into hidden or system folders and network paths are refused. **Settings → Journal** lists the outside files, and on iPhone and iPad a **Locate…** button asks for each one. See [Files outside the journal's folder](index.md#files-outside-the-journals-folder). ([#164](https://github.com/zmre/ledgeline/pull/164))
+- **Balance assignments.** A posting written `acct  = AMOUNT` with no amount gets its amount from the account's running balance, as in hledger, for `=`, `==`, `=*` and `==*`, in transactions and in periodic rules. Such journals used to be refused with "more than one posting with no amount". A projection scenario file with an assignment is still refused, with a message saying so. ([#164](https://github.com/zmre/ledgeline/pull/164))
+- **Help menu.** Both desktop apps have a **Help** menu that opens the manual, a few of its main pages, the release notes and the issue tracker in your browser. ([#165](https://github.com/zmre/ledgeline/pull/165))
+- <kbd>Cmd</kbd>+<kbd>,</kbd> (<kbd>Ctrl</kbd>+<kbd>,</kbd> on Linux and Windows) opens Settings, and the desktop app has a **Settings…** menu item. See [Keyboard shortcuts](journal/keyboard.md#everywhere).
+- Problems has new checks for hledger 2: [Assert directive](journal/problems.md#assert-directive), [Syntax hledger 2 refuses](journal/problems.md#syntax-hledger-2-refuses), [Lot tracking](journal/problems.md#lot-tracking) and [hledger 1.x and lots](journal/problems.md#hledger-1x-and-lots).
 
 ### Changed
 
 - The Holdings Gain % tile is labelled *vs. start value + cost added* instead of "money-weighted", which describes what it measures.
+- Commodities without a `commodity` directive get a thousands separator: the one in the first amount written with it, none if you write `$2500`, otherwise groups of three. Search finds an amount with or without its separators. See [How amounts look](journal/index.md#how-amounts-look). ([#164](https://github.com/zmre/ledgeline/pull/164))
+- At phone widths, the journal's View menu offers only columns, and tags show in the detail sheet instead of on the cards.
 
 ### Fixed
 
 - CSV rules: an `if` block continues past empty and comment lines, as hledger 2 reads it, so the rules editor shows the whole block.
 - When a folder holds more files than Ledgeline lists, projection scenarios, rules files and time files nearest the journal are kept instead of ones deep in a subfolder.
+- Bare-number amounts (no commodity symbol) show with no currency sign instead of `$`, and charts no longer fail on them with "missing field `commodity`". `commodity 1,000.00` with no symbol now sets their style, so `1,135` reads as 1135 instead of a one point one-hundred thirty-five decimal number. Without prices, the valuation base is the book's most-posted currency. ([#164](https://github.com/zmre/ledgeline/pull/164))
+- A last-opened journal that fails to open at launch no longer makes the desktop app quit silently. The window opens on the [New ledger](new-ledger.md) wizard with a dialog displaying the error.
+- Imports: previewing a CSV again while the previous preview was still running could fail with the staged CSV "not found". ([#165](https://github.com/zmre/ledgeline/pull/165))
 
 ## 0.4.1
 
