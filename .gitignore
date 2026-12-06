@@ -78,3 +78,9 @@ coverage/
 # A global `*.sw*` (vim swap files) would hide every Swift source; a repo
 # .gitignore outranks the global excludes file.
 !/apple/ios/**/*.swift
+
+# Project Claude Code skills are shared (the global ignore drops .claude/);
+# local settings stay ignored.
+!/.claude/
+/.claude/*
+!/.claude/skills/

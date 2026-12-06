@@ -150,7 +150,7 @@ the zip carry the same signed binaries (then sign the MSIs too).
 zip is marked as from the internet, and every exe unzipped from it inherits
 the mark, so SmartScreen asks about each app on its first run. Users can
 avoid that with Properties → Unblock on the zip before unzipping, which the
-release notes and README.txt explain. Signing doesn't remove the prompt
+install docs and README.txt explain. Signing doesn't remove the prompt
 outright either: an OV certificate still builds SmartScreen reputation per
 certificate, and Azure Trusted Signing does too. Windows 11's Smart App Control, where it
 is on, blocks unsigned apps outright, MSI or zip, so signing is the only fix
@@ -182,16 +182,25 @@ entry above.
 
 ## Cutting a release
 
+1. Draft the release notes (see [Release notes](#release-notes)), on a branch.
+2. Set the version there with `scripts/release.sh set X.Y.Z`, and finish the changelog entry: remove `(unreleased)` and add the `Released` date.
+3. Open the PR, edit the notes in it until they read right, and run a [dry run](#dry-runs) if the packaging changed.
+4. Merge, then tag the merge commit and push the tag.
+
 `scripts/release.sh` sets the version. Use it rather than editing files by hand.
 The version lives in several places, and most of them fail silently when they drift.
 
 ```sh
-scripts/release.sh set 0.2.0            # rewrite every reference, verify, stop
-git diff                                # review
-scripts/release.sh set 0.2.0 --commit   # commit + tag (does NOT push)
-
-git push origin main v0.2.0             # pushing the tag starts the release
+scripts/release.sh set 0.5.0            # rewrite every reference, verify, stop
+git diff                                # review, then commit with the changelog entry
+# ...PR, review, merge...
+git checkout --detach <merge commit>
+scripts/release.sh check v0.5.0         # the same strict check the workflow runs
+git tag -a v0.5.0 -m "Ledgeline 0.5.0"
+git push origin v0.5.0                  # pushing the tag starts the release
 ```
+
+`set X.Y.Z --commit` commits and tags in one go, but the tag then sits on the branch commit rather than the merge, so the flow above tags after merging.
 
 The run takes roughly 15–25 minutes when the Cachix layer is warm. Most of that
 is waiting on Apple for two notarization round trips (the app, then the DMG).
@@ -202,6 +211,22 @@ every opted-in install, so the release must be complete when it appears.
 Drafts and pre-releases are invisible to the check. If in doubt, publish as a
 draft and promote it once the assets are verified.
 
+### Release notes
+
+The notes are [`docs/changelog.md`](../changelog.md), one `## X.Y.Z` section per version, so they're in the manual as well as on GitHub. The GitHub Release body is that section plus a short downloads footer that links to [Install](../index.md#install). The install instructions live in the manual, not in the workflow.
+
+```sh
+scripts/release-notes-input.sh          # PRs and commits since the last tag, as Markdown
+scripts/release.sh notes 0.5.0          # the exact body the release will publish
+```
+
+`release-notes-input.sh` only gathers. Its output is too noisy to publish as is, because most commits are tests, plans and build logs. In Claude Code, **`/release-notes`** (`.claude/skills/release-notes/SKILL.md`) reads it and writes a draft under `## X.Y.Z (unreleased)`, with Upgrading, New, Changed and Fixed subsections. It marks anything it couldn't confirm with `<!-- check: … -->`. The skill also holds the style rules, if you write an entry by hand.
+
+`release.sh` enforces the entry in two steps:
+
+- `check` (CI, on every PR) fails if the current version has no section, or an empty one. The bump PR therefore has to bring its entry.
+- `check vX.Y.Z` (the release workflow, before anything builds) and `notes` also fail while the heading still says `unreleased` or any `<!-- check` note remains.
+
 ### Where the version lives
 
 | Location                                                                                                              | Kept in step by            | What a stale value does                                                                                                                                                             |
@@ -210,6 +235,7 @@ draft and promote it once the assets are verified.
 | `Cargo.toml` `[workspace.dependencies] ledgeline-core.version`, `ledgeline-shell.version` and `invoicer-core.version` | `release.sh set`           | Nothing locally, because `path` wins inside the workspace. Breaks `cargo publish`, at the end of a release                                                                          |
 | `Cargo.lock`                                                                                                          | `cargo update --workspace` | Fails `--locked` builds in CI                                                                                                                                                       |
 | `web/package.json`, `invoicer/web/package.json` and their `bun.lock` entries                                          | `release.sh set`           | Nothing at all. It had already drifted to `0.0.1` against a `0.1.0` workspace before this script existed                                                                            |
+| `docs/changelog.md` `## X.Y.Z` section                                                                                | you (`/release-notes`)     | `check` fails; the release has no notes                                                                                                                                             |
 | The git tag                                                                                                           | you                        | Publishes `Ledgeline-0.2.0.dmg` containing an app that reports `0.1.0` in About and in every crash report forever, because `Info.plist` comes from `Cargo.toml`, not from the tag |
 
 `scripts/release.sh check` asserts that all of them agree, and takes an optional
