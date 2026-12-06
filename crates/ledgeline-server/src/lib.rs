@@ -326,10 +326,18 @@ impl Snapshot {
 /// not ordered): a changed generation means every journal payload changed with
 /// it, which is what lets a poller watch this one small route.
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct JournalInfoBody<'a> {
     #[serde(flatten)]
     info: wire::WireJournalInfo,
     generation: &'a str,
+    /// The files the journal reads from OUTSIDE its main file's folder
+    /// ([`ledgeline_core::journals::outside_files`]), for the quiet notice in
+    /// Settings → Journal (#157). Unlike `file`, these are paths — but only as
+    /// the journal itself wrote them, relative to its folder, or the in-folder
+    /// name of a link: nothing the journal's own text does not already say,
+    /// and never where a link points.
+    outside_files: Vec<String>,
 }
 
 /// The opaque text of a strong `ETag` (`"x-1"` → `x-1`).
@@ -394,6 +402,12 @@ impl Snapshot {
             json_bytes(&JournalInfoBody {
                 info: wire::journal_to_info(&journal),
                 generation: generation_of(&etag),
+                outside_files: storage
+                    .as_deref()
+                    .map(|location| {
+                        ledgeline_core::journals::outside_files(&**location.vault(), &raw)
+                    })
+                    .unwrap_or_default(),
             }),
         );
         let (version, accountnames, prices, commodities, accounts, journal_info) = rest;

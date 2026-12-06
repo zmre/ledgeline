@@ -6,8 +6,8 @@ import Foundation
 // shared code never names `LedgelineApp` or `InvoicerApp`; each app's folder
 // (apple/ios/Ledgeline, apple/ios/Invoicer) adapts its own UniFFI object.
 //
-// `LedgelineResponse`, `Header`, `FileCoordinator` and `CoordinatorError` are
-// the transport's UniFFI types (crates/ledgeline-ffi): both apps' bindings
+// `LedgelineResponse`, `Header`, `FileCoordinator`, `CoordinatorError` and
+// `LocateItem` are the transport's UniFFI types (crates/ledgeline-ffi): both apps' bindings
 // carry them (the invoicer's through its `transport` dependency, V5).
 
 /// One app's in-process server for one open books entry. Everything the
@@ -68,6 +68,10 @@ struct EngineRefresh: Sendable, Equatable {
     var message: String?
     var editable: Bool
     var durationMs: UInt64
+    /// For `.failed`: includes outside the folder the journal now needs (a
+    /// new link out, a located file that is gone). Opening again asks for
+    /// them. Always empty for an engine that does not report them.
+    var needsLocate: [LocateItem] = []
 }
 
 /// What opening an entry needs. Built by `BooksSession.open`; the app's
@@ -89,6 +93,10 @@ struct EngineOpenRequest: Sendable {
     /// `nil` for the sample: it lives in the app's own container, where plain
     /// writes are right.
     let coordinator: FileCoordinatorBridge?
+    /// Includes the user located outside the folder (`SavedBooks.located`),
+    /// resolved: in-folder name → the pick's path, accessed for as long as
+    /// the session lives. Empty for none (and for a file or the sample).
+    var located: [String: String] = [:]
 }
 
 /// Why an entry did not open, in the shell's terms (each app maps its FFI
@@ -99,6 +107,10 @@ enum EngineOpenError: LocalizedError {
     case notDownloaded([String])
     /// A single file whose journal includes others: the folder is needed.
     case needsFolder(String)
+    /// The folder's journal includes files outside it this device cannot
+    /// read (a link out, a broken link, a file that did not sync): the user
+    /// locates each `LocateItem` (by its in-folder name), then it opens.
+    case needsLocate([LocateItem], String)
     /// Anything else, already worded for the user.
     case failed(String)
 
@@ -106,6 +118,7 @@ enum EngineOpenError: LocalizedError {
         switch self {
         case let .notDownloaded(paths): "Not downloaded yet: \(paths.joined(separator: ", "))"
         case let .needsFolder(message): message
+        case let .needsLocate(_, message): message
         case let .failed(message): message
         }
     }

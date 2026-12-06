@@ -12,14 +12,27 @@
 //! (`jtxns`) likewise excludes periodic and auto-generated postings, so wire
 //! parity is preserved. Auto-posting (`=`) and `comment` blocks remain skipped.
 //!
-//! `include` deliberately diverges from hledger in one respect: an included path
-//! must resolve *inside the main journal file's own directory*. hledger happily
-//! follows `include /etc/passwd`, `include ../../../etc/hosts` and symlinks out
-//! of the tree, which makes a hostile journal a local file-read oracle (the
-//! offending line is quoted back in the parse error, and anything that parses is
-//! absorbed into the journal and then served over HTTP) and points the
-//! live-reload watcher at arbitrary directories. Cycles and nesting depth are
-//! bounded too — see [`admit_include`].
+//! `include` follows hledger: a relative path is read from the including
+//! file's own directory, and `../shared/rules.journal`, `/data/x.journal` and
+//! `~/x.journal` reach files OUTSIDE the main journal's folder (#157). Such a
+//! file is named by an [outside](crate::vault::VaultPath#outside-paths) vault
+//! path — its spelling relative to the folder — and read only by a vault that
+//! follows it out on purpose: the desktop's
+//! ([`crate::vault::LocalVault::for_journal`]; see the
+//! [vault docs](crate::vault#links-out-of-the-root-desktop-only)), exactly as
+//! it follows a **symlink** in the folder that leads out. Everywhere else (a
+//! phone, an in-memory vault) it is refused, saying so — the phone then asks
+//! the user to locate it.
+//!
+//! What hledger would also read, and Ledgeline does not: a network or device
+//! path (`//server/share/x`, `\\?\…` — on Windows resolving one sends the
+//! user's credentials to that server), a hidden location (`~/.ssh/…`,
+//! `.git/config`), a system location (`/etc`, `C:\Windows`) at any step of a
+//! link chain, and anything that is not a regular file (a FIFO would hang the
+//! read). The text of an outside file never reaches an error
+//! ([`conceal_outside`]) — a journal that names `/etc/passwd` must not turn
+//! into a file-read oracle. Cycles and nesting depth are bounded too — see
+//! [`admit_include`].
 //!
 //! Every file is read through a [`Vault`] ([`parse_journal_in`]): an `include`
 //! is placed lexically inside the vault, its symlinks resolved by
@@ -122,19 +135,38 @@ pub enum ParseError {
     /// More than one posting in a transaction omitted its amount.
     #[error("transaction on line {0} has more than one posting with no amount")]
     MultipleElidedPostings(u32),
+    /// A balance assignment hledger refuses: one on a posting with its own
+    /// `date:`, or one on an account an `=` auto-posting rule posts to. The
+    /// message is hledger's ([`crate::assignments`]).
+    #[error("{0}")]
+    BalanceAssignment(String),
     /// A stray, non-transaction indented line appeared at the top level.
     #[error("unexpected indented line (expected a transaction, directive, or blank line)")]
     UnexpectedIndent(u32),
     /// A located wrapper: an underlying error at a specific file + line, with
     /// the line's text, so diagnostics point at the exact source — crucially,
     /// naming which `include`d file the problem is in.
-    #[error("{source_name}:{line}: {message}\n    {line} | {line_text}")]
+    ///
+    /// An empty `line_text` prints no snippet line at all: that is how an
+    /// error about a file outside the journal folder reads, whose text is
+    /// never shown ([`conceal_outside`]).
+    #[error("{source_name}:{line}: {message}{}", snippet(*line, line_text))]
     Located {
         source_name: String,
         line: u32,
         line_text: String,
         message: String,
     },
+}
+
+/// The `    15 | text` line under a [`ParseError::Located`] message, or nothing
+/// when there is no text to quote.
+fn snippet(line: u32, line_text: &str) -> String {
+    if line_text.is_empty() {
+        String::new()
+    } else {
+        format!("\n    {line} | {line_text}")
+    }
 }
 
 /// Hard cap on `include` nesting depth. hledger 1.52 imposes no depth limit at
@@ -297,8 +329,9 @@ struct Ctx<'v> {
     /// Every source file read so far (main + `include`s), in first-read order and
     /// deduplicated, as resolved absolute paths. Feeds [`Journal::source_files`].
     source_files: Vec<PathBuf>,
-    /// The directory every `include` must resolve inside: the main journal
-    /// file's own directory. See [`admit_include`].
+    /// The main journal file's own directory: an `include` is placed relative
+    /// to the including file, and a hidden entry is judged below this. See
+    /// [`admit_include`].
     include_root: VaultPath,
     /// The canonical paths of the files on the current `include` stack — the
     /// ancestors of the file being parsed, NOT including that file itself. A
@@ -401,6 +434,8 @@ impl<'v> Ctx<'v> {
             leading_comment: self.leading_comment,
         };
         semantics::finish(&mut journal)?;
+        // After `finish`, so an assignment reads canonical commodities.
+        crate::assignments::resolve_journal(&mut journal)?;
         Ok(journal)
     }
 
@@ -1651,10 +1686,21 @@ fn include_file(
     let outer_scope = ctx.alias_scope.clone();
     let outer_rules = ctx.alias_rules.clone();
     let key_name = key.to_string_lossy();
+    // Outside the main journal's folder — followed out of the vault, or in
+    // the vault beside the folder (a phone granted the folder above it) — the
+    // file's text never reaches an error.
+    let outside = !path.starts_with(&ctx.include_root) || linked_out(path, ctx).is_some();
     let nested = match format {
         Some(format) => parse_time_source(&included, &key_name, path, format, ctx),
         None => parse_journal_source(&included, &key_name, path, ctx),
-    };
+    }
+    .map_err(|error| {
+        if outside {
+            conceal_outside(error, &key_name)
+        } else {
+            error
+        }
+    });
     ctx.alias_scope = outer_scope;
     ctx.alias_rules = outer_rules;
     ctx.include_stack.pop();
@@ -1678,6 +1724,11 @@ const MAX_GLOB_DIRS: usize = 10_000;
 /// the files it matches, each admitted like a plain include
 /// ([`admit_include`]), sorted by path for a stable order.
 ///
+/// The pattern may leave the folder as a plain include may
+/// (`include ../shared/*.journal`, an absolute or `~/` pattern — verified
+/// against hledger 2.0, 2026-12-05), within the same walk budget
+/// ([`MAX_GLOB_DIRS`]).
+///
 /// `*` and `?` match within one path segment, `[...]` is a character class,
 /// and a `**` segment matches any number of directories, zero included:
 /// `include time/**/*.timedot` (verified against hledger 1.52). Two
@@ -1691,24 +1742,35 @@ fn expand_glob(
     includer: &VaultPath,
     ctx: &mut Ctx,
 ) -> Result<Vec<VaultPath>, ParseError> {
-    if Path::new(pattern).is_absolute() {
-        return Err(ParseError::Include(format!(
-            "'{pattern}': a glob include must be relative to the including file"
-        )));
-    }
-    let segments = glob_segments_of(pattern, cfg!(windows));
+    let as_written = pattern;
+    let pattern = admissible_spelling(as_written, ctx)?;
+    let segments = glob_segments_of(&pattern, cfg!(windows));
     let literal = segments
         .iter()
         .position(|segment| is_glob(segment))
         .unwrap_or(segments.len());
-    let base = includer
-        .parent()
-        .unwrap_or_default()
-        .join(&segments[..literal].join("/"))
-        .ok()
-        .filter(|base| base.starts_with(&ctx.include_root))
-        .ok_or_else(|| escapes(pattern, ctx))?;
-    let mut dirs = vec![base];
+    // The literal directories before the first wildcard, placed as a plain
+    // include would be — outside the folder too (`../shared/*.journal`), and
+    // from a file reached through a link out, where hledger walks (the
+    // directory that file really sits in; see [`place_from_linked`]).
+    let mut base_written = segments[..literal].join("/");
+    if pattern.starts_with(['/', '\\']) {
+        base_written.insert(0, '/');
+    }
+    let base = place_include(&base_written, as_written, includer, ctx)?;
+    // An outside folder is followed before it is walked, under the same
+    // guards as a file. A vault that cannot read it (a phone) still walks, so
+    // the folder is recorded for the user to locate, and says so below.
+    let unreadable = if base.is_outside() {
+        match ctx.vault.follow_link_out(&base) {
+            Ok(_) => false,
+            Err(VaultError::OutsideRoot { .. }) => true,
+            Err(refused) => return Err(outside_refusal(&refused, as_written, true)),
+        }
+    } else {
+        false
+    };
+    let mut dirs = vec![base.clone()];
     let mut files = Vec::new();
     let mut walked = 0usize;
     let last = segments.len().saturating_sub(1);
@@ -1743,8 +1805,17 @@ fn expand_glob(
     files.dedup();
     files.retain(|file| file != includer);
     if files.is_empty() {
+        if unreadable {
+            return Err(outside_refusal(
+                &VaultError::OutsideRoot {
+                    path: base.to_string(),
+                },
+                as_written,
+                true,
+            ));
+        }
         return Err(ParseError::Include(format!(
-            "No files were matched by: {pattern}"
+            "No files were matched by: {as_written}"
         )));
     }
     let written = |file: &VaultPath| file.as_str().to_string();
@@ -1890,31 +1961,58 @@ fn glob_from(pattern: &[char], name: &[char]) -> bool {
 
 /// Place a path a file *wrote* (an `include` target, a rules file's `source`)
 /// in the vault — **lexically**, relative to `base`, the writing file's own
-/// directory — or `None` when it lands outside the vault.
+/// directory — or `None` when it cannot be named at all.
 ///
-/// An absolute value, or one that climbs out with `..`, cannot be a
-/// [`VaultPath`] as written. When the vault has a real directory behind it, such
-/// a spelling is resolved the way the desktop always resolved it (the deepest
-/// existing ancestor canonicalized) and kept if it lands back inside —
-/// `include /books/2026.journal` from `/books/main.journal` is an ordinary
-/// journal. A vault with no real directory has no other spelling to try.
-/// Nothing here consults the process's working directory.
+/// An absolute value, or one that climbs out with `..`, cannot be an inside
+/// [`VaultPath`] as written. It is resolved against the vault's keys (the
+/// deepest existing ancestor canonicalized, on a vault with real directories)
+/// and kept as an inside path if it lands back inside — `include
+/// /books/2026.journal` from `/books/main.journal` is an ordinary journal —
+/// and otherwise named by an [outside](crate::vault::VaultPath#outside-paths)
+/// path, which only a vault that follows it can read. A home-relative
+/// spelling (`~/x`, unexpanded because the vault knows no home) is outside as
+/// written. Nothing here consults the process's working directory.
+///
+/// Callers that must stay inside the vault (a rules file's `source`) confine
+/// the result ([`confine`]), which refuses every outside path.
 pub(crate) fn place_written(
     vault: &dyn Vault,
     base: &VaultPath,
     written: &str,
 ) -> Option<VaultPath> {
-    if !Path::new(written).is_absolute()
-        && let Ok(path) = base.join(written)
-    {
+    // `~/x` is hledger's home directory, never a folder named `~` — it is
+    // still a spelling here only on a vault with no home to expand it with.
+    if is_home_spelling(written) {
+        return VaultPath::from_spelling(written)
+            .ok()
+            .filter(VaultPath::is_outside);
+    }
+    let absolute = Path::new(written).is_absolute();
+    if !absolute && let Ok(path) = base.join(written) {
+        // An outside spelling that climbs back into the folder
+        // (`../2026/x.journal` from `../shared/`) is the inside file.
+        if path.is_outside()
+            && let Some(inside) = crate::vault::place_native(vault, &vault.key(&path))
+        {
+            return Some(inside);
+        }
         return Some(path);
     }
-    let native = if Path::new(written).is_absolute() {
+    let native = if absolute {
         PathBuf::from(written)
     } else {
-        vault.local_path(base)?.join(written)
+        vault.key(base).join(written)
     };
-    crate::vault::place_native(vault, &native)
+    let normalized = crate::vault::lexically_normalize(&native);
+    crate::vault::place_native(vault, &normalized)
+        .or_else(|| VaultPath::reaching(vault.root(), &normalized).ok())
+}
+
+/// Whether `written` is `~` or starts `~/` — hledger's home directory.
+fn is_home_spelling(written: &str) -> bool {
+    written.strip_prefix('~').is_some_and(|rest| {
+        rest.is_empty() || rest.starts_with('/') || (cfg!(windows) && rest.starts_with('\\'))
+    })
 }
 
 /// `path` with every symlink resolved, when that lands inside `root`; `None`
@@ -2092,80 +2190,337 @@ pub fn resolve_new_in(
 /// journals is. Components are read from the RESOLVED path, so a symlink
 /// pointing into `.git` is caught after resolution rather than by its spelling.
 fn hidden_component<'a>(path: &'a VaultPath, root: &VaultPath) -> Option<&'a str> {
+    // A file in the vault beside the journal's folder (a phone granted the
+    // folder above it) is judged on every segment.
+    let skip = if path.starts_with(root) {
+        root.segments().count()
+    } else {
+        0
+    };
     path.segments()
-        .skip(root.segments().count())
+        .skip(skip)
         .find(|name| name.starts_with('.'))
 }
 
 /// Decide whether an `include` target may be parsed, returning its resolved
-/// vault path. Rejects, in order:
+/// vault path. Refuses, in order:
 ///
-/// 1. **Escapes the journal directory** (SEC-6). An `include` naming an absolute
-///    path, traversing with `..`, or crossing a symlink out of the tree turns a
-///    hostile journal into a local file-read oracle: whatever the included file
-///    fails to parse as is quoted back in the error, which reaches stderr and the
-///    GUI's error dialog — and anything that DOES parse is absorbed into the
-///    journal and served over HTTP. hledger permits all three; we deliberately
-///    do not (see the module docs).
-/// 2. **Hidden entries.** Confinement bounds the *tree* an include may read, but
-///    journals routinely live inside a git repo, so that tree contains
-///    `.git/config`, `.env` and `.netrc`. `include .git/config` was admitted,
-///    read, and — because [`ParseError::Located`] quotes the first line that
-///    failed to parse — echoed back to stderr and the GUI error dialog, which is
-///    the same file-read oracle SEC-6 closed for paths outside the tree,
-///    reopened for paths inside it. Refusing BEFORE the read is what makes the
-///    refusal disclose nothing.
-/// 3. **Cycles** (SEC-4) — the target is the including file itself or one of its
-///    ancestors. Unbounded recursion here overflows the stack, which aborts the
-///    process with `SIGABRT` and cannot be caught.
-/// 4. **Depth / total-file budget** — bounds an acyclic include bomb, which
+/// 1. **Network and device paths**, judged on the text before anything touches
+///    the filesystem ([`crate::vault::network_or_device`]): on Windows merely
+///    resolving `\\server\share\x` sends the user's credentials to that
+///    server. `~user/x` is refused as hledger refuses it.
+/// 2. **A file outside the folder the vault does not follow** — every vault but
+///    the desktop's, which says it can't be read on this device (a phone then
+///    asks for it to be located). The desktop follows it under the guards of
+///    a symlink out ([`admit_linked_out`]): never into a hidden or a system
+///    location, never a FIFO, socket or device.
+/// 3. **Hidden entries** inside the folder. Journals routinely live inside a
+///    git repo, so the tree contains `.git/config`, `.env` and `.netrc`;
+///    `include .git/config` would be read and — because
+///    [`ParseError::Located`] quotes the first line that failed to parse —
+///    echoed back to stderr and the GUI error dialog. Refusing BEFORE the read
+///    is what makes the refusal disclose nothing.
+/// 4. **Cycles** (SEC-4) — the target is the including file itself or one of its
+///    ancestors, compared by real location for a file outside the folder (two
+///    spellings of one file). Unbounded recursion here overflows the stack,
+///    which aborts the process with `SIGABRT` and cannot be caught.
+/// 5. **Depth / total-file budget** — bounds an acyclic include bomb, which
 ///    cycle detection alone does not.
+///
+/// The text of a file outside the folder never reaches an error
+/// ([`conceal_outside`]).
 fn admit_include(
     as_written: &str,
     includer: &VaultPath,
     ctx: &mut Ctx,
 ) -> Result<VaultPath, ParseError> {
-    let lexical = place_written(
-        ctx.vault,
-        &includer.parent().unwrap_or_default(),
-        as_written,
-    )
-    .filter(|path| path.starts_with(&ctx.include_root))
-    .ok_or_else(|| escapes(as_written, ctx))?;
+    let written = admissible_spelling(as_written, ctx)?;
+    let lexical = place_include(&written, as_written, includer, ctx)?;
     admit_placed(lexical, as_written, includer, ctx)
 }
 
-/// The refusal for an `include` that leaves the journal's directory.
-fn escapes(as_written: &str, ctx: &Ctx) -> ParseError {
+/// `as_written` as hledger would open it, with `~` expanded — or why it is
+/// refused before any filesystem call: a network or device path
+/// ([`crate::vault::network_or_device`]), as written or once expanded.
+fn admissible_spelling(as_written: &str, ctx: &Ctx) -> Result<String, ParseError> {
+    if crate::vault::network_or_device(as_written) {
+        return Err(network_refused(as_written));
+    }
+    let expanded = expand_home(as_written, ctx)?;
+    if crate::vault::network_or_device(&expanded) {
+        return Err(network_refused(as_written));
+    }
+    Ok(expanded)
+}
+
+/// `~` in an `include`, expanded as hledger 2.0 expands it (verified
+/// 2026-12-05 with `HOME` pointed at a fixture): `~` and `~/x` are the home
+/// directory; `~user/x` is an error ("~USERNAME in paths is not supported").
+/// On a vault that knows no home ([`Vault::home_dir`]: a phone) the spelling is
+/// kept, and [`place_written`] names it home-relative.
+fn expand_home(as_written: &str, ctx: &Ctx) -> Result<String, ParseError> {
+    if !as_written.starts_with('~') {
+        return Ok(as_written.to_string());
+    }
+    if !is_home_spelling(as_written) {
+        return Err(ParseError::Include(format!(
+            "'{as_written}': ~USERNAME in paths is not supported (hledger refuses it too); \
+             write the home folder as ~/"
+        )));
+    }
+    let Some(home) = ctx.vault.home_dir() else {
+        return Ok(as_written.to_string());
+    };
+    let rest = as_written[1..].trim_start_matches(['/', '\\']);
+    let expanded = if rest.is_empty() {
+        home
+    } else {
+        home.join(rest)
+    };
+    expanded
+        .to_str()
+        .map(str::to_string)
+        .ok_or_else(|| unplaceable(as_written))
+}
+
+/// Where hledger reads `written` (already `~`-expanded) when `includer`
+/// includes it: beside the file it really is when that file was reached
+/// through a link or a path out of the folder ([`place_from_linked`]), else
+/// lexically beside its spelling ([`place_written`]).
+fn place_include(
+    written: &str,
+    as_written: &str,
+    includer: &VaultPath,
+    ctx: &Ctx,
+) -> Result<VaultPath, ParseError> {
+    match linked_out(includer, ctx) {
+        Some(linked) => place_from_linked(written, as_written, includer, &linked.target, ctx),
+        None => place_written(ctx.vault, &includer.parent().unwrap_or_default(), written)
+            .ok_or_else(|| unplaceable(as_written)),
+    }
+}
+
+/// `path`'s [`LinkedOut`](crate::vault::LinkedOut) when it is a file reached
+/// through a link that leads out of the tree, or an outside path, and the
+/// vault follows it; `None` for everything else (an ordinary in-tree file
+/// above all).
+fn linked_out(path: &VaultPath, ctx: &Ctx) -> Option<crate::vault::LinkedOut> {
+    ctx.vault.follow_link_out(path).ok().flatten()
+}
+
+/// Where `path` really is on disk, every link resolved (the deepest existing
+/// ancestor, when the tail is missing) — `None` for a vault with no local
+/// paths, which cannot hold a link out in the first place.
+fn real_location(vault: &dyn Vault, path: &VaultPath) -> Option<PathBuf> {
+    vault
+        .local_path(path)
+        .map(|native| crate::vault::canonicalize_deepest(&native))
+}
+
+/// Place an `include` written inside a file outside the folder — reached
+/// through a link out of the tree, or by an outside path (`linked`, whose real
+/// location is `target`) — **where hledger places it**, or not at all.
+///
+/// hledger resolves a relative `include` against the directory the including
+/// file REALLY sits in, not the directory its link sits in. Verified against
+/// hledger 2.0 (2026-12-04): with `linked.journal -> /else/x.journal`, an
+/// `include y.journal` in `x.journal` reads `/else/y.journal`; with
+/// `books -> /else/books`, an `include ../other.journal` in
+/// `books/2026.journal` reads `/else/other.journal`. And for a file reached by
+/// a path (2026-12-05): `../../shared/rules.journal`'s own
+/// `include sub/inner.journal` reads `shared/sub/inner.journal`. Placing it
+/// beside the spelling when that is a different file would read a DIFFERENT
+/// file than hledger — a silent wrong answer — so:
+///
+/// 1. hledger's target is worked out on disk (`target`'s directory joined with
+///    what was written, links resolved);
+/// 2. when that lands inside the tree, it is that in-tree file, named
+///    canonically like any other include;
+/// 3. when it is outside, the spelling beside the includer's own (inside, or
+///    outside for a file reached by a path) stands in for it only if it
+///    resolves to the very same place — true below a directory link
+///    (`books/q1.journal` beside `books/2026.journal`), for a sibling the user
+///    has linked into the folder too, and for every include in a file reached
+///    by a path, unless a linked folder lies on the way. A vault with no local
+///    paths (a phone) cannot tell: an outside spelling is taken as it is, and
+///    asked for by it;
+/// 4. otherwise it is refused: the file hledger reads has no name from the
+///    folder that does not name a link's target.
+fn place_from_linked(
+    written: &str,
+    as_written: &str,
+    linked: &VaultPath,
+    target: &Path,
+    ctx: &Ctx,
+) -> Result<VaultPath, ParseError> {
+    let candidate = place_written(ctx.vault, &linked.parent().unwrap_or_default(), written);
+    if is_home_spelling(written) {
+        // No home to resolve against (a phone): the spelling is all there is.
+        return candidate.ok_or_else(|| unplaceable(as_written));
+    }
+    let real_dir = target.parent().unwrap_or(target);
+    let wanted = crate::vault::canonicalize_deepest(&crate::vault::lexically_normalize(
+        &real_dir.join(written),
+    ));
+    if let Some(inside) = crate::vault::place_native(ctx.vault, &wanted) {
+        return Ok(inside);
+    }
+    candidate
+        .filter(|path| match real_location(ctx.vault, path) {
+            Some(real) => real == wanted,
+            None => path.is_outside(),
+        })
+        .ok_or_else(|| unreachable_from_link(as_written))
+}
+
+/// The refusal for an `include` inside a file outside the folder that names a
+/// file only reachable beyond a linked folder ([`place_from_linked`]).
+fn unreachable_from_link(as_written: &str) -> ParseError {
     ParseError::Include(format!(
-        "'{as_written}' resolves outside the journal directory {}; \
-         includes may not escape the main journal's directory",
-        ctx.vault.key(&ctx.include_root).display()
+        "'{as_written}' is included from a file outside the journal folder, and the file \
+         hledger reads for it lies beyond a linked folder, where Ledgeline cannot name it \
+         from the journal folder; include it by a path that does not pass through a link, \
+         or link it into the journal folder"
     ))
 }
 
-/// [`admit_include`]'s checks after the lexical placement: the target's
-/// links resolved and confined, then hidden entries, cycles and budgets.
+/// The refusal for an `include` that names no file at all: a name no path
+/// can hold, or a relative path with no folder to resolve it from.
+fn unplaceable(as_written: &str) -> ParseError {
+    ParseError::Include(format!(
+        "'{as_written}' is not a path Ledgeline can read an include from"
+    ))
+}
+
+/// The refusal for a network or device path ([`admissible_spelling`]).
+fn network_refused(as_written: &str) -> ParseError {
+    ParseError::Include(format!(
+        "'{as_written}' is a network or device path, which includes may not read; copy the \
+         file to this computer and include it from there"
+    ))
+}
+
+/// What a [`ParseError::Located`] about a file outside the journal folder
+/// says in place of `message`: a content-free description of the kind of
+/// problem, chosen by the message's fixed prefix (each [`ParseError`]
+/// variant's own), plus why nothing more is shown.
+///
+/// The prefix is the only part of a message that is ours rather than the
+/// file's, so it is the only part that may survive. An include gets its own
+/// guidance, because the likeliest reason an `include` inside an outside file
+/// fails is one the user can fix.
+fn concealed_message(message: &str) -> String {
+    let what = if message.starts_with("include error: this included file forms a cycle") {
+        "an include on this line forms a cycle (a file that includes itself, perhaps by \
+         another name)"
+    } else if message.starts_with("include error:") {
+        "an include on this line could not be followed (it leads somewhere Ledgeline does \
+         not read from here: a hidden, system or network location, beyond a linked folder, \
+         or a file this device cannot reach)"
+    } else if message.starts_with("malformed amount:") || message.starts_with("decimal error:") {
+        "an amount on this line does not parse"
+    } else if message.starts_with("malformed date:") {
+        "a date on this line does not parse"
+    } else if message.starts_with("malformed directive:")
+        || message.starts_with("unsupported directive:")
+    {
+        "a directive on this line does not parse"
+    } else {
+        "this line does not parse"
+    };
+    format!("{what}; its text is not shown because the file is outside the journal folder")
+}
+
+/// An error from parsing `source_name`, a file outside the folder (reached
+/// through a link out of the tree, or by an outside path), with that file's
+/// text taken out of it.
+///
+/// The text of a file outside the journal folder never reaches an error: an
+/// include may point at something that is not a journal at all, and the first
+/// line that fails to parse would otherwise be quoted to stderr, the GUI's
+/// error dialog and the HTTP client — the read oracle SEC-6 closed. So both
+/// the snippet AND the message go: a message carries text too
+/// (`malformed amount: '<text>'`), and no list of "safe" messages would stay
+/// true as messages are added. The file and line number stay, which is what
+/// the user needs to find it.
+///
+/// Only an error located IN this file is rewritten: one from a deeper file
+/// was already judged by its own include (an in-tree file keeps its text; an
+/// outside one was concealed there). Anything unlocated names the file alone.
+fn conceal_outside(error: ParseError, source_name: &str) -> ParseError {
+    match error {
+        ParseError::Located {
+            source_name: name,
+            line,
+            message,
+            ..
+        } if name == source_name => ParseError::Located {
+            source_name: name,
+            line,
+            line_text: String::new(),
+            message: concealed_message(&message),
+        },
+        located @ ParseError::Located { .. } => located,
+        _ => ParseError::Include(format!(
+            "{source_name}: the file could not be read; the reason is not shown because \
+             the file is outside the journal folder"
+        )),
+    }
+}
+
+/// [`admit_include`]'s checks after the lexical placement: the target
+/// followed out of the folder ([`admit_linked_out`]) when it is outside or a
+/// link leads it there, else its links resolved; then hidden entries, cycles
+/// and budgets.
 fn admit_placed(
     lexical: VaultPath,
     as_written: &str,
     includer: &VaultPath,
     ctx: &mut Ctx,
 ) -> Result<VaultPath, ParseError> {
-    let path = match crate::vault::canonicalize_existing_prefix(ctx.vault, &lexical) {
-        Ok(resolved) if resolved.starts_with(&ctx.include_root) => resolved,
-        Ok(_) | Err(VaultError::OutsideRoot { .. }) => return Err(escapes(as_written, ctx)),
-        // The vault could not say (a permission error part-way down, say): the
-        // name as written is already confined, and the read reports the rest.
-        Err(_) => lexical,
+    let (path, target) = if lexical.is_outside() {
+        let target = admit_linked_out(&lexical, as_written, ctx)?;
+        // An outside spelling that leads back into the folder (through a
+        // link out there) is that inside file, by its inside name.
+        if let Some(inside) = crate::vault::place_native(ctx.vault, &target) {
+            return admit_placed(inside, as_written, includer, ctx);
+        }
+        (lexical, Some(target))
+    } else {
+        match crate::vault::canonicalize_existing_prefix(ctx.vault, &lexical) {
+            Ok(resolved) => (resolved, None),
+            // Named inside the tree, resolving outside it: a symlink leads out.
+            Err(VaultError::OutsideRoot { .. }) => {
+                let target = admit_linked_out(&lexical, as_written, ctx)?;
+                (lexical, Some(target))
+            }
+            Err(VaultError::NetworkTarget { .. }) => return Err(network_refused(as_written)),
+            // The vault could not say (a permission error part-way down, say):
+            // the name as written is already inside, and the read reports the
+            // rest.
+            Err(_) => (lexical, None),
+        }
     };
-    if let Some(hidden) = hidden_component(&path, &ctx.include_root) {
+    // A file outside the tree had its hidden components judged by the vault,
+    // below the directory it shares with the root ([`crate::vault::hidden_beyond`]).
+    if target.is_none()
+        && let Some(hidden) = hidden_component(&path, &ctx.include_root)
+    {
         return Err(ParseError::Include(format!(
             "'{as_written}' resolves into the hidden entry '{hidden}', which \
              includes may not read; a hidden entry is not a journal file"
         )));
     }
-    if path == *includer || ctx.include_stack.contains(&path) {
+    // An outside file has no canonical in-tree name, so two spellings of it
+    // (two links, a link and a `..` path) are one file: a cycle through them
+    // is caught by comparing where each ancestor really is.
+    let same_file =
+        |ancestor: &VaultPath| target.is_some() && real_location(ctx.vault, ancestor) == target;
+    if path == *includer
+        || ctx.include_stack.contains(&path)
+        || same_file(includer)
+        || ctx.include_stack.iter().any(same_file)
+    {
         return Err(ParseError::Include(format!(
             "this included file forms a cycle: {}",
             ctx.vault.key(&path).display()
@@ -2183,6 +2538,67 @@ fn admit_placed(
         )));
     }
     Ok(path)
+}
+
+/// Admit `lexical`, a file outside the folder — an outside path, or a name
+/// inside the tree that leads out of it through a symlink — returning where it
+/// really is, or say why not, without naming the target.
+///
+/// Followed only on a vault that follows links out (the desktop's), never
+/// into a hidden, system or network location and never to anything but a
+/// regular file; see the
+/// [vault docs](crate::vault#links-out-of-the-root-desktop-only). Elsewhere the
+/// refusal says what the limit is rather than sounding like an attack: on a
+/// phone the shared folder is all there is to read.
+fn admit_linked_out(
+    lexical: &VaultPath,
+    as_written: &str,
+    ctx: &Ctx,
+) -> Result<PathBuf, ParseError> {
+    match ctx.vault.follow_link_out(lexical) {
+        Ok(Some(linked)) => Ok(linked.target),
+        // It resolved inside after all (changed under us).
+        Ok(None) => Err(ParseError::Include(format!(
+            "'{as_written}' changed while the journal was being read; read it again"
+        ))),
+        Err(refused) => Err(outside_refusal(&refused, as_written, lexical.is_outside())),
+    }
+}
+
+/// Why a file (or, for a glob, a folder) outside the journal folder is not
+/// read, as an include error naming only what the journal wrote.
+/// `by_path` says whether it was reached by a path (`../x`) rather than a link.
+fn outside_refusal(refused: &VaultError, as_written: &str, by_path: bool) -> ParseError {
+    let leads = if by_path { "leads" } else { "is a link" };
+    ParseError::Include(match refused {
+        VaultError::HiddenTarget { .. } => format!(
+            "'{as_written}' {leads} into a hidden location (a folder or file whose name \
+             starts with '.'), which includes may not read; a hidden location is not a \
+             journal file"
+        ),
+        VaultError::SystemTarget { .. } => format!(
+            "'{as_written}' {leads} into a system location (such as /etc, /usr or \
+             C:\\Windows), which includes may not read; a system location is not a journal file"
+        ),
+        VaultError::NetworkTarget { .. } => format!(
+            "'{as_written}' {leads} to a network or device path, which includes may not \
+             read; copy the file to this computer and include it from there"
+        ),
+        error if error.is_not_regular_file() => format!(
+            "'{as_written}' is not a regular file (a pipe, socket or device), which \
+             includes may not read"
+        ),
+        _ if by_path => format!(
+            "'{as_written}' is outside the journal folder, and files outside the shared \
+             folder can't be read on this device; locate it, or move it into the folder to \
+             read it here"
+        ),
+        _ => format!(
+            "'{as_written}' is a link to a file outside the journal folder, and linked files \
+             outside the shared folder can't be read on this device; move the file into the \
+             folder to read it here"
+        ),
+    })
 }
 
 /// Parse a timedot or timeclock source into `ctx.time_transactions`, as
@@ -2589,9 +3005,11 @@ fn skip_comment_block(lines: &[&str], start: usize) -> usize {
 /// postings, returning the rule and the index of the first following line.
 ///
 /// The postings are parsed and balanced exactly like a normal transaction's
-/// (reusing [`parse_posting`]/[`balance_postings`]), so an elided balancing
+/// (reusing [`parse_posting`]/[`balance_entry`]), so an elided balancing
 /// posting is inferred and unbalanced-virtual `(account)` postings are excluded
-/// from balancing. The period expression and description must be separated by
+/// from balancing. A rule holding a balance assignment is left unbalanced:
+/// each generated occurrence is resolved at its own date
+/// ([`crate::assignments::resolve_occurrences`]). The period expression and description must be separated by
 /// two-or-more spaces (matching hledger, which errors with "a double space is
 /// required between period expression and description/comment"); the expression
 /// itself is read by the infallible [`parse_period_spec`], so a rule can no
@@ -2657,10 +3075,15 @@ fn parse_periodic_transaction(
     round_expressions(&mut raw_postings, ExprScope::Own);
 
     // Recorded BEFORE balancing fills it in (see `PeriodicTransaction::elided`).
-    let elided = raw_postings
-        .iter()
-        .position(|posting| posting.ptype == PostingType::Regular && posting.amount.is_none());
-    let postings = balance_postings(raw_postings, header_no)
+    let elided = raw_postings.iter().position(|posting| {
+        posting.ptype == PostingType::Regular
+            && posting.amount.is_none()
+            && !posting.is_assignment()
+    });
+    // An assignment's date check waits for the forecast, as hledger's does: a
+    // rule is only refused once it generates a transaction.
+    let set_aside = vec![false; raw_postings.len()];
+    let postings = balance_entry(raw_postings, header_no, &set_aside)
         .map_err(|e| locate(source_name, header_no, header_line, e))?;
     // `j` is the index of the first line the rule did NOT consume, so its
     // 1-based number is already "the line after the last one" — the same
@@ -3396,6 +3819,14 @@ struct RawPosting {
     expr: Option<ExprFacts>,
 }
 
+impl RawPosting {
+    /// A balance assignment as written: no amount, only an assertion
+    /// ([`Posting::is_balance_assignment`]).
+    fn is_assignment(&self) -> bool {
+        self.amount.is_none() && self.balance_assertion.is_some()
+    }
+}
+
 // The declared gain accounts are the one input not about the text itself.
 #[allow(clippy::too_many_arguments)]
 fn parse_transaction(
@@ -3462,8 +3893,22 @@ fn parse_transaction(
     // An expression's `*`/`/` result rounds to the ENTRY's places.
     round_expressions(&mut raw_postings, ExprScope::Entry);
 
+    // hledger refuses an assignment on a posting with its own date: which
+    // running balance would it read?
+    if let Some(dated) = raw_postings
+        .iter()
+        .find(|posting| posting.is_assignment() && posting.date.is_some())
+    {
+        let line_text = lines.get(dated.line as usize - 1).copied().unwrap_or("");
+        return Err(locate(
+            source_name,
+            dated.line,
+            line_text,
+            ParseError::BalanceAssignment(crate::assignments::DATED_ASSIGNMENT.to_string()),
+        ));
+    }
     let set_aside = amountless_gains(&raw_postings, gain_accounts);
-    let postings = balance_postings_setting_aside(raw_postings, header_no, &set_aside)
+    let postings = balance_entry(raw_postings, header_no, &set_aside)
         .map_err(|e| locate(source_name, header_no, lines[start], e))?;
     let source_span = (
         SourcePos {
@@ -4266,7 +4711,9 @@ struct CommoditySum {
 /// matching ([`crate::lots`]); with any other amountless posting left over the
 /// entry is refused as before.
 fn amountless_gains(raw: &[RawPosting], gain_accounts: &[String]) -> Vec<bool> {
-    let amountless = |p: &RawPosting| p.ptype == PostingType::Regular && p.amount.is_none();
+    let amountless = |p: &RawPosting| {
+        p.ptype == PostingType::Regular && p.amount.is_none() && !p.is_assignment()
+    };
     let none = vec![false; raw.len()];
     if raw.iter().filter(|p| amountless(p)).count() < 2 {
         return none;
@@ -4325,6 +4772,66 @@ fn balance_postings_setting_aside(
     }
     balanced.sort_by_key(|(at, _)| *at);
     Ok(balanced.into_iter().map(|(_, posting)| posting).collect())
+}
+
+/// Balance one entry (a transaction or a `~` rule): [`balance_postings`],
+/// with `set_aside` postings and every balance assignment kept out of it.
+///
+/// An assignment's amount depends on the running balance where the entry
+/// falls, so in an entry holding one nothing can be inferred yet: its elided
+/// legs are left EMPTY, for [`crate::assignments`] to fill in once the
+/// balance is known (hledger defers the same entries to its assertion pass).
+/// Balancing the rest still refuses a second amountless posting in a group,
+/// as hledger does.
+fn balance_entry(
+    raw: Vec<RawPosting>,
+    line_no: u32,
+    set_aside: &[bool],
+) -> Result<Vec<Posting>, ParseError> {
+    let assigned: Vec<bool> = raw.iter().map(RawPosting::is_assignment).collect();
+    if !assigned.contains(&true) {
+        return balance_postings_setting_aside(raw, line_no, set_aside);
+    }
+    let set_aside: Vec<bool> = assigned
+        .iter()
+        .zip(set_aside)
+        .map(|(assigned, aside)| *assigned || *aside)
+        .collect();
+    let mut postings = balance_postings_setting_aside(raw, line_no, &set_aside)?;
+    for posting in postings.iter_mut().filter(|posting| posting.elided) {
+        posting.amounts.clear();
+    }
+    Ok(postings)
+}
+
+/// Infer each balancing group's `pending` leg from the group's other
+/// postings, as the parser infers an elided one: the one re-inference shared
+/// by [`semantics`] (after converting an entry's amounts) and
+/// [`crate::assignments`] (once an entry's assignments are known).
+pub(crate) fn infer_elided(
+    postings: &mut [Posting],
+    pending: impl Fn(&Posting) -> bool,
+) -> Result<(), ParseError> {
+    for group in [PostingType::Regular, PostingType::BalancedVirtual] {
+        let Some(at) = postings
+            .iter()
+            .position(|posting| posting.ptype == group && pending(posting))
+        else {
+            continue;
+        };
+        let sums: Vec<CommoditySum> = group_sums_of(
+            postings.iter().map(|posting| {
+                (
+                    posting.ptype,
+                    (!pending(posting)).then_some(&posting.amounts[..]),
+                )
+            }),
+            group,
+            0,
+        )?;
+        postings[at].amounts = inferred_amounts(&sums)?;
+    }
+    Ok(())
 }
 
 fn balance_postings(raw: Vec<RawPosting>, line_no: u32) -> Result<Vec<Posting>, ParseError> {
@@ -5119,6 +5626,13 @@ fn split_commodity_spec(spec: &str) -> Result<(String, String, CommoditySide, bo
             return Err(ParseError::MalformedAmount(spec.to_string()));
         }
         Ok((commodity, number, CommoditySide::Left, spaced))
+    } else if spec.bytes().any(|b| b.is_ascii_digit()) && numeric_prefix_len(spec) == spec.len() {
+        // A bare number (`commodity 1,000.00`) declares the style of the EMPTY
+        // commodity, the one bare-number amounts are in, as hledger does
+        // (verified on 2.0 and 1.52: `commodity 1000.000` shows `1234.5` as
+        // `1234.500`). This used to fail, and the caller then declared a
+        // commodity NAMED `1,000.00` that nothing posts.
+        Ok((String::new(), spec.to_string(), CommoditySide::Left, false))
     } else {
         let start = spec
             .char_indices()
@@ -5508,6 +6022,41 @@ mod tests {
             }))
         );
         assert_eq!(style.precision, 2);
+    }
+
+    /// `commodity 1,000.00` has no symbol: it styles the empty commodity that
+    /// bare-number amounts are in, as hledger reads it — not a commodity named
+    /// `1,000.00`.
+    #[test]
+    fn a_bare_number_commodity_directive_styles_the_empty_commodity() {
+        let (commodity, style, _tags) = parse_commodity_directive("commodity 1,000.00").unwrap();
+        assert_eq!(commodity, Commodity(String::new()));
+        let style = style.expect("a bare number is a full style spec");
+        assert_eq!(style.side, CommoditySide::Left);
+        assert!(!style.spaced);
+        assert_eq!(style.precision, 2);
+        assert_eq!(style.digit_groups.as_deref().map(|g| g.mark), Some(','));
+
+        let journal = parse_journal(
+            "commodity 1.000,000\n\n2026-01-01 a\n    x  1234,5\n    y\n",
+            "t.journal",
+        )
+        .unwrap();
+        assert_eq!(
+            journal.commodity_styles,
+            vec![(Commodity(String::new()), {
+                let (_, style, _) = parse_commodity_directive("commodity 1.000,000").unwrap();
+                style.unwrap()
+            })]
+        );
+        // The declared `,` decimal mark governs the bare amounts, as in hledger
+        // (`1.234,500`): `1234,5` is one thousand two hundred, not 12345.
+        let amount = &journal.transactions[0].postings[0].amounts[0];
+        assert_eq!(amount.commodity, Commodity(String::new()));
+        assert_eq!(amount.quantity, Dec::new(12345, 1));
+        // A symbol alone is still a symbol-only declaration.
+        let (commodity, style, _) = parse_commodity_directive("commodity AAPL").unwrap();
+        assert_eq!((commodity.0.as_str(), style), ("AAPL", None));
     }
 
     /// A quoted symbol is a symbol, on either side or alone, and keeps the

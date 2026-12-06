@@ -14,6 +14,7 @@
     // date order is a rule of one set of books, not of every ledger.
     import PinToggle from "#ui/components/PinToggle.svelte";
     import type {JournalAmounts, JournalRows, PinnableUiPrefKey} from "#lib/settings/uiPrefs.js";
+    import {journal} from "#lib/stores/journal.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
 
     let pinBusy = $state(false);
@@ -34,6 +35,19 @@
         {value: "signed", label: "Signed", hint: "one Amount column, credits negative"},
         {value: "debitCredit", label: "Debit and credit", hint: "two columns, every transaction expanded"},
     ];
+
+    // Issue #157: a journal may `include` files outside its folder. Worth a
+    // quiet mention (those files are part of the books, and are not in the
+    // folder the user picked), never a warning: it is a normal hledger setup.
+    const OUTSIDE_LISTED = 5;
+    const outsideNotice = $derived.by(() => {
+        const files = journal.outsideFiles;
+        if (files.length === 0) return null;
+        const count = files.length === 1 ? "1 file" : `${files.length} files`;
+        const listed = files.slice(0, OUTSIDE_LISTED).join(", ");
+        const more = files.length > OUTSIDE_LISTED ? ` and ${files.length - OUTSIDE_LISTED} more` : "";
+        return `Reads ${count} outside this folder: ${listed}${more}`;
+    });
 </script>
 
 {#snippet pinFor(key: PinnableUiPrefKey, testid: string)}
@@ -118,4 +132,8 @@
             that have no year is left as it is.
         </p>
     </section>
+
+    {#if outsideNotice !== null}
+        <p class="text-sm text-muted" data-testid="journal-outside-files">{outsideNotice}</p>
+    {/if}
 </section>

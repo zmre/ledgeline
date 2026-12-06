@@ -44,7 +44,10 @@ use super::periods::{
     Interval, add_days, add_months, bucket_key, bucket_span, bucket_start, clamped_date,
     compare_iso, days_between, last_n_buckets, months_between, parts, weekday_of,
 };
-use crate::model::{Anchor, PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Transaction};
+use crate::model::{
+    Anchor, Journal, PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Posting, Transaction,
+};
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -274,6 +277,43 @@ pub(crate) fn forecast_occurrences(
     }
 }
 
+/// The transactions `hledger print --forecast=FROM..` generates from the
+/// journal's own `~` rules within the inclusive span `[from, to]`, in
+/// hledger's order (by date; rule order within a date).
+///
+/// Each occurrence's balance assignments are computed from the running
+/// balance at its date — the real transactions first, then every earlier
+/// occurrence — exactly as hledger 2 (and 1.52) computes them
+/// ([`crate::assignments::resolve_occurrences`]). A rule without one
+/// generates its balanced postings as they are.
+///
+/// # Errors
+/// [`ReportError`] on bad period math, overflow, or an assignment hledger
+/// refuses to forecast (a dated one, or one on an account an `=` rule posts
+/// to).
+pub fn forecast_rule_transactions(
+    journal: &Journal,
+    from: &str,
+    to: &str,
+) -> Result<Vec<Transaction>, ReportError> {
+    let firings = journal
+        .periodic_transactions
+        .iter()
+        .map(|rule| {
+            Ok(forecast_occurrences(from, to, &rule.period)?
+                .into_iter()
+                .map(|date| (date, rule))
+                .collect::<Vec<_>>())
+        })
+        .collect::<Result<Vec<_>, ReportError>>()?
+        .concat();
+    Ok(crate::assignments::resolve_occurrences(
+        &journal.transactions,
+        &crate::assignments::auto_posted_accounts(journal),
+        &firings,
+    )?)
+}
+
 /// `daily` … `yearly`, with or without a multiplier.
 fn every_dates(
     start: &str,
@@ -475,14 +515,59 @@ fn goal_firings<'r>(
         .map(|firings| firings.into_iter().flatten().collect())
 }
 
-/// Add one firing of `rule` into `goals`: each posting's amounts on its
+/// One goal firing: its date and the postings it budgets.
+type GoalEntry<'r> = (String, Cow<'r, [Posting]>);
+
+/// Every goal firing inside `[start, end]` with the postings it budgets: the
+/// rule's own, or — for a rule holding a balance assignment — the ones that
+/// occurrence resolves to.
+///
+/// hledger computes those from the goal transactions ALONE (no actuals), and
+/// generates them from the journal's first transaction date when that is
+/// before `start` (its "budget span"), so an assignment also sees the goals
+/// that fall before the report. `history_start` is that first date. Verified
+/// against hledger 2.0 and 1.52 `bal --budget`, 2026-12-04.
+fn goal_entries<'r>(
+    selected: &[&'r PeriodicTransaction],
+    start: &str,
+    end: &str,
+    history_start: Option<&str>,
+) -> Result<Vec<GoalEntry<'r>>, ReportError> {
+    if !selected.iter().any(|rule| rule.has_balance_assignments()) {
+        return Ok(goal_firings(selected, start, end)?
+            .into_iter()
+            .map(|(date, rule)| (date, Cow::Borrowed(&rule.postings[..])))
+            .collect());
+    }
+    let from = match history_start {
+        Some(first) if compare_iso(first, start) == Ordering::Less => first,
+        _ => start,
+    };
+    let firings = goal_firings(selected, from, end)?;
+    // hledger refuses an assignment to an auto-posted account when it reads
+    // the journal; a budget sees the rules alone and cannot tell.
+    let resolved = crate::assignments::resolve_occurrences(&[], &BTreeSet::new(), &firings)?;
+    Ok(resolved
+        .into_iter()
+        .filter(|transaction| compare_iso(&transaction.date, start) != Ordering::Less)
+        .map(|transaction| (transaction.date, Cow::Owned(transaction.postings)))
+        .collect())
+}
+
+/// The earliest transaction date in `txns`: where hledger's budget span
+/// starts when the report starts later ([`goal_entries`]).
+fn first_date(txns: &[Transaction]) -> Option<&str> {
+    txns.iter().map(|txn| txn.date.as_str()).min()
+}
+
+/// Add one firing's `postings` into `goals`: each posting's amounts on its
 /// account, clipped to `depth` segments.
 fn accumulate_goal(
     goals: &mut BTreeMap<String, MixedAmount>,
-    rule: &PeriodicTransaction,
+    postings: &[Posting],
     depth: usize,
 ) -> Result<(), ReportError> {
-    for posting in &rule.postings {
+    for posting in postings {
         let entry = goals
             .entry(clip(&posting.account.0, depth).to_string())
             .or_default();
@@ -500,24 +585,26 @@ fn accumulate_goal(
 /// nets to zero are kept, so a budgeted account still reads as budgeted.
 ///
 /// The P&L's Budget column (plan 50 D15) is built from this, so the goals and
-/// the periodic-rule semantics are exactly the Budget page's.
+/// the periodic-rule semantics are exactly the Budget page's. `history_start`
+/// is the journal's first transaction date, which a rule's balance assignment
+/// reads goals from ([`goal_entries`]).
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow or bad period math.
 pub fn range_goals(
     rules: &[PeriodicTransaction],
+    history_start: Option<&str>,
     from: &str,
     to: &str,
 ) -> Result<BTreeMap<String, MixedAmount>, ReportError> {
     let rules = crate::accrual::without_recognition_rules(rules);
     let selected: Vec<&PeriodicTransaction> = rules.iter().collect();
-    goal_firings(&selected, from, to)?.into_iter().try_fold(
-        BTreeMap::new(),
-        |mut goals, (_, rule)| {
-            accumulate_goal(&mut goals, rule, usize::MAX)?;
+    goal_entries(&selected, from, to, history_start)?
+        .into_iter()
+        .try_fold(BTreeMap::new(), |mut goals, (_, postings)| {
+            accumulate_goal(&mut goals, &postings, usize::MAX)?;
             Ok(goals)
-        },
-    )
+        })
 }
 
 /// Compute the budget report for `txns`/`rules` under `opts`.
@@ -646,11 +733,11 @@ pub fn budget_report(
         .collect();
     let mut goal_own: Vec<BTreeMap<String, MixedAmount>> =
         (0..buckets.len()).map(|_| BTreeMap::new()).collect();
-    for (date, rule) in goal_firings(&selected, &report_start, opts.end)? {
+    for (date, postings) in goal_entries(&selected, &report_start, opts.end, first_date(txns))? {
         let Some(&index) = bucket_index.get(bucket_key(&date, opts.interval).as_str()) else {
             continue;
         };
-        accumulate_goal(&mut goal_own[index], rule, opts.depth)?;
+        accumulate_goal(&mut goal_own[index], &postings, opts.depth)?;
     }
     let goal_incl: Vec<BTreeMap<String, MixedAmount>> =
         goal_own.iter().map(roll_up).collect::<Result<_, _>>()?;
@@ -1313,7 +1400,7 @@ mod tests {
                 ],
             ),
         ];
-        let goals = range_goals(&rules, "2026-01-01", "2026-02-28").unwrap();
+        let goals = range_goals(&rules, None, "2026-01-01", "2026-02-28").unwrap();
         assert_eq!(
             goals,
             BTreeMap::from([

@@ -704,6 +704,14 @@ fn watch_dir(source: &Path) -> PathBuf {
 /// The journal's current source files (main + `include`s) as resolved paths,
 /// always including `main` even if the published journal has not recorded it yet
 /// (e.g. read-only state with an empty snapshot).
+///
+/// A file reached through a symlink out of the journal folder (the desktop
+/// follows those) is keyed by the LINK's location, but an editor saving it
+/// writes in the TARGET's directory, which nothing else here watches. So each
+/// source whose resolved path differs is listed twice — as keyed, and as
+/// resolved — which is what puts the target's directory in the watch set and
+/// lets an event there match. Resolving is a `realpath` per source per event:
+/// the same order of cost as [`event_matches_source`]'s own.
 #[cfg(feature = "watcher")]
 fn current_sources(state: &AppState, main: &Path) -> Vec<PathBuf> {
     // `watched_files`, not `source_files`: the `hledger.conf` in force (and the
@@ -711,6 +719,15 @@ fn current_sources(state: &AppState, main: &Path) -> Vec<PathBuf> {
     let mut sources = state.watched_files();
     if !sources.iter().any(|s| s == main) {
         sources.push(main.to_path_buf());
+    }
+    let resolved: Vec<PathBuf> = sources
+        .iter()
+        .filter_map(|source| source.canonicalize().ok())
+        .collect();
+    for real in resolved {
+        if !sources.contains(&real) {
+            sources.push(real);
+        }
     }
     sources
 }
@@ -1048,5 +1065,77 @@ mod tests {
         // still appended so its directory is always watched.
         let ghost = dir.path().join("ghost.journal");
         assert!(current_sources(&state, &ghost).contains(&ghost));
+    }
+
+    /// An include that leaves the folder by a path (`../shared/x.journal`,
+    /// #157) is keyed by where it is, so its own directory is watched and a
+    /// save there reloads — the same as a link out's target.
+    #[test]
+    fn an_include_outside_the_folder_is_watched_where_it_is() {
+        let base = temp_dir("outside_base");
+        let books = base.path().join("2026");
+        let shared = base.path().join("shared");
+        std::fs::create_dir_all(&books).unwrap();
+        std::fs::create_dir_all(&shared).unwrap();
+        let rules = shared.join("rules.journal");
+        std::fs::write(&rules, "2024-01-01 x\n    expenses:a  $1\n    assets:b\n").unwrap();
+        let main = books.join("main.journal");
+        std::fs::write(&main, "include ../shared/rules.journal\n").unwrap();
+        let state = AppState::from_journal(&parse_at(&main));
+        let canonical_main = main.canonicalize().unwrap();
+
+        let sources = current_sources(&state, &canonical_main);
+        let real = rules.canonicalize().unwrap();
+        assert!(sources.contains(&real), "{sources:?}");
+        let dirs: Vec<PathBuf> = sources.iter().map(|s| watch_dir(s)).collect();
+        assert!(dirs.contains(&shared.canonicalize().unwrap()), "{dirs:?}");
+        assert!(event_matches_source(&rules, &sources));
+        assert!(!event_matches_source(
+            &shared.join("other.journal"),
+            &sources
+        ));
+        let before = stamp_sources(&sources);
+        std::fs::write(&rules, "2024-01-01 y\n    expenses:a  $1\n    assets:b\n").unwrap();
+        assert_ne!(before, stamp_sources(&sources));
+    }
+
+    /// A file reached through a link out of the folder is saved in the
+    /// target's own directory, so that directory has to be watched and an
+    /// event there has to match — not only the link's.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_folder_is_watched_at_its_target() {
+        let books = temp_dir("link_books");
+        let elsewhere = temp_dir("link_elsewhere");
+        let target = elsewhere.path().join("shared.journal");
+        std::fs::write(&target, "2024-01-01 x\n    expenses:a  $1\n    assets:b\n").unwrap();
+        let link = books.path().join("shared.journal");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let main = books.path().join("main.journal");
+        std::fs::write(&main, "include shared.journal\n").unwrap();
+        let state = AppState::from_journal(&parse_at(&main));
+        let canonical_main = main.canonicalize().unwrap();
+
+        let sources = current_sources(&state, &canonical_main);
+        let real = target.canonicalize().unwrap();
+        assert!(sources.contains(&real), "{sources:?}");
+        assert!(
+            sources.contains(&books.path().canonicalize().unwrap().join("shared.journal")),
+            "the link's own location stays: {sources:?}"
+        );
+        let dirs: Vec<PathBuf> = sources.iter().map(|s| watch_dir(s)).collect();
+        assert!(dirs.contains(&elsewhere.path().canonicalize().unwrap()));
+        // An editor's save lands beside the target (a temp file renamed over
+        // it); the event names the target and must match.
+        assert!(event_matches_source(&target, &sources));
+        // ...but not a stranger in the target's directory.
+        assert!(!event_matches_source(
+            &elsewhere.path().join("other.journal"),
+            &sources
+        ));
+        // The stamps follow the target's bytes.
+        let before = stamp_sources(&sources);
+        std::fs::write(&target, "2024-01-01 y\n    expenses:a  $1\n    assets:b\n").unwrap();
+        assert_ne!(before, stamp_sources(&sources));
     }
 }

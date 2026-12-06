@@ -196,3 +196,95 @@ pub fn sparse_bomb_xlsx() -> Vec<u8> {
         None,
     )
 }
+
+// ---------------------------------------------------------------------------
+// The one deliberate change from the captured TypeScript goldens
+// ---------------------------------------------------------------------------
+
+/// Apply the thousands-grouping rule the TypeScript never had
+/// ([`ledgeline_core::journal_meta::digit_grouping`]) to a captured golden:
+/// every `{commodity, style}` object of an undeclared commodity takes the
+/// commodity's grouping. Everything else in the capture stays as recorded.
+pub fn regroup(value: &mut Value, journal: &Journal) {
+    let grouping = grouping_json(journal);
+    regroup_with(value, &grouping);
+}
+
+/// The second deliberate change: bare numbers are a commodity (`""`) like any
+/// other in [`ledgeline_core::journal_meta::dominant_commodity`]. The captured
+/// TypeScript skipped them and answered `$` for a journal that posts nothing
+/// else, which labelled such books in dollars (GitHub #161). So where the
+/// journal's amounts are ALL bare numbers, the captured `$` becomes `""`. A
+/// journal that also posts a symbol keeps its recorded answer.
+pub fn recount_bare(dominant: &Value, journal: &Journal) -> Value {
+    let mut amounts = journal
+        .transactions
+        .iter()
+        .flat_map(|txn| &txn.postings)
+        .flat_map(|posting| &posting.amounts)
+        .peekable();
+    let only_bare = amounts.peek().is_some() && amounts.all(|amount| amount.commodity.0.is_empty());
+    if only_bare && dominant == "$" {
+        Value::String(String::new())
+    } else {
+        dominant.clone()
+    }
+}
+
+/// Each undeclared commodity's grouping as the goldens write it:
+/// `[mark, [sizes]]`, or `null` for none.
+pub fn grouping_json(journal: &Journal) -> std::collections::HashMap<String, Value> {
+    ledgeline_core::journal_meta::digit_grouping(journal)
+        .into_iter()
+        .map(|(commodity, groups)| {
+            let json = groups.map_or(Value::Null, |groups| {
+                serde_json::json!([groups.mark.to_string(), groups.sizes])
+            });
+            (commodity.0, json)
+        })
+        .collect()
+}
+
+fn regroup_with(value: &mut Value, grouping: &std::collections::HashMap<String, Value>) {
+    match value {
+        Value::Object(map) => {
+            let commodity = map
+                .get("commodity")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            if let (Some(commodity), Some(Value::Object(style))) = (commodity, map.get_mut("style"))
+                && let Some(groups) = grouping.get(&commodity)
+            {
+                style.insert("digitGroups".to_string(), groups.clone());
+            }
+            for child in map.values_mut() {
+                regroup_with(child, grouping);
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                regroup_with(child, grouping);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Formatted text with every `,`, `.`, `'`, `_` and space that sits between two digits
+/// removed, so a formatted amount compares equal whether or not it is grouped.
+/// Used on both sides of a comparison of formatted strings (search text, chart
+/// labels), where the new grouping is the only intended difference.
+pub fn ungrouped(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .filter(|&(at, c)| {
+            let between_digits = at > 0
+                && chars.get(at + 1).is_some_and(char::is_ascii_digit)
+                && chars[at - 1].is_ascii_digit();
+            !(between_digits && (matches!(c, ',' | '.' | '\'' | '_') || c.is_whitespace()))
+        })
+        .map(|(_, c)| *c)
+        .collect()
+}

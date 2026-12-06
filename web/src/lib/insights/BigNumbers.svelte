@@ -7,14 +7,26 @@
     import {formatAmount, toNumber, type Dec} from "#lib/domain/money.js";
     import {DEFAULT_AMOUNT_STYLE, ZERO} from "#lib/format/amounts.js";
     import {signClass} from "#lib/format/sign.js";
+    import {journal} from "#lib/stores/journal.svelte.js";
     import type {CommoditySummary, JournalSummary} from "#lib/journalView/types.js";
 
     let {summary}: {summary: JournalSummary | null} = $props();
 
-    /** An empty (or still-loading) view reads as zeros in dollars, exactly as an empty journal always has. */
-    const EMPTY: CommoditySummary = {commodity: "$", style: DEFAULT_AMOUNT_STYLE, income: ZERO, expenses: ZERO, net: ZERO, categories: []};
+    /**
+     * An empty (or still-loading) view reads as zeros in the journal's own
+     * commodity: dollars for an empty journal, but no `$` on a book written in
+     * bare numbers (`0.00`).
+     */
+    const empty = $derived<CommoditySummary>({
+        commodity: journal.dominantCommodity,
+        style: DEFAULT_AMOUNT_STYLE,
+        income: ZERO,
+        expenses: ZERO,
+        net: ZERO,
+        categories: [],
+    });
 
-    const primary = $derived(summary?.perCommodity[0] ?? EMPTY);
+    const primary = $derived(summary?.perCommodity[0] ?? empty);
     const others = $derived(summary?.perCommodity.slice(1) ?? []);
 
     const fmt = (entry: CommoditySummary, qty: Dec): string => formatAmount({commodity: entry.commodity, qty, style: entry.style});

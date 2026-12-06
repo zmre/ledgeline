@@ -59,7 +59,8 @@ fn journal_info_matches_the_captured_typescript_metadata() {
 
         assert_eq!(info["txnCount"], case["txnCount"], "{rel}: txnCount");
         assert_eq!(
-            info["dominantCommodity"], case["dominantCommodity"],
+            info["dominantCommodity"],
+            common::recount_bare(&case["dominantCommodity"], &journal),
             "{rel}: dominantCommodity"
         );
 
@@ -69,11 +70,16 @@ fn journal_info_matches_the_captured_typescript_metadata() {
             .iter()
             .map(|(commodity, astyle)| (commodity.clone(), decoded_style(astyle)))
             .collect();
-        assert_eq!(
-            Value::Object(styles),
-            case["reportStyles"],
-            "{rel}: reportStyles"
-        );
+        // The capture predates the thousands-grouping rule: apply it to the
+        // golden, which is otherwise compared as recorded.
+        let grouping = common::grouping_json(&journal);
+        let mut want = case["reportStyles"].clone();
+        for (commodity, style) in want.as_object_mut().expect("reportStyles is an object") {
+            if let Some(groups) = grouping.get(commodity) {
+                style["digitGroups"] = groups.clone();
+            }
+        }
+        assert_eq!(Value::Object(styles), want, "{rel}: reportStyles");
 
         assert_eq!(info["accounts"], case["accounts"], "{rel}: accounts");
     }

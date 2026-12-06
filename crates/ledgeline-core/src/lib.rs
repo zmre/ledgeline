@@ -64,6 +64,7 @@ pub mod accrual;
 pub mod aliases;
 pub mod assert_rules;
 pub mod assertions;
+pub mod assignments;
 pub mod auto;
 pub mod auto_balance;
 pub mod auto_edit;

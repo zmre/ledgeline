@@ -1,0 +1,113 @@
+; Bare numbers in a declared unnamed commodity: `commodity 1,000.00` has no
+; symbol, so every amount below is in the empty commodity "", and displays
+; with no currency prefix or suffix (`2,500.00`).
+
+commodity 1,000.00
+
+account assets:checking      ; type: C
+account liabilities:card     ; type: L
+account equity:opening       ; type: E
+account income:salary        ; type: R
+account expenses:food        ; type: X
+account expenses:rent        ; type: X
+account expenses:streaming   ; type: X
+
+2026-01-01 Opening balance
+    assets:checking         1,000.00
+    equity:opening
+
+2026-01-05 Salary
+    assets:checking         2,500.00
+    income:salary
+
+2026-01-10 Groceries
+    expenses:food              84.12
+    assets:checking
+
+2026-01-15 Rent
+    expenses:rent          1,200.00
+    assets:checking
+
+2026-01-20 Streaming
+    expenses:streaming        15.99
+    liabilities:card
+
+2026-02-05 Salary
+    assets:checking         2,500.00
+    income:salary
+
+2026-02-10 Groceries
+    expenses:food              91.40
+    assets:checking
+
+2026-02-15 Rent
+    expenses:rent          1,200.00
+    assets:checking
+
+2026-02-20 Streaming
+    expenses:streaming        15.99
+    liabilities:card
+
+2026-03-05 Salary
+    assets:checking         2,500.00
+    income:salary
+
+2026-03-10 Groceries
+    expenses:food              77.85
+    assets:checking
+
+2026-03-15 Rent
+    expenses:rent          1,200.00
+    assets:checking
+
+2026-03-20 Streaming
+    expenses:streaming        15.99
+    liabilities:card
+
+2026-04-05 Salary
+    assets:checking         2,500.00
+    income:salary
+
+2026-04-10 Groceries
+    expenses:food             102.30
+    assets:checking
+
+2026-04-15 Rent
+    expenses:rent          1,200.00
+    assets:checking
+
+2026-04-20 Streaming
+    expenses:streaming        15.99
+    liabilities:card
+
+2026-05-05 Salary
+    assets:checking         2,500.00
+    income:salary
+
+2026-05-10 Groceries
+    expenses:food              88.06
+    assets:checking
+
+2026-05-15 Rent
+    expenses:rent          1,200.00
+    assets:checking
+
+2026-05-20 Streaming
+    expenses:streaming        15.99
+    liabilities:card
+
+2026-06-05 Salary
+    assets:checking         2,500.00
+    income:salary
+
+2026-06-10 Groceries
+    expenses:food              95.75
+    assets:checking
+
+2026-06-15 Rent
+    expenses:rent          1,200.00
+    assets:checking
+
+2026-06-20 Streaming
+    expenses:streaming        15.99
+    liabilities:card

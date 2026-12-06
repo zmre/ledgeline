@@ -7,8 +7,10 @@
 //! copy of the journal, and `fixtures/journal-meta/cases.json` — captured from
 //! that TypeScript before it was deleted — pins them.
 
-use crate::model::{Amount, AmountStyle, Commodity, Journal};
+use crate::decimal::Dec;
+use crate::model::{Amount, AmountStyle, Commodity, DigitGroups, Journal, Transaction};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 /// The display style reports use per commodity.
 ///
@@ -32,10 +34,15 @@ use std::collections::{BTreeMap, HashMap};
 /// leaves `$` at the places of the `$` amounts written elsewhere (plan 55
 /// WP4, verified on 2.0; 1.52 widened `$` to three places).
 ///
+/// An UNDECLARED commodity's digit grouping is not the first amount's but
+/// [`digit_grouping`]'s, so a journal that starts with `$300.48` still shows
+/// `$12,345.67` totals.
+///
 /// Commodities that are declared but never posted are absent, as before; a
 /// caller asking for one falls back to the declared style itself.
 #[must_use]
 pub fn report_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
+    let grouping = digit_grouping(journal);
     let declared: HashMap<&Commodity, &AmountStyle> = journal
         .commodity_styles
         .iter()
@@ -77,7 +84,87 @@ pub fn report_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
                 .copied()
                 .unwrap_or(0);
             let precision = style.precision.max(max);
-            (commodity, AmountStyle { precision, ..style })
+            let digit_groups = match grouping.get(&commodity) {
+                Some(groups) => groups.clone(),
+                None => style.digit_groups,
+            };
+            (
+                commodity,
+                AmountStyle {
+                    precision,
+                    digit_groups,
+                    ..style
+                },
+            )
+        })
+        .collect()
+}
+
+/// The thousands grouping each UNDECLARED posted commodity displays with.
+/// A `commodity` directive's style is canonical, so declared commodities are
+/// absent and keep theirs.
+///
+/// **The rule**, over the amounts the journal wrote (file order):
+///
+/// 1. The first amount written with a grouping gives it, as in hledger 2,
+///    which takes the commodity's grouping from the first amount that has one
+///    (verified on 2.0 and 1.52: `$300.48` then `$2,500.00` totals as
+///    `$15,146.15`).
+/// 2. Otherwise, if some amount of 1,000 or more was written without one, the
+///    books don't group, and neither does the display.
+/// 3. Otherwise nothing has said either way (every amount is under 1,000, or
+///    the commodity was only ever inferred): a guess of groups of three, with
+///    `,` beside a `.` decimal mark and `.` beside a `,` one. hledger shows no
+///    grouping here; a total that grows past 1,000 reads better with one.
+#[must_use]
+pub fn digit_grouping(journal: &Journal) -> HashMap<Commodity, Option<Arc<DigitGroups>>> {
+    #[derive(Default)]
+    struct Seen {
+        groups: Option<Arc<DigitGroups>>,
+        ungrouped_thousands: bool,
+        decimal_mark: Option<char>,
+    }
+    let thousand = Dec::new(1000, 0);
+    let declared: Vec<&Commodity> = journal
+        .commodity_styles
+        .iter()
+        .map(|(commodity, _)| commodity)
+        .collect();
+    let mut seen: HashMap<&Commodity, Seen> = HashMap::new();
+    for (inferred, amount) in posting_amounts_inferred(journal) {
+        if declared.contains(&&amount.commodity) {
+            continue;
+        }
+        let entry = seen.entry(&amount.commodity).or_default();
+        if inferred {
+            continue;
+        }
+        entry.decimal_mark = entry.decimal_mark.or(amount.style.decimal_mark);
+        match &amount.style.digit_groups {
+            Some(groups) if entry.groups.is_none() => entry.groups = Some(Arc::clone(groups)),
+            None if amount.quantity.abs().is_ok_and(|size| size >= thousand) => {
+                entry.ungrouped_thousands = true;
+            }
+            _ => {}
+        }
+    }
+    seen.into_iter()
+        .map(|(commodity, seen)| {
+            let groups = match seen {
+                Seen {
+                    groups: Some(groups),
+                    ..
+                } => Some(groups),
+                Seen {
+                    ungrouped_thousands: true,
+                    ..
+                } => None,
+                Seen { decimal_mark, .. } => Some(Arc::new(DigitGroups {
+                    mark: if decimal_mark == Some(',') { '.' } else { ',' },
+                    sizes: vec![3],
+                })),
+            };
+            (commodity.clone(), groups)
         })
         .collect()
 }
@@ -86,21 +173,33 @@ pub fn report_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
 /// this journal in" (the edit form's default, a chart's fallback when a view
 /// has nothing of its own to rank).
 ///
-/// **The rule:** count posting amounts per commodity, skipping the empty
-/// (commodity-less) symbol; the highest count wins, a tie going to the
+/// **The rule:** count posting amounts per commodity, the empty (bare-number)
+/// commodity `""` included; the highest count wins, a tie going to the
 /// commodity seen first in file order. `$` for a journal with no posted
 /// commodity at all.
 ///
 /// Posting count rather than value, because values in different commodities
 /// cannot be compared without prices, and rather than "first seen", because one
 /// opening-balance posting in a foreign currency must not repaint the journal.
+///
+/// `""` counts like any other commodity: books written in bare numbers are in
+/// `""`, and answering `$` for them labelled their totals in a currency they
+/// never use and valued every bare amount as an unpriced `$` holding.
 #[must_use]
 pub fn dominant_commodity(journal: &Journal) -> String {
+    most_posted_commodity(&journal.transactions, |_| true).unwrap_or_else(|| "$".to_string())
+}
+
+/// [`dominant_commodity`]'s count over `txns`, among the commodities `keep`
+/// accepts; `None` when none of them is posted. Holdings uses it to pick a
+/// valuation commodity for a book with no prices, among its currencies.
+#[must_use]
+pub fn most_posted_commodity(txns: &[Transaction], keep: impl Fn(&str) -> bool) -> Option<String> {
     let mut counts: Vec<(&str, usize)> = Vec::new();
     let mut slot: HashMap<&str, usize> = HashMap::new();
-    for amount in posting_amounts(journal) {
+    for amount in written_amounts(txns).map(|(_, amount)| amount) {
         let symbol = amount.commodity.0.as_str();
-        if symbol.is_empty() {
+        if !keep(symbol) {
             continue;
         }
         let index = *slot.entry(symbol).or_insert_with(|| {
@@ -116,7 +215,7 @@ pub fn dominant_commodity(journal: &Journal) -> String {
             Some((_, best_count)) if best_count >= count => best,
             _ => Some((symbol, count)),
         })
-        .map_or_else(|| "$".to_string(), |(symbol, _)| symbol.to_string())
+        .map(|(symbol, _)| symbol.to_string())
 }
 
 /// The earliest and latest primary transaction dates, `None` for an empty
@@ -130,20 +229,19 @@ pub fn date_span(journal: &Journal) -> Option<(&str, &str)> {
     }))
 }
 
-/// Every amount the journal WROTE. A posting an `=` rule generated is left
-/// out: its exact product (`$333.33 * 0.1` is `$33.333`) is not a precision
-/// anyone typed, and hledger's own reports keep `$-33.33` for it (verified
-/// 2026-10-28, `bal --auto`).
-fn posting_amounts(journal: &Journal) -> impl Iterator<Item = &Amount> {
-    posting_amounts_inferred(journal).map(|(_, amount)| amount)
+/// [`written_amounts`] over the journal's transactions, each with whether the
+/// parser inferred it (an elided posting's amount).
+fn posting_amounts_inferred(journal: &Journal) -> impl Iterator<Item = (bool, &Amount)> {
+    written_amounts(&journal.transactions)
 }
 
-/// [`posting_amounts`], each with whether the parser inferred it (an elided
-/// posting's amount).
-fn posting_amounts_inferred(journal: &Journal) -> impl Iterator<Item = (bool, &Amount)> {
-    journal
-        .transactions
-        .iter()
+/// Every posting amount in `txns`, each with whether the parser inferred it
+/// (an elided posting's amount). A posting an `=` rule generated is left out:
+/// its exact product (`$333.33 * 0.1` is `$33.333`) is not a precision anyone
+/// typed, and hledger's own reports keep `$-33.33` for it (verified
+/// 2026-10-28, `bal --auto`).
+fn written_amounts(txns: &[Transaction]) -> impl Iterator<Item = (bool, &Amount)> {
+    txns.iter()
         .flat_map(|txn| &txn.postings)
         .filter(|posting| posting.generated.is_none())
         .flat_map(|posting| {
@@ -176,12 +274,47 @@ mod tests {
     }
 
     #[test]
-    fn dominant_defaults_to_dollars_and_skips_bare_numbers() {
+    fn dominant_defaults_to_dollars_only_when_nothing_is_posted() {
         assert_eq!(dominant_commodity(&journal("")), "$");
         assert_eq!(
-            dominant_commodity(&journal("2026-01-01 a\n    x  10\n    y  -10\n")),
-            "$"
+            dominant_commodity(&journal("commodity 1,000.00\n")),
+            "$",
+            "a declaration alone posts nothing"
         );
+    }
+
+    #[test]
+    fn bare_number_books_are_in_the_empty_commodity() {
+        let bare = "2026-01-01 a\n    x  10\n    y  -10\n";
+        assert_eq!(dominant_commodity(&journal(bare)), "");
+        let declared = format!("commodity 1,000.00\n\n{bare}");
+        assert_eq!(dominant_commodity(&journal(&declared)), "");
+    }
+
+    #[test]
+    fn bare_numbers_compete_with_symbols_by_posting_count() {
+        // Two bare amounts against one `$` pair's two: a tie, so the first
+        // seen (bare) wins; one more `$` posting tips it.
+        let tie = "2026-01-01 a\n    x  10\n    y  -10\n\n2026-01-02 b\n    x  $1\n    y  $-1\n";
+        assert_eq!(dominant_commodity(&journal(tie)), "");
+        let more = format!("{tie}\n2026-01-03 c\n    x  $1\n    z  $1\n    y  $-2\n");
+        assert_eq!(dominant_commodity(&journal(&more)), "$");
+    }
+
+    #[test]
+    fn most_posted_commodity_honours_the_filter() {
+        let j = journal(
+            "2026-01-01 a\n    x  10 AAPL\n    y  -10 AAPL\n\n2026-01-02 b\n    x  5\n    y\n",
+        );
+        assert_eq!(
+            most_posted_commodity(&j.transactions, |_| true).as_deref(),
+            Some("AAPL")
+        );
+        assert_eq!(
+            most_posted_commodity(&j.transactions, |c| c != "AAPL").as_deref(),
+            Some("")
+        );
+        assert_eq!(most_posted_commodity(&j.transactions, |_| false), None);
     }
 
     #[test]
@@ -205,6 +338,54 @@ mod tests {
         // With no `$` written anywhere, the inferred places are all there is.
         let j = journal("2026-01-01 buy\n    x  3 AAPL @ $10.333\n    cash\n");
         assert_eq!(report_styles(&j)[&Commodity("$".into())].precision, 3);
+    }
+
+    fn dollar_groups(text: &str) -> Option<(char, Vec<u8>)> {
+        digit_grouping(&journal(text))[&Commodity("$".into())]
+            .as_deref()
+            .map(|groups| (groups.mark, groups.sizes.clone()))
+    }
+
+    #[test]
+    fn grouping_comes_from_the_first_grouped_amount_not_the_first_amount() {
+        // hledger 2.0 and 1.52 total these as `$15,146.15`.
+        let text = concat!(
+            "2026-01-01 a\n    x  $300.48\n    cash\n\n",
+            "2026-01-02 b\n    x  $2,500.00\n    cash\n\n",
+            "2026-01-03 c\n    y  $12345.67\n    cash\n",
+        );
+        assert_eq!(dollar_groups(text), Some((',', vec![3])));
+        let styles = report_styles(&journal(text));
+        let style = &styles[&Commodity("$".into())];
+        assert_eq!(
+            crate::display::format_amount("$", Dec::new(1_514_615, 2), style, 2),
+            "$15,146.15"
+        );
+    }
+
+    #[test]
+    fn books_that_write_thousands_without_separators_stay_ungrouped() {
+        let text =
+            "2026-01-01 a\n    x  $300.48\n    cash\n\n2026-01-02 b\n    x  $2500\n    cash\n";
+        assert_eq!(dollar_groups(text), None);
+    }
+
+    #[test]
+    fn with_nothing_to_go_on_grouping_is_guessed_from_the_decimal_mark() {
+        assert_eq!(
+            dollar_groups("2026-01-01 a\n    x  $300.48\n    cash\n"),
+            Some((',', vec![3]))
+        );
+        let j = journal("2026-01-01 a\n    x  1,50 EUR\n    cash\n");
+        let eur = digit_grouping(&j)[&Commodity("EUR".into())].clone();
+        assert_eq!(eur.map(|groups| groups.mark), Some('.'));
+    }
+
+    #[test]
+    fn a_declared_commodity_keeps_its_own_grouping() {
+        let j = journal("commodity $1000.00\n\n2026-01-01 a\n    x  $300.48\n    cash\n");
+        assert!(!digit_grouping(&j).contains_key(&Commodity("$".into())));
+        assert_eq!(report_styles(&j)[&Commodity("$".into())].digit_groups, None);
     }
 
     #[test]

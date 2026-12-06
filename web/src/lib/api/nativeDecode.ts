@@ -936,6 +936,7 @@ interface RawSubscription {
 }
 
 interface RawSubscriptionsReport {
+    base?: string;
     asOf?: string;
     lookbackStart?: string;
     monthly?: RawSubscription[];
@@ -1604,6 +1605,8 @@ interface RawJournalInfo {
     lastDate?: unknown;
     accounts?: unknown;
     generation?: unknown;
+    // Issue #157: files read from outside the main folder; absent from older engines.
+    outsideFiles?: unknown;
 }
 
 // ---------------------------------------------------------------------------
@@ -3772,10 +3775,17 @@ function decodeSubscription(raw: RawSubscription | undefined, context: string): 
 
 export function decodeSubscriptionsReport(raw: unknown): SubscriptionsReport {
     const report = raw as RawSubscriptionsReport;
-    if (typeof report !== "object" || report === null || typeof report.asOf !== "string" || typeof report.lookbackStart !== "string") {
-        throw new ApiShapeError("subscriptions report: expected asOf/lookbackStart");
+    if (
+        typeof report !== "object" ||
+        report === null ||
+        typeof report.base !== "string" ||
+        typeof report.asOf !== "string" ||
+        typeof report.lookbackStart !== "string"
+    ) {
+        throw new ApiShapeError("subscriptions report: expected base/asOf/lookbackStart");
     }
     return Object.freeze({
+        base: report.base,
         asOf: report.asOf as ISODate,
         lookbackStart: report.lookbackStart as ISODate,
         monthly: frozen((report.monthly ?? []).map((row, i) => decodeSubscription(row, `subscriptions monthly[${i}]`))),
@@ -5078,6 +5088,13 @@ export interface JournalInfo {
     accounts: AccountClasses;
     /** This snapshot's identity (its ETag's opaque value). Compare for equality only. */
     generation: string;
+    /**
+     * Files the journal reads from OUTSIDE its main folder (issue #157), as the
+     * journal wrote them relative to that folder (`../shared/rules.journal`),
+     * the in-folder name of a symlink that leads out, or an absolute path.
+     * Empty when everything is inside the folder (or the engine predates it).
+     */
+    outsideFiles: readonly string[];
 }
 
 const ACCOUNT_TYPES: readonly AccountType[] = ["asset", "liability", "equity", "revenue", "expense", "cash", "conversion", "gain"];
@@ -5109,6 +5126,16 @@ function decodeAccountClasses(raw: unknown): AccountClasses {
 }
 
 /**
+ * `outsideFiles` is informational only (a quiet notice in Settings), so it is
+ * decoded leniently: absent (an older engine) or not an array → none, and a
+ * non-string entry is dropped rather than failing the whole journal load.
+ */
+function decodeOutsideFiles(raw: unknown): readonly string[] {
+    if (!Array.isArray(raw)) return Object.freeze([]);
+    return Object.freeze(raw.filter((entry): entry is string => typeof entry === "string"));
+}
+
+/**
  * `GET /api/journal` → which ledger this engine has open, and its metadata.
  *
  * `title`/`file` go through `optStr`, so absent and explicitly null decode to
@@ -5135,6 +5162,7 @@ export function decodeJournalInfo(raw: unknown): JournalInfo {
         lastDate: optStr(info.lastDate, "journal info lastDate"),
         accounts: decodeAccountClasses(info.accounts),
         generation: str(info.generation, "journal info generation"),
+        outsideFiles: decodeOutsideFiles(info.outsideFiles),
     });
 }
 

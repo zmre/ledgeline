@@ -15,13 +15,59 @@
 //!   the caller read and fails with [`VaultError::Changed`] when the file is no
 //!   longer it. [`Vault::create_new`] is the exclusive create. Only files the
 //!   app owns outright use the unconditional [`Vault::write_atomic`].
-//! - **Symlinks are reported, never followed, by listings and writes.** mbr
-//!   follows links everywhere. Ledgeline's scans refuse them and its writes
-//!   never follow one (see [`crate::pinned`]), so [`Vault::stat`] and
-//!   [`Vault::list_dir`] describe the link itself ([`EntryKind::Symlink`]).
-//!   [`Vault::canonicalize`] is the one place links are resolved — exactly
-//!   where an `include` target was always canonicalized — and the main journal
-//!   path itself is canonicalized once, when the desktop opens it.
+//! - **Symlinks are reported by listings, and followed only on purpose.** mbr
+//!   follows links everywhere. Here [`Vault::stat`] and [`Vault::list_dir`]
+//!   describe the link itself ([`EntryKind::Symlink`]), writes never replace
+//!   one (see [`crate::pinned`]), and [`Vault::canonicalize`] resolves a link
+//!   only to somewhere INSIDE the root — exactly where an `include` target was
+//!   always canonicalized. The main journal path itself is canonicalized once,
+//!   when the desktop opens it.
+//!
+//! # Links out of the root (desktop only)
+//!
+//! hledger follows a symlink anywhere, and people keep books that way:
+//! `include shared.journal` where `shared.journal -> ~/Dropbox/shared.journal`,
+//! or `include books/2026.journal` where `books -> /Volumes/archive/books`. A
+//! vault that **follows links out** ([`LocalVault::following_links_out`], which
+//! is what [`LocalVault::for_journal`] — the desktop's "the user opened this
+//! journal" constructor — builds) reads and conditionally rewrites such a file:
+//!
+//! - **Its identity stays the in-root spelling.** `shared.journal` is the
+//!   [`VaultPath`], and its [`Vault::key`] is the link's own location. Nothing
+//!   that reaches a client ever names the target, and every caller that turns a
+//!   key back into a [`VaultPath`] keeps working. [`Vault::follow_link_out`] is
+//!   the one place the target is resolved, and it says where it is.
+//! - **Followed on purpose, then read and written through.**
+//!   [`Vault::follow_link_out`] is the act of following: the parser calls it
+//!   when it admits an `include`. From then on reads and [`Vault::replace`] of
+//!   THAT path go to the target. A file the app reads by name — `ledgeline.toml`,
+//!   `hledger.conf` — is never followed, so a dotfile manager's link there is
+//!   still read-refused or write-refused exactly as the settings code says.
+//! - **Reads and [`Vault::replace`] go through to the target.** The read is
+//!   pinned exactly as any other (`O_NOFOLLOW` on the resolved file, which has
+//!   no link left in it), and the replace writes its temp file in the TARGET's
+//!   own directory and renames it over the target — so the link survives, and
+//!   the [`Revision`] check (content and `(dev, ino)`) is against the file that
+//!   is really there. A link retargeted between the read and the write is a
+//!   different inode: [`VaultError::Changed`], nothing written.
+//! - **Never into a hidden location.** A link whose resolved target has a
+//!   dot-named component — `~/.ssh/id_rsa`, `~/.aws/credentials`,
+//!   `/x/.git/config` — is refused ([`VaultError::HiddenTarget`]), measured
+//!   below the deepest directory the target shares with the root (see
+//!   [`hidden_beyond`]), so books kept in `~/.finance` may still link to
+//!   `~/.finance/shared/`.
+//! - **Never into a system location.** A link whose resolved target is under
+//!   `/etc`, `/usr`, `/var`, `/System`, `C:\Windows` and the like is refused
+//!   ([`VaultError::SystemTarget`]; the list is [`system_location`]). Links are
+//!   otherwise trusted — the user usually made them, to join separate books.
+//! - **Creates never follow.** [`Vault::create_new`], [`Vault::write_atomic`]
+//!   and [`Vault::remove_file`] behave exactly as before: a new file is never
+//!   made through a link, and an app-owned file is never written through one.
+//!
+//! Every other vault — [`MemVault`], a plain [`LocalVault::new`], and the iOS
+//! vaults in the FFI crate, which wrap one — keeps the old rule: a link out is
+//! [`VaultError::OutsideRoot`]. On a phone the grant is a folder, and a target
+//! outside it is not readable at all.
 //! - **Revisions, not mtimes.** A [`Revision`] is the content
 //!   [`Fingerprint`] plus an opaque identity (`(dev, ino)` on a
 //!   [`LocalVault`]). A modification time never decides that a file changed.
@@ -35,7 +81,12 @@
 //!   needs no `cfg`: no other read returns it.
 //! - **Containment at the boundary.** A [`VaultPath`] cannot name anything
 //!   outside the vault lexically, so a value of that type is the proof that a
-//!   path was checked.
+//!   path was checked — except an [outside](VaultPath#outside-paths) path,
+//!   which only the parser builds (for an `include` with `..`, an absolute
+//!   path or `~`, #157), and which every vault refuses unless it follows it on
+//!   purpose, exactly as it follows a symlink out (the section above: the same
+//!   guards, plus network and device paths refused by their text, and regular
+//!   files only).
 //! - **`local_path` for subprocesses.** `hledger -f` needs a real path.
 //!   [`Vault::local_path`] returns one where it exists; a vault without one
 //!   (iOS, [`MemVault`]) cannot run it, and callers say so.
@@ -202,10 +253,33 @@ pub enum VaultError {
     #[error("permission denied: {path}")]
     PermissionDenied { path: String },
 
-    /// The path resolves (through a symlink) to somewhere outside the vault.
-    /// `path` names what the caller asked for, never the resolved target.
+    /// The path resolves (through a symlink) to somewhere outside the vault,
+    /// and this vault does not follow it there. `path` names what the caller
+    /// asked for, never the resolved target.
     #[error("outside the vault root: {path}")]
     OutsideRoot { path: String },
+
+    /// The path leads, through a symlink, into a hidden location (a component
+    /// named with a leading `.`), which no vault follows a link into — see the
+    /// [module docs](self). `path` names what the caller asked for, never the
+    /// resolved target.
+    #[error("links into a hidden location: {path}")]
+    HiddenTarget { path: String },
+
+    /// The path leads, through a symlink, into a system location (`/etc`,
+    /// `/usr`, `C:\Windows`, …; see [`system_location`]), which no vault
+    /// follows a link into. `path` names what the caller asked for, never the
+    /// resolved target.
+    #[error("links into a system location: {path}")]
+    SystemTarget { path: String },
+
+    /// The path is, or leads through a symlink to, a network share or a
+    /// device namespace (`\\server\share`, `//server/share`, `\\?\`,
+    /// `\\.\`; see [`network_or_device`]), which no vault opens — on Windows
+    /// merely resolving a UNC path sends the user's credentials to the server.
+    /// `path` names what the caller asked for, never the resolved target.
+    #[error("leads to a network or device path: {path}")]
+    NetworkTarget { path: String },
 
     /// The vault (or this part of it) cannot be written.
     #[error("read-only: {path}")]
@@ -272,9 +346,12 @@ impl VaultError {
     pub fn kind(&self) -> io::ErrorKind {
         match self {
             Self::NotFound { .. } => io::ErrorKind::NotFound,
-            Self::PermissionDenied { .. } | Self::OutsideRoot { .. } | Self::ReadOnly { .. } => {
-                io::ErrorKind::PermissionDenied
-            }
+            Self::PermissionDenied { .. }
+            | Self::OutsideRoot { .. }
+            | Self::HiddenTarget { .. }
+            | Self::SystemTarget { .. }
+            | Self::NetworkTarget { .. }
+            | Self::ReadOnly { .. } => io::ErrorKind::PermissionDenied,
             Self::NotDownloaded { .. } => io::ErrorKind::WouldBlock,
             Self::InvalidPath(_) => io::ErrorKind::InvalidInput,
             Self::Changed { .. } => io::ErrorKind::Other,
@@ -327,8 +404,42 @@ pub trait Vault: Send + Sync + fmt::Debug {
 
     /// Resolves symlinks in `path` and returns where it really is inside the
     /// vault. [`VaultError::NotFound`] when it does not exist;
-    /// [`VaultError::OutsideRoot`] when it resolves outside the vault.
+    /// [`VaultError::OutsideRoot`] when it resolves outside the vault — even on
+    /// a vault that follows links out, because the answer is a [`VaultPath`]
+    /// and the target has none. Ask [`Vault::follow_link_out`] next.
     fn canonicalize(&self, path: &VaultPath) -> Result<VaultPath, VaultError>;
+
+    /// Where `path` really is when it leads, through a symlink in the tree, to
+    /// somewhere OUTSIDE the root, and this vault follows it there — see the
+    /// [module docs](self#links-out-of-the-root-desktop-only).
+    ///
+    /// **Asking is following**: once this returns `Ok(Some(_))` for `path`,
+    /// reads and [`Vault::replace`] of `path` on this vault go to the target.
+    /// Call it only for a file the caller means to read as part of the books
+    /// (an admitted `include`), never to probe a settings file.
+    ///
+    /// The deepest existing ancestor is resolved when `path` itself does not
+    /// exist yet, so a missing file under a directory link out still answers
+    /// with the target it would have (and [`LinkedOut::entry`] is `None`).
+    ///
+    /// - `Ok(Some(_))`: it leads out, and reads and [`Vault::replace`] of
+    ///   `path` go to [`LinkedOut::target`].
+    /// - `Ok(None)`: it does not lead out at all; [`Vault::canonicalize`] is
+    ///   the question to ask about it.
+    ///
+    /// The default — every vault but a [`LocalVault`] built to follow — answers
+    /// [`VaultError::OutsideRoot`] for every path without looking: callers ask
+    /// only about a path already known to be a link or to resolve outside, and
+    /// for such a vault the answer to both is "refused", as it always was.
+    ///
+    /// # Errors
+    /// [`VaultError::OutsideRoot`] when this vault does not follow links out;
+    /// [`VaultError::HiddenTarget`] when it does, but the target is hidden.
+    fn follow_link_out(&self, path: &VaultPath) -> Result<Option<LinkedOut>, VaultError> {
+        Err(VaultError::OutsideRoot {
+            path: path.to_string(),
+        })
+    }
 
     /// The whole file, never through a symlink at `path` (refused as an
     /// [`VaultError::Io`] of kind `InvalidInput`) and never a non-regular file.
@@ -400,6 +511,14 @@ pub trait Vault: Send + Sync + fmt::Debug {
         None
     }
 
+    /// The home directory an `include ~/…` expands against, as hledger
+    /// expands it — `None` (the default) for a vault that cannot know one (a
+    /// phone, an in-memory vault), where such an include is named
+    /// home-relative ([`VaultPath#outside-paths`]) and cannot be read.
+    fn home_dir(&self) -> Option<PathBuf> {
+        None
+    }
+
     /// The whole file as UTF-8. Invalid UTF-8 is an [`VaultError::Io`] of kind
     /// `InvalidData`, never a lossy decode.
     fn read_to_string(&self, path: &VaultPath) -> Result<String, VaultError> {
@@ -418,12 +537,22 @@ pub trait Vault: Send + Sync + fmt::Debug {
 
     /// The vault path for a key — the inverse of [`Vault::key`]. Lexical: it
     /// does not resolve symlinks.
+    ///
+    /// A key outside the root (a file an `include` reached with `..`, an
+    /// absolute path or `~`) comes back as the [outside](VaultPath#outside-paths)
+    /// path that names it — never usable for I/O on a vault that did not
+    /// follow it ([`Vault::follow_link_out`]).
     fn vault_path(&self, key: &Path) -> Result<VaultPath, VaultError> {
-        VaultPath::from_absolute(self.root(), key).map_err(|e| match e {
-            VaultPathError::NotUnderRoot { path, .. } => VaultError::OutsideRoot {
-                path: path.display().to_string(),
-            },
-            other => VaultError::InvalidPath(other),
+        VaultPath::from_absolute(self.root(), key).or_else(|e| match e {
+            VaultPathError::NotUnderRoot { path, .. } => {
+                VaultPath::reaching(self.root(), &lexically_normalize(&path))
+                    .ok()
+                    .filter(VaultPath::is_outside)
+                    .ok_or_else(|| VaultError::OutsideRoot {
+                        path: path.display().to_string(),
+                    })
+            }
+            other => Err(VaultError::InvalidPath(other)),
         })
     }
 
@@ -440,6 +569,216 @@ pub trait Vault: Send + Sync + fmt::Debug {
     }
 }
 
+/// A path that leads, through a symlink in the tree, out of the vault's root,
+/// as [`Vault::follow_link_out`] found it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedOut {
+    /// The canonical native path the link leads to. For the host's own use —
+    /// the live-reload watcher watches its directory, the parser compares it to
+    /// detect a cycle through two spellings of one file — and **never shown to
+    /// a client**: a key, an id and an error all name the in-root spelling.
+    pub target: PathBuf,
+    /// The target described as [`Vault::stat`] describes an entry — its kind,
+    /// size and identity — under the in-root path that was asked about. `None`
+    /// when nothing is there (a missing file under a directory link out).
+    pub entry: Option<Entry>,
+}
+
+/// The first hidden (dot-named) component of `target` below the deepest
+/// directory it shares with `root` — what makes a link out of the root
+/// unfollowable ([`VaultError::HiddenTarget`]). Both paths are canonical.
+///
+/// # Why "below the shared directory"
+/// The point is to keep a link from reaching sideways into `~/.ssh`, `~/.aws`
+/// or a repository's `.git/` — places that hold credentials and never hold
+/// books. A component the journal folder itself already sits under is not such
+/// a place: books kept in `~/.finance/books` that link to
+/// `~/.finance/shared/x.journal` share `~/.finance`, and only `shared/x.journal`
+/// is judged. The same books linking to `~/.finance/.git/config` are refused
+/// (`.git`), as is anything under `~/.ssh` (`.ssh`, below the shared `~`).
+/// This is the outside-the-root form of the parser's rule for an `include`
+/// inside it, which is measured below the root for the same reason.
+#[must_use]
+pub fn hidden_beyond(root: &Path, target: &Path) -> Option<String> {
+    let shared = root
+        .components()
+        .zip(target.components())
+        .take_while(|(a, b)| a == b)
+        .count();
+    target.components().skip(shared).find_map(|component| {
+        let name = component.as_os_str().to_string_lossy();
+        name.starts_with('.').then(|| name.into_owned())
+    })
+}
+
+/// Unix system directories a link out may not lead into, as canonical
+/// prefixes. They hold configuration, credentials and system databases
+/// (`/etc/master.passwd`, `/var/db`, `/private/var/root`), never books.
+/// macOS spells several of them under `/private`, which is what a canonical
+/// path shows.
+const SYSTEM_DIRS: &[&str] = &[
+    "/etc",
+    "/private/etc",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib64",
+    "/boot",
+    "/dev",
+    "/proc",
+    "/sys",
+    "/root",
+    "/run",
+    "/var",
+    "/private/var",
+    "/System",
+    "/Library",
+    "/Network",
+    "/cores",
+];
+
+/// Exceptions inside [`SYSTEM_DIRS`]: the per-user and shared temporary
+/// folders (`$TMPDIR` on macOS is under `/var/folders`). Scratch space, not
+/// secrets, and where a downloaded or unpacked set of books may well sit.
+const SYSTEM_DIR_EXCEPTIONS: &[&str] = &[
+    "/var/folders",
+    "/private/var/folders",
+    "/var/tmp",
+    "/private/var/tmp",
+];
+
+/// Windows directories a link out may not lead into, compared without case
+/// below the drive (`C:\Windows`, `D:\ProgramData`, …).
+const WINDOWS_SYSTEM_DIRS: &[&str] = &[
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+];
+
+/// Whether `target`, a canonical path, lies in a system location a link out
+/// of the journal folder may not lead into (see the [module docs](self)).
+///
+/// A deny list rather than an allow list on purpose: links are trusted —
+/// the user usually made them, to join separate books — so anything not
+/// plainly a system location is followed. Judged by path components, so
+/// `/etcetera` is not `/etc`; on Windows the drive prefix (including a
+/// verbatim `\\?\C:`) is skipped and the first component compared without case.
+#[must_use]
+pub fn system_location(target: &Path) -> bool {
+    use std::path::Component;
+    let under = |prefix: &str| target.starts_with(prefix);
+    if SYSTEM_DIRS.iter().any(|dir| under(dir))
+        && !SYSTEM_DIR_EXCEPTIONS.iter().any(|dir| under(dir))
+    {
+        return true;
+    }
+    let mut components = target.components();
+    match components.next() {
+        Some(Component::Prefix(_)) => {
+            let _root = components.next();
+            components.next().is_some_and(|first| {
+                let name = first.as_os_str().to_string_lossy().to_lowercase();
+                WINDOWS_SYSTEM_DIRS.contains(&name.as_str())
+            })
+        }
+        _ => false,
+    }
+}
+
+/// Whether `path` names a network share or a device namespace rather than a
+/// file on a local disk: a UNC path (`\\server\share\…`, `//server/share/…`,
+/// any mix of the two separators), the Win32 device and verbatim prefixes
+/// (`\\?\…`, `\\.\…`, `\\?\UNC\…`), the NT object namespace (`\??\…`), and
+/// the Unix automounter's host map (`/net/host/…`, which mounts a remote
+/// share on first access).
+///
+/// Judged on the TEXT, before anything touches the filesystem, and the same
+/// on every platform — an `include` must mean the same thing wherever the
+/// books are opened, and on Windows merely resolving a UNC path sends the
+/// user's NTLM credentials to whoever runs that server.
+#[must_use]
+pub fn network_or_device(path: &str) -> bool {
+    let separator = |c: char| c == '/' || c == '\\';
+    let mut chars = path.chars();
+    let doubled = matches!(
+        (chars.next(), chars.next()),
+        (Some(a), Some(b)) if separator(a) && separator(b)
+    );
+    doubled || path.starts_with("\\??\\") || path == "/net" || path.starts_with("/net/")
+}
+
+/// Every path a symlink on the way to `path` turns it into, in order: each
+/// link's target made absolute, with the rest of the path still to resolve
+/// appended, normalized, before it is itself resolved further. Directory
+/// links part-way down count as well as a link at the end.
+///
+/// A link whose target is a network or device path
+/// ([`network_or_device`]) ends the walk: that target is the last hop, as
+/// written, and nothing is resolved through it.
+///
+/// For [`system_location`], which must judge the whole chain and not only
+/// where it ends: on nix-darwin `/etc/hosts` is itself a link into
+/// `/nix/store`, so a link to `/etc/hosts` canonicalizes to somewhere no
+/// list names. Stops after 40 links (the kernel's own `ELOOP` bound), and at
+/// the first component that cannot be read — what was seen so far is still
+/// judged, and the read that follows reports the rest.
+#[must_use]
+pub fn link_hops(path: &Path) -> Vec<PathBuf> {
+    use std::path::Component;
+    const MAX_LINKS: usize = 40;
+    let mut hops = Vec::new();
+    let mut pending: Vec<std::ffi::OsString> = path
+        .components()
+        .rev()
+        .map(|component| component.as_os_str().to_os_string())
+        .collect();
+    let mut resolved = PathBuf::new();
+    while let Some(part) = pending.pop() {
+        let next = resolved.join(&part);
+        let Ok(metadata) = std::fs::symlink_metadata(&next) else {
+            break;
+        };
+        if !metadata.file_type().is_symlink() {
+            resolved = lexically_normalize(&next);
+            continue;
+        }
+        if hops.len() == MAX_LINKS {
+            break;
+        }
+        let Ok(target) = std::fs::read_link(&next) else {
+            break;
+        };
+        // A network or device target is recorded and never resolved further:
+        // on Windows even a `stat` of a UNC path authenticates to its server.
+        if network_or_device(&target.to_string_lossy()) {
+            hops.push(target);
+            break;
+        }
+        let absolute = lexically_normalize(&resolved.join(&target));
+        // Judged as the whole path it now names — the link's target plus
+        // what is left to resolve — so macOS's `/var -> private/var` is
+        // `/private/var/folders/…/books`, not the bare `/private/var`.
+        hops.push(lexically_normalize(
+            &pending
+                .iter()
+                .rev()
+                .fold(absolute.clone(), |path, part| path.join(part)),
+        ));
+        // Resolve the link's target from the top, then the rest of the path.
+        resolved = PathBuf::new();
+        pending.extend(
+            absolute
+                .components()
+                .rev()
+                .filter(|component| !matches!(component, Component::CurDir))
+                .map(|component| component.as_os_str().to_os_string()),
+        );
+    }
+    hops
+}
+
 /// Places a native, absolute path inside `vault`, or `None` when it lands
 /// nowhere in it.
 ///
@@ -454,9 +793,10 @@ pub fn place_native(vault: &dyn Vault, native: &Path) -> Option<VaultPath> {
         return None;
     }
     let normalized = lexically_normalize(native);
-    vault.vault_path(&normalized).ok().or_else(|| {
+    let inside = |path: &Path| vault.vault_path(path).ok().filter(|p| !p.is_outside());
+    inside(&normalized).or_else(|| {
         vault.local_path(&VaultPath::root())?;
-        vault.vault_path(&canonicalize_deepest(&normalized)).ok()
+        inside(&canonicalize_deepest(&normalized))
     })
 }
 
@@ -548,6 +888,62 @@ mod tests {
     use super::*;
 
     #[test]
+    fn system_locations_are_refused_and_everything_else_is_trusted() {
+        let system = |path: &str| system_location(Path::new(path));
+        for refused in [
+            "/etc/hosts",
+            "/private/etc/master.passwd",
+            "/usr/share/dict/words",
+            "/var/db/x",
+            "/private/var/root/x",
+            "/System/Library/x",
+            "/Library/Keychains/System.keychain",
+        ] {
+            assert!(system(refused), "{refused}");
+        }
+        for followed in [
+            "/Users/me/books/shared.journal",
+            "/home/me/books/shared.journal",
+            "/Users/me/Library/Mobile Documents/com~apple~CloudDocs/books/x.journal",
+            "/private/var/folders/ab/T/books/x.journal",
+            "/var/tmp/books/x.journal",
+            "/private/tmp/books/x.journal",
+            "/etcetera/x.journal",
+            "/Volumes/Backup/books/x.journal",
+        ] {
+            assert!(!system(followed), "{followed}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_hops_records_every_link_on_the_way_including_directory_links() {
+        let base = std::env::temp_dir().join(format!("ledgeline_link_hops_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("real/dir")).unwrap();
+        std::fs::write(base.join("real/dir/f"), "x").unwrap();
+        let base = base.canonicalize().unwrap();
+        std::os::unix::fs::symlink(base.join("real"), base.join("dirlink")).unwrap();
+        std::os::unix::fs::symlink("dirlink/dir/f", base.join("filelink")).unwrap();
+        assert_eq!(
+            link_hops(&base.join("filelink")),
+            vec![base.join("dirlink/dir/f"), base.join("real/dir/f")]
+        );
+        assert!(link_hops(&base.join("real/dir/f")).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_system_folders_are_refused_on_any_drive_and_case() {
+        let system = |path: &str| system_location(Path::new(path));
+        assert!(system(r"C:\Windows\System32\config\SAM"));
+        assert!(system(r"\\?\D:\program files\x.journal"));
+        assert!(system(r"C:\ProgramData\x.journal"));
+        assert!(!system(r"C:\Users\me\books\x.journal"));
+    }
+
+    #[test]
     fn io_errors_are_classified() {
         let nf = VaultError::from_io("a.journal", io::Error::from(io::ErrorKind::NotFound));
         assert!(nf.is_not_found());
@@ -624,6 +1020,55 @@ mod tests {
             "no identity expected, none compared"
         );
         assert_eq!(a.token(), Fingerprint::of_bytes(b"one").token());
+    }
+
+    /// The hidden rule for a link out, pinned case by case: judged below the
+    /// deepest directory the target shares with the root, never on it.
+    #[test]
+    fn hidden_is_judged_below_the_directory_the_target_shares_with_the_root() {
+        let hidden = |root: &str, target: &str| hidden_beyond(Path::new(root), Path::new(target));
+        // Credentials beside the books.
+        assert_eq!(
+            hidden("/home/u/books", "/home/u/.ssh/id_rsa").as_deref(),
+            Some(".ssh")
+        );
+        assert_eq!(
+            hidden("/home/u/books", "/home/u/.aws/credentials").as_deref(),
+            Some(".aws")
+        );
+        assert_eq!(
+            hidden("/home/u/books", "/x/.git/config").as_deref(),
+            Some(".git")
+        );
+        // A dot-file at the end is hidden too.
+        assert_eq!(
+            hidden("/home/u/books", "/data/.env").as_deref(),
+            Some(".env")
+        );
+        // Ordinary places.
+        assert_eq!(hidden("/home/u/books", "/data/shared/x.journal"), None);
+        assert_eq!(hidden("/home/u/books", "/home/u/Dropbox/x.journal"), None);
+        // Books kept in a hidden folder: what the root already sits under does
+        // not count, a hidden entry beside it still does.
+        assert_eq!(
+            hidden(
+                "/home/u/.finance/books",
+                "/home/u/.finance/shared/x.journal"
+            ),
+            None
+        );
+        assert_eq!(
+            hidden("/home/u/.finance/books", "/home/u/.finance/.git/config").as_deref(),
+            Some(".git")
+        );
+        assert_eq!(
+            hidden("/home/u/.finance/books", "/home/u/.ssh/id_rsa").as_deref(),
+            Some(".ssh")
+        );
+        // A directory link to an ancestor of the root shares all of it.
+        assert_eq!(hidden("/home/u/.finance/books", "/home/u/.finance"), None);
+        // Only a LEADING dot: `x.journal` and `a.b` are not hidden.
+        assert_eq!(hidden("/home/u/books", "/data/a.b/x.journal"), None);
     }
 
     #[test]

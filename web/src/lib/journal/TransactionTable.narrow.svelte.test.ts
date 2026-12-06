@@ -163,11 +163,13 @@ describe("COMPONENT TransactionTable below the md breakpoint", () => {
         txnModal.close();
     });
 
-    it("shows comments without the tags the Tags line already lists", async () => {
+    it("keeps tags off the card, and shows comments without the tags the Tags line already lists", async () => {
         width(390);
         render(TransactionTable);
 
         const [tagged] = await screen.findAllByTestId("journal-card");
+        // The card itself leaves the tags to the sheet: ids and the like are clutter on a phone.
+        expect(tagged.textContent).not.toContain("munich");
         await fireEvent.click(tagged);
         expect(screen.getByTestId("detail-tags").textContent).toBe("Tags: trip:munich");
         // "; trip: munich" is all tag: no comment line at all.

@@ -85,14 +85,21 @@
     const headline = $derived.by(() => {
         if (settings.insightsTab === "activity") {
             const qty = primary?.net ?? ZERO;
-            return {label: "Net", qty, text: formatAmount({commodity: primary?.commodity ?? "$", qty, style: primary?.style ?? DEFAULT_AMOUNT_STYLE})};
+            return {
+                label: "Net",
+                qty,
+                text: formatAmount({commodity: primary?.commodity ?? journal.dominantCommodity, qty, style: primary?.style ?? DEFAULT_AMOUNT_STYLE}),
+            };
         }
         const summary = balancesView?.summaries[0];
         if (summary === undefined)
             return {
                 label: "Net cash",
                 qty: ZERO,
-                text: balancesView === null ? "…" : formatAmount({commodity: primary?.commodity ?? "$", qty: ZERO, style: DEFAULT_AMOUNT_STYLE}),
+                text:
+                    balancesView === null
+                        ? "…"
+                        : formatAmount({commodity: primary?.commodity ?? journal.dominantCommodity, qty: ZERO, style: DEFAULT_AMOUNT_STYLE}),
             };
         return {label: "Net cash", qty: summary.net, text: formatAmount({commodity: summary.commodity, qty: summary.net, style: summary.style})};
     });

@@ -1,16 +1,27 @@
 // Settings → Journal: the row layout and amounts choices (plan 52) and the
-// `autoSortJournal` toggle read and write the settings store.
+// `autoSortJournal` toggle read and write the settings store; the notice of
+// files read outside the folder (issue #157) reads the journal store.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";
-import {afterEach, describe, expect, it} from "vitest";
+import {afterEach, describe, expect, it, vi} from "vitest";
 import {settings} from "#lib/stores/settings.svelte.js";
 import JournalSettingsPanel from "./JournalSettingsPanel.svelte";
+
+const held = vi.hoisted(() => ({outsideFiles: [] as string[]}));
+vi.mock("#lib/stores/journal.svelte.js", () => ({
+    journal: {
+        get outsideFiles() {
+            return held.outsideFiles;
+        },
+    },
+}));
 
 afterEach(() => {
     settings.autoSortJournal = false;
     settings.journalRows = "auto";
     settings.journalAmounts = "signed";
     settings.journalDetail = false;
+    held.outsideFiles = [];
 });
 
 describe("COMPONENT JournalSettingsPanel", () => {
@@ -52,5 +63,30 @@ describe("COMPONENT JournalSettingsPanel", () => {
         expect(panel.textContent).toContain("to show every posting of every transaction");
         expect(panel.textContent).toContain("Debit and credit expands every transaction");
         expect(panel.querySelector("[data-testid^='journal-detail']")).toBeNull();
+    });
+
+    it("says nothing about outside files when the journal reads none", () => {
+        render(JournalSettingsPanel);
+        expect(screen.queryByTestId("journal-outside-files")).toBeNull();
+    });
+
+    it("names the files the journal reads outside its folder", () => {
+        held.outsideFiles = ["../shared/rules.journal", "shared.journal"];
+        render(JournalSettingsPanel);
+        expect(screen.getByTestId("journal-outside-files").textContent).toBe("Reads 2 files outside this folder: ../shared/rules.journal, shared.journal");
+    });
+
+    it("says `1 file` for one", () => {
+        held.outsideFiles = ["/Volumes/Shared/prices.journal"];
+        render(JournalSettingsPanel);
+        expect(screen.getByTestId("journal-outside-files").textContent).toBe("Reads 1 file outside this folder: /Volumes/Shared/prices.journal");
+    });
+
+    it("lists the first five and counts the rest", () => {
+        held.outsideFiles = ["../a.journal", "../b.journal", "../c.journal", "../d.journal", "../e.journal", "../f.journal", "../g.journal"];
+        render(JournalSettingsPanel);
+        expect(screen.getByTestId("journal-outside-files").textContent).toBe(
+            "Reads 7 files outside this folder: ../a.journal, ../b.journal, ../c.journal, ../d.journal, ../e.journal and 2 more"
+        );
     });
 });

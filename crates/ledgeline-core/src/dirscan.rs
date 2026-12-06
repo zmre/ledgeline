@@ -18,9 +18,31 @@
 //! # Through the vault
 //!
 //! The walk lists directories with [`Vault::list_dir`], which describes each
-//! entry itself and never a symlink's target — so a link is seen as a link,
-//! here as before, and refused. Every path is a [`VaultPath`], which cannot
-//! name anything outside the vault.
+//! entry itself and never a symlink's target — so a link is seen as a link.
+//! Every path is a [`VaultPath`], which cannot name anything outside the vault.
+//!
+//! # Links
+//!
+//! A link that stays INSIDE the tree is skipped with a warning, as it always
+//! was: its target is listed under its own id already, and the id must name
+//! the file it lists — a second id for the same file would be a file the user
+//! could open, and save, under two names.
+//!
+//! A link that leads OUT of the tree is followed when the scan asks for it
+//! ([`ScanSpec::follow_links_out`]) and the vault follows links out (the
+//! desktop's; see the [vault docs](crate::vault#links-out-of-the-root-desktop-only)).
+//! It has no other id, so the in-tree spelling is the id, exactly as an
+//! `include` through it is named. A link to a file is listed (with the
+//! TARGET's kind, size and identity); a link to a folder is walked, below the
+//! same depth and entry budgets. Following is the vault's act
+//! ([`Vault::follow_link_out`]), so a later read or replace of the listed id
+//! goes through the link, and nothing else does. Never followed:
+//!
+//! - into a hidden location (the vault refuses it, below the directory the
+//!   target shares with the root);
+//! - to a folder that holds the journal's own folder, or to one already
+//!   walked through another link — either would list the tree again under new
+//!   ids, until a budget ran out.
 //!
 //! # What the two callers still own
 //!
@@ -43,7 +65,9 @@
 //! create-path guard chain. One file holds every hand-rolled traversal check in
 //! the crate; that is the whole reason `confine` is not a method here.
 
-use crate::vault::{Entry, EntryKind, FileIdentity, Vault, VaultPath};
+use crate::vault::{Entry, EntryKind, FileIdentity, LinkedOut, Vault, VaultError, VaultPath};
+use std::collections::HashSet;
+use std::path::PathBuf;
 
 // ---------------------------------------------------------------------------
 // Budgets that are not a caller's business
@@ -92,6 +116,12 @@ pub(crate) struct ScanSpec<'a> {
     pub(crate) max_depth: usize,
     /// How many files are RETURNED before the listing is truncated.
     pub(crate) max_files: usize,
+    /// Whether a symlink that leads OUT of the tree is followed, on a vault that
+    /// follows links out — see the [module docs](self#links). A field and not
+    /// a constant because one caller must not: the assistant's file tools,
+    /// whose reads can leave the computer for a remote model, keep to real
+    /// files below the journal's folder.
+    pub(crate) follow_links_out: bool,
     /// The clause after the semicolon in the symlink warning.
     ///
     /// The one string the two scans do not share, because one of them only
@@ -138,6 +168,10 @@ pub(crate) fn scan<T, D>(
 where
     D: FnMut(String, &str, &Entry) -> T,
 {
+    // Where the root really is, to refuse a folder link that holds it.
+    let root_real = vault
+        .local_path(&root)
+        .map(|native| crate::vault::canonicalize_deepest(&native));
     Scan {
         vault,
         root,
@@ -147,6 +181,8 @@ where
         warnings: Vec::new(),
         truncated: false,
         examined: 0,
+        root_real,
+        walked_links: HashSet::new(),
     }
     .run()
 }
@@ -171,6 +207,10 @@ struct Scan<'a, T, D> {
     warnings: Vec<String>,
     truncated: bool,
     examined: usize,
+    /// The root's real location, when the vault has one.
+    root_real: Option<PathBuf>,
+    /// The real locations of the folders walked through a link out so far.
+    walked_links: HashSet<PathBuf>,
 }
 
 impl<T, D> Scan<'_, T, D>
@@ -267,14 +307,19 @@ where
         let name = entry.name().to_string();
 
         // The listing describes the entry itself, never what a link points at:
-        // the whole point is to see the link.
-        if entry.kind == EntryKind::Symlink {
-            self.warn(format!(
-                "{id} is a symbolic link and was skipped; {}",
-                self.spec.symlink_note
-            ));
-            return;
-        }
+        // the whole point is to see the link. One that leads out may be
+        // followed; from here on it is judged as its target, under its own id.
+        let entry = if entry.kind == EntryKind::Symlink {
+            match self.follow(&entry, &id) {
+                Ok(followed) => followed,
+                Err(warning) => {
+                    self.warn(warning);
+                    return;
+                }
+            }
+        } else {
+            entry
+        };
 
         // A leading dot, on a directory OR on a file. A hidden entry is one the
         // user's own file browser does not show them, so offering it is offering
@@ -316,6 +361,53 @@ where
         self.files.push(file);
     }
 
+    /// The target of the link `entry` (listed as `id`) when it leads out of the
+    /// tree and may be followed — see the [module docs](self#links) — else the
+    /// warning that says why it was skipped.
+    fn follow(&mut self, entry: &Entry, id: &str) -> Result<Entry, String> {
+        let skipped = || {
+            format!(
+                "{id} is a symbolic link and was skipped; {}",
+                self.spec.symlink_note
+            )
+        };
+        // A hidden name is never followed (and so never admitted to the
+        // vault's followed set): it keeps the warning it always had, which the
+        // dot-skip after this would otherwise swallow.
+        if !self.spec.follow_links_out || entry.name().starts_with('.') {
+            return Err(skipped());
+        }
+        match self.vault.follow_link_out(&entry.path) {
+            Ok(Some(LinkedOut {
+                target,
+                entry: Some(followed),
+            })) => {
+                if followed.kind == EntryKind::Dir {
+                    let holds_root = self
+                        .root_real
+                        .as_ref()
+                        .is_some_and(|root| root.starts_with(&target));
+                    if holds_root || !self.walked_links.insert(target) {
+                        return Err(format!(
+                            "{id} links to a folder that holds the journal's folder or was \
+                             already listed through another link, and was skipped"
+                        ));
+                    }
+                }
+                Ok(followed)
+            }
+            Err(VaultError::HiddenTarget { .. }) => Err(format!(
+                "{id} is a symbolic link into a hidden location and was skipped"
+            )),
+            Err(VaultError::SystemTarget { .. }) => Err(format!(
+                "{id} is a symbolic link into a system location and was skipped"
+            )),
+            // A link inside the tree (its target is listed by its own id), a
+            // broken one, or a vault that does not follow links out.
+            _ => Err(skipped()),
+        }
+    }
+
     /// Record a scan-level warning, up to [`MAX_SCAN_WARNINGS`] of them plus one
     /// path-free note saying there were more.
     fn warn(&mut self, message: String) {
@@ -348,7 +440,10 @@ pub(crate) fn relative_id(root: &VaultPath, path: &VaultPath) -> Option<String> 
 }
 
 /// Re-`stat` `path` (never following a link) and require it is still a regular
-/// file with the identity recorded at scan time.
+/// file with the identity recorded at scan time — or, for an id the scan
+/// listed through a link out of the tree, that the link still leads to that
+/// file ([`Vault::follow_link_out`], which the vault refuses unless it follows
+/// links out).
 ///
 /// **Called immediately before a write**, and one half of a pair — the caller
 /// re-reads and re-fingerprints the bytes too, because a freed inode number can
@@ -361,10 +456,15 @@ pub(crate) fn still_the_same_file(
     path: &VaultPath,
     identity: Option<FileIdentity>,
 ) -> bool {
-    matches!(
-        vault.stat(path),
-        Ok(Some(entry)) if entry.is_file() && entry.identity == identity
-    )
+    match vault.stat(path) {
+        Ok(Some(entry)) if entry.kind == EntryKind::Symlink => matches!(
+            vault.follow_link_out(path),
+            Ok(Some(LinkedOut { entry: Some(target), .. }))
+                if target.is_file() && target.identity == identity
+        ),
+        Ok(Some(entry)) => entry.is_file() && entry.identity == identity,
+        _ => false,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -390,6 +490,9 @@ pub fn list_books_files(
         skip_dirs: &["node_modules", "target", "build", "dist"],
         max_depth,
         max_files,
+        // The assistant's reads can be sent to a remote model: it keeps to
+        // real files below the journal's folder (see the field's docs).
+        follow_links_out: false,
         symlink_note: "the assistant does not read it",
     };
     let scanned = scan(vault, root, &spec, |id, _name, entry| (id, entry.size));
@@ -429,6 +532,7 @@ mod tests {
             skip_dirs: &["node_modules"],
             max_depth: 2,
             max_files: 10,
+            follow_links_out: true,
             symlink_note: "only real files are read",
         }
     }

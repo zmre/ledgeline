@@ -60,6 +60,33 @@ On Linux the window has no title bar or menu bar until you press <kbd>F10</kbd>.
 
 Ledgeline watches the journal for changes. If you edit it in another editor, the app reloads.
 
+### Files outside the journal's folder
+
+An `include` can read a file outside the main journal's folder, as it can in hledger. Keep a folder per year and share one rules file between them:
+
+```
+; 2026/main.journal
+include ../shared/rules.journal
+```
+
+Ledgeline reads `../shared/rules.journal` from the folder above, the same file hledger reads. An absolute path (`include /Users/me/books/shared.journal`) and your home folder (`include ~/books/shared.journal`) work too, and so does a glob (`include ../shared/*.journal`). A relative `include` inside a file outside the folder is read from that file's own folder, as hledger reads it. `~someone/` is refused, as it is in hledger.
+
+A symbolic link in the folder brings in a file from somewhere else too. If `shared.journal` in your folder links to `~/Dropbox/shared.journal`, or `archive` links to a folder on another drive, then `include shared.journal` and `include archive/2026.journal` work as they do in hledger. The link stays a link, and the app shows the file as `shared.journal`, never where the link points. Rules and projection files in a linked folder are listed the same way.
+
+**Settings → Journal** says when your journal reads files outside its folder, naming each one as your journal wrote it (`../shared/rules.journal`) or by the link's name in your folder.
+
+There are limits:
+
+- Ledgeline won't read a hidden folder or file, one whose name starts with a dot, such as `~/.ssh` or a `.git` folder. A dot folder that your journal's folder is itself inside doesn't count, so books in `~/.finance/books` can include `~/.finance/shared`.
+- Ledgeline won't read a system folder: `/etc`, `/usr`, `/var`, `/bin`, `/sbin`, `/System`, `/Library` and the like on a Mac or Linux, and `Windows`, `Program Files` and `ProgramData` on Windows. Every step of a chain of links is checked, so a link that passes through a system folder on its way somewhere else is refused too. Temporary folders (`/var/folders`, `/var/tmp`) are allowed, and so is your own `~/Library`, where iCloud Drive keeps its files.
+- Ledgeline won't read a network share or a device: `//server/share/…`, `\\server\share\…`, `\\?\…` and `\\.\…` are refused as written, and so is a link that points to one. On Windows, just looking a network path up sends your sign-in to that server. Copy the file to your computer and include it from there.
+- Only ordinary files are read, never a pipe, socket or device.
+- An `include` inside a linked file is read only if Ledgeline can also reach it from your journal's folder without naming where the link points. If it can't, link that file (or its folder) into your journal's folder too.
+- When a file outside the folder can't be read, the error gives the file and line number but not the line's text.
+- Edits you make to a transaction in a file outside the folder, whether included by a path or through a link, are saved to that file. Nothing Ledgeline does on its own writes there: new and imported transactions, bank sync, price updates, recognition postings, lot tracking and the assistant's changes all stay in your journal's folder, and sorting by date leaves outside files as they are. Such a file can't be picked as the destination for an import, a bank sync or price updates; the import screen lists it as one that can't be written to. When an automatic change would have to touch an outside file, it stops and says so.
+- Ledgeline never creates a file outside the folder or through a link.
+- The iPhone and iPad apps can only read the folder you shared with them. They list each file or folder outside it, by the name your journal gives it (`../shared/rules.journal`, or a link's name in your folder), with a **Locate…** button. For a glob, they ask for the folder. Pick the file (or folder) in the Files picker and the app remembers it for those books, reads it from there and saves your edits to it. It asks again if the file moves. To forget a pick, long-press the books in the list and use **Located Files**. iCloud Drive may not sync a link at all, so a linked file can just be missing; it is asked for the same way. The same limits apply: no hidden folders, no new files created there, and no line text in errors.
+
 ## Running without a window
 
 `ledgeline --server ~/finance/2026.journal` runs Ledgeline without a window and serves the app to your browser, on `http://127.0.0.1:5000` by default. Open the `#token=…` address it prints. Only programs on this computer can connect, and every request for your data needs that token. See [Running without a window](headless.md) for the options, reaching it from another computer, and what works differently from the desktop app.

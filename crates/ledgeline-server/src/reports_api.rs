@@ -2266,6 +2266,8 @@ impl From<&Subscription> for WireSubscription {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireSubscriptionsReport {
+    /// The commodity every amount is in (`""` for bare numbers).
+    base: String,
     as_of: String,
     lookback_start: String,
     monthly: Vec<WireSubscription>,
@@ -2275,6 +2277,7 @@ pub(crate) struct WireSubscriptionsReport {
 impl From<&SubscriptionsReport> for WireSubscriptionsReport {
     fn from(report: &SubscriptionsReport) -> Self {
         Self {
+            base: report.base.0.clone(),
             as_of: report.as_of.clone(),
             lookback_start: report.lookback_start.clone(),
             monthly: report.monthly.iter().map(WireSubscription::from).collect(),
@@ -4031,7 +4034,14 @@ pub(crate) async fn incomestatement_grouped(
         )?;
         // The Budget column covers the Total column's span (plan 50 D12/D15).
         let goals = with_budget
-            .then(|| range_goals(&journal.periodic_transactions, &from, &to))
+            .then(|| {
+                let first = journal
+                    .transactions
+                    .iter()
+                    .map(|txn| txn.date.as_str())
+                    .min();
+                range_goals(&journal.periodic_transactions, first, &from, &to)
+            })
             .transpose()?;
         let opts = IsOpts {
             from: &from,

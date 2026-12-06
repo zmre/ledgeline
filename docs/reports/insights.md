@@ -58,7 +58,7 @@ Investment Performance is the change in market value of your holdings over the c
 
 Cash Balance is the total of your cash accounts at the end of the current period.
 
-Figures are in the base currency, which is the commodity your price directives most often price things in (`$` if you have none). When a box also holds other commodities, they appear on a smaller line under the big figure.
+Figures are in the base currency, which is the commodity your price directives most often price things in. With no price directives, it is the currency your transactions use most, and bare numbers with no symbol count as one, shown without a sign. When a box also holds other commodities, they appear on a smaller line under the big figure.
 
 ## The five lists
 

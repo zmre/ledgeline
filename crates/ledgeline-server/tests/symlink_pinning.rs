@@ -185,3 +185,44 @@ async fn an_alias_save_refuses_a_symlink_swapped_in_after_the_read() {
     assert_eq!(std::fs::read_to_string(&victim).expect("victim"), JOURNAL);
     assert!(is_symlink(&journal));
 }
+
+/// A file `include`d through a symlink that leads OUT of the journal folder
+/// (the desktop follows those, as hledger does): a new transaction whose date
+/// neighbours live there is placed in the main file instead (#157: nothing
+/// automatic writes outside the folder), the linked file and the link are
+/// untouched, and nothing the server answers names the target.
+#[tokio::test]
+async fn a_transaction_added_beside_a_linked_out_file_stays_in_the_folder() {
+    let dir = TempDir::new().expect("temp dir");
+    let books = dir.path().join("books");
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir(&books).expect("books dir");
+    std::fs::create_dir(&elsewhere).expect("elsewhere dir");
+    let target = elsewhere.join("shared.journal");
+    std::fs::write(&target, JOURNAL).expect("write target");
+    let link = books.join("shared.journal");
+    std::os::unix::fs::symlink(&target, &link).expect("link");
+    let main = books.join("main.journal");
+    std::fs::write(&main, "include shared.journal\n").expect("write main");
+    let state = AppState::from_journal_path(&main).expect("opens, following the link");
+
+    let (status, body) = send(&state, "POST", "/api/transactions", Some(add_body())).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(
+        !body.to_string().contains("elsewhere"),
+        "the target is never named: {body}"
+    );
+
+    assert!(is_symlink(&link), "the link survives the save");
+    assert_eq!(
+        std::fs::read_to_string(&target).expect("read target"),
+        JOURNAL,
+        "the linked file is not written"
+    );
+    let main_text = std::fs::read_to_string(&main).expect("main");
+    assert!(
+        main_text.starts_with("include shared.journal\n"),
+        "{main_text}"
+    );
+    assert!(main_text.contains("2026-02-01 * Coffee"), "{main_text}");
+}

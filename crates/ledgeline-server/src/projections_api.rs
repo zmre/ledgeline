@@ -1367,13 +1367,13 @@ pub(crate) struct SeedQuery {
 // Decoding a request body into the engine's model
 // ===========================================================================
 
+/// A blank commodity is the bare-number commodity `""`, which books written in
+/// bare numbers (`2,500.00`) are in: their scenarios are too, and a scenario
+/// file is its own hledger file, so no `D` directive in the journal re-reads
+/// its bare numbers as anything else. Refusing it left those books unable to
+/// save a projection at all.
 fn amount_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
     let commodity = amount.commodity.trim();
-    if commodity.is_empty() {
-        return Err(AppError::BadRequest(
-            "a scenario amount needs a commodity".to_string(),
-        ));
-    }
     let quantity = dec_from_wire(&amount.quantity)?;
     let precision = amount.precision.unwrap_or(quantity.places);
     // The same bound `dec_from_wire` puts on `places` (SEC-5), for the same

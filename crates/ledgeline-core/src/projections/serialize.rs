@@ -414,6 +414,17 @@ fn read_scenario(
     } else {
         own.into_iter().cloned().collect()
     };
+    // A scenario line is one account and one fixed amount, and an assignment
+    // (`liabilities:card  = $0`) has neither until a balance is known: read
+    // as lines, the rule would lose that posting, and a save would write the
+    // loss. Refused, so the file is never rewritten without it.
+    if let Some(rule) = rules.iter().find(|rule| rule.has_balance_assignments()) {
+        return Err(SerializeError::Unreadable(format!(
+            "the `~ {}` rule on line {} holds a balance assignment (a posting with only `= AMOUNT`), \
+             which a projection cannot model yet",
+            rule.period.raw, rule.source_span.0.line
+        )));
+    }
 
     let own_types = declared_types(&account_decls_from(&journal.accounts));
     let types = AccountTypes::from_declared(scenario_account_types(declared, &own_types));
@@ -446,6 +457,15 @@ fn read_scenario(
         }
         let mut periodic = parsed.periodic_transactions;
         let mut autos = parsed.auto_rules;
+        // A commented-out rule with a balance assignment stays a comment: as
+        // an entry it could not be modelled (above), as prose it keeps its
+        // bytes.
+        if periodic
+            .iter()
+            .any(PeriodicTransaction::has_balance_assignments)
+        {
+            return None;
+        }
         match (periodic.len(), autos.len()) {
             (1, 0) => {
                 disabled.push_back(Disabled::Tilde(periodic.pop()?));

@@ -44,7 +44,8 @@
 //! [`crate::model::Transaction`] already records the file it came from. So this
 //! is a fold over data already in hand. The one storage call is the `stat`
 //! behind [`JournalTarget::writable`] ([`Vault::stat`], which never follows a
-//! link), and it asks about the file's *type*, never its contents.
+//! link — plus [`Vault::follow_link_out`] for a link, on the desktop), and it
+//! asks about the file's *type*, never its contents.
 
 use crate::model::Journal;
 use crate::vault::{LocalVault, Vault, VaultPath};
@@ -59,8 +60,10 @@ pub struct JournalTarget {
     /// separated. This is the handle a caller addresses the file by.
     ///
     /// Never an absolute path: like the rules API's ids, nothing here echoes a
-    /// location back to a client. A file that somehow sits outside the include
-    /// root falls back to its bare name for the same reason.
+    /// location back to a client. A file reached through a symlink that leads
+    /// out of the folder (the desktop follows those) is named by the link's
+    /// in-folder path, like any other; a key that somehow sits outside the
+    /// include root altogether falls back to its bare name.
     pub id: String,
     /// Display name: the last component of [`JournalTarget::id`]. Display only —
     /// the id disambiguates two files of the same name in different directories,
@@ -76,14 +79,16 @@ pub struct JournalTarget {
     /// This is the journal Ledgeline was opened with, as opposed to something it
     /// `include`s.
     pub is_root: bool,
-    /// A regular file, not a symlink, inside the include root.
+    /// A regular file inside the include root — or, on a vault that follows
+    /// links out (the desktop's), a link in it to a regular file outside, which
+    /// [`Vault::replace`] writes through to.
     ///
     /// Deliberately a claim about the file's *type and location*, not about OS
     /// permissions: a mode bit says nothing useful about whether the write will
     /// land (ownership, ACLs and read-only mounts all outrank it), and the write
     /// path reports the real answer. What this rules out is the shapes that are
-    /// wrong to write to *whatever* the permissions say — a symlink pointing out
-    /// of the tree, a directory, a FIFO.
+    /// wrong to write to *whatever* the permissions say — a link this vault does
+    /// not follow, a link into a hidden location, a directory, a FIFO.
     pub writable: bool,
 }
 
@@ -126,7 +131,7 @@ pub fn targets_in(vault: &dyn Vault, journal: &Journal) -> Vec<JournalTarget> {
                 txn_count,
                 last_txn_date,
                 is_root: at == 0,
-                writable: path.is_some_and(|path| vault.is_file(&path)),
+                writable: path.is_some_and(|path| writable_file(vault, &path)),
             }
         })
         .collect();
@@ -152,9 +157,87 @@ pub fn writable_sources(vault: &dyn Vault, journal: &Journal) -> HashSet<PathBuf
         .source_files
         .iter()
         .filter(|key| {
-            below_root(vault, &include_root, key).is_some_and(|path| vault.is_file(&path))
+            below_root(vault, &include_root, key).is_some_and(|path| writable_file(vault, &path))
         })
         .cloned()
+        .collect()
+}
+
+/// The source files of `journal` the USER's own edit of a transaction may
+/// change: [`writable_sources`], plus each file the journal reads from outside
+/// its folder — by a path (`include ../shared/x.journal`, #157) or through a
+/// link in the folder that leads out. An edit of what such a file holds writes
+/// through to it, as the editor does; but it is never a write TARGET — an
+/// import, a sync or a price update never picks it — so it stays out of
+/// [`writable_sources`] and [`targets_in`].
+#[must_use]
+pub fn editable_sources(vault: &dyn Vault, journal: &Journal) -> HashSet<PathBuf> {
+    let mut editable = writable_sources(vault, journal);
+    editable.extend(
+        journal
+            .source_files
+            .iter()
+            .filter(|key| {
+                vault
+                    .vault_path(key)
+                    .is_ok_and(|path| followed_out_to_a_file(vault, &path))
+            })
+            .cloned(),
+    );
+    editable
+}
+
+/// Whether `path` is a file a write may TARGET: a regular file in the folder.
+/// A file reached through a link out of the folder (or by a path out of it)
+/// is not one: automatic writes never leave the folder (#157), and only the
+/// user's own edit writes through ([`editable_sources`]). See
+/// [`JournalTarget::writable`].
+fn writable_file(vault: &dyn Vault, path: &VaultPath) -> bool {
+    vault.is_file(path)
+}
+
+/// Whether `path` leads out of the folder — an outside path, or a link out —
+/// to a regular file `vault` follows.
+fn followed_out_to_a_file(vault: &dyn Vault, path: &VaultPath) -> bool {
+    matches!(
+        vault.follow_link_out(path),
+        Ok(Some(crate::vault::LinkedOut { entry: Some(entry), .. })) if entry.is_file()
+    )
+}
+
+/// The files `journal` reads from OUTSIDE its main file's folder, for the
+/// notice that says so (#157): each named as the user would find it from that
+/// folder — an include that left it by a path by that path, normalized and
+/// relative to the folder (`../shared/rules.journal`, or absolute on another
+/// volume); a link in the folder that leads out by the LINK's own name
+/// (`shared.journal`), never where it points. In the journal's order, each
+/// once.
+///
+/// A link out is recognised by asking the vault to follow it, which only a
+/// vault that follows links out (the desktop's) answers; the parser already
+/// followed every one of them to read it.
+#[must_use]
+pub fn outside_files(vault: &dyn Vault, journal: &Journal) -> Vec<String> {
+    let root = include_root(vault, journal);
+    let folder = vault.key(&root);
+    let mut seen = HashSet::new();
+    journal
+        .source_files
+        .iter()
+        .skip(1)
+        .filter(|key| {
+            vault.vault_path(key).is_ok_and(|path| {
+                path.is_outside()
+                    || !path.starts_with(&root)
+                    || matches!(vault.follow_link_out(&path), Ok(Some(_)))
+            })
+        })
+        .filter_map(|key| {
+            VaultPath::reaching(&folder, &crate::vault::lexically_normalize(key))
+                .ok()
+                .map(|path| path.to_string())
+        })
+        .filter(|name| seen.insert(name.clone()))
         .collect()
 }
 
@@ -229,6 +312,43 @@ fn relative_id(root: &VaultPath, path: &VaultPath) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The notice names a path include as the journal wrote it, a link out by
+    /// its own name, and nothing that stays in the folder.
+    #[cfg(unix)]
+    #[test]
+    fn outside_files_name_paths_out_and_links_out_by_their_spelling() {
+        let base = tempfile::tempdir().expect("temp");
+        let base = base.path().canonicalize().expect("canonical").to_path_buf();
+        let books = base.join("books");
+        std::fs::create_dir_all(books.join("sub")).expect("books");
+        std::fs::create_dir_all(base.join("shared")).expect("shared");
+        std::fs::create_dir_all(base.join("elsewhere")).expect("elsewhere");
+        std::fs::write(base.join("shared/rules.journal"), "").expect("rules");
+        std::fs::write(base.join("elsewhere/x.journal"), "").expect("x");
+        std::fs::write(books.join("sub/q1.journal"), "").expect("q1");
+        std::os::unix::fs::symlink(
+            base.join("elsewhere/x.journal"),
+            books.join("linked.journal"),
+        )
+        .expect("link");
+        let main = books.join("main.journal");
+        let text = "include ../shared/rules.journal\ninclude sub/q1.journal\n\
+                    include linked.journal\ninclude ../shared/rules.journal\n";
+        std::fs::write(&main, text).expect("main");
+        let (vault, main_path) = LocalVault::for_journal(&main).expect("vault");
+        let journal = crate::parse::parse_journal_in(&vault, &main_path, &HashMap::new())
+            .expect("parses")
+            .journal;
+        assert_eq!(
+            outside_files(&vault, &journal),
+            vec!["../shared/rules.journal", "linked.journal"]
+        );
+        // The user may edit what the outside file holds; nothing targets it.
+        let rules = base.join("shared/rules.journal");
+        assert!(editable_sources(&vault, &journal).contains(&rules));
+        assert!(!writable_sources(&vault, &journal).contains(&rules));
+    }
     use crate::vault::MemVault;
 
     fn vp(s: &str) -> VaultPath {

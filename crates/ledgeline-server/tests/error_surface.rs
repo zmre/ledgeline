@@ -91,6 +91,11 @@ async fn read_only(method: &str, uri: &str, body: Option<Value>) -> ErrorRespons
 /// An EDITING-ENABLED router over a temp copy of the sample journal, so the
 /// write path reaches the editor instead of short-circuiting on "not enabled".
 fn editing_state() -> AppState {
+    editing_state_with("")
+}
+
+/// [`editing_state`] over the fixture with `extra` appended to the copy.
+fn editing_state_with(extra: &str) -> AppState {
     // A path per CALL, not per process. Ten tests in this binary call this, the
     // harness runs them on parallel threads of ONE process, and `fs::copy`
     // truncates before it writes -- so a pid-keyed name has one test rebuilding
@@ -103,6 +108,13 @@ fn editing_state() -> AppState {
     std::fs::create_dir_all(&dir).expect("temp dir");
     let path = dir.join(format!("errors-{}-{seq}.journal", std::process::id()));
     std::fs::copy(fixture_journal_path(), &path).expect("copy sample journal");
+    if !extra.is_empty() {
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .expect("journal copy opens for append");
+        std::io::Write::write_all(&mut file, extra.as_bytes()).expect("append to journal copy");
+    }
     AppState::from_journal_path(&path).expect("editor opens")
 }
 
@@ -300,8 +312,9 @@ async fn unknown_posting_type_is_a_400_not_a_silent_regular() {
     );
 }
 
-/// A bare asserted number re-reads as whatever commodity the journal defaults
-/// to, so a commodity-less assertion is refused at the boundary (DL-2).
+/// Under a `D` directive a bare asserted number re-reads as the default
+/// commodity, so a commodity-less assertion is refused at the boundary (DL-2).
+/// Without one it is the bare-number commodity, and is written as sent.
 #[tokio::test]
 async fn malformed_balance_assertion_is_a_400_explaining_the_risk() {
     let body = json!({
@@ -314,11 +327,17 @@ async fn malformed_balance_assertion_is_a_400_explaining_the_risk() {
         ],
     });
     assert_eq!(
-        editing("POST", "/api/transactions", Some(body)).await,
+        send(
+            router_with_state(editing_state_with("\nD $1,000.00\n")),
+            "POST",
+            "/api/transactions",
+            Some(body)
+        )
+        .await,
         expect(
             StatusCode::BAD_REQUEST,
             "the balance assertion on 'assets:bank' needs a commodity: a bare asserted number \
-             would re-read as whatever commodity the journal defaults to",
+             would re-read as the journal's default commodity (its `D` directive)",
         )
     );
 }

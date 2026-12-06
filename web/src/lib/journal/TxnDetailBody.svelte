@@ -84,7 +84,9 @@
                         (posting.elided || lotGenerated) && "text-muted italic",
                     ]}
                     title={posting.elided
-                        ? "Not written in the file: the amount that balances the transaction"
+                        ? posting.balanceAssertion !== undefined
+                            ? "Not written in the file: a balance assignment, the amount that brings the account to the asserted balance"
+                            : "Not written in the file: the amount that balances the transaction"
                         : lotGenerated
                           ? "Not written in the file: hledger 2's lot tracking infers it on every read"
                           : undefined}

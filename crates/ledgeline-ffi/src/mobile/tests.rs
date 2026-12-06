@@ -3,6 +3,7 @@
 //! (`futures::executor::block_on`, standing in for UniFFI's), over a
 //! [`MemVault`] journal — and once over a real folder with a coordinator.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use futures::executor::block_on;
@@ -404,6 +405,7 @@ fn open_over_a_folder_writes_through_the_coordinator() {
         Some(cache.path().to_string_lossy().into_owned()),
         None,
         Some(Arc::clone(&coordinator) as Arc<dyn FileCoordinator>),
+        HashMap::new(),
     )
     .unwrap();
     assert_eq!(app.main_file(), "main.journal");
@@ -456,6 +458,7 @@ fn opening_something_that_is_not_there_is_an_open_error() {
         None,
         None,
         None,
+        HashMap::new(),
     );
     assert!(matches!(missing, Err(MobileError::Open { .. })));
     let folder = tempfile::tempdir().unwrap();
@@ -465,6 +468,7 @@ fn opening_something_that_is_not_there_is_an_open_error() {
         None,
         None,
         None,
+        HashMap::new(),
     );
     assert!(matches!(no_journal, Err(MobileError::Open { .. })));
 }
@@ -485,6 +489,7 @@ fn view_settings_persist_in_the_config_dir() {
             None,
             Some(config.to_string_lossy().into_owned()),
             None,
+            HashMap::new(),
         )
         .unwrap()
     };
@@ -584,3 +589,8 @@ fn the_assistant_skips_loopback_profiles_on_the_phone() {
     );
     assert_eq!(refused.status, 400);
 }
+
+/// Includes outside the granted folder: found, asked for, and served once
+/// located.
+#[cfg(unix)]
+mod located;
