@@ -44,6 +44,7 @@ uniffi::setup_scaffolding!();
 
 mod host;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,7 +53,7 @@ use std::time::{Duration, Instant};
 use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_ffi::mobile::runtime::{self, BackgroundRuntime};
 use ledgeline_ffi::mobile::tracking::TrackingVault;
-use ledgeline_ffi::mobile::{canonical_dir, internal, mobile_dirs, open_error, transport};
+use ledgeline_ffi::mobile::{canonical_dir, internal, locate, mobile_dirs, open_error, transport};
 use ledgeline_ffi::{
     CoordinatedVault, FileCoordinator, Header, LedgelineResponse, MobileError, RefreshOutcome,
 };
@@ -116,11 +117,16 @@ impl InvoicerApp {
     ///   plain `std::fs` (only right for the app's own container).
     /// - `host`: the native side; `None` offers nothing native (the PDF,
     ///   share and picker routes answer `503`).
+    /// - `located`: the includes the user located outside the folder (in
+    ///   either app: the picks live on the shared books entry), in-folder
+    ///   name → native path, as `LedgelineApp::open` takes them
+    ///   ([`CoordinatedVault::with_located`]). Empty for none.
     ///
     /// # Errors
     /// [`MobileError::NotDownloaded`] when a file the books need is not on
-    /// the device (its download is requested); [`MobileError::Open`] for any
-    /// other failure.
+    /// the device (its download is requested); [`MobileError::NeedsLocate`]
+    /// when the journal includes files outside the folder this device cannot
+    /// read; [`MobileError::Open`] for any other failure.
     #[cfg_attr(target_vendor = "apple", uniffi::constructor)]
     pub fn open(
         root_path: String,
@@ -129,13 +135,25 @@ impl InvoicerApp {
         config_dir: Option<String>,
         coordinator: Option<Arc<dyn FileCoordinator>>,
         host: Option<Arc<dyn InvoicerHost>>,
+        located: HashMap<String, String>,
     ) -> Result<Arc<Self>, MobileError> {
         let root = canonical_dir(Path::new(&root_path))?;
         let main = VaultPath::new(main_file.trim_start_matches('/'))
             .map_err(|e| open_error(format!("{main_file}: {e}")))?;
-        let vault: Arc<dyn Vault> = Arc::new(CoordinatedVault::new(root, coordinator));
+        let folder = Arc::new(
+            CoordinatedVault::new(root, coordinator)
+                .with_located(&located)
+                .map_err(|e| open_error(format!("a located file: {e}")))?,
+        );
         let dirs = mobile_dirs(cache_dir.as_deref(), config_dir.as_deref());
-        Self::with_vault(vault, main, dirs, host)
+        Self::with_vault_probed(
+            Arc::clone(&folder) as Arc<dyn Vault>,
+            Some(&folder),
+            main,
+            dirs,
+            host,
+            mbr_probe(),
+        )
     }
 
     /// The books folder (canonical).
@@ -252,14 +270,16 @@ impl InvoicerApp {
         app_dirs: AppDirs,
         host: Option<Arc<dyn InvoicerHost>>,
     ) -> Result<Arc<Self>, MobileError> {
-        Self::with_vault_probed(vault, main, app_dirs, host, mbr_probe())
+        Self::with_vault_probed(vault, None, main, app_dirs, host, mbr_probe())
     }
 
-    /// [`Self::with_vault`] with MBR's probe for not-downloaded files given:
-    /// the tests' stand-in for `SF_DATALESS`, which nothing but a file
-    /// provider can set.
+    /// [`Self::with_vault`] with MBR's probe for not-downloaded files given
+    /// (the tests' stand-in for `SF_DATALESS`, which nothing but a file
+    /// provider can set), and the folder's own vault as `locator` when there
+    /// is one: what turns a failed open into [`MobileError::NeedsLocate`].
     fn with_vault_probed(
         vault: Arc<dyn Vault>,
+        locator: Option<&CoordinatedVault>,
         main: VaultPath,
         app_dirs: AppDirs,
         host: Option<Arc<dyn InvoicerHost>>,
@@ -294,10 +314,21 @@ impl InvoicerApp {
                     .collect();
                 paths.sort();
                 paths.dedup();
-                return Err(if paths.is_empty() {
+                if !paths.is_empty() {
+                    return Err(MobileError::NotDownloaded { paths });
+                }
+                // Includes outside the folder, as Ledgeline's app finds them
+                // (the same precedence: downloads first).
+                let items = locator
+                    .map(|locator| locate::unreachable_includes(&tracking, locator, &main))
+                    .unwrap_or_default();
+                return Err(if items.is_empty() {
                     open_error(refused.message)
                 } else {
-                    MobileError::NotDownloaded { paths }
+                    MobileError::NeedsLocate {
+                        message: locate::needs_locate_message(&items),
+                        items,
+                    }
                 });
             }
         };

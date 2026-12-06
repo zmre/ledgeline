@@ -208,6 +208,31 @@ final class BooksStore {
         }
     }
 
+    /// Locate…: remembers `url`, the file or folder the user picked for the
+    /// include `path` (its in-folder name, as the engine reported it), as
+    /// this app's bookmark on the entry. Replaces any earlier pick for it, in
+    /// every app (those bookmarks were of the old place).
+    @discardableResult
+    func locate(_ id: UUID, path: String, url: URL) async -> Bool {
+        guard self.all.contains(where: { $0.id == id }) else { return false }
+        do {
+            let bookmark = try await Self.makeBookmark(url)
+            self.update(id) { $0.setLocated(path, bookmark: bookmark, for: self.bundleID, replacing: true) }
+            Log.info("ledger \(id): located \(path)")
+            return true
+        } catch {
+            self.lastError = "Could not remember that location: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    /// Forgets the pick for `path` (both apps: the list is shared). The next
+    /// open asks for it again if the journal still needs it.
+    func forgetLocated(_ id: UUID, path: String) {
+        self.update(id) { $0.removeLocated(path) }
+        Log.info("ledger \(id): forgot located \(path)")
+    }
+
     func rename(_ id: UUID, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -303,6 +328,42 @@ final class BooksStore {
         }
         self.unresolvable.insert(entry.id)
         throw ownFailure ?? BooksAccessError.needsAccess(entry.name)
+    }
+
+    /// Resolves the entry's located includes (`SavedBooks.located`) and
+    /// starts access to each, for the session's lifetime: in-folder name →
+    /// access. This app's bookmark first, then the other app's (V3), which,
+    /// when it resolves, becomes a bookmark of this app's own; a stale one is
+    /// re-saved. A pick that resolves nowhere is left out — the engine then
+    /// asks for it again, and Locate… replaces it. Folder entries only.
+    func locatedAccess(_ entry: SavedBooks) async -> [String: ScopedAccess] {
+        guard entry.scope == .folder else { return [:] }
+        var resolved: [String: ScopedAccess] = [:]
+        for path in entry.locatedPaths {
+            for (app, data) in entry.locatedBookmarks(path, for: self.bundleID) {
+                do {
+                    let (access, fresh) = try await Task.detached(priority: .userInitiated) {
+                        try Self.resolve(data)
+                    }.value
+                    if app == self.bundleID, let fresh {
+                        self.update(entry.id) {
+                            $0.setLocated(path, bookmark: fresh, for: self.bundleID, replacing: false)
+                        }
+                    } else if app != self.bundleID, let mine = try? await Self.makeBookmark(access.url) {
+                        Log.info("ledger \(entry.id): S3: \(app)'s pick for \(path) resolved in this app")
+                        self.update(entry.id) {
+                            $0.setLocated(path, bookmark: mine, for: self.bundleID, replacing: false)
+                        }
+                    }
+                    resolved[path] = access
+                    break
+                } catch {
+                    Log.info("ledger \(entry.id): pick for \(path) (\(app)) did not resolve: "
+                        + "\(error.localizedDescription)")
+                }
+            }
+        }
+        return resolved
     }
 
     nonisolated static func resolve(_ bookmark: Data) throws -> (ScopedAccess, Data?) {

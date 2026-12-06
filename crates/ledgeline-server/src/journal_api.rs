@@ -229,16 +229,17 @@ impl ViewCache {
     }
 
     /// The review index for `journal`, built on first use. A transaction is
-    /// editable when its file is one a write may target
-    /// ([`journals::writable_sources`] — the same judgement as every journal
-    /// file API's `writable` flag).
+    /// editable when the user's own edit may change its file
+    /// ([`journals::editable_sources`]: every file a write may target, plus a
+    /// file the journal reads from outside its folder, which an edit writes
+    /// through to).
     pub(crate) fn review(&self, journal: &Journal) -> Arc<ReviewIndex> {
         Arc::clone(self.review.get_or_init(|| {
             let writable: HashSet<PathBuf> = self
                 .storage
                 .as_deref()
                 .map_or_else(HashSet::new, |location| {
-                    journals::writable_sources(&**location.vault(), journal)
+                    journals::editable_sources(&**location.vault(), journal)
                 });
             Arc::new(ReviewIndex::build(
                 journal,
@@ -1219,7 +1220,8 @@ pub(crate) async fn running_series_route(
         .map(|interval| reports_api::parse_interval(Some(&interval)))
         .transpose()?;
     let root = query.account;
-    let requested = query.commodity.filter(|commodity| !commodity.is_empty());
+    // `""` is a commodity (bare-number amounts), not "none asked": absent is.
+    let requested = query.commodity;
     let snapshot = state.snapshot();
     let etag = dated_etag(&snapshot, &today);
     conditional_tagged(snapshot, etag, &headers, move |snapshot| {

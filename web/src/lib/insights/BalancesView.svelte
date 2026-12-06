@@ -35,6 +35,7 @@
     import {signClass} from "#lib/format/sign.js";
     import type {BalanceRow, BalanceSeries, BalanceSummary, CashBalancesView} from "#lib/journalView/types.js";
     import {filters} from "#lib/stores/filters.svelte.js";
+    import {journal} from "#lib/stores/journal.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import AccountBalanceRow from "./AccountBalanceRow.svelte";
     import BalanceTrend from "./BalanceTrend.svelte";
@@ -76,7 +77,9 @@
     });
 
     let chosenCommodity = $state<string | null>(null);
-    const commodity = $derived(chosenCommodity !== null && commodities.includes(chosenCommodity) ? chosenCommodity : (commodities[0] ?? "$"));
+    const commodity = $derived(
+        chosenCommodity !== null && commodities.includes(chosenCommodity) ? chosenCommodity : (commodities[0] ?? journal.dominantCommodity)
+    );
     const summary = $derived(view.summaries[Math.max(0, commodities.indexOf(commodity))] ?? emptySummary(commodity));
     const style = $derived(summary.style);
     const cash = $derived(visibleRows(summary.cash, settings.hideZeroBalances));

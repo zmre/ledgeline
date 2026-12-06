@@ -254,9 +254,15 @@ fn priceless_close(cfg: &Config, t: &WorkTxn, real: &[usize], residual: &Sum) ->
 
 /// Infer the entry's amountless legs again, hledger 2's way: first trying
 /// the transfer fee split, then as written.
+///
+/// A balance assignment keeps the amount [`crate::assignments`] computed:
+/// hledger balances an entry holding one with that amount in place.
 fn rebalance(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
     for work in &mut t.postings {
-        if !work.written_has_amount() && work.posting.ptype != PostingType::Virtual {
+        if !work.written_has_amount()
+            && !work.posting.is_balance_assignment()
+            && work.posting.ptype != PostingType::Virtual
+        {
             work.posting.amounts.clear();
         }
     }

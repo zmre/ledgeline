@@ -31,6 +31,8 @@ let dominantCommodity = $state<string>("$");
 /** The engine's name for the journal on screen, and its main file — the app bar's label. */
 let title = $state<string | null>(null);
 let file = $state<string | null>(null);
+/** Files the journal reads from outside its folder (issue #157); see `JournalInfo.outsideFiles`. */
+let outsideFiles = $state.raw<readonly string[]>([]);
 let txnCount = $state(0);
 let generation = $state<string | null>(null);
 /** Bumped each time the generation moves from one known snapshot to another. See `journal.changes`. */
@@ -74,6 +76,9 @@ async function doRefresh(token: number, signal: AbortSignal): Promise<void> {
         if (token !== roundToken) return;
         title = info.title;
         file = info.file;
+        // Swapped only when the list changes, so a 5-second poll does not
+        // re-render the notice with an equal-but-new array.
+        if (!sameStrings(info.outsideFiles, outsideFiles)) outsideFiles = info.outsideFiles;
         // A generation is unique per snapshot, so an unchanged one means
         // nothing journal-derived changed: skip the swap and leave every
         // `$derived` downstream untouched.
@@ -100,6 +105,10 @@ async function doRefresh(token: number, signal: AbortSignal): Promise<void> {
         status = "error";
         error = cause instanceof Error ? cause.message : String(cause);
     }
+}
+
+function sameStrings(a: readonly string[], b: readonly string[]): boolean {
+    return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 /** Begin a new round, superseding and cancelling any round already running. */
@@ -175,6 +184,14 @@ export const journal = {
     /** The bare filename of the main journal file (never a path); null on the same terms as `title`. */
     get file(): string | null {
         return file;
+    },
+    /**
+     * Files the journal reads from OUTSIDE its main folder (issue #157), as the
+     * journal names them relative to that folder; empty when none (and before
+     * the first successful round).
+     */
+    get outsideFiles(): readonly string[] {
+        return outsideFiles;
     },
     get status(): JournalStatus {
         return status;

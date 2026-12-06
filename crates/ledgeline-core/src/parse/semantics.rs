@@ -48,11 +48,11 @@
 // the same; hledger 1.x does not. The writer would need the written symbol,
 // which the model does not keep.
 
-use super::{CommoditySum, ParseError, group_sums_of, inferred_amounts};
+use super::ParseError;
 use crate::decimal::Dec;
 use crate::model::{
     Amount, AmountStyle, AutoAmount, Commodity, CommodityAlias, CostKind, Journal, Posting,
-    PostingType, WrittenCommodity,
+    WrittenCommodity,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -365,27 +365,15 @@ fn convert_bare(
 
 /// Re-infer the elided posting of each balancing group from the others, as
 /// the parser inferred it before the amounts were converted.
+///
+/// Not in an entry holding a balance assignment: its elided legs wait for
+/// the running balance ([`crate::assignments`]), which reads the converted
+/// amounts.
 fn reinfer(postings: &mut [Posting]) -> Result<(), ParseError> {
-    for group in [PostingType::Regular, PostingType::BalancedVirtual] {
-        let Some(at) = postings
-            .iter()
-            .position(|posting| posting.ptype == group && posting.elided)
-        else {
-            continue;
-        };
-        let sums: Vec<CommoditySum> = group_sums_of(
-            postings.iter().map(|posting| {
-                (
-                    posting.ptype,
-                    (!posting.elided).then_some(&posting.amounts[..]),
-                )
-            }),
-            group,
-            0,
-        )?;
-        postings[at].amounts = inferred_amounts(&sums)?;
+    if postings.iter().any(Posting::is_balance_assignment) {
+        return Ok(());
     }
-    Ok(())
+    super::infer_elided(postings, |posting| posting.elided)
 }
 
 /// Style every amount of a declared commodity with its (merged) declared

@@ -35,7 +35,7 @@ crate is plain Rust.
 ## Exported API
 
 ```text
-LedgelineApp.open(rootPath, mainFile, cacheDir?, configDir?, coordinator?) throws -> LedgelineApp
+LedgelineApp.open(rootPath, mainFile, cacheDir?, configDir?, coordinator?, located: [String: String]) throws -> LedgelineApp
 LedgelineApp.openFile(path, configDir?, coordinator?) throws -> LedgelineApp
 app.handle(method, url, headers: [Header], body: Data) async throws -> LedgelineResponse
 app.refresh() async throws -> RefreshSummary
@@ -47,7 +47,7 @@ setMaterializeDatalessFiles(Bool) / materializesDatalessFiles()   // debug toggl
 ```
 
 Errors are `MobileError`: `Open`, `NotDownloaded { paths }`, `NeedsFolder`,
-`InvalidRequest` and `Internal`. HTTP failures (401, 409, 503 and so on) come
+`NeedsLocate { items, message }`, `InvalidRequest` and `Internal`. HTTP failures (401, 409, 503 and so on) come
 back as responses, not errors.
 
 ## The Swift-side contract
@@ -135,6 +135,30 @@ it shows up:
   `openFile()`. Stop accessing only after the `LedgelineApp` is dropped.
 - `openFile()` sees only that file. A journal with `include`s fails with
   `NeedsFolder`: ask for the folder and `open()` it instead.
+- A folder's journal that includes files outside the folder (a symlink out
+  of it, a broken link, or an included file that isn't there, such as a link
+  iCloud didn't sync) fails with `NeedsLocate`. Each `LocateItem` names one
+  unit by its place in the folder (`path`: `shared.journal`, or `archive` for
+  a folder link on the way to `archive/2026.journal`), says whether to pick a
+  file or a folder (`kind`), and may carry the last component of where the
+  link pointed (`hint`). An include that leaves the folder by a path
+  (`include ../shared/rules.journal`, an absolute path, `~/x.journal`) is
+  named by that path from the folder (`../shared/rules.journal`; absolute when
+  it shares nothing with the folder; `~/x.journal` as written), and a glob
+  out of the folder by its base folder (`kind: Folder`). Treat `path` as an
+  opaque key. One failed open lists all of them: Rust re-parses
+  with each found item standing in as an empty file to reach the next (at
+  most 16 re-parses). Keep each pick as a security-scoped bookmark, resolve
+  and `startAccessingSecurityScopedResource()` them before the next `open()`,
+  and pass `located: [path: pick's file path]`. Keep accessing them until the
+  `LedgelineApp` is dropped. Rust reads and conditionally replaces those
+  includes at the picks, through the `FileCoordinator` with the pick's own
+  path; it never creates, removes or unconditionally writes there. A pick
+  counts only while the folder has nothing of its own at that name (the name
+  is missing or is a link), and a pick in a hidden (dot-named) folder is
+  refused.
+- Precedence when an open fails for several reasons: `NotDownloaded`, then
+  `NeedsFolder` (a file opened on its own), then `NeedsLocate`, then `Open`.
 - The Rust recents store (`ledgeline::recents`) holds opaque tokens. To have
   Ledgeline remember journals, store the bookmark *id* there with
   `RecentLocation::new(id)`. The bookmark data itself stays with the app.
@@ -150,7 +174,9 @@ pull-to-refresh, and a few seconds after a `Pending` outcome:
   up, or reload the page (`evaluateJavaScript("location.reload()")`).
 - `Failed` means the journal no longer parses (a bad edit synced in). The last
   good snapshot is still served. A later clean refresh rebinds the editor;
-  `editable` says whether writes are live.
+  `editable` says whether writes are live. When the cause is an include
+  outside the folder, `needsLocate` lists it as `NeedsLocate` would: open
+  again to ask for it.
 
 ### App directories
 

@@ -254,6 +254,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_NEW_LEDGER_CHECK=1 cargo test -p ledgeline-core --test new_ledger
     LEDGELINE_HLEDGER_WRITER_CHECK=1 cargo test -p ledgeline-core --test writer_roundtrip
     LEDGELINE_HLEDGER_LOTS_CHECK=1 cargo test -p ledgeline-core --test lots_corpus
+    LEDGELINE_HLEDGER_BARE_CHECK=1 cargo test -p ledgeline-core --test bare_number_parsing
 
 # Snapshot raw hledger-web JSON API responses into fixtures/api/vVERSION/
 snapshot-api:

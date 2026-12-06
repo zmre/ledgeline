@@ -9,8 +9,9 @@
 //! - **Storage, always compiled** (depends on `ledgeline-core` alone):
 //!   [`CoordinatedVault`] — a granted folder read with `std::fs` and written
 //!   through the app's [`FileCoordinator`], with iCloud's not-downloaded files
-//!   reported as such — and [`SingleFileVault`] for one file opened in place,
-//!   plus the fail-fast [`iopolicy`] for dataless files.
+//!   reported as such, and what the user located outside it ([`located`]) —
+//!   and [`SingleFileVault`] for one file opened in place, plus the fail-fast
+//!   [`iopolicy`] for dataless files.
 //! - **The transport, with the `transport` feature**: what any in-process
 //!   app needs and nothing app-specific — the background runtime
 //!   ([`mobile::runtime`]), custom-scheme requests in and streamed responses
@@ -33,6 +34,7 @@ uniffi::setup_scaffolding!();
 mod coordinated_vault;
 pub mod coordinator;
 pub mod iopolicy;
+pub mod located;
 mod single_file;
 
 /// The shared transport always; Ledgeline's app with `mobile`.
@@ -41,6 +43,7 @@ pub mod mobile;
 
 pub use coordinated_vault::{CoordinatedVault, is_dataless};
 pub use coordinator::{CoordinatorError, FileCoordinator};
+pub use located::{LocateItem, LocateKind};
 #[cfg(feature = "transport")]
 pub use mobile::{Header, LedgelineResponse, MobileError, RefreshOutcome};
 pub use single_file::SingleFileVault;

@@ -154,6 +154,18 @@ struct BooksListView: View {
                             Toggle(isOn: self.requireUnlockBinding(ledger)) {
                                 Label("Require \(AppLock.methodName)", systemImage: AppLock.methodSymbol)
                             }
+                            if !ledger.located.isEmpty {
+                                // Picks made with Locate… for includes outside
+                                // the folder. Forgetting one makes the next
+                                // open ask for it again.
+                                Menu("Located Files", systemImage: "link") {
+                                    ForEach(ledger.locatedPaths, id: \.self) { path in
+                                        Button("Forget \(path)", systemImage: "trash", role: .destructive) {
+                                            self.store.forgetLocated(ledger.id, path: path)
+                                        }
+                                    }
+                                }
+                            }
                             Button("Remove", systemImage: "trash", role: .destructive) { self.store.remove(ledger.id) }
                         }
                         .swipeActions {

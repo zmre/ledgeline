@@ -1561,6 +1561,7 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
 
     it("decodes the detected monthly charges", () => {
         const report = decodeSubscriptionsReport(raw);
+        expect(report.base).toBe("$");
         expect(report.asOf).toBe("2026-07-08");
         expect(report.lookbackStart).toBe("2024-07-08");
 
@@ -1605,6 +1606,7 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
     // flag is `false` everywhere in the golden.
     it("decodes a manually-tagged subscription", () => {
         const report = decodeSubscriptionsReport({
+            base: "",
             asOf: "2026-07-08",
             lookbackStart: "2024-07-08",
             monthly: [],
@@ -1625,15 +1627,21 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
         });
         expect(report.annual[0].cadence).toBe("annual");
         expect(report.annual[0].manual).toBe(true);
+        // The bare-number commodity is a base like any other, not a missing one.
+        expect(report.base).toBe("");
     });
 
     it("rejects an unknown cadence", () => {
-        const bad = {asOf: "2026-07-08", lookbackStart: "2024-07-08", monthly: [{...(raw as {monthly: object[]}).monthly[0], cadence: "weekly"}]};
+        const bad = {base: "$", asOf: "2026-07-08", lookbackStart: "2024-07-08", monthly: [{...(raw as {monthly: object[]}).monthly[0], cadence: "weekly"}]};
         expect(() => decodeSubscriptionsReport(bad)).toThrow(/unknown cadence/);
     });
 
     it("throws ApiShapeError when lookbackStart is missing", () => {
-        expect(() => decodeSubscriptionsReport({asOf: "2026-07-08"})).toThrow(ApiShapeError);
+        expect(() => decodeSubscriptionsReport({base: "$", asOf: "2026-07-08"})).toThrow(ApiShapeError);
+    });
+
+    it("throws ApiShapeError when base is missing, rather than assuming dollars", () => {
+        expect(() => decodeSubscriptionsReport({asOf: "2026-07-08", lookbackStart: "2024-07-08"})).toThrow(/base/);
     });
 });
 
@@ -2043,6 +2051,7 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         lastDate: null,
         accounts: new Map(),
         generation: "g-1",
+        outsideFiles: [],
     };
 
     it("decodes the engine's title and the bare journal file name", () => {
@@ -2106,6 +2115,17 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         }
         expect(() => decodeJournalInfo({...META, accounts: {a: {type: "assets"}}})).toThrow(ApiShapeError);
         expect(() => decodeJournalInfo({...META, accounts: {a: {type: "liability", term: "long"}}})).toThrow(ApiShapeError);
+    });
+
+    it("decodes the files read outside the folder, leniently (issue #157)", () => {
+        expect(decodeJournalInfo({...META, outsideFiles: ["../shared/rules.journal", "shared.journal"]}).outsideFiles).toEqual([
+            "../shared/rules.journal",
+            "shared.journal",
+        ]);
+        // An older engine sends none; junk is a quiet notice gone, never a failed load.
+        expect(decodeJournalInfo({...META}).outsideFiles).toEqual([]);
+        expect(decodeJournalInfo({...META, outsideFiles: "../x.journal"}).outsideFiles).toEqual([]);
+        expect(decodeJournalInfo({...META, outsideFiles: [7, "/Volumes/Shared/x.journal", null]}).outsideFiles).toEqual(["/Volumes/Shared/x.journal"]);
     });
 
     it("throws rather than labelling the screen with whatever a non-string stringifies to", () => {

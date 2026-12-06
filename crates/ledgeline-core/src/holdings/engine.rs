@@ -1050,6 +1050,8 @@ pub(crate) struct HoldingsInputs<'a> {
     /// found lots in these transactions, so a holding's basis can be read off
     /// the lots it holds ([`lot_bases`]). `None` for a book without lots.
     lot_config: Option<std::sync::Arc<crate::lots::config::Config>>,
+    /// The base when there are no prices to choose one from ([`FallbackBase`]).
+    fallback_base: FallbackBase,
 }
 
 impl<'a> HoldingsInputs<'a> {
@@ -1103,7 +1105,13 @@ impl<'a> HoldingsInputs<'a> {
                     commodity_tags,
                 ))
             }),
+            fallback_base: FallbackBase::default(),
         })
+    }
+
+    /// The valuation commodity when no price names one ([`FallbackBase`]).
+    pub(crate) fn fallback_base(&self) -> &Commodity {
+        self.fallback_base.get(self.txns, &self.currencies)
     }
 
     /// These inputs valued with a different price database. Everything else is
@@ -1122,6 +1130,7 @@ impl<'a> HoldingsInputs<'a> {
             accounts: self.accounts.clone(),
             currencies: self.currencies.clone(),
             lot_config: self.lot_config.clone(),
+            fallback_base: self.fallback_base.clone(),
         }
     }
 }
@@ -1764,8 +1773,32 @@ fn latest_cost_prices(
 }
 
 /// The valuation commodity used when the journal declares no prices at all and
-/// the caller names none either.
-pub(super) const FALLBACK_BASE: &str = "$";
+/// the caller names none either: the journal's most-posted CURRENCY (by
+/// [`crate::journal_meta::most_posted_commodity`]'s count, the bare-number
+/// commodity `""` included), else `$`.
+///
+/// It used to be `$` outright, so a book kept in `EUR` or in bare numbers was
+/// valued in a commodity it never uses: every bare amount became an unpriced
+/// holding, and net worth came out empty. Computed on first use, so a journal
+/// with prices never walks its postings for it.
+#[derive(Debug, Default, Clone)]
+pub(super) struct FallbackBase(std::sync::OnceLock<Commodity>);
+
+impl FallbackBase {
+    pub(super) fn get(&self, txns: &[Transaction], currencies: &Currencies) -> &Commodity {
+        self.0.get_or_init(|| fallback_base(txns, currencies))
+    }
+}
+
+/// [`FallbackBase`]'s rule, for a report with no holdings inputs to cache it on.
+pub(crate) fn fallback_base(txns: &[Transaction], currencies: &Currencies) -> Commodity {
+    Commodity(
+        crate::journal_meta::most_posted_commodity(txns, |commodity| {
+            currencies.is_currency(commodity)
+        })
+        .unwrap_or_else(|| "$".to_string()),
+    )
+}
 
 /// Every non-currency commodity with a POSITIVE net quantity in scope at
 /// `as_of` — exactly the symbols that become rows in the report, and so exactly
@@ -1924,7 +1957,7 @@ fn choose_base(
         return Ok(candidates
             .first()
             .cloned()
-            .unwrap_or_else(|| Commodity(FALLBACK_BASE.to_string())));
+            .unwrap_or_else(|| inputs.fallback_base().clone()));
     }
     let held = held_symbols(
         inputs.txns,

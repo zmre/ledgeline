@@ -1029,6 +1029,16 @@ fn apply_replacements(
     replacements: &[Replacement],
 ) -> Result<(), (String, EditError)> {
     replacements.iter().try_for_each(|replacement| {
+        // An update the export asks for is the app's write, not the user's
+        // edit: never into a shared file outside the books (#157).
+        if let Some(file) = editor.outside_folder_source(replacement.index) {
+            return Err((
+                replacement.label.clone(),
+                EditError::OutsideFolder {
+                    file: file.to_string(),
+                },
+            ));
+        }
         // A replacement is built whole from the export, every amount
         // explicit; a leg the journal leaves blank stays blank (plan 32 D35
         // moved this choice out of the core replace, which now writes what
@@ -1467,11 +1477,13 @@ fn build_posting(
 /// journal must never be asked to hold (DL-2's "do not let a malformed
 /// assertion reach the core").
 ///
-/// * **A blank commodity** would render as a BARE asserted number (`= 99.00`),
-///   which re-reads under a journal `D` default-commodity directive as a
-///   *different* commodity. That is a silent change of which balance is being
-///   anchored, and the round-trip guard cannot see it as one because the text it
-///   wrote is the text it reads back.
+/// * **A blank commodity** in a journal with a `D` default-commodity directive
+///   would render as a BARE asserted number (`= 99.00`), which re-reads under
+///   that directive as a *different* commodity. That is a silent change of
+///   which balance is being anchored, and the round-trip guard cannot see it as
+///   one because the text it wrote is the text it reads back. Without a `D`, a
+///   bare number is the empty commodity it was sent as — the one books written
+///   in bare numbers (`2,500.00`) keep every balance in — so it is accepted.
 ///
 /// An assertion on a posting with NO amount (`assets:cash  = $99.00`, the
 /// reconcile-to-statement idiom) is accepted: the formatter writes it after
@@ -1483,10 +1495,14 @@ fn build_assertion(
     input: &BalanceAssertionIn,
     account: &str,
 ) -> Result<BalanceAssertion, AppError> {
-    if input.amount.commodity.trim().is_empty() {
+    let bare_means_other = journal
+        .default_commodity
+        .as_ref()
+        .is_some_and(|default| !default.0.is_empty());
+    if input.amount.commodity.trim().is_empty() && bare_means_other {
         return Err(AppError::BadRequest(format!(
             "the balance assertion on '{account}' needs a commodity: a bare asserted number \
-             would re-read as whatever commodity the journal defaults to"
+             would re-read as the journal's default commodity (its `D` directive)"
         )));
     }
     Ok(BalanceAssertion {

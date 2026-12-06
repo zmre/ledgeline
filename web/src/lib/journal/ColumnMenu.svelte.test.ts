@@ -154,4 +154,16 @@ describe("COMPONENT ColumnMenu", () => {
         screen.getByRole("radio", {name: "Signed"}).click();
         expect(settings.journalAmounts).toBe("signed");
     });
+
+    it("offers only the columns on cards, which never draw posting lines (plan 52 D18)", () => {
+        settings.journalRows = "auto";
+        settings.journalAmounts = "debitCredit";
+        render(ColumnMenu, {props: {cards: true}});
+
+        expect(screen.queryByRole("checkbox", {name: /Show every posting/})).toBeNull();
+        expect(screen.queryByRole("radio", {name: "Debit and credit"})).toBeNull();
+        for (const name of ["Accounts", "Amount"]) {
+            expect((screen.getByRole("checkbox", {name}) as HTMLInputElement).disabled).toBe(false);
+        }
+    });
 });

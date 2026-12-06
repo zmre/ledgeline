@@ -377,8 +377,9 @@ fn scan_tree(vault: Arc<dyn Vault>, main: &VaultPath, headers: Headers) -> Disco
         skip_dirs: SKIP_DIRS,
         max_depth: MAX_PROJECTION_DEPTH,
         max_files: MAX_PROJECTION_FILES,
-        symlink_note: "projections are only read from and written to real files inside the \
-                       journal's own directory",
+        follow_links_out: true,
+        symlink_note: "projections are read from and written to real files, or through a \
+                       link that leads out of the journal's folder on the desktop",
     };
     let scanned = dirscan::scan(&*vault, root, &spec, |id, name, entry| {
         describe(&vault, id, name, entry, headers)

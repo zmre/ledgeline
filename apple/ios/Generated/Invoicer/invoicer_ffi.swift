@@ -753,13 +753,18 @@ open class InvoicerApp: InvoicerAppProtocol, @unchecked Sendable {
      * plain `std::fs` (only right for the app's own container).
      * - `host`: the native side; `None` offers nothing native (the PDF,
      * share and picker routes answer `503`).
+     * - `located`: the includes the user located outside the folder (in
+     * either app: the picks live on the shared books entry), in-folder
+     * name → native path, as `LedgelineApp::open` takes them
+     * ([`CoordinatedVault::with_located`]). Empty for none.
      *
      * # Errors
      * [`MobileError::NotDownloaded`] when a file the books need is not on
-     * the device (its download is requested); [`MobileError::Open`] for any
-     * other failure.
+     * the device (its download is requested); [`MobileError::NeedsLocate`]
+     * when the journal includes files outside the folder this device cannot
+     * read; [`MobileError::Open`] for any other failure.
      */
-public static func `open`(rootPath: String, mainFile: String, cacheDir: String?, configDir: String?, coordinator: FileCoordinator?, host: InvoicerHost?)throws  -> InvoicerApp  {
+public static func `open`(rootPath: String, mainFile: String, cacheDir: String?, configDir: String?, coordinator: FileCoordinator?, host: InvoicerHost?, located: [String: String])throws  -> InvoicerApp  {
     return try  FfiConverterTypeInvoicerApp_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
         uniffiCallStatus in
     uniffi_invoicer_ffi_fn_constructor_invoicerapp_open(
@@ -768,7 +773,8 @@ public static func `open`(rootPath: String, mainFile: String, cacheDir: String?,
         FfiConverterOptionString.lower(cacheDir),
         FfiConverterOptionString.lower(configDir),
         FfiConverterOptionTypeFileCoordinator.lower(coordinator),
-        FfiConverterOptionTypeInvoicerHost.lower(host),uniffiCallStatus
+        FfiConverterOptionTypeInvoicerHost.lower(host),
+        FfiConverterDictionaryStringString.lower(located),uniffiCallStatus
     )
 })
 }
@@ -2421,6 +2427,32 @@ fileprivate struct FfiConverterSequenceTypeHeader: FfiConverterRustBuffer {
         return seq
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
+    public static func write(_ value: [String: String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterString.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: String] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: String]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterString.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
 private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
 private let UNIFFI_RUST_FUTURE_POLL_WAKE: Int8 = 1
 
@@ -2652,7 +2684,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_in_ledgeline() != 44809) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_constructor_invoicerapp_open() != 11119) {
+    if (uniffi_invoicer_ffi_checksum_constructor_invoicerapp_open() != 13888) {
         return InitializationResult.apiChecksumMismatch
     }
 

@@ -6,10 +6,13 @@
 //! by appending one line to a journal.
 //!
 //! SEC-6: `include` accepted absolute paths, `..` traversal and symlinks out of
-//! the tree. Whatever the target failed to parse as was quoted back in the parse
-//! error (which reaches stderr and the GUI error dialog), making a hostile
-//! journal a one-line-at-a-time local file-read oracle; anything that *did*
-//! parse was absorbed into the journal and served over HTTP.
+//! the tree, and whatever the target failed to parse as was quoted back in the
+//! parse error (which reaches stderr and the GUI error dialog), making a hostile
+//! journal a one-line-at-a-time local file-read oracle. Ledgeline refused all
+//! three for a while; now (#157) the desktop follows them as hledger does, and
+//! what closes the oracle is that an outside file's text never reaches an
+//! error, plus the guards in `tests/outside_includes.rs` (hidden, system and
+//! network locations, regular files only).
 //!
 //! Each case below was compared against real `hledger 1.52` (mac-aarch64). Where
 //! we deliberately differ, the test says so and why.
@@ -21,7 +24,8 @@
 //! | diamond (D via B and via C)   | accepted, parsed twice       | accepted, parsed twice (parity) |
 //! | same file twice, one parent   | accepted, parsed twice       | accepted, parsed twice (parity) |
 //! | chain 100 deep                | accepted                     | rejected past 20 (divergence) |
-//! | absolute / `..` / symlink out | accepted, reads the file     | rejected (divergence) |
+//! | absolute / `..` out           | accepted, reads the file     | accepted on the desktop, text never in an error (`tests/outside_includes.rs`) |
+//! | symlink out (desktop)         | accepted, reads the file     | accepted, text never in an error (`tests/links_out.rs`) |
 //! | fan-out bomb, depth 19        | hangs (>60s)                 | rejected in ~30ms (divergence) |
 //! | missing include target        | error                        | error (parity) |
 
@@ -298,13 +302,14 @@ const SECRET_LINE: &str = "this-line-must-never-be-echoed";
 
 /// Build an out-of-tree file containing [`SECRET_LINE`] as unparseable content,
 /// and return its path. It lives in a SIBLING of the journal directory, so no
-/// containment check can be satisfied by accident.
-fn out_of_tree_secret(dir: &Path) -> PathBuf {
+/// containment check can be satisfied by accident. Per test (`name`): the
+/// parser reads it now, and one test rewrites it with content that parses.
+fn out_of_tree_secret(dir: &Path, name: &str) -> PathBuf {
     let outside = dir
         .parent()
         .expect("scratch dir has a parent")
         .join(format!(
-            "ledgeline_include_security_outside_{}",
+            "ledgeline_include_security_outside_{}_{name}",
             std::process::id()
         ));
     std::fs::create_dir_all(&outside).expect("create out-of-tree dir");
@@ -313,16 +318,12 @@ fn out_of_tree_secret(dir: &Path) -> PathBuf {
     path
 }
 
-/// Assert `err` is a confinement rejection that discloses nothing about the
-/// target file: it must name the path AS WRITTEN and never quote the contents.
-fn assert_confined(err: &str, as_written: &str) {
+/// Assert `err` is about the outside file and discloses nothing of its text:
+/// the file and line stay, the text and the parser's own words about it go.
+fn assert_concealed(err: &str) {
     assert!(
-        err.contains("resolves outside the journal directory"),
-        "expected a confinement error, got: {err}"
-    );
-    assert!(
-        err.contains(as_written),
-        "error should quote the include as written: {err}"
+        err.contains("its text is not shown"),
+        "expected a concealed error, got: {err}"
     );
     assert!(
         !err.contains(SECRET_LINE),
@@ -331,26 +332,25 @@ fn assert_confined(err: &str, as_written: &str) {
 }
 
 #[test]
-fn absolute_path_escape_is_rejected_without_echoing_the_file() {
-    // CLEANUP.md's `include /etc/passwd`, made hermetic. Before the fix this
-    // echoed a line of the target back to stderr and the GUI error dialog.
-    // DIVERGENCE: hledger 1.52 follows absolute includes anywhere.
+fn an_absolute_include_out_of_the_folder_is_followed_without_echoing_the_file() {
+    // CLEANUP.md's `include /etc/passwd`, made hermetic. hledger follows an
+    // absolute include anywhere, and so does the desktop (#157); what SEC-6
+    // closed stays closed: the target's text never reaches the error.
     let dir = scratch("abs_escape");
-    let secret = out_of_tree_secret(&dir);
+    let secret = out_of_tree_secret(&dir, "abs");
     let main = write(
         &dir,
         "main.journal",
         &format!("include {}\n", secret.display()),
     );
-    let err = parse_err(&main);
-    assert_confined(&err, &secret.display().to_string());
+    assert_concealed(&parse_err(&main));
 }
 
 #[test]
-fn dotdot_escape_is_rejected_without_echoing_the_file() {
+fn a_dotdot_include_out_of_the_folder_is_followed_without_echoing_the_file() {
     // CLEANUP.md's `include ../../../etc/hosts`, made hermetic.
     let dir = scratch("dotdot_escape");
-    let secret = out_of_tree_secret(&dir);
+    let secret = out_of_tree_secret(&dir, "dotdot");
     let relative = format!(
         "../{}/secret.journal",
         secret
@@ -361,23 +361,30 @@ fn dotdot_escape_is_rejected_without_echoing_the_file() {
     );
     let main = write(&dir, "main.journal", &format!("include {relative}\n"));
     let err = parse_err(&main);
-    assert_confined(&err, &relative);
+    assert_concealed(&err);
+    assert!(err.contains(":1"), "the line number stays: {err}");
 }
 
 #[test]
 #[cfg(unix)]
-fn symlink_escape_is_rejected_without_echoing_the_file() {
-    // A symlink inside the tree pointing out of it. Confinement is checked on
-    // the CANONICAL path, so the link is resolved before the test — a lexical
-    // check alone would wave this through. hledger 1.52 follows it.
+fn a_symlink_out_is_followed_on_the_desktop_without_echoing_the_file() {
+    // A symlink inside the tree pointing out of it. hledger follows it, and so
+    // does the desktop. What SEC-6 cared about still holds: the target's text
+    // never reaches the error, and neither does its location — only what the
+    // journal wrote, and a line number. The full rule set is in
+    // `tests/links_out.rs`.
     let dir = scratch("symlink_escape");
-    let secret = out_of_tree_secret(&dir);
+    let secret = scratch("symlink_escape_outside").join("secret.journal");
+    std::fs::write(&secret, format!("{SECRET_LINE}\n")).expect("write secret");
     let link = dir.join("link.journal");
     std::os::unix::fs::symlink(&secret, &link).expect("create symlink");
     let main = write(&dir, "main.journal", "include link.journal\n");
     let err = parse_err(&main);
-    assert_confined(&err, "link.journal");
-    // The symlink's TARGET is not disclosed either: only what the journal wrote.
+    assert!(err.contains("link.journal:1"), "{err}");
+    assert!(
+        !err.contains(SECRET_LINE),
+        "the target file's contents leaked into the error: {err}"
+    );
     assert!(
         !err.contains(&secret.display().to_string()),
         "the symlink target path should not be disclosed: {err}"
@@ -385,31 +392,26 @@ fn symlink_escape_is_rejected_without_echoing_the_file() {
 }
 
 #[test]
-fn an_escaping_include_is_rejected_even_when_its_contents_would_parse() {
-    // The other half of SEC-6: a file that parses cleanly was silently absorbed
-    // into the journal and then served over HTTP. Confinement must not depend on
-    // the target failing to parse.
+fn an_outside_include_that_parses_is_read_as_hledger_reads_it() {
+    // A file outside the folder that is a journal is part of the books, as it
+    // is for hledger: `include ../shared/rules.journal` (#157).
     let dir = scratch("parseable_escape");
-    let outside = out_of_tree_secret(&dir);
+    let outside = out_of_tree_secret(&dir, "parseable");
     std::fs::write(&outside, TXN).expect("overwrite with valid journal content");
     let main = write(
         &dir,
         "main.journal",
         &format!("include {}\n", outside.display()),
     );
-    let err = parse_err(&main);
-    assert!(
-        err.contains("resolves outside the journal directory"),
-        "{err}"
-    );
+    assert_eq!(parse_ok(&main).transactions.len(), 1);
 }
 
 #[test]
-fn confinement_also_applies_to_the_editor_override_reparse_path() {
+fn the_editor_override_reparse_path_conceals_an_outside_file_too() {
     // `parse_journal_with_overrides` is the editor's reparse-to-validate entry
-    // point; it must not be a way around the guard.
+    // point; it must not be a way around the concealment.
     let dir = scratch("overrides_escape");
-    let secret = out_of_tree_secret(&dir);
+    let secret = out_of_tree_secret(&dir, "overrides");
     let main = write(
         &dir,
         "main.journal",
@@ -417,9 +419,9 @@ fn confinement_also_applies_to_the_editor_override_reparse_path() {
     );
     let overrides: HashMap<PathBuf, String> = HashMap::new();
     let err = parse_journal_with_overrides(&main.to_string_lossy(), &overrides)
-        .expect_err("escaping include must be rejected on the overrides path too")
+        .expect_err("the outside file does not parse")
         .to_string();
-    assert_confined(&err, &secret.display().to_string());
+    assert_concealed(&err);
 }
 
 #[test]

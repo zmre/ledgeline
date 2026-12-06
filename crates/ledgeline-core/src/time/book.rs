@@ -701,6 +701,7 @@ pub fn find_time_files(vault: &dyn Vault, main: &VaultPath) -> Vec<String> {
         skip_dirs: &["node_modules", "target", "build", "dist", "vendor"],
         max_depth: 6,
         max_files: 2_000,
+        follow_links_out: true,
         symlink_note: "time files are only read through the roll-up",
     };
     let root = main.parent().unwrap_or_default();

@@ -48,7 +48,9 @@
         last?: boolean;
     } = $props();
 
-    const ELIDED_TITLE = "Not written in the file: the amount that balances the transaction";
+    // A balance assignment (`acct  = $0`) is elided too: its amount is the one
+    // that brings the account to the asserted balance.
+    const ELIDED_TITLE = "Not written in the file: the amount that balances the transaction, or that a balance assignment sets";
     const LOT_TITLE = "Not written in the file: hledger 2's lot tracking infers it on every read";
 
     const line = $derived(row.line);

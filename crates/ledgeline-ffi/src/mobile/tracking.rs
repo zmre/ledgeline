@@ -14,13 +14,18 @@
 //!   download was asked for;
 //! - every read that found nothing is recorded too, which is how a file
 //!   opened on its own tells "its `include`s are outside the grant" apart from
-//!   any other failure.
+//!   any other failure;
+//! - every link out the vault refused to follow ([`Vault::follow_link_out`]
+//!   answering [`VaultError::OutsideRoot`]) is recorded, which is how an open
+//!   finds the includes to ask the user to locate ([`super::locate`]).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ledgeline_core::vault::{Availability, Entry, Revision, Vault, VaultError, VaultPath};
+use ledgeline_core::vault::{
+    Availability, Entry, LinkedOut, Revision, Vault, VaultError, VaultPath,
+};
 
 /// See the [module docs](self).
 #[derive(Debug)]
@@ -33,6 +38,15 @@ pub struct TrackingVault {
 struct Seen {
     not_downloaded: BTreeSet<VaultPath>,
     missing: BTreeSet<VaultPath>,
+    refused_links: BTreeSet<VaultPath>,
+    /// Folders outside the grant a listing was refused for: the base of a
+    /// glob include that leaves the folder (`include ../shared/*.journal`).
+    refused_folders: BTreeSet<VaultPath>,
+    /// Paths [`Vault::canonicalize`] found nothing at, or that
+    /// [`Vault::follow_link_out`] followed: what the parser asks about an
+    /// `include` before reading it, and nothing else does on the way to a
+    /// read.
+    includes: BTreeSet<VaultPath>,
 }
 
 impl TrackingVault {
@@ -62,7 +76,40 @@ impl TrackingVault {
             .collect()
     }
 
-    /// Clear both records.
+    /// The paths a read found missing AND that were first resolved as an
+    /// `include` is ([`Vault::canonicalize`] found nothing there, or
+    /// [`Vault::follow_link_out`] followed it — a located file since
+    /// removed) since the last call, cleared along with every other missing
+    /// path. A missing
+    /// note, template or settings file the app reads by name is not one: only
+    /// an include is something to ask the user to locate.
+    pub fn take_missing_includes(&self) -> Vec<VaultPath> {
+        let mut seen = self.seen();
+        let missing = std::mem::take(&mut seen.missing);
+        let includes = std::mem::take(&mut seen.includes);
+        missing.intersection(&includes).cloned().collect()
+    }
+
+    /// The paths whose link out of the folder was refused since the last
+    /// call, cleared. Candidates only: a vault that follows nothing refuses
+    /// every path it is asked about, so the caller judges each one
+    /// ([`crate::CoordinatedVault::locate_item`]).
+    pub fn take_refused_links(&self) -> Vec<VaultPath> {
+        std::mem::take(&mut self.seen().refused_links)
+            .into_iter()
+            .collect()
+    }
+
+    /// The folders outside the grant whose listing was refused since the last
+    /// call, cleared: a glob include's base, to be located as a folder
+    /// ([`crate::CoordinatedVault::locate_folder`]).
+    pub fn take_refused_folders(&self) -> Vec<VaultPath> {
+        std::mem::take(&mut self.seen().refused_folders)
+            .into_iter()
+            .collect()
+    }
+
+    /// Clear every record.
     pub fn reset(&self) {
         *self.seen() = Seen::default();
     }
@@ -95,11 +142,37 @@ impl Vault for TrackingVault {
     }
 
     fn list_dir(&self, dir: &VaultPath, cap: Option<usize>) -> Result<Vec<Entry>, VaultError> {
-        self.inner.list_dir(dir, cap)
+        let listed = self.inner.list_dir(dir, cap);
+        if dir.is_outside() && matches!(&listed, Err(VaultError::OutsideRoot { .. })) {
+            self.seen().refused_folders.insert(dir.clone());
+        }
+        listed
+    }
+
+    fn home_dir(&self) -> Option<PathBuf> {
+        self.inner.home_dir()
     }
 
     fn canonicalize(&self, path: &VaultPath) -> Result<VaultPath, VaultError> {
-        self.inner.canonicalize(path)
+        let resolved = self.inner.canonicalize(path);
+        if matches!(&resolved, Err(error) if error.is_not_found()) {
+            self.seen().includes.insert(path.clone());
+        }
+        resolved
+    }
+
+    fn follow_link_out(&self, path: &VaultPath) -> Result<Option<LinkedOut>, VaultError> {
+        let followed = self.inner.follow_link_out(path);
+        match &followed {
+            Err(VaultError::OutsideRoot { .. }) => {
+                self.seen().refused_links.insert(path.clone());
+            }
+            Ok(Some(_)) => {
+                self.seen().includes.insert(path.clone());
+            }
+            _ => {}
+        }
+        followed
     }
 
     fn read(&self, path: &VaultPath) -> Result<Vec<u8>, VaultError> {
@@ -196,5 +269,22 @@ mod tests {
         assert_eq!(vault.take_not_downloaded(), vec![p("b.journal")]);
         assert!(vault.take_not_downloaded().is_empty(), "taking clears");
         assert_eq!(vault.take_missing(), vec![p("gone.journal")]);
+    }
+
+    /// Only a missing read the parser first resolved as an include counts as
+    /// a missing include; a file read by name (settings, a note) does not.
+    #[test]
+    fn a_missing_include_is_one_resolved_before_it_was_read() {
+        let vault = TrackingVault::new(Arc::new(MemVault::new()) as Arc<dyn Vault>);
+        let p = |s: &str| VaultPath::new(s).unwrap();
+        assert!(vault.canonicalize(&p("include.journal")).is_err());
+        assert!(vault.read(&p("include.journal")).is_err());
+        assert!(vault.read(&p("ledgeline.toml")).is_err());
+        assert_eq!(vault.take_missing_includes(), vec![p("include.journal")]);
+        assert!(vault.take_missing().is_empty(), "taken together");
+        // A refused link out is recorded as a candidate (MemVault follows
+        // none, so every path it is asked about is refused).
+        assert!(vault.follow_link_out(&p("shared.journal")).is_err());
+        assert_eq!(vault.take_refused_links(), vec![p("shared.journal")]);
     }
 }

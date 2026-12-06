@@ -451,6 +451,11 @@ pub struct Posting {
     /// freezing the inferred value into the file. `false` for every posting
     /// that is not read from a file (a request body says it directly, with an
     /// empty `amounts`).
+    ///
+    /// An elided posting that carries a balance assertion is a BALANCE
+    /// ASSIGNMENT ([`Self::is_balance_assignment`]): hledger computes its
+    /// amount from the account's running balance, not by balancing the
+    /// transaction ([`crate::assignments`]).
     pub elided: bool,
     /// How hledger 2's lot tracking read this posting ([`crate::lots`]):
     /// `None` for a posting that moves no lot, and for every posting of a
@@ -460,6 +465,16 @@ pub struct Posting {
 }
 
 impl Posting {
+    /// A balance ASSIGNMENT: no amount written, only a balance assertion
+    /// (`liabilities:card  = $0`). hledger sets such a posting's amount to
+    /// whatever brings the account's running balance to the asserted one, so
+    /// its amount depends on every posting before it — see
+    /// [`crate::assignments`], which computes it.
+    #[must_use]
+    pub fn is_balance_assignment(&self) -> bool {
+        self.elided && self.balance_assertion.is_some()
+    }
+
     /// The amounts to value this posting AT COST by ([`Amount::at_cost_basis`]):
     /// its lot fragments when lot tracking split it across lots (a multi-lot
     /// disposal's single amount carries only the basis fields its lots agree
@@ -1021,9 +1036,16 @@ pub struct PeriodicTransaction {
     /// header as it does on a posting line.
     pub tags: Vec<(String, String)>,
     /// The rule's postings, after amount inference/balancing.
+    ///
+    /// Except in a rule holding a balance assignment
+    /// ([`Self::has_balance_assignments`]): an assignment's amount, and so
+    /// the elided leg balancing it, depends on the running balance at each
+    /// occurrence. Both are left EMPTY here and computed per generated
+    /// transaction ([`crate::assignments::resolve_balance_assignments`]).
     pub postings: Vec<Posting>,
     /// The index in [`postings`](Self::postings) of the REGULAR posting whose
-    /// amount was elided in the file and inferred by balancing, if any.
+    /// amount was elided in the file and inferred by balancing, if any. Never
+    /// a balance assignment, which states its own target.
     ///
     /// Inference erases the difference between a stated and an inferred
     /// amount, and a projection needs it: the elided posting IS the rule's
@@ -1041,6 +1063,16 @@ pub struct PeriodicTransaction {
     /// file this rule was parsed from. Same meaning, and same purpose, as
     /// [`Transaction::source_file`].
     pub source_file: PathBuf,
+}
+
+impl PeriodicTransaction {
+    /// Whether any posting is a balance assignment
+    /// ([`Posting::is_balance_assignment`]), so each generated occurrence's
+    /// amounts depend on the running balance at its date.
+    #[must_use]
+    pub fn has_balance_assignments(&self) -> bool {
+        self.postings.iter().any(Posting::is_balance_assignment)
+    }
 }
 
 /// A `P DATE COMMODITY PRICE` market-price directive.

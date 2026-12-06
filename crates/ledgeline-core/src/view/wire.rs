@@ -8,6 +8,7 @@
 //! has to refuse such amounts outright.
 
 use crate::decimal::Dec;
+use crate::journal_meta;
 use crate::model::{Amount, AmountStyle, Commodity, CommoditySide, DigitGroups, Journal};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -68,10 +69,12 @@ impl From<&AmountStyle> for WireStyle {
 }
 
 /// The journal's declared `commodity`/`D` styles, a later declaration winning
-/// (the `/api/journal` `commodityStyles` rule).
+/// (the `/api/journal` `commodityStyles` rule), and each undeclared
+/// commodity's thousands grouping ([`journal_meta::digit_grouping`]).
 #[derive(Debug, Default)]
 pub struct DeclaredStyles {
     styles: HashMap<String, AmountStyle>,
+    grouping: HashMap<String, Option<Arc<DigitGroups>>>,
 }
 
 impl DeclaredStyles {
@@ -84,6 +87,10 @@ impl DeclaredStyles {
                 .iter()
                 .map(|(Commodity(symbol), style)| (symbol.clone(), normalized(style)))
                 .collect(),
+            grouping: journal_meta::digit_grouping(journal)
+                .into_iter()
+                .map(|(Commodity(symbol), groups)| (symbol, groups))
+                .collect(),
         }
     }
 
@@ -91,7 +98,9 @@ impl DeclaredStyles {
     ///
     /// A declared style is canonical, but its precision is a FLOOR, never a
     /// cap: a 10.25-share lot under `commodity 1.0 VTI` must not read as 10.3.
-    /// Without a declaration the amount's own as-written style applies.
+    /// Without a declaration the amount's own as-written style applies, with
+    /// the commodity's grouping: `$12345.67` shows as `$12,345.67` in books
+    /// that write `$2,500.00` elsewhere, as hledger shows it.
     #[must_use]
     pub fn display_style(&self, amount: &Amount) -> AmountStyle {
         let places = amount.quantity.places;
@@ -101,7 +110,13 @@ impl DeclaredStyles {
                 precision: places,
                 ..declared.clone()
             },
-            None => normalized(&amount.style),
+            None => match self.grouping.get(amount.commodity.0.as_str()) {
+                Some(groups) => normalized(&AmountStyle {
+                    digit_groups: groups.clone(),
+                    ..amount.style.clone()
+                }),
+                None => normalized(&amount.style),
+            },
         }
     }
 }

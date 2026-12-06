@@ -343,7 +343,10 @@ pub(super) fn all_prices(journal: &Journal) -> Result<Vec<PriceDirective>, Repor
 }
 
 /// The valuation commodity for this dashboard's holdings boxes: the price
-/// database's most-frequent target (`$` when it has none).
+/// database's most-frequent target; when it has none, the journal's
+/// most-posted currency (bare numbers' `""` included), as the holdings engine
+/// falls back to. That fallback was a hard `$`, so a book in `EUR` or in bare
+/// numbers with no prices showed no net worth, top transactions or payees.
 ///
 /// Pinned EXPLICITLY, per price set, because the holdings engine now chooses a
 /// base that actually prices the portfolio (HOLD-3) while this dashboard still
@@ -352,10 +355,10 @@ pub(super) fn all_prices(journal: &Journal) -> Result<Vec<PriceDirective>, Repor
 /// heading naming another. Fixing the dashboard's own choice is HOLD-3's
 /// remaining reach, tracked separately; this keeps insights bit-for-bit as it
 /// was.
-fn holdings_base(db: &PriceDb) -> Commodity {
+fn holdings_base(db: &PriceDb, inputs: &HoldingsInputs<'_>) -> Commodity {
     db.base_commodity()
         .cloned()
-        .unwrap_or_else(|| Commodity("$".to_string()))
+        .unwrap_or_else(|| inputs.fallback_base().clone())
 }
 
 /// Base-commodity percent change, `None` when the previous base value is absent
@@ -843,7 +846,7 @@ fn movers(
     let estimated: BTreeSet<String> = portfolio_at(
         &inputs.repriced(&explicit),
         facts,
-        &holdings_base(&explicit),
+        &holdings_base(&explicit, inputs),
         since,
     )?
     .holdings
@@ -1337,7 +1340,13 @@ pub fn insights(journal: &Journal, opts: &InsightsOpts) -> Result<InsightsReport
     // net-worth box can never disagree about what a position is worth.
     // The database, too, is built once: each build deep-clones every directive.
     let db = PriceDb::build(&all_prices(journal)?);
-    let base = holdings_base(&db);
+    let holdings_inputs = HoldingsInputs::with_db(
+        txns,
+        Cow::Borrowed(&db),
+        &journal.accounts,
+        &journal.commodity_tags,
+    )?;
+    let base = holdings_base(&db, &holdings_inputs);
     // Declared account types drive EVERY box's classification, so a cost booked
     // outside an `expenses:` root (or in another language) is still a cost.
     let decls = account_decls(journal);
@@ -1425,12 +1434,6 @@ pub fn insights(journal: &Journal, opts: &InsightsOpts) -> Result<InsightsReport
     // Box 5 — investment performance (current: since mid; previous: since start).
     // The current window is ALSO what Box 8 ranks, so it is computed once here
     // and shared (PERF-5c) — the two boxes built byte-identical scopes.
-    let holdings_inputs = HoldingsInputs::with_db(
-        txns,
-        Cow::Borrowed(&db),
-        &journal.accounts,
-        &journal.commodity_tags,
-    )?;
     // One sole-symbol scan, capped at the latest date any holdings box asks
     // about, serves both windows and the movers probe.
     let holdings_facts = SoleFacts::new(&holdings_inputs, &whole_portfolio(end, &base), end);

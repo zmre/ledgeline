@@ -572,8 +572,9 @@ pub fn discover_in(vault: Arc<dyn Vault>, main: &VaultPath) -> Discovery {
         skip_dirs: SKIP_DIRS,
         max_depth: MAX_RULES_DEPTH,
         max_files: MAX_RULES_FILES,
-        symlink_note: "import rules are only read from real files inside the journal's own \
-                       directory",
+        follow_links_out: true,
+        symlink_note: "import rules are read from real files, or through a link that leads \
+                       out of the journal's folder on the desktop",
     };
     // The entry's own name is not wanted here — a rules summary is derived from
     // the id — so the shared walk's second argument is dropped.

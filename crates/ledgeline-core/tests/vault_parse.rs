@@ -129,36 +129,55 @@ fn a_not_downloaded_include_fails_at_its_directive() {
     parse_journal_in(&vault, &vp("books/main.journal"), &no_overrides()).expect("parses");
 }
 
+/// hledger reads an include out of the main journal's folder (#157). One
+/// that stays in the vault (a phone granted the folder above the books) is
+/// read, its text kept out of errors as for any file outside the folder; one
+/// that leaves the vault is refused by a vault that cannot follow it, saying
+/// what the limit is.
 #[test]
-fn an_include_cannot_leave_the_main_journal_s_directory() {
+fn an_include_out_of_the_main_folder_is_read_in_the_vault_and_refused_beyond_it() {
     let vault = books().with_file("secret.journal", "this-must-not-be-echoed\n");
-    for written in [
-        "../secret.journal",
-        "/etc/passwd",
-        "2026/../../secret.journal",
-    ] {
+    for written in ["../secret.journal", "2026/../../secret.journal"] {
         vault.insert_file("books/main.journal", format!("include {written}\n"));
         let err = err_text(parse_journal_in(
             &vault,
             &vp("books/main.journal"),
             &no_overrides(),
         ));
+        assert!(err.contains("its text is not shown"), "{written}: {err}");
+        assert!(!err.contains("this-must-not-be-echoed"), "{err}");
+    }
+    for written in ["/etc/passwd", "../../elsewhere.journal"] {
+        vault.insert_file("books/main.journal", format!("include {written}\n"));
+        let err = err_text(parse_journal_in(
+            &vault,
+            &vp("books/main.journal"),
+            &no_overrides(),
+        ));
+        // On Windows the in-memory root has no drive, so it is not absolute
+        // there and the spelling cannot be placed: refused all the same, in
+        // the parser's generic wording.
+        let unplaceable = cfg!(windows)
+            && err.contains(&format!(
+                "'{written}' is not a path Ledgeline can read an include from"
+            ));
         assert!(
-            err.contains("resolves outside the journal directory"),
+            (err.contains(&format!("'{written}' is outside the journal folder"))
+                && err.contains("can't be read on this device"))
+                || unplaceable,
             "{written}: {err}"
         );
-        assert!(
-            err.contains(written),
-            "quotes the include as written: {err}"
-        );
-        assert!(!err.contains("this-must-not-be-echoed"), "{err}");
     }
 }
 
+/// A vault that does not follow links out — this in-memory one, and the
+/// phone's — refuses one by its resolved path, and says what the limit is
+/// rather than sounding like an attack. (The desktop's vault follows it:
+/// `tests/include_security.rs`.)
 #[test]
-fn a_symlink_out_of_the_tree_is_refused_by_its_resolved_path() {
-    let vault = books().with_file("secret.journal", "this-must-not-be-echoed\n");
-    vault.insert_symlink("books/link.journal", "../secret.journal");
+fn a_symlink_out_of_the_tree_is_refused_by_a_vault_that_does_not_follow_it() {
+    let vault = books();
+    vault.insert_symlink("books/link.journal", "../../outside.journal");
     vault.insert_file("books/main.journal", "include link.journal\n");
     let err = err_text(parse_journal_in(
         &vault,
@@ -166,11 +185,12 @@ fn a_symlink_out_of_the_tree_is_refused_by_its_resolved_path() {
         &no_overrides(),
     ));
     assert!(
-        err.contains("resolves outside the journal directory"),
+        err.contains("'link.journal' is a link to a file outside the journal folder")
+            && err.contains("can't be read on this device"),
         "{err}"
     );
     assert!(
-        !err.contains("secret.journal"),
+        !err.contains("outside.journal"),
         "the target is not named: {err}"
     );
 }

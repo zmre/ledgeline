@@ -237,7 +237,7 @@ Reading the files themselves is for making changes, so it comes with Propose. At
 
 These limits keep the tools contained:
 
-- Only files below the main journal's folder can be listed, read or searched. Ledgeline won't follow symbolic links or enter dot-folders, and a path it didn't list is refused, so `../` and absolute paths go nowhere.
+- Only files below the main journal's folder can be listed, read or searched. These tools won't follow symbolic links, even [ones the rest of Ledgeline follows](index.md#files-outside-the-journals-folder), or enter dot-folders. A path it didn't list is refused, so `../` and absolute paths go nowhere. Transactions from a linked journal file still reach the model through the report tools, like any other transaction.
 - The model never writes an hledger command line. It fills in a request (which report, which query, which period), and Ledgeline builds the command from that. A query term can't start with `-`, so the model can't add options of its own.
 - What the tools return has your folder paths taken out. The model sees `2025.journal`, not the full path to it.
 - Ledgeline's reports come from a fixed list too. The model names a report and fills in its options, each checked before the report runs.
@@ -358,7 +358,7 @@ Ledgeline applies the proposal to a copy of your books in memory and checks the 
 
 - The journal parses and every transaction balances.
 - Only the proposed transactions change. No transaction the proposal doesn't name may change.
-- `hledger check`, `hledger check accounts` and `hledger check commodities`, run on copies of the books before and after. A check that passed before and fails after fails the proposal. A check that was already failing before is shown as "not run" and doesn't block. So is the whole set when hledger isn't available, or when the books include a file by an absolute or `~/` path: the copies would still point at the real file, so the checks wouldn't see the change.
+- `hledger check`, `hledger check accounts` and `hledger check commodities`, run on copies of the books before and after. A check that passed before and fails after fails the proposal. A check that was already failing before is shown as "not run" and doesn't block. So is the whole set when hledger isn't available, or when the books include a file by an absolute or `~/` path, or one outside the books' folder: the copies would still point at the real file, so the checks wouldn't see the change.
 
 Separately, an amount in a commodity your books don't have is refused before the proposal is staged, unless the proposal declares that commodity. So is an amount or a price with no currency at all (a house priced at `410000` rather than `$410,000.00`), when your books use currencies.
 
@@ -369,7 +369,7 @@ Separately, an amount in a commodity your books don't have is refused before the
 - the number of transactions, which must change by exactly a given amount;
 - which accounts may change at all.
 
-Ledgeline checks each promise by running hledger on the books before and after and comparing exact amounts. Where hledger can't run (the iOS app, or books that include a file by an absolute path), Ledgeline checks balance and posting promises itself, with the same query language and exact amounts. It can't value at market prices that way, so a market-value promise counts as failed there. Any promise that can't be checked counts as failed.
+Ledgeline checks each promise by running hledger on the books before and after and comparing exact amounts. Where hledger can't run (the iOS app, or books that include a file by an absolute path or from outside their folder), Ledgeline checks balance and posting promises itself, with the same query language and exact amounts. It can't value at market prices that way, so a market-value promise counts as failed there. Any promise that can't be checked counts as failed.
 
 When only the assistant's own promises fail, either the change or the promise is wrong, and the assistant is told to work out which. Often it's the promise: one that claims something the change alters on purpose. For example, turning a house into a priced commodity changes its market value but not its cost. The assistant may narrow or drop such a promise, but it must say why in the proposal's reason, which you see on the card.
 
@@ -388,6 +388,10 @@ If every check passes, the card offers **Approve**, **Send back…** and **Disca
 **Send back…** returns the proposal to the assistant with the failed checks and any comment you add under "What should change?". The assistant revises it, and the new version is staged and checked again from the start. Send it back too when a check passes but the change is wrong, or when the assistant promised the wrong thing, such as "no balances change" for a change that is meant to move money.
 
 To approve only part of a proposal, untick the edits you don't want. The button changes to **Approve 2 of 5**, say, and the edits you kept are checked again on their own before anything is written.
+
+**A change to which files your books are read from gets a warning.** If a proposal would add, remove or change an `include` line, the card says so in red above **Approve**, line by line: what is added, to which file, and that Ledgeline (and hledger) will read that file as part of your books, even if it is outside your folder. **Approve** stays off until you tick "I've reviewed the include change". No edit the assistant can propose today writes an `include` line (see below), so this is a safeguard in case one ever does.
+
+**The assistant never changes a file outside your books' folder.** A proposal that would edit or delete a transaction kept in a file your journal includes from outside its folder (`include ../shared/rules.journal`) is refused before it is checked, and new transactions always go into the folder. Make that change yourself; see [Files outside the journal's folder](index.md#files-outside-the-journals-folder).
 
 Approving writes the files the same way the rest of Ledgeline does, only if they haven't changed on disk since they were read. If your books changed after the proposal was checked, because you edited them or a sync brought something in, Ledgeline doesn't write. It checks the proposal again against the books as they are now, and the card says: "The books changed since this was checked. It has been checked again; review it before approving."
 
