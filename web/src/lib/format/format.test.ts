@@ -3,7 +3,7 @@
 
 import {describe, expect, it} from "vitest";
 import {dec} from "#lib/domain/money.js";
-import {absDec, DEFAULT_AMOUNT_STYLE, EM_DASH, fmt, fmtSignedAmount, fmtSignedPct, ZERO} from "./amounts";
+import {absDec, commodityName, DEFAULT_AMOUNT_STYLE, EM_DASH, fmt, fmtSignedAmount, fmtSignedPct, ZERO} from "./amounts";
 import {colorAt, DEFAULT_PALETTE, OTHER_LABEL} from "./palette";
 import {NEUTRAL_CLASS, sentimentClass, signClass} from "./sign";
 
@@ -131,5 +131,20 @@ describe("UNIT the categorical palette folds, never cycles", () => {
 
     it("names the folded tail once", () => {
         expect(OTHER_LABEL).toBe("(other)");
+    });
+});
+
+describe('UNIT the bare-number commodity ""', () => {
+    it("formats with no currency label, in its own style", () => {
+        const styles = new Map([["", {...DEFAULT_AMOUNT_STYLE, decimalPoint: ",", digitGroups: [".", [3]] as [string, number[]]}]]);
+        expect(fmt("", dec(250_000n, 2), styles)).toBe("2.500,00");
+        expect(fmt("", dec(-8412n, 2), new Map())).toBe("-84.12");
+        expect(fmtSignedAmount(dec(150_000n, 2), "", new Map())).toBe("+1,500.00");
+    });
+
+    it("is named in a sentence as bare numbers, every other commodity by its symbol", () => {
+        expect(commodityName("")).toBe("bare numbers");
+        expect(commodityName("$")).toBe("$");
+        expect(commodityName("EUR")).toBe("EUR");
     });
 });

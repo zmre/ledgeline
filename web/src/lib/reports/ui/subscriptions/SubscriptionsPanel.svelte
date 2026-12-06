@@ -17,7 +17,7 @@
     import {subscriptions} from "#lib/stores/subscriptions.svelte.js";
     import SubscriptionsBox from "./SubscriptionsBox.svelte";
 
-    let {serverUrl, styles, base = "$"}: {serverUrl: string | null; styles: ReadonlyMap<string, AmountStyle>; base?: string} = $props();
+    let {serverUrl, styles}: {serverUrl: string | null; styles: ReadonlyMap<string, AmountStyle>} = $props();
 
     // Refetched when the journal changes (a refresh, an edit on disk), too.
     $effect(() => {
@@ -48,7 +48,7 @@
                     title="Annual Subscriptions"
                     cadence="annual"
                     rows={report.annual}
-                    {base}
+                    base={report.base}
                     {styles}
                     lookbackStart={report.lookbackStart}
                     testid="subs-box-annual"
@@ -57,7 +57,7 @@
                     title="Monthly Subscriptions"
                     cadence="monthly"
                     rows={report.monthly}
-                    {base}
+                    base={report.base}
                     {styles}
                     lookbackStart={report.lookbackStart}
                     testid="subs-box-monthly"
