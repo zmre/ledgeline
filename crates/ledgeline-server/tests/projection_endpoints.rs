@@ -1451,15 +1451,9 @@ async fn malformed_scenario_fields_are_named_in_the_400() {
             },
             "account",
         ),
-        // An empty commodity.
-        (
-            {
-                let mut line = rent_line();
-                line["amount"]["commodity"] = json!("");
-                scenario_with(vec![line], vec![])
-            },
-            "commodity",
-        ),
+        // (An empty commodity is NOT malformed: it is the bare-number
+        // commodity `""`, and a book written in bare numbers projects in it —
+        // see `bare_numbers_endpoints.rs`.)
         // A display precision past the parser's own scale cap (SEC-5): the
         // engine rounds to it every step and the writer pads to it.
         (
