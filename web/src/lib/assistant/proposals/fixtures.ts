@@ -28,6 +28,7 @@ export function proposalBody(overrides: Partial<WireProposal> = {}): WireProposa
             {name: "hledger check", ok: null, detail: "hledger isn't available", declared: false, note: false},
             {name: "balance unchanged: liabilities:card", ok: true, detail: "", declared: true, note: false},
         ],
+        includeChanges: [],
         ...overrides,
     };
 }

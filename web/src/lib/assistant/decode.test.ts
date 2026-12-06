@@ -217,6 +217,22 @@ describe("UNIT assistant decode", () => {
             expect(() => decodeProposal({...proposalBody(), checks: [{...old, note: "yes"}]})).toThrow(/note/);
         });
 
+        it("decodes the include lines a proposal adds or removes, dropping malformed ones (issue #157)", () => {
+            const added = {file: "main.journal", change: "added", line: "include ../shared/rules.journal"};
+            const removed = {file: "main.journal", change: "removed", line: "include prices.journal"};
+            expect(decodeProposal({...proposalBody(), includeChanges: [added, removed]}).includeChanges).toEqual([added, removed]);
+            const older: Record<string, unknown> = {...proposalBody()};
+            delete older.includeChanges;
+            expect(decodeProposal(older).includeChanges).toEqual([]);
+            expect(decodeProposal({...proposalBody(), includeChanges: "include x.journal"}).includeChanges).toEqual([]);
+            expect(
+                decodeProposal({
+                    ...proposalBody(),
+                    includeChanges: [{...added, change: "changed"}, {...added, line: 7}, {change: "added", line: "include x.journal"}, null, removed],
+                }).includeChanges
+            ).toEqual([removed]);
+        });
+
         it("rejects a selection that names no edit, and a check without a verdict field", () => {
             expect(() => decodeProposal({...proposalBody(), selection: [3]})).toThrow(/not an edit/);
             expect(() => decodeProposal({...proposalBody(), checks: [{name: "x", detail: "", declared: false}]})).toThrow(/ok/);

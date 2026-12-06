@@ -238,6 +238,16 @@ export interface ProposalFile {
     diff: string;
 }
 
+/**
+ * One `include` line a proposal adds or removes (issue #157). A changed include
+ * is one removed plus one added. `line` is the directive as written.
+ */
+export interface IncludeChange {
+    file: string;
+    change: "added" | "removed";
+    line: string;
+}
+
 /** `GET /api/ai/sessions/{sid}/proposals/{pid}`. */
 export interface WireProposal {
     id: string;
@@ -252,6 +262,11 @@ export interface WireProposal {
     approvable: boolean;
     files: ProposalFile[];
     checks: ProposalCheck[];
+    /**
+     * Every `include` the proposal adds or removes: which files the books are
+     * read from. Empty almost always; the card gates approval on it.
+     */
+    includeChanges: IncludeChange[];
 }
 
 /** `POST …/approve`. */

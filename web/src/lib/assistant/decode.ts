@@ -20,6 +20,7 @@ import {
     type ApproveOutcome,
     type WireAttachment,
     type DatasetCell,
+    type IncludeChange,
     type ProposalState,
     type WireChangeset,
     type WireChangesets,
@@ -280,6 +281,24 @@ export function decodeProposalState(raw: unknown, ctx = "ai proposal state"): Pr
     }
 }
 
+const INCLUDE_CHANGES: readonly IncludeChange["change"][] = ["added", "removed"];
+
+/**
+ * `includeChanges` (issue #157), leniently: absent (an older engine) or not an
+ * array → none, and an entry that is not a well-formed added/removed include is
+ * dropped. Throwing would hide the whole card, warning and all.
+ */
+function decodeIncludeChanges(raw: unknown): IncludeChange[] {
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((entry): IncludeChange[] => {
+        if (typeof entry !== "object" || entry === null) return [];
+        const {file, change, line} = entry as Record<string, unknown>;
+        if (typeof file !== "string" || typeof line !== "string") return [];
+        if (!(INCLUDE_CHANGES as readonly unknown[]).includes(change)) return [];
+        return [{file, change: change as IncludeChange["change"], line}];
+    });
+}
+
 export function decodeProposal(raw: unknown, ctx = "ai proposal"): WireProposal {
     const p = obj(raw, ctx);
     const edits = [...strings(p.edits, `${ctx} edits`)];
@@ -311,6 +330,7 @@ export function decodeProposal(raw: unknown, ctx = "ai proposal"): WireProposal 
                 note: check.note === undefined ? false : bool(check.note, `${ctx} checks[${i}] note`),
             };
         }),
+        includeChanges: decodeIncludeChanges(p.includeChanges),
     };
 }
 
