@@ -21,7 +21,7 @@ use std::sync::Arc;
 use ledgeline_core::sample_books::{self, SampleError};
 use ledgeline_shell::AppDirs;
 use ledgeline_shell::gui::{
-    self as shell, AppMenu, MenuSpec, RecentMenu, Shortcut, appearance_init_script, perf,
+    self as shell, AppMenu, HelpLink, MenuSpec, RecentMenu, Shortcut, appearance_init_script, perf,
 };
 use ledgeline_shell::recents;
 use ledgeline_shell::security::token_init_script;
@@ -300,6 +300,47 @@ fn item_placement(macos: bool) -> (&'static [&'static str], &'static [&'static s
     }
 }
 
+/// Help → the invoicer's manual and a few of its most-used pages, then the
+/// project on GitHub.
+const HELP: [&[HelpLink]; 2] = [
+    &[
+        HelpLink {
+            label: "Invoicer Manual",
+            url: "https://zmre.github.io/ledgeline/invoicer/",
+        },
+        HelpLink {
+            label: "Keyboard Shortcuts",
+            url: "https://zmre.github.io/ledgeline/invoicer/keyboard/",
+        },
+        HelpLink {
+            label: "Templates",
+            url: "https://zmre.github.io/ledgeline/invoicer/templates/",
+        },
+        HelpLink {
+            label: "Settings",
+            url: "https://zmre.github.io/ledgeline/invoicer/settings/",
+        },
+        HelpLink {
+            label: "Ledgeline Manual",
+            url: "https://zmre.github.io/ledgeline/",
+        },
+    ],
+    &[
+        HelpLink {
+            label: "Release Notes",
+            url: "https://github.com/zmre/ledgeline/releases",
+        },
+        HelpLink {
+            label: "Report an Issue",
+            url: "https://github.com/zmre/ledgeline/issues",
+        },
+        HelpLink {
+            label: "Ledgeline on GitHub",
+            url: "https://github.com/zmre/ledgeline",
+        },
+    ],
+];
+
 /// The menus, and the app's own items, placed by [`item_placement`].
 fn build_menu() -> (AppMenu, AppItems) {
     let items = AppItems {
@@ -329,6 +370,7 @@ fn build_menu() -> (AppMenu, AppItems) {
             open_label: "&Open Books…",
             app_menu_items: &app_menu_items,
             after_recent: &after_recent,
+            help: &HELP,
         },
     );
     (menu, items)
@@ -513,6 +555,8 @@ fn run_event_loop(
                         shell::stop_web_process(&webview);
                         *control_flow = ControlFlow::Exit;
                     }
+                } else if let Some(url) = menu.help_url_for(&menu_event.id) {
+                    shell::open_in_browser(&APP, url);
                 } else if let Some(path) = recent.picked(&menu_event.id) {
                     open(&path);
                 }
@@ -692,6 +736,15 @@ mod tests {
                 ledgeline_shell::gui::decode_rgba(png).expect("an RGBA PNG");
             assert_eq!((width, height), (side, side));
             assert_eq!(pixels.len(), side as usize * side as usize * 4);
+        }
+    }
+
+    #[test]
+    fn help_links_are_plain_https() {
+        for link in super::HELP.iter().flat_map(|group| group.iter()) {
+            let url = ledgeline_shell::gui::plain_https(link.url)
+                .unwrap_or_else(|| panic!("{} is not plain https", link.url));
+            assert_eq!(url.as_str(), link.url, "{} re-serializes", link.label);
         }
     }
 
