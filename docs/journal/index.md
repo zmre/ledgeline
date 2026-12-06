@@ -55,6 +55,8 @@ The first two are how hledger reads it too. The last is Ledgeline's guess where 
 
 A number with one mark and three digits after it, such as `$1,000`, is one dollar to hledger and to Ledgeline: the single mark is read as the decimal mark. Write `$1,000.00`, or declare the commodity, to mean a thousand.
 
+Amounts written as bare numbers, such as `2,500.00`, have no commodity symbol. hledger treats them as one commodity with an empty name, and so does Ledgeline: they show with no currency sign anywhere, in the journal, Insights, reports, charts and exports. `commodity 1,000.00`, with no symbol, sets how they look. A journal written entirely in bare numbers also gets new transactions in bare numbers.
+
 ## Compact rows and posting lines
 
 A transaction that moves money from one account to another stays on one line, as described above. Any other transaction, such as a paycheck split into taxes or an invoice with several revenue lines, gets a header line and then one line per posting, in the same columns:
