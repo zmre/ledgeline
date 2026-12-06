@@ -1,0 +1,18 @@
+; GitHub #162: `1,135` has a single mark with three digits after it. Under the
+; symbol-less `commodity 1,000.00`, that mark is a thousands separator, so the
+; amount is one thousand one hundred and thirty-five and the transaction
+; balances (hledger 2.0: `check -s` passes, `bal` shows `1,135.00`). With no
+; directive, hledger reads it as 1.135 and calls the transaction unbalanced.
+
+commodity 1,000.00
+
+account assets:bank
+account income:a:b
+account income:a:c
+account income:a:d
+
+2026-08-03 foo, bar
+    assets:bank        1,135
+    income:a:b          -880
+    income:a:c           -55
+    income:a:d          -200

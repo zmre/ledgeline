@@ -5462,6 +5462,13 @@ fn split_commodity_spec(spec: &str) -> Result<(String, String, CommoditySide, bo
             return Err(ParseError::MalformedAmount(spec.to_string()));
         }
         Ok((commodity, number, CommoditySide::Left, spaced))
+    } else if spec.bytes().any(|b| b.is_ascii_digit()) && numeric_prefix_len(spec) == spec.len() {
+        // A bare number (`commodity 1,000.00`) declares the style of the EMPTY
+        // commodity, the one bare-number amounts are in, as hledger does
+        // (verified on 2.0 and 1.52: `commodity 1000.000` shows `1234.5` as
+        // `1234.500`). This used to fail, and the caller then declared a
+        // commodity NAMED `1,000.00` that nothing posts.
+        Ok((String::new(), spec.to_string(), CommoditySide::Left, false))
     } else {
         let start = spec
             .char_indices()
@@ -5851,6 +5858,41 @@ mod tests {
             }))
         );
         assert_eq!(style.precision, 2);
+    }
+
+    /// `commodity 1,000.00` has no symbol: it styles the empty commodity that
+    /// bare-number amounts are in, as hledger reads it — not a commodity named
+    /// `1,000.00`.
+    #[test]
+    fn a_bare_number_commodity_directive_styles_the_empty_commodity() {
+        let (commodity, style, _tags) = parse_commodity_directive("commodity 1,000.00").unwrap();
+        assert_eq!(commodity, Commodity(String::new()));
+        let style = style.expect("a bare number is a full style spec");
+        assert_eq!(style.side, CommoditySide::Left);
+        assert!(!style.spaced);
+        assert_eq!(style.precision, 2);
+        assert_eq!(style.digit_groups.as_deref().map(|g| g.mark), Some(','));
+
+        let journal = parse_journal(
+            "commodity 1.000,000\n\n2026-01-01 a\n    x  1234,5\n    y\n",
+            "t.journal",
+        )
+        .unwrap();
+        assert_eq!(
+            journal.commodity_styles,
+            vec![(Commodity(String::new()), {
+                let (_, style, _) = parse_commodity_directive("commodity 1.000,000").unwrap();
+                style.unwrap()
+            })]
+        );
+        // The declared `,` decimal mark governs the bare amounts, as in hledger
+        // (`1.234,500`): `1234,5` is one thousand two hundred, not 12345.
+        let amount = &journal.transactions[0].postings[0].amounts[0];
+        assert_eq!(amount.commodity, Commodity(String::new()));
+        assert_eq!(amount.quantity, Dec::new(12345, 1));
+        // A symbol alone is still a symbol-only declaration.
+        let (commodity, style, _) = parse_commodity_directive("commodity AAPL").unwrap();
+        assert_eq!((commodity.0.as_str(), style), ("AAPL", None));
     }
 
     /// A quoted symbol is a symbol, on either side or alone, and keeps the
