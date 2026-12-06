@@ -139,19 +139,23 @@ const LATEST_LINE_BYTES: u64 = 12;
 /// is refused, low enough that the refusal still means something.
 const MAX_LATEST_BYTES: u64 = MAX_LATEST_RECORDS * LATEST_LINE_BYTES;
 
-/// The run directory used for a dry-run or import that should see the real
-/// dedup state.
+/// The prefix of the run directory for a dry-run (or a commit's preflight)
+/// that should see the real dedup state. See [`Stage::run`].
 pub(crate) const RUN_WITH_LATEST: &str = "with-latest";
 
-/// The run directory used for the second, `.latest`-free dry-run whose count
-/// difference is how many rows dedup would silently drop.
+/// The prefix of the run directory for the second, `.latest`-free dry-run
+/// whose count difference is how many rows dedup would silently drop.
 pub(crate) const RUN_BARE: &str = "bare";
 
-/// The prefix of a rule-preview's run directory (plan 32 D25). Each preview
-/// gets its OWN directory — [`Stage::preview_slot`] — because a live check is
-/// debounced but can still overlap the next one, and [`Stage::materialize`]
-/// recreates its directory: two previews sharing one would delete each
-/// other's CSV out from under hledger.
+/// The prefix of a rule-preview's run directory (plan 32 D25).
+///
+/// Every run — preview, dry-run, preflight — gets its OWN directory
+/// ([`Stage::run`], [`Stage::preview_slot`]), because [`Stage::materialize`]
+/// recreates the directory it is given, and runs on one stage overlap: a live
+/// rule check is debounced but can still meet the next one, and the import
+/// screen can ask for a fresh dry-run while the last is still in hledger. Two
+/// runs sharing a directory delete each other's CSV out from under hledger,
+/// which then reports the file "not found".
 const RUN_RULE_PREVIEW: &str = "rule-preview";
 
 /// An opaque handle to one staged upload.
@@ -221,8 +225,9 @@ pub(crate) struct Stage {
     /// Which statement of a multi-statement OFX this stage holds (zero-based),
     /// or `None` for a file with only one — see [`Stage::statement`].
     statement: Option<usize>,
-    /// Hands out [`Stage::preview_slot`]s.
-    previews: AtomicU64,
+    /// Numbers run directories, so no two runs share one ([`Stage::run`],
+    /// [`Stage::preview_slot`]).
+    runs: AtomicU64,
 }
 
 impl Stage {
@@ -257,11 +262,43 @@ impl Stage {
         self.statement
     }
 
-    /// A fresh run-directory name for one rule preview: this module's own
-    /// prefix plus a per-stage counter, never a client string.
+    /// A fresh run-directory name: one of this module's prefixes plus a
+    /// per-stage counter, never a client string.
+    fn fresh_slot(&self, prefix: &str) -> String {
+        let n = self.runs.fetch_add(1, Ordering::Relaxed);
+        format!("{prefix}-{n}")
+    }
+
+    /// A fresh run-directory name for one rule preview.
     pub(crate) fn preview_slot(&self) -> String {
-        let n = self.previews.fetch_add(1, Ordering::Relaxed);
-        format!("{RUN_RULE_PREVIEW}-{n}")
+        self.fresh_slot(RUN_RULE_PREVIEW)
+    }
+
+    /// [`materialize`](Self::materialize) into a run directory of this run's
+    /// own — `prefix` ([`RUN_WITH_LATEST`] or [`RUN_BARE`]) plus a fresh
+    /// number — which is removed when the returned [`RunCopy`] is dropped.
+    ///
+    /// # Errors
+    /// As [`materialize`](Self::materialize); the directory is removed then too.
+    pub(crate) fn run(
+        &self,
+        prefix: &str,
+        name: &str,
+        latest_from: Option<(&dyn Vault, &VaultPath)>,
+        skip: u32,
+    ) -> std::io::Result<RunCopy<'_>> {
+        let slot = self.fresh_slot(prefix);
+        match self.materialize(&slot, name, latest_from, skip) {
+            Ok(path) => Ok(RunCopy {
+                stage: self,
+                slot,
+                path,
+            }),
+            Err(error) => {
+                self.discard(&slot);
+                Err(error)
+            }
+        }
     }
 
     /// Remove a run directory [`materialize`](Self::materialize) made. Best
@@ -485,6 +522,29 @@ pub(crate) fn latest_name(name: &str) -> String {
 }
 
 /// Is `name` a single plain path component?
+/// The CSV one [`Stage::run`] materialised, in a run directory no other run
+/// shares. Dereferences to the file's path, for hledger; the directory goes
+/// when this does.
+pub(crate) struct RunCopy<'a> {
+    stage: &'a Stage,
+    slot: String,
+    path: PathBuf,
+}
+
+impl std::ops::Deref for RunCopy<'_> {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for RunCopy<'_> {
+    fn drop(&mut self) {
+        self.stage.discard(&self.slot);
+    }
+}
+
 fn is_bare_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
@@ -572,7 +632,7 @@ impl StageArea {
             format,
             upload_name: upload_name.to_string(),
             statement,
-            previews: AtomicU64::new(0),
+            runs: AtomicU64::new(0),
         });
         area.stages.push((id.clone(), Arc::clone(&stage)));
         // Evict from the front, so the stage a user is actively working with —
@@ -794,6 +854,32 @@ mod tests {
             .put("a\n1\n", SourceFormat::Csv, "bank.csv", None)
             .expect("stage");
         assert!(mine.get(&id).is_none());
+    }
+
+    /// Two runs on one stage at once — the import screen asking for a fresh
+    /// dry-run while the last is still in hledger — each keep their own copy:
+    /// starting the second does not delete the first's CSV, and finishing one
+    /// removes only its own directory.
+    #[test]
+    fn overlapping_runs_never_delete_each_others_csv() {
+        let area = area();
+        let (_, stage) = area
+            .put("a\n1\n", SourceFormat::Csv, "bank.csv", None)
+            .expect("stage");
+
+        let first = stage
+            .run(RUN_WITH_LATEST, "bank.csv", None, 1)
+            .expect("first run");
+        let second = stage
+            .run(RUN_WITH_LATEST, "bank.csv", None, 1)
+            .expect("second run");
+        assert_ne!(first.parent(), second.parent());
+        assert!(first.is_file(), "the second run kept the first's CSV");
+
+        let second_dir = second.parent().expect("run dir").to_path_buf();
+        drop(second);
+        assert!(!second_dir.exists(), "a finished run removes its directory");
+        assert!(first.is_file(), "and only its own");
     }
 
     /// Materialising names the copy after the destination and brings the
