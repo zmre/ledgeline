@@ -21,6 +21,7 @@
 //! should still show that value, because otherwise the common case — one
 //! `1 HOUSE @ $150,000` and nothing else — reads as unpriced.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -142,7 +143,10 @@ pub struct OtherHoldingsReport {
 /// once rather than once per point (the shape [`super::engine::HoldingsInputs`]
 /// exists for, and for the same measured reason).
 pub struct OtherInputs<'a> {
-    txns: &'a [Transaction],
+    /// The journal's transactions without its counting units
+    /// ([`Currencies::without_counting_units`]): a tally posted to an asset
+    /// account is not part of what that account holds.
+    txns: Cow<'a, [Transaction]>,
     db: PriceDb,
     types: AccountTypes,
     classes: BTreeMap<String, HoldingsClass>,
@@ -168,19 +172,20 @@ impl<'a> OtherInputs<'a> {
         explicit_prices: &[PriceDirective],
         accounts: &'a [AccountDeclaration],
     ) -> Result<Self, ReportError> {
-        // Inferred first so an explicit `P` wins a same-date tie — hledger's
-        // precedence, and exactly the order `net_worth` combines them in.
-        let mut all_prices = infer_market_prices(txns)?;
-        all_prices.extend_from_slice(explicit_prices);
         let classes = declared_holdings_classes(accounts);
         let types = AccountTypes::from_declared(declared_types(&account_decls_from(accounts)));
         let currencies = Currencies::from_journal(txns, |account| types.resolve(account));
+        let txns = currencies.without_counting_units(txns);
+        // Inferred first so an explicit `P` wins a same-date tie — hledger's
+        // precedence, and exactly the order `net_worth` combines them in.
+        let mut all_prices = infer_market_prices(&txns)?;
+        all_prices.extend_from_slice(explicit_prices);
         Ok(Self {
-            txns,
             db: PriceDb::build(&all_prices),
             roles: declared_valuation_roles(accounts),
             account_tags: account_tag_map(accounts),
-            row_roots: row_roots(txns, &classes, &types, &currencies),
+            row_roots: row_roots(&txns, &classes, &types, &currencies),
+            txns,
             classes,
             types,
             currencies,
@@ -229,7 +234,7 @@ impl<'a> OtherInputs<'a> {
             .value_in
             .clone()
             .or_else(|| self.db.base_commodity().cloned())
-            .unwrap_or_else(|| self.fallback_base.get(self.txns, &self.currencies).clone())
+            .unwrap_or_else(|| self.fallback_base.get(&self.txns, &self.currencies).clone())
     }
 }
 
@@ -473,10 +478,10 @@ fn candidate_accounts(inputs: &OtherInputs<'_>) -> Result<Vec<String>, ReportErr
 /// The accounts passing `keep` that ever held an other holding: each posting's
 /// ABSOLUTE amount is summed, so an account that nets to zero over the journal
 /// still carries every commodity it ever held into [`is_other_holding`].
-fn ever_held<'a>(
-    inputs: &OtherInputs<'a>,
+fn ever_held<'s>(
+    inputs: &'s OtherInputs<'_>,
     keep: impl Fn(&str) -> bool,
-) -> Result<BTreeSet<&'a str>, ReportError> {
+) -> Result<BTreeSet<&'s str>, ReportError> {
     let mut gross: BTreeMap<&str, MixedAmount> = BTreeMap::new();
     for posting in inputs.txns.iter().flat_map(|txn| txn.postings.iter()) {
         let entry = gross.entry(posting.account.0.as_str()).or_default();
@@ -551,7 +556,7 @@ fn rows_at(
     let in_scope = scope_accounts(scope);
     let totals = |at_cost: bool| {
         account_totals(
-            inputs.txns,
+            &inputs.txns,
             &PostingFilter {
                 to: Some(as_of),
                 at_cost,
@@ -912,7 +917,7 @@ impl OtherInputs<'_> {
                 Some(AccountType::Asset | AccountType::Cash | AccountType::Liability)
             )
         };
-        for txn in self.txns {
+        for txn in self.txns.iter() {
             let date = txn.date.as_str();
             if date <= first.date.as_str() || date > last.date.as_str() {
                 continue;

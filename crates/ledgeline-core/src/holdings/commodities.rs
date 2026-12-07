@@ -1,9 +1,9 @@
 //! Currency-vs-stock classification — a journal-aware refinement of
 //! `web/src/lib/holdings/commodities.ts`.
 //!
-//! A "stock" is any commodity that is NOT a currency. Everything that is not a
-//! currency (`AAPL`, `VTI`, `GLD`, …) is a stock the holdings engine tracks with
-//! an average-cost pool.
+//! A "stock" is any commodity that is neither a currency nor a counting unit.
+//! Everything else (`AAPL`, `VTI`, `GLD`, …) is a stock the holdings engine
+//! tracks with an average-cost pool.
 //!
 //! # Why the journal has a say
 //!
@@ -14,10 +14,17 @@
 //! [`Currencies`]. The glyphs (`$`, `€`, `US$`, …) name nothing else and are
 //! always currencies, and so is the empty commodity of bare-number amounts
 //! (`2,500.00` with no symbol): books written that way keep their money in it.
+//!
+//! # Counting units
+//!
+//! A commodity the journal only ever COUNTS with is not something anybody owns
+//! — see [`counting_units`]. It is never a security, and every holdings
+//! question skips it ([`Currencies::is_security`]).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::model::Transaction;
+use crate::model::{Commodity, PostingType, Transaction};
 use crate::reports::{AccountType, resolve_account_type};
 
 /// Which commodities one journal treats as currency.
@@ -28,10 +35,19 @@ use crate::reports::{AccountType, resolve_account_type};
 /// sits in a non-cash asset account and is priced there (`10 BND @ $72` in
 /// `assets:broker`) is a security. Matching is case-sensitive (`"usd"` is a
 /// stock), as in `commodities.ts`.
+///
+/// It also carries the journal's [`counting_units`], because it is the one
+/// classification every holdings pass already builds from the same
+/// transactions: the Stocks engine, its pre-passes (`held_symbols`,
+/// `stock_order`, `stock_accounts`, `last_held_dates`, …) and the Other tab
+/// all ask it whether a commodity is a stock, so answering "no" for a counter
+/// here is what keeps one out of every one of them.
 #[derive(Debug, Clone, Default)]
 pub struct Currencies {
     /// The ISO codes the journal was seen using as money.
     money: HashSet<String>,
+    /// The journal's [`counting_units`], by symbol.
+    counting: HashSet<String>,
 }
 
 impl Currencies {
@@ -70,7 +86,13 @@ impl Currencies {
                 }
             }
         }
-        Self { money }
+        Self {
+            money,
+            counting: counting_units(txns)
+                .into_iter()
+                .map(|commodity| commodity.0)
+                .collect(),
+        }
     }
 
     /// [`Self::from_journal`] with types resolved against `declared`.
@@ -88,6 +110,99 @@ impl Currencies {
             || is_glyph(commodity)
             || (is_iso_code(commodity) && self.money.contains(commodity))
     }
+
+    /// True when `commodity` is one of the journal's [`counting_units`].
+    #[must_use]
+    pub fn is_counting_unit(&self, commodity: &str) -> bool {
+        self.counting.contains(commodity)
+    }
+
+    /// True when `commodity` is a security the holdings engine tracks: neither
+    /// a currency nor a counting unit.
+    #[must_use]
+    pub fn is_security(&self, commodity: &str) -> bool {
+        !self.is_currency(commodity) && !self.is_counting_unit(commodity)
+    }
+
+    /// `txns` with every counting-unit amount removed, and with it each
+    /// posting that carried nothing else.
+    ///
+    /// For the passes that sum whole account balances (`account_totals`)
+    /// rather than ask about one commodity at a time — the Other tab — so a
+    /// counter cannot reach a balance there. Borrowed, at no cost, when the
+    /// journal has no counting units, which is every money-only book.
+    #[must_use]
+    pub fn without_counting_units<'t>(&self, txns: &'t [Transaction]) -> Cow<'t, [Transaction]> {
+        if self.counting.is_empty() {
+            return Cow::Borrowed(txns);
+        }
+        Cow::Owned(
+            txns.iter()
+                .map(|txn| {
+                    let mut txn = txn.clone();
+                    txn.postings.retain_mut(|posting| {
+                        let had_amounts = !posting.amounts.is_empty();
+                        posting
+                            .amounts
+                            .retain(|amount| !self.is_counting_unit(&amount.commodity.0));
+                        !had_amounts || !posting.amounts.is_empty()
+                    });
+                    txn
+                })
+                .collect(),
+        )
+    }
+}
+
+/// The journal's counting units: every commodity that appears ONLY in
+/// unbalanced virtual postings, `(account)`, and nowhere else.
+///
+/// An unbalanced virtual posting moves nothing from anywhere. `(fitness:runs)
+/// 5 km`, `(github:stars) 1 star`, hledger's own version-control-stats recipe
+/// and a timedot log all write one: a tally, not a thing owned. A commodity
+/// that never appears in any other kind of posting is therefore a unit being
+/// counted, and the holdings engine must not report it as an unpriced,
+/// basis-less security — a stats journal of a few thousand such postings
+/// otherwise reads as a few thousand problems and a list of "tickers" (`star`,
+/// `line`) for the price updater to look up.
+///
+/// The test is structural, never by name: the commodity's every use — the
+/// amount itself, its cost, a balance assertion — must sit on a
+/// [`PostingType::Virtual`] posting. One regular posting, or one
+/// balanced-virtual `[account]` posting (which does balance, against its
+/// siblings), anywhere in the journal makes it an ordinary commodity again, so
+/// a ticker bought for real and also tallied somewhere keeps every warning it
+/// would otherwise raise.
+#[must_use]
+pub fn counting_units(txns: &[Transaction]) -> BTreeSet<Commodity> {
+    let mut only_virtual: HashMap<&str, bool> = HashMap::new();
+    for posting in txns.iter().flat_map(|txn| &txn.postings) {
+        let counter = posting.ptype == PostingType::Virtual;
+        let mentioned = posting
+            .amounts
+            .iter()
+            .flat_map(|amount| {
+                std::iter::once(&amount.commodity)
+                    .chain(amount.effective_cost().map(|cost| &cost.amount.commodity))
+            })
+            .chain(
+                posting
+                    .balance_assertion
+                    .as_ref()
+                    .map(|assertion| &assertion.amount.commodity),
+            );
+        for commodity in mentioned {
+            only_virtual
+                .entry(commodity.0.as_str())
+                .and_modify(|only| *only &= counter)
+                .or_insert(counter);
+        }
+    }
+    only_virtual
+        .into_iter()
+        .filter(|&(_, only)| only)
+        .map(|(commodity, _)| Commodity(commodity.to_string()))
+        .collect()
 }
 
 /// True for the spellings of the US dollar a journal may use: a quote in USD

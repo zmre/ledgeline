@@ -123,7 +123,6 @@ const DIVERGENCES: &[(&str, &str)] = &[
          this journal has no $→€ rate until the report date, so the page's € basis is unknown \
          (it says so in a warning) where hledger converts the $500 at the report date's rate",
     ),
-    ("holdings-32", CURRENCY_BY_SYMBOL),
     (
         "holdings-39",
         "intentional: the Holdings page values every holding in ONE commodity (its base, $ \

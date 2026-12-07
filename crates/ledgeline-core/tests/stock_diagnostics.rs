@@ -337,6 +337,46 @@ fn a_journal_with_no_securities_adds_nothing() {
     );
 }
 
+/// A `ledgeline-repo-journal` book (plans/56): every posting an unbalanced virtual
+/// counter in its own unit, on untyped accounts. None of those units is a
+/// security, so the Problems drawer has no stock finding for any of them —
+/// it used to have one `stock-missing-basis` per counter posting.
+#[test]
+fn a_journal_of_virtual_counters_has_no_stock_problems() {
+    let parsed = journal(
+        "\
+commodity 1. issue
+commodity 1. star
+commodity 1. line
+
+account github:zmre:ledgeline:issues:opened
+account github:zmre:ledgeline:stars
+account github:zmre:ledgeline:lines:added
+
+2026-01-01 issue #1 opened
+    (github:zmre:ledgeline:issues:opened)  1 issue
+
+2026-01-02 starred
+    (github:zmre:ledgeline:stars)  1 star = 1 star
+
+2026-01-03 commit
+    (github:zmre:ledgeline:lines:added)  42 line
+
+2026-01-04 starred
+    (github:zmre:ledgeline:stars)  1 star = 2 star
+",
+    );
+    let stock: Vec<String> = serde_json::to_value(wire::journal_to_all_diagnostics(&parsed))
+        .expect("payload serializes")
+        .as_array()
+        .expect("an array")
+        .iter()
+        .filter_map(|d| d["rule"].as_str().map(str::to_string))
+        .filter(|rule| rule.starts_with("stock-"))
+        .collect();
+    assert!(stock.is_empty(), "{stock:?}");
+}
+
 // ---------------------------------------------------------------------------
 // The real fixture — the end-to-end expectation the SPA test mirrors
 // ---------------------------------------------------------------------------
