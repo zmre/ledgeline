@@ -510,6 +510,36 @@ fn register(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
     ))
 }
 
+/// `aregister`: `[[txn as written, txn as seen, split?, other accounts,
+/// change, balance], …]`. One row per transaction, seen from the account,
+/// so its columns differ from `register`'s (which was used here before and
+/// failed on every `aregister` answer).
+fn aregister(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
+    let rows = Vec::<hj::AregisterRow>::deserialize(json)
+        .ok()?
+        .into_iter()
+        .map(|row| {
+            vec![
+                Cell::Date(row.transaction.date),
+                Cell::Text(row.transaction.description),
+                Cell::Text(row.other_accounts.join(", ")),
+                Cell::Amount(merged(&row.change)),
+                Cell::Amount(merged(&row.balance)),
+            ]
+        })
+        .collect();
+    Some((
+        vec![
+            column("date", Kind::Date),
+            column("description", Kind::Text),
+            column("other accounts", Kind::Text),
+            column("change", Kind::Amount),
+            column("balance", Kind::Amount),
+        ],
+        rows,
+    ))
+}
+
 /// A compound report (`balancesheet`, `incomestatement`, `cashflow`):
 /// subreports stacked with a `section` column, then the net row.
 fn compound(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
@@ -548,7 +578,8 @@ pub(crate) fn from_hledger_json(
     match command {
         "balance" if json.get("prRows").is_some() => periodic(json, "account"),
         "balance" => simple_balance(json),
-        "register" | "aregister" => register(json),
+        "register" => register(json),
+        "aregister" => aregister(json),
         "balancesheet" | "balancesheetequity" | "incomestatement" | "cashflow" => compound(json),
         _ => None,
     }
@@ -588,6 +619,26 @@ mod tests {
 
     fn usd(mantissa: i64, places: u64) -> Json {
         json!({"acommodity": "$", "aquantity": {"decimalMantissa": mantissa, "decimalPlaces": places, "floatingPoint": 0}})
+    }
+
+    /// `aregister` used to be decoded as `register` and failed on every
+    /// answer. Real hledger 2.0 and 1.52 output, from core's goldens.
+    #[test]
+    fn aregister_answers_decode() {
+        for golden in [
+            include_str!("../../../ledgeline-core/tests/fixtures/hledger-json/v2/areg.json"),
+            include_str!("../../../ledgeline-core/tests/fixtures/hledger-json/v1/areg.json"),
+        ] {
+            let json: Json = serde_json::from_str(golden).expect("golden is JSON");
+            let (cols, rows) = from_hledger_json("aregister", &json).expect("aregister decodes");
+            let names: Vec<_> = cols.iter().map(|c| c.name.as_str()).collect();
+            assert_eq!(
+                names,
+                ["date", "description", "other accounts", "change", "balance"]
+            );
+            assert!(!rows.is_empty());
+            assert!(rows.iter().all(|row| row.len() == cols.len()));
+        }
     }
 
     #[test]
