@@ -97,6 +97,7 @@ impl DataTable {
                 label: row.display_name.clone(),
                 depth: Some(row.indent),
                 section: None,
+                fields: Vec::new(),
                 detail: None,
                 cells: vec![Cell::amount(mixed(&row.amounts, &mut styles))],
                 total: None,
@@ -111,6 +112,7 @@ impl DataTable {
             kind: TableKind::Balance,
             title: None,
             row_header: ACCOUNT.to_string(),
+            fields: Vec::new(),
             columns: vec![named_column("Amount")],
             rows,
             sections: Vec::new(),
@@ -144,6 +146,7 @@ impl DataTable {
             kind: TableKind::Periodic,
             title: None,
             row_header: ACCOUNT.to_string(),
+            fields: Vec::new(),
             columns,
             rows,
             sections: Vec::new(),
@@ -166,6 +169,7 @@ impl DataTable {
                 name,
                 depth: None,
                 section: None,
+                fields: Vec::new(),
                 detail: None,
                 cells: fit(
                     r.amounts.iter().map(|c| budget_cell(c, styles)).collect(),
@@ -181,6 +185,7 @@ impl DataTable {
             kind: TableKind::Budget,
             title: None,
             row_header: ACCOUNT.to_string(),
+            fields: Vec::new(),
             columns,
             rows,
             sections: Vec::new(),
@@ -231,6 +236,7 @@ impl DataTable {
             kind: TableKind::Compound,
             title: Some(report.title.clone()),
             row_header: ACCOUNT.to_string(),
+            fields: Vec::new(),
             columns,
             rows,
             sections,
@@ -261,6 +267,7 @@ impl DataTable {
                 }
                 let (transaction, date, description) = current.clone().unwrap_or_default();
                 Row {
+                    fields: Vec::new(),
                     detail: Some(Detail {
                         date,
                         description,
@@ -299,6 +306,7 @@ impl DataTable {
                     name,
                     depth: None,
                     section: None,
+                    fields: Vec::new(),
                     detail: Some(detail(&line.transaction, index)),
                     cells: vec![
                         Cell::amount(mixed(&line.change, &mut styles)),
@@ -331,6 +339,7 @@ impl DataTable {
                     .map(move |posting| (index, txn, posting))
             })
             .map(|(index, txn, posting)| Row {
+                fields: Vec::new(),
                 detail: Some(detail(txn, index)),
                 cells: vec![Cell::amount(mixed(&posting.amount, &mut styles))],
                 ..posting_row(&posting.account, posting.kind)
@@ -397,6 +406,7 @@ fn named_row(name: &str) -> Row {
         label: name.to_string(),
         depth: None,
         section: None,
+        fields: Vec::new(),
         detail: None,
         cells: Vec::new(),
         total: None,
@@ -417,6 +427,7 @@ fn periodic_row(
         name,
         depth: None,
         section,
+        fields: Vec::new(),
         detail: None,
         cells: fit(
             row.amounts
@@ -471,6 +482,7 @@ fn detail_table(
         kind,
         title: None,
         row_header: row_header.to_string(),
+        fields: Vec::new(),
         columns: columns.iter().map(|c| named_column(c)).collect(),
         rows,
         sections: Vec::new(),

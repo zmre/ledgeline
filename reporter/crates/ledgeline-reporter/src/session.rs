@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use ledgeline_core::hledger::sibling_hledger;
 use ledgeline_core::vault::VaultPath;
 use reporter_core::engine::{Engine, EngineError, HledgerEngine};
-use reporter_core::{Block, DataSpec, DataTable, Inputs, ReportRoot, SourceError};
+use reporter_core::{Block, DataSpec, DataTable, Inputs, NativeEngine, ReportRoot, SourceError};
 
 /// The environment variable naming the hledger to run, as in Ledgeline.
 const HLEDGER_ENV: &str = "LEDGELINE_HLEDGER";
@@ -17,6 +17,8 @@ pub struct Session {
     root: ReportRoot,
     dir: PathBuf,
     engine: OnceCell<Result<HledgerEngine, EngineError>>,
+    /// Reporter's own commands: no hledger needed.
+    native: NativeEngine,
 }
 
 impl Session {
@@ -26,6 +28,7 @@ impl Session {
             root: ReportRoot::local(&dir),
             dir,
             engine: OnceCell::new(),
+            native: NativeEngine::new(local_today),
         }
     }
 
@@ -52,11 +55,23 @@ impl Session {
         block.body.data_spec(&self.root.args(report))
     }
 
-    /// Run one validated block.
+    /// Run one validated block: Reporter's own commands natively (no
+    /// hledger), hledger's on hledger.
     pub fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
-        let engine = self.engine().map_err(ToString::to_string)?;
-        engine.run(spec, inputs).map_err(|e| e.to_string())
+        match spec {
+            DataSpec::Native(_) => self.native.run(spec, inputs),
+            DataSpec::Hledger(_) => self
+                .engine()
+                .map_err(ToString::to_string)?
+                .run(spec, inputs),
+        }
+        .map_err(|e| e.to_string())
     }
+}
+
+/// Today in the local time zone, as hledger reads "today".
+fn local_today() -> String {
+    chrono::Local::now().date_naive().to_string()
 }
 
 fn candidates() -> Vec<PathBuf> {

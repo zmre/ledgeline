@@ -17,7 +17,7 @@ file orders the work and keeps the build log.
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
 | 6a    | Design pause: accounts editor with Patrick                                                    | —           |
 | 6b    | Shared accounts editor; Track area                                                            | —           |
-| 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | —           |
+| 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | built (native engine, business fixtures; gallery reports seeded) |
 | 8     | Assistant extraction (R2) and Reporter's assistant                                           | —           |
 | 9     | Samples, logo, packaging, docs → first release (desktop, hledger)                            | —           |
 | Later | Native engine to parity → native everywhere; iOS; script plugins; importers                  | own plan    |
@@ -313,3 +313,52 @@ render, repeated on every live update. Now: loops nest at most **two** deep
 (worst case ~2.5 × 10^7 iterations, seconds), and only one template renders
 at a time; a later render waits up to the time limit for the slot, then
 fails with "another template is still rendering".
+
+### 2026-12-07 — phase 7: Reporter's own report commands
+
+`reporter_core::native::NativeEngine` (see ARCHITECTURE "As built (phase
+7)"); every §3.1 command, natively, iOS-safe. The desktop engine and the
+CLI run them without hledger.
+
+- Core: `accrual::receivables` gained `Matching` (`Links` default, so
+  Invoicer and Ledgeline are unchanged; `Tagged`; `Fifo`),
+  `ReceivablesOptions::as_of`, `match_number`, `fifo_party`, `BILL_TAG`.
+  `wire::account_tag_map`/`inherited_account_tags` are now `pub` (pivot reads
+  account tags as hledger does). `ReceivablesOptions` lost `Copy` (it holds
+  the as-of date); every caller used `&…::default()`.
+- reporter-core: `DataTable::fields`/`Row::fields`, kinds `Summary`,
+  `OpenItems`, `Ledger`; `Inputs::parsed()` and `Inputs::aging_match()`;
+  `EngineError::{Command, NeedsHledger}` replace `NotYet`;
+  `HledgerEngine::with_today`.
+- Fixtures: `ledgeline-reporter/tests/fixtures/business/` (invoices with and
+  without due tags, tagged and untagged part payments, a credit memo, a
+  deposit, bills and vendor payments, a stock bought and partly sold,
+  monthly subscriptions, billable timedot hours) and five gallery reports
+  (Who owes you, What you owe, For my accountant, Business overview,
+  Unbilled time). Hand figures in `tests/native_commands.rs`.
+- Decisions taken while building (for review):
+  - **Matching** (`invoice-tag`, the default): a valid `match:` link first,
+    then the payment's own number, then first in, first out per account,
+    commodity and party. An overpayment against a named invoice stays the
+    customer's credit (not spread FIFO). A payment dated before its invoice
+    (a deposit) settles it on the invoice's date. `fifo` ignores links and
+    numbers.
+  - **Party**: `customer:`/`vendor:` on the posting, the transaction, any
+    posting of it, else the payee. FIFO queues use either tag, so `--by`
+    only regroups.
+  - **Unapplied credits** sit in Current (never "past due"), negative.
+  - **Payables** show positive amounts owed (QuickBooks), so the A/P aging
+    total is minus hledger's payable balance.
+  - **Reconciliation row**: postings the open-item engine skips
+    (multi-commodity, costed, virtual) become one "(not itemised)" item,
+    so aging always equals the account balance.
+  - **Trial balance at cost** (`-B`), so books that buy securities still
+    balance; with `-b`, earlier revenue/expense is one "Retained earnings
+    (before D)" row (QuickBooks' fiscal-year reading); without, it is
+    hledger's `bal -B -e`.
+  - **Query terms filter items, not matching**: a payment is applied to its
+    invoice whatever the filter.
+  - **No cache** for native results: each command is a pass or two over the
+    already parsed journal.
+  - **Statement depth 2** and **insights/saas default window 24 months**,
+    as Ledgeline's own screens.

@@ -74,18 +74,27 @@ fn real_hledger_runs_every_report_shape() {
 }
 
 #[test]
-fn reporter_commands_are_not_yet() {
+fn reporter_commands_run_natively_without_hledger() {
+    // No hledger at all: the engine hands Reporter's own commands to its
+    // native engine, which needs none.
     let engine = HledgerEngine::new(Hledger::for_tests(Path::new("/nonexistent/hledger")));
     let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::write(dir.path().join("a.journal"), "").expect("write");
+    std::fs::write(
+        dir.path().join("a.journal"),
+        "account assets:receivable  ; type: A\n\n2026-01-01 Acme  ; invoice:1, customer:Acme\n    \
+         assets:receivable  $10\n    revenue\n",
+    )
+    .expect("write");
     let inputs = ReportRoot::local(dir.path())
         .preflight(&[vp("a.journal")])
         .expect("pre-flight");
-    let error = engine
-        .run(&spec("aging receivable"), &inputs)
-        .expect_err("native");
-    assert!(matches!(error, EngineError::NotYet { .. }), "{error:?}");
-    assert!(error.to_string().contains("aging receivable"), "{error}");
+    let table = engine
+        .run(&spec("balances receivable -e 2026-02-01"), &inputs)
+        .expect("native");
+    assert_eq!(table.rows[0].name, "Acme");
+    // And an hledger command still needs hledger.
+    let error = engine.run(&spec("bal"), &inputs).expect_err("no hledger");
+    assert!(matches!(error, EngineError::Hledger(_)), "{error:?}");
 }
 
 #[cfg(unix)]

@@ -200,6 +200,12 @@ QuickBooks has reports hledger can't produce, mainly anything that needs open it
 | `insights`, `saas`, `subscriptions`, `holdings`, `gains` | Business snapshot, startup metrics, realized/unrealized gains   | existing `reports/*`, holdings and lots                             |
 | `unbilled time`                            | Unbilled time / Uninvoiced charges                                            | `time/query.rs` (billable, unbilled)                                |
 
+Refined while building (phase 7, 2026-12-07; details in `reporter/PLAN.md`):
+- Matching `invoice-tag` reads a valid `match:` link first, then the payment's number (`invoice:`; a payable's `bill:` before `invoice:`), then first in, first out by account, commodity and party (`customer:`/`vendor:` tag, else payee). An overpayment of a named invoice stays a credit. `fifo` ignores links and numbers.
+- Unapplied credits are negative items in Current. Payables are positive amounts owed. Anything the open-item engine can't itemise is one "(not itemised)" item, so aging always equals the accounts' balance.
+- `trial-balance` is at cost, Debit/Credit; with `-b`, earlier profit is one retained-earnings row.
+- Query terms and `--pivot` apply to aging, balances, ledger and trial-balance; an interval only to `statement cashflow`; anything else a command doesn't take is refused with the reason.
+
 Plain hledger already covers the rest of QuickBooks' list, so those become **gallery reports** (§12):
 
 | QuickBooks report                     | hledger source                                   |

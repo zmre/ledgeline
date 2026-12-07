@@ -59,12 +59,15 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
+use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::dirscan::list_books_files;
 use ledgeline_core::journals::files_outside;
 use ledgeline_core::ledger_file::{self, LEDGER_FILE, LedgerFile};
-use ledgeline_core::parse::{IncludeRefusal, ParseError, admit_named_journal, parse_journal_in};
+use ledgeline_core::parse::{
+    IncludeRefusal, ParseError, ParsedJournal, admit_named_journal, parse_journal_in,
+};
 use ledgeline_core::vault::{
     LinkedOut, LocalVault, Vault, VaultError, VaultPath, canonicalize_existing_prefix,
     network_or_device,
@@ -252,6 +255,8 @@ pub struct Inputs {
     sources: Vec<SourceStamp>,
     outside: Vec<String>,
     redactor: Redactor,
+    parsed: Arc<[ParsedJournal]>,
+    aging_match: Result<Matching, String>,
 }
 
 impl Inputs {
@@ -299,7 +304,28 @@ impl Inputs {
     pub fn redactor(&self) -> &Redactor {
         &self.redactor
     }
+
+    /// The pre-flight's own parse of each journal, in order: what
+    /// Reporter's report commands (§3.1) compute from.
+    #[must_use]
+    pub fn parsed(&self) -> &[ParsedJournal] {
+        &self.parsed
+    }
+
+    /// How `aging` and `balances` match payments to invoices: `[reporter]
+    /// aging-match` in a hand-made `ledgeline.toml` (`invoice-tag`, the
+    /// default, or `fifo`), or why its value can't be used.
+    ///
+    /// # Errors
+    /// The setting's value, when it is neither.
+    pub fn aging_match(&self) -> Result<Matching, &str> {
+        self.aging_match.as_ref().copied().map_err(String::as_str)
+    }
 }
+
+/// `[reporter] aging-match`'s values (plan 57 §3.1).
+pub const AGING_MATCH_VALUES: [(&str, Matching); 2] =
+    [("invoice-tag", Matching::Tagged), ("fifo", Matching::Fifo)];
 
 /// The folder a user opened: its vault, and what's worth computing once.
 #[derive(Debug)]
@@ -481,15 +507,15 @@ impl ReportRoot {
             parsed.iter().flat_map(|p| &p.journal.source_files),
         );
         let sources: Vec<SourceStamp> = parsed
-            .into_iter()
-            .flat_map(|parsed| parsed.sources)
+            .iter()
+            .flat_map(|parsed| &parsed.sources)
             .map(|source| SourceStamp {
                 revision: source
                     .read
                     .as_ref()
                     .map(|(_, revision)| revision.token())
                     .unwrap_or_default(),
-                path: source.path,
+                path: source.path.clone(),
             })
             .collect();
         let redactor = self.outside_names(&sources, &outside, base);
@@ -504,7 +530,47 @@ impl ReportRoot {
             sources,
             outside,
             redactor,
+            parsed: parsed.into(),
+            aging_match: self.aging_match_setting(),
         })
+    }
+
+    /// `[reporter] aging-match` from a hand-made `ledgeline.toml` at the
+    /// root (only read, never written): `invoice-tag` when there is no file
+    /// or no key, the matching it names, or why it can't be used (an
+    /// unreadable file, an unknown value). A typo must not silently change
+    /// an aging report's numbers, so it is an error, not the default.
+    fn aging_match_setting(&self) -> Result<Matching, String> {
+        let path = VaultPath::root()
+            .child(LEDGER_FILE)
+            .map_err(|e| e.to_string())?;
+        let document = match ledger_file::read(self.vault(), &path) {
+            LedgerFile::Missing => return Ok(Matching::Tagged),
+            LedgerFile::Unusable(why) => return Err(format!("ledgeline.toml {why}")),
+            LedgerFile::Present { document, .. } => document,
+        };
+        let Some(item) = document.get("reporter").and_then(|t| t.get("aging-match")) else {
+            return Ok(Matching::Tagged);
+        };
+        let names = || {
+            AGING_MATCH_VALUES
+                .iter()
+                .map(|(name, _)| format!("`{name}`"))
+                .collect::<Vec<_>>()
+                .join(" or ")
+        };
+        let value = item.as_str().unwrap_or_default();
+        AGING_MATCH_VALUES
+            .iter()
+            .find(|(name, _)| *name == value)
+            .map(|(_, matching)| *matching)
+            .ok_or_else(|| {
+                format!(
+                    "ledgeline.toml: `[reporter] aging-match` should be {}, not `{}`",
+                    names(),
+                    value.escape_debug()
+                )
+            })
     }
 
     /// `redactor`, also renaming each source read from outside the root —

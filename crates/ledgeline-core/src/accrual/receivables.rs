@@ -25,6 +25,32 @@
 //!
 //! The due date is the document's [`DUE_TAG`], else its date plus
 //! [`ReceivablesOptions::default_terms_days`].
+//!
+//! # Other ways to match payments ([`Matching`])
+//!
+//! `match:` links are how Ledgeline and Invoicer settle, and the default.
+//! Books kept without them (QuickBooks-style: a payment names its invoice,
+//! or names nothing) can be read two other ways, chosen by the caller (an
+//! accounting-flows setting; Reporter's `[reporter] aging-match`):
+//!
+//! - [`Matching::Tagged`]: a valid `match:` link first, as above; else the
+//!   payment's own number ([`match_number`]: `invoice:`, or for a payable
+//!   `bill:` before `invoice:`, on the posting or its transaction) settles
+//!   that document, and what is left of the payment stays **unapplied** (an
+//!   overpayment is the customer's credit); a payment with no number, or one
+//!   that names no open document, is applied **first in, first out**.
+//! - [`Matching::Fifo`]: every payment first in, first out; links and
+//!   numbers are ignored.
+//!
+//! First in, first out works per settlement account, commodity and party
+//! ([`fifo_party`]: the posting's or transaction's `customer:`/`vendor:`,
+//! else any posting's, else the payee): each payment, oldest first, settles
+//! the oldest documents still open, and what is left is unapplied. A payment
+//! dated before the document it settles (a deposit) settles it on the
+//! document's date.
+//!
+//! [`ReceivablesOptions::as_of`] reads the books as they stood at the end of
+//! a day: nothing dated after it is a document or a payment.
 
 use super::schedule::Party;
 use super::settle::party_of;
@@ -41,19 +67,87 @@ use std::collections::BTreeMap;
 /// Default net terms, in days, for a document with no `due:` tag.
 pub const DEFAULT_TERMS_DAYS: u32 = 30;
 
+/// A payable's own number tag, read before [`INVOICE_TAG`] by
+/// [`match_number`] (QuickBooks' "bill no.").
+pub const BILL_TAG: &str = "bill";
+
+/// How payments are applied to documents (see the module docs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Matching {
+    /// `match:` links only: Ledgeline's settle and Invoicer.
+    #[default]
+    Links,
+    /// Links, then the payment's own number, then first in, first out.
+    Tagged,
+    /// First in, first out only.
+    Fifo,
+}
+
 /// How receivables are read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivablesOptions {
     /// Net terms for a document with no `due:` tag.
     pub default_terms_days: u32,
+    /// How payments are applied.
+    pub matching: Matching,
+    /// Read the books as of the end of this day (`YYYY-MM-DD`): postings
+    /// dated after it are left out. `None` reads everything.
+    pub as_of: Option<String>,
 }
 
 impl Default for ReceivablesOptions {
     fn default() -> Self {
         Self {
             default_terms_days: DEFAULT_TERMS_DAYS,
+            matching: Matching::Links,
+            as_of: None,
         }
     }
+}
+
+/// The number a settlement posting names its document by: the posting's
+/// own tag, else its transaction's; for a payable, `bill:` before
+/// `invoice:`. Blank values are no number.
+#[must_use]
+pub fn match_number<'t>(
+    role: AccrualRole,
+    txn: &'t crate::model::Transaction,
+    posting: &'t crate::model::Posting,
+) -> Option<&'t str> {
+    let names: &[&str] = match role {
+        AccrualRole::Payable => &[BILL_TAG, INVOICE_TAG],
+        _ => &[INVOICE_TAG],
+    };
+    names.iter().find_map(|name| {
+        tag_value(&posting.tags, name)
+            .or_else(|| tag_value(&txn.tags, name))
+            .filter(|n| !n.is_empty())
+    })
+}
+
+/// Whose first-in-first-out queue a settlement posting is in: its
+/// `customer:`/`vendor:` (posting, then transaction), else any of its
+/// transaction's postings' (an invoice tags its revenue lines), else the
+/// payee (the description before `|`), trimmed.
+#[must_use]
+pub fn fifo_party(txn: &crate::model::Transaction, posting: &crate::model::Posting) -> String {
+    party_of(txn, posting)
+        .or_else(|| {
+            txn.postings
+                .iter()
+                .find_map(|p| party_of(txn, p).filter(|_| !p.tags.is_empty()))
+        })
+        .map_or_else(
+            || {
+                txn.description
+                    .split('|')
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string()
+            },
+            |party| party.name,
+        )
 }
 
 /// What settled (part of) a document.
@@ -304,6 +398,23 @@ struct Side {
     quantity: Dec,
 }
 
+/// A payment-side posting left for [`Matching::Tagged`]/[`Matching::Fifo`]
+/// to apply.
+struct Payment {
+    at: PostingRef,
+    role: AccrualRole,
+    account: String,
+    commodity: String,
+    date: String,
+    /// What is still to apply: a positive magnitude.
+    left: Dec,
+    number: Option<String>,
+    party: Option<Party>,
+    /// [`fifo_party`].
+    queue: String,
+    kind: SettlementKind,
+}
+
 impl Receivables {
     /// One pass over `journal` for settlement postings, plus its links.
     #[must_use]
@@ -318,6 +429,9 @@ impl Receivables {
         let mut out = Self::default();
         // Linked members by link id; then the documents and the unapplied.
         let mut linked: BTreeMap<&str, Vec<Side>> = BTreeMap::new();
+        // Payments for numbers and first in, first out (not `Links`).
+        let mut payments: Vec<Payment> = Vec::new();
+        let as_of = options.as_of.as_deref();
         for (position, txn) in journal.transactions.iter().enumerate() {
             if is_generated(txn) || super::is_recognition_entry(txn) {
                 continue;
@@ -335,13 +449,17 @@ impl Receivables {
                 if amount.is_annotated() || amount.quantity.is_zero() {
                     continue;
                 }
+                if as_of.is_some_and(|as_of| posting.date.as_deref().unwrap_or(&txn.date) > as_of) {
+                    continue;
+                }
                 let at = PostingRef {
                     position,
                     txn: txn.index,
                     posting: posting_at,
                 };
                 let link = tag_value(&posting.tags, MATCH_TAG)
-                    .filter(|id| !id.is_empty() && *id != matching::IGNORE_VALUE);
+                    .filter(|id| !id.is_empty() && *id != matching::IGNORE_VALUE)
+                    .filter(|_| options.matching != Matching::Fifo);
                 if let Some(id) = link {
                     linked.entry(id).or_default().push(Side {
                         at,
@@ -392,24 +510,181 @@ impl Receivables {
                         state: PaymentState::Open,
                     });
                 } else if !invoice_side && !link.is_some_and(|id| index.is_settlement(id)) {
-                    // No link, or one that settles nothing (broken: a lone
-                    // member, an overpayment, mixed commodities): the
-                    // payment is applied to nothing, so it is unapplied.
-                    out.unapplied.push(Unapplied {
-                        at,
-                        role,
-                        account: posting.account.0.clone(),
-                        commodity: amount.commodity.0.clone(),
-                        date,
-                        amount: magnitude,
-                        number,
-                        party: party_of(txn, posting),
-                    });
+                    if options.matching == Matching::Links {
+                        // No link, or one that settles nothing (broken: a
+                        // lone member, an overpayment, mixed commodities):
+                        // the payment is applied to nothing, so it is
+                        // unapplied.
+                        out.unapplied.push(Unapplied {
+                            at,
+                            role,
+                            account: posting.account.0.clone(),
+                            commodity: amount.commodity.0.clone(),
+                            date,
+                            amount: magnitude,
+                            number,
+                            party: party_of(txn, posting),
+                        });
+                    } else {
+                        payments.push(Payment {
+                            at,
+                            role,
+                            account: posting.account.0.clone(),
+                            commodity: amount.commodity.0.clone(),
+                            date,
+                            left: magnitude,
+                            number: match_number(role, txn, posting).map(str::to_string),
+                            party: party_of(txn, posting),
+                            queue: fifo_party(txn, posting),
+                            kind: settlement_kind(txn, &types),
+                        });
+                    }
                 }
             }
         }
         out.settle(journal, &types, &index, &linked);
+        if options.matching != Matching::Links {
+            out.apply(journal, options.matching, payments);
+        }
+        out.set_states();
         out
+    }
+
+    /// [`Matching::Tagged`] and [`Matching::Fifo`]: apply the payments no
+    /// link settled — by their number (tagged), then first in, first out —
+    /// and record what is left of each as unapplied.
+    fn apply(&mut self, journal: &Journal, matching: Matching, mut payments: Vec<Payment>) {
+        payments.sort_by(|a, b| (&a.date, a.at.position).cmp(&(&b.date, b.at.position)));
+        let posting_of = |d: &DocumentStatus| {
+            let txn = &journal.transactions[d.at.position];
+            (txn, &txn.postings[d.at.posting])
+        };
+        // Each document's own number, as a payment would name it.
+        let numbers: FxHashMap<(AccrualRole, String), Vec<usize>> = if matching == Matching::Tagged
+        {
+            self.documents
+                .iter()
+                .enumerate()
+                .fold(FxHashMap::default(), |mut map, (i, d)| {
+                    let (txn, posting) = posting_of(d);
+                    if let Some(number) = match_number(d.role, txn, posting) {
+                        map.entry((d.role, number.to_string()))
+                            .or_insert_with(Vec::new)
+                            .push(i);
+                    }
+                    map
+                })
+        } else {
+            FxHashMap::default()
+        };
+        let mut queued: Vec<Payment> = Vec::with_capacity(payments.len());
+        for mut payment in payments {
+            let target = payment.number.as_ref().and_then(|number| {
+                numbers
+                    .get(&(payment.role, number.clone()))?
+                    .iter()
+                    .copied()
+                    .find(|&i| {
+                        let d = &self.documents[i];
+                        d.commodity == payment.commodity && !d.outstanding.is_zero()
+                    })
+            });
+            match target {
+                Some(doc) => {
+                    self.settle_one(doc, &mut payment);
+                    self.leave_unapplied(payment);
+                }
+                None => queued.push(payment),
+            }
+        }
+        // First in, first out, per account, commodity and party queue.
+        let mut documents: BTreeMap<(AccrualRole, &str, &str, String), Vec<usize>> =
+            BTreeMap::new();
+        for (i, d) in self.documents.iter().enumerate() {
+            let (txn, posting) = posting_of(d);
+            let queue = fifo_party(txn, posting);
+            documents
+                .entry((d.role, d.account.as_str(), d.commodity.as_str(), queue))
+                .or_default()
+                .push(i);
+        }
+        let documents: BTreeMap<(AccrualRole, String, String, String), Vec<usize>> = documents
+            .into_iter()
+            .map(|((role, account, commodity, queue), mut docs)| {
+                docs.sort_by(|a, b| {
+                    let (a, b) = (&self.documents[*a], &self.documents[*b]);
+                    (&a.date, a.at.position).cmp(&(&b.date, b.at.position))
+                });
+                (
+                    (role, account.to_string(), commodity.to_string(), queue),
+                    docs,
+                )
+            })
+            .collect();
+        for mut payment in queued {
+            let key = (
+                payment.role,
+                payment.account.clone(),
+                payment.commodity.clone(),
+                payment.queue.clone(),
+            );
+            for &doc in documents.get(&key).map_or(&[][..], Vec::as_slice) {
+                if payment.left.is_zero() {
+                    break;
+                }
+                self.settle_one(doc, &mut payment);
+            }
+            self.leave_unapplied(payment);
+        }
+    }
+
+    /// Apply as much of `payment` as document `doc` still needs, dated the
+    /// later of the two.
+    fn settle_one(&mut self, doc: usize, payment: &mut Payment) {
+        let document = &mut self.documents[doc];
+        let applied = if document.outstanding <= payment.left {
+            document.outstanding
+        } else {
+            payment.left
+        };
+        if applied.is_zero() {
+            return;
+        }
+        let date = if payment.date < document.date {
+            document.date.clone()
+        } else {
+            payment.date.clone()
+        };
+        document.settlements.push(Settlement {
+            at: payment.at,
+            date,
+            amount: applied,
+            kind: payment.kind,
+        });
+        document.settlements.sort_by(|a, b| a.date.cmp(&b.date));
+        document.settled = document.settled.add(applied).unwrap_or(document.settled);
+        document.outstanding = document
+            .outstanding
+            .sub(applied)
+            .unwrap_or(document.outstanding);
+        payment.left = payment.left.sub(applied).unwrap_or(Dec::zero());
+    }
+
+    /// What is left of `payment`, if anything, as unapplied.
+    fn leave_unapplied(&mut self, payment: Payment) {
+        if payment.left.is_zero() {
+            return;
+        }
+        self.unapplied.push(Unapplied {
+            at: payment.at,
+            role: payment.role,
+            account: payment.account,
+            commodity: payment.commodity,
+            date: payment.date,
+            amount: payment.left,
+            number: payment.number,
+            party: payment.party,
+        });
     }
 
     /// Apply each valid settlement link's payment side to its documents,
@@ -453,13 +728,7 @@ impl Receivables {
             let mut queue = documents.into_iter().peekable();
             for side in payments {
                 let txn = &journal.transactions[side.at.position];
-                let kind = if tag_value(&txn.tags, VOID_TAG).is_some() {
-                    SettlementKind::Void
-                } else if txn.postings.iter().any(|p| types.is_cash(&p.account.0)) {
-                    SettlementKind::Payment
-                } else {
-                    SettlementKind::Credit
-                };
+                let kind = settlement_kind(txn, types);
                 let date = txn.postings[side.at.posting]
                     .date
                     .clone()
@@ -494,6 +763,10 @@ impl Receivables {
                 }
             }
         }
+    }
+
+    /// Each document's [`PaymentState`] from its settlements.
+    fn set_states(&mut self) {
         for document in &mut self.documents {
             document.state = if document.outstanding.is_zero() {
                 if document
@@ -668,6 +941,21 @@ impl Receivables {
             .collect();
         out.sort_unstable();
         out
+    }
+}
+
+/// What a payment-side transaction is: a void reversal, a payment (it has
+/// a cash leg) or a credit.
+fn settlement_kind(
+    txn: &crate::model::Transaction,
+    types: &crate::reports::AccountTypes,
+) -> SettlementKind {
+    if tag_value(&txn.tags, VOID_TAG).is_some() {
+        SettlementKind::Void
+    } else if txn.postings.iter().any(|p| types.is_cash(&p.account.0)) {
+        SettlementKind::Payment
+    } else {
+        SettlementKind::Credit
     }
 }
 
@@ -884,6 +1172,145 @@ account expenses  ; type: X
             .filter(|u| u.role == AccrualRole::Receivable)
             .fold(Dec::zero(), |sum, u| sum.add(u.amount).expect("adds"));
         assert_eq!(open.sub(unapplied).expect("subs"), Dec::new(52_500, 2));
+    }
+
+    /// Books with no `match:` links: payments name their invoice, or
+    /// nothing (QuickBooks-style), for [`Matching::Tagged`] and
+    /// [`Matching::Fifo`].
+    const UNLINKED: &str = "\
+account assets:receivable  ; type: A
+account liabilities:payable  ; type: L
+account assets:bank  ; type: C
+account revenue  ; type: R
+account expenses  ; type: X
+
+2026-01-01 Acme  ; invoice: 101, customer: Acme
+    assets:receivable  $1000.00
+    revenue
+2026-01-15 Acme  ; invoice: 102, customer: Acme
+    assets:receivable  $500.00
+    revenue
+2026-02-01 Acme  ; invoice: 102, customer: Acme
+    assets:bank  $600.00
+    assets:receivable
+2026-02-10 Acme  ; customer: Acme
+    assets:bank  $300.00
+    assets:receivable
+2026-02-20 Beta deposit  ; customer: Beta
+    assets:bank  $200.00
+    assets:receivable
+2026-03-01 Beta  ; invoice: 103, customer: Beta
+    assets:receivable  $250.00
+    revenue
+2026-03-05 Northwind  ; bill: N-7, invoice: 103, vendor: Northwind
+    expenses  $80.00
+    liabilities:payable
+2026-03-09 Northwind  ; bill: N-7, vendor: Northwind
+    liabilities:payable  $30.00
+    assets:bank
+";
+
+    fn unlinked(matching: Matching, as_of: Option<&str>) -> Receivables {
+        let journal = parse_journal(UNLINKED, "inline.journal").expect("parses");
+        let options = ReceivablesOptions {
+            matching,
+            as_of: as_of.map(str::to_string),
+            ..ReceivablesOptions::default()
+        };
+        Receivables::build(&journal, &AccrualRoles::of(&journal), &options)
+    }
+
+    fn outstanding(r: &Receivables, role: AccrualRole, number: &str) -> Dec {
+        r.documents()
+            .iter()
+            .find(|d| d.role == role && d.number.as_deref() == Some(number))
+            .map(|d| d.outstanding)
+            .expect("document")
+    }
+
+    fn unapplied(r: &Receivables) -> Vec<(&str, Dec)> {
+        r.unapplied()
+            .iter()
+            .map(|u| (u.date.as_str(), u.amount))
+            .collect()
+    }
+
+    #[test]
+    fn links_mode_leaves_unlinked_payments_unapplied() {
+        let r = unlinked(Matching::Links, None);
+        assert_eq!(
+            outstanding(&r, AccrualRole::Receivable, "101"),
+            Dec::new(100_000, 2)
+        );
+        assert_eq!(r.unapplied().len(), 4);
+    }
+
+    #[test]
+    fn tagged_applies_numbers_first_then_fifo_and_keeps_overpayments() {
+        let r = unlinked(Matching::Tagged, None);
+        // 102 is named by the $600 payment: $500 settles it and the $100
+        // left is Acme's credit. The untagged $300 goes to the oldest open
+        // invoice, 101.
+        assert_eq!(outstanding(&r, AccrualRole::Receivable, "102"), Dec::zero());
+        assert_eq!(
+            outstanding(&r, AccrualRole::Receivable, "101"),
+            Dec::new(70_000, 2)
+        );
+        // Beta's deposit predates 103 and settles it on 103's own date.
+        let beta = r
+            .documents()
+            .iter()
+            .find(|d| d.number.as_deref() == Some("103") && d.role == AccrualRole::Receivable)
+            .expect("103");
+        assert_eq!(beta.outstanding, Dec::new(5_000, 2));
+        assert_eq!(beta.settlements[0].date, "2026-03-01");
+        // The bill is named by `bill:` (before its `invoice:`), so the
+        // vendor payment settles it in part.
+        assert_eq!(
+            outstanding(&r, AccrualRole::Payable, "103"),
+            Dec::new(5_000, 2)
+        );
+        assert_eq!(unapplied(&r), [("2026-02-01", Dec::new(10_000, 2))]);
+        assert_eq!(
+            r.documents()
+                .iter()
+                .find(|d| d.number.as_deref() == Some("102"))
+                .map(|d| d.state),
+            Some(PaymentState::Paid)
+        );
+    }
+
+    #[test]
+    fn fifo_ignores_numbers() {
+        let r = unlinked(Matching::Fifo, None);
+        // $600 then $300, oldest first: 101 takes $900 of its $1,000.
+        assert_eq!(
+            outstanding(&r, AccrualRole::Receivable, "101"),
+            Dec::new(10_000, 2)
+        );
+        assert_eq!(
+            outstanding(&r, AccrualRole::Receivable, "102"),
+            Dec::new(50_000, 2)
+        );
+        assert!(unapplied(&r).is_empty());
+    }
+
+    #[test]
+    fn as_of_reads_the_books_at_the_end_of_a_day() {
+        // On 2026-02-25 Beta's deposit has no invoice yet: it is a credit.
+        let r = unlinked(Matching::Tagged, Some("2026-02-25"));
+        assert!(
+            !r.documents()
+                .iter()
+                .any(|d| d.number.as_deref() == Some("103"))
+        );
+        assert_eq!(
+            unapplied(&r),
+            [
+                ("2026-02-01", Dec::new(10_000, 2)),
+                ("2026-02-20", Dec::new(20_000, 2))
+            ]
+        );
     }
 
     #[test]

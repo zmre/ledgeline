@@ -30,3 +30,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 [dev-dependencies]
 # Scratch copies of the fixture roots and a stand-in hledger.
 tempfile = "3"
+# Block sources in the native-command tests are split as reports split
+# them (reporter-core's own dependency, so already in Cargo.lock).
+shlex = "2"

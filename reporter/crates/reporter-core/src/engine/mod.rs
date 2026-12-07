@@ -5,9 +5,10 @@
 //!   binary through `ledgeline_core::hledger`'s runner: argv only, scrubbed
 //!   environment, `--no-conf`, the root as working directory, a 30 s timeout,
 //!   an 8 MB output cap and at most [`MAX_CONCURRENT`] processes at once.
-//! - A `NativeEngine` comes later (plan 57 §9), and Reporter's own report
-//!   commands (§3.1) are native only: until phase 7 every engine answers
-//!   [`EngineError::NotYet`] for them.
+//! - [`crate::NativeEngine`] computes Reporter's own report commands
+//!   (§3.1) in core, with no process; they are native only, so
+//!   `HledgerEngine` hands them to its own native engine. Running every
+//!   hledger command natively too is the later plan (§9).
 //!
 //! Results are cached ([`ResultCache`]) by the canonical argv, every source
 //! file's content fingerprint (from the pre-flight parse) and today's date,
@@ -53,13 +54,17 @@ pub trait Engine {
 /// Why a block has no table.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum EngineError {
-    /// A Reporter report command (§3.1): computed natively, in phase 7. An
-    /// engine without native support (every one, for now) answers this.
+    /// A Reporter report command (§3.1) that can't answer: a flag it doesn't
+    /// take, books it can't read (no receivable account), a bad setting.
+    #[error("{0}")]
+    Command(String),
+    /// An hledger report asked of an engine that runs only Reporter's own
+    /// commands (the native engine; later, iOS).
     #[error(
-        "`{command}` is one of Reporter's own report commands, which are not built yet; use an \
-         hledger command for now"
+        "`{command}` is an hledger report, and this engine computes only Reporter's own \
+         commands (aging, balances, statement, ledger, trial-balance, …)"
     )]
-    NotYet {
+    NeedsHledger {
         /// The command as a canonical source line.
         command: String,
     },
@@ -276,6 +281,7 @@ mod tests {
             kind: TableKind::Balance,
             title: None,
             row_header: "Account".into(),
+            fields: Vec::new(),
             columns: Vec::new(),
             rows: Vec::new(),
             sections: Vec::new(),
@@ -352,6 +358,7 @@ mod tests {
             label: "a".into(),
             depth: None,
             section: None,
+            fields: Vec::new(),
             detail: None,
             cells: Vec::new(),
             total: None,

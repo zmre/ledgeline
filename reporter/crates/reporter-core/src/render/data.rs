@@ -187,9 +187,11 @@ impl Frame {
     pub fn build(table: &DataTable, common: &Common, warnings: &mut Vec<Warning>) -> Self {
         let commodity = choose_commodity(table, common, warnings);
         let (points, mut series, totals_row) = match table.kind {
-            TableKind::Register | TableKind::Aregister | TableKind::Transactions => {
-                detail_series(table, &commodity)
-            }
+            TableKind::Register
+            | TableKind::Aregister
+            | TableKind::Transactions
+            | TableKind::OpenItems
+            | TableKind::Ledger => detail_series(table, &commodity),
             TableKind::Compound => {
                 let points = column_points(table);
                 let series = table
@@ -203,7 +205,7 @@ impl Frame {
                     .map(|t| row_series(t, "Net", &commodity));
                 (points, series, totals)
             }
-            TableKind::Balance | TableKind::Periodic | TableKind::Budget => {
+            TableKind::Balance | TableKind::Periodic | TableKind::Budget | TableKind::Summary => {
                 let points = column_points(table);
                 // A row holding only other commodities isn't in this chart
                 // (the warning names them); a row of zeros is.
@@ -544,15 +546,20 @@ fn column_points(table: &DataTable) -> Vec<Point> {
         .collect()
 }
 
-/// Register, aregister and print: one point per date. A register's running
-/// total (an aregister's balance) is the level on that date, so the last
-/// row of a date wins; print's amounts add up per date.
+/// Register, aregister, print and Reporter's detail tables: one point per
+/// date. A register's running total (an aregister's or a ledger's balance)
+/// is the level on that date, so the last row of a date wins; print's
+/// amounts and open items' open balances add up per date. (A ledger of
+/// several accounts runs a balance per account: chart one account, or use a
+/// table.)
 fn detail_series(table: &DataTable, commodity: &str) -> (Vec<Point>, Vec<Series>, Option<Series>) {
     let column = match table.kind {
-        TableKind::Register | TableKind::Aregister => table.columns.len().saturating_sub(1),
+        TableKind::Register | TableKind::Aregister | TableKind::Ledger | TableKind::OpenItems => {
+            table.columns.len().saturating_sub(1)
+        }
         _ => 0,
     };
-    let summing = table.kind == TableKind::Transactions;
+    let summing = matches!(table.kind, TableKind::Transactions | TableKind::OpenItems);
     let mut points: Vec<Point> = Vec::new();
     let mut values: Vec<Dec> = Vec::new();
     for row in &table.rows {

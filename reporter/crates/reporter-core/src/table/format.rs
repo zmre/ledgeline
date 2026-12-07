@@ -255,6 +255,7 @@ impl DataTable {
             "kind": self.kind.name(),
             "title": self.title,
             "rowHeader": self.row_header,
+            "fields": self.fields,
             "columns": self.columns.iter().map(|c| json!({
                 "label": c.label,
                 "start": c.period.as_ref().and_then(|p| p.start.clone()),
@@ -294,6 +295,7 @@ impl DataTable {
             return self.detail_grid(value_header.collect());
         }
         let header = std::iter::once(self.row_header.clone())
+            .chain(self.fields.iter().cloned())
             .chain(value_header)
             .chain(self.show.row_total.then(|| "Total".to_string()))
             .chain(self.show.row_average.then(|| "Average".to_string()))
@@ -311,6 +313,7 @@ impl DataTable {
         };
         let values = |row: &Row, name: String, strong: bool| TextRow {
             cells: std::iter::once(Some(name))
+                .chain(self.field_texts(row).map(Some))
                 .chain(row.cells.iter().map(|c| Some(self.styles.format_cell(c))))
                 .chain(
                     self.show
@@ -327,6 +330,7 @@ impl DataTable {
             strong,
         };
         let width = 1
+            + self.fields.len()
             + self.columns.len()
             + usize::from(self.show.row_total)
             + usize::from(self.show.row_average);
@@ -335,12 +339,7 @@ impl DataTable {
             rows.extend(self.rows.iter().map(|r| values(r, row_text(r), false)));
         } else {
             for section in &self.sections {
-                let mut heading = vec![String::new(); width];
-                heading[0].clone_from(&section.title);
-                rows.push(TextRow {
-                    cells: heading,
-                    strong: true,
-                });
+                rows.push(heading(&section.title, width));
                 rows.extend(
                     self.rows[section.rows.clone()]
                         .iter()
@@ -356,44 +355,94 @@ impl DataTable {
         }
         TextGrid {
             header,
-            text_columns: 1,
+            text_columns: 1 + self.fields.len(),
             rows,
         }
     }
 
-    /// Detail tables: date and description on each transaction's first row.
+    /// A row's text fields, one per [`DataTable::fields`] name (blank where
+    /// the row has none).
+    fn field_texts<'r>(&'r self, row: &'r Row) -> impl Iterator<Item = String> + 'r {
+        (0..self.fields.len()).map(|i| row.fields.get(i).cloned().unwrap_or_default())
+    }
+
+    /// Detail tables: date and description on each transaction's first row
+    /// (and on the first row of each section); a row with no transaction
+    /// (a ledger's opening balance) shows its label as the description.
+    /// Sections get a heading and, unless `-N`, a totals row; the grand
+    /// totals come last.
     fn detail_grid(&self, value_header: Vec<String>) -> TextGrid {
         let header = ["Date", "Description", self.row_header.as_str()]
             .into_iter()
             .map(str::to_string)
+            .chain(self.fields.iter().cloned())
             .chain(value_header)
             .collect();
-        let rows = self
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(index, row)| {
-                let first = index == 0
-                    || row.detail.as_ref().map(|d| d.transaction)
-                        != self.rows[index - 1].detail.as_ref().map(|d| d.transaction);
-                let (date, description) = match (&row.detail, first) {
-                    (Some(detail), true) => (detail.date.clone(), detail.description.clone()),
-                    _ => (String::new(), String::new()),
-                };
-                TextRow {
-                    cells: [date, description, row.label.clone()]
-                        .into_iter()
-                        .chain(row.cells.iter().map(|c| self.styles.format_cell(c)))
-                        .collect(),
-                    strong: false,
+        let width = 3 + self.fields.len() + self.columns.len();
+        let body = |rows: &[Row]| -> Vec<TextRow> {
+            rows.iter()
+                .enumerate()
+                .map(|(index, row)| {
+                    let transaction = |r: &Row| r.detail.as_ref().map(|d| d.transaction);
+                    let first = index == 0 || transaction(row) != transaction(&rows[index - 1]);
+                    let (date, description, label) = match (&row.detail, first) {
+                        (Some(detail), true) => (
+                            detail.date.clone(),
+                            detail.description.clone(),
+                            row.label.clone(),
+                        ),
+                        (Some(_), false) => (String::new(), String::new(), row.label.clone()),
+                        (None, _) => (String::new(), row.label.clone(), String::new()),
+                    };
+                    TextRow {
+                        cells: [date, description, label]
+                            .into_iter()
+                            .chain(self.field_texts(row))
+                            .chain(row.cells.iter().map(|c| self.styles.format_cell(c)))
+                            .collect(),
+                        strong: false,
+                    }
+                })
+                .collect()
+        };
+        let totals = |row: &Row| TextRow {
+            cells: std::iter::once(row.label.clone())
+                .chain(std::iter::repeat_n(String::new(), 2))
+                .chain(self.field_texts(row))
+                .chain(row.cells.iter().map(|c| self.styles.format_cell(c)))
+                .collect(),
+            strong: true,
+        };
+        let mut rows: Vec<TextRow> = Vec::new();
+        if self.sections.is_empty() {
+            rows.extend(body(&self.rows));
+        } else {
+            for section in &self.sections {
+                rows.push(heading(&section.title, width));
+                rows.extend(body(&self.rows[section.rows.clone()]));
+                if self.show.grand_total {
+                    rows.push(totals(&section.totals));
                 }
-            })
-            .collect();
+            }
+        }
+        if let Some(grand) = self.totals.as_ref().filter(|_| self.show.grand_total) {
+            rows.push(totals(grand));
+        }
         TextGrid {
             header,
-            text_columns: 3,
+            text_columns: 3 + self.fields.len(),
             rows,
         }
+    }
+}
+
+/// A section's heading row: its title, the rest blank.
+fn heading(title: &str, width: usize) -> TextRow {
+    let mut cells = vec![String::new(); width];
+    cells[0] = title.to_string();
+    TextRow {
+        cells,
+        strong: true,
     }
 }
 
@@ -403,6 +452,7 @@ fn row_json(row: &Row) -> Value {
         "label": row.label,
         "depth": row.depth,
         "section": row.section,
+        "fields": row.fields,
         "detail": row.detail.as_ref().map(|d| json!({
             "date": d.date,
             "description": d.description,

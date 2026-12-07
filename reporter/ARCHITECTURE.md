@@ -24,7 +24,7 @@ the build log are in [PLAN.md](PLAN.md).
 
 | Path                                   | Role                                                              |
 | -------------------------------------- | ----------------------------------------------------------------- |
-| `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature), the SVG/HTML renderer for every built-in display, template blocks, snapshots. Planned: trackers |
+| `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature; `NativeEngine` for Reporter's own commands), the SVG/HTML renderer for every built-in display, template blocks, snapshots. Planned: trackers |
 | `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`, `embed`. Planned: app server, MBR embedding, GUI shell |
 | `reporter/web`                         | SvelteKit SPA                                                     |
 | `reporter/web/widget`                  | script injected into MBR report pages                             |
@@ -36,7 +36,7 @@ the build log are in [PLAN.md](PLAN.md).
 report.md ──parse──▶ blocks ──validate──▶ DataSpec ──Engine──▶ DataTable ──BlockKind──▶ SVG / HTML / markdown
                                              │                          │
                                HledgerEngine (desktop v1)      cache keyed by (spec, journal revisions)
-                               NativeEngine (later)            invalidated by the file watcher → SSE
+                               NativeEngine (§3.1 commands)    invalidated by the file watcher → SSE
 ```
 
 ### As built (phase 1)
@@ -66,7 +66,7 @@ report.md ──parse──▶ blocks ──validate──▶ DataSpec ──Eng
   core's runner with the root as working directory, 30 s, 8 MB, at most 4
   at once; caches by (argv, every source's content fingerprint from
   pre-flight, today's date); refuses tables over 5 000 cells; redacts
-  stderr. Reporter commands answer `NotYet` until phase 7.
+  stderr. Reporter's own commands go to its `NativeEngine` (phase 7).
 
 ### As built (phase 2a): the renderer
 
@@ -217,3 +217,68 @@ colours, writes. Exit 0; 1 for problems, or anything stale under
 `--check`; 2 for usage or no hledger. A failed block is embedded as a
 caution and printed as an error, but still exits 0 (the callout is the
 result).
+
+### As built (phase 7): Reporter's own report commands
+
+`reporter_core::native` (plan 57 §3.1). Pure Rust, no process, no clock of
+its own (`NativeEngine::new(clock)` / `::fixed(today)`; the default is
+core's `today_utc`, the desktop passes the local date). `HledgerEngine`
+hands `DataSpec::Native` to its own `NativeEngine`; the CLI's `Session`
+runs native blocks without resolving hledger, and `check --run` asks for
+hledger only when some block is an hledger report.
+
+```
+DataSpec::Native ──Ctx::new (flags, window, query, pivot, styles)──▶ open_items | statements | summaries ──▶ DataTable
+       Inputs::parsed() (the pre-flight's own parse; several journals merged as hledger's -f's)
+```
+
+| Command | Kind | Rows × columns (fields) | Reuses |
+| --- | --- | --- | --- |
+| `aging receivable\|payable` | Summary | party × Current, 1–30 … 91+ (`--buckets`), row total | core `accrual::receivables::Receivables` |
+| `aging … --detail` | OpenItems | item, sections per bucket × Amount, Open balance (Number, Due, Days) | same |
+| `balances …` / `--detail` | Summary / OpenItems | party × Balance / item, sections per party × Amount, Open, running Balance | same |
+| `statement cashflow` | Compound | Operating (net income first), Investing, Financing, [Exchange rates], Cash × periods; net = change in cash | `reports::cash_flow_statement` |
+| `ledger [QUERY]` | Ledger | posting, section per account (opening row with `-b`) × Amount, Balance | `assertions::posting_order` |
+| `trial-balance` | Summary | account × Debit, Credit, at cost | `reports::{AccountTypes, AccountSection}` |
+| `insights` | Summary | metric × Previous, Current, Change | `reports::insights` |
+| `saas` | Periodic | metric × month | `reports::saas` |
+| `subscriptions` | Summary | payee × Typical, Per year, Charges (Cadence, Last, Next) | `reports::subscriptions` |
+| `holdings`, `gains` | Summary | security × basis/value/unrealized/realized (Shares, Price); × Unrealized, Realized, Total | `holdings::compute_holdings` |
+| `unbilled time` | Summary | customer × Hours (Oldest, Newest) | `time::{TimeBook, query::unbilled}` |
+
+- **`DataTable` grew** `fields` (text columns after the row header, on the
+  table and each row; empty for every hledger table) and three kinds:
+  `Summary` (read like a balance report), `OpenItems` and `Ledger` (detail
+  tables that may have sections; OpenItems charts sum the open balance per
+  date, Ledger charts the running balance like a register). The text grid
+  (markdown, CSV, HTML) prints fields and sectioned detail tables; template
+  contexts carry `fields`.
+- **Open items live in core.** Invoicer's open-item engine was already
+  core's (`accrual::receivables`, links only). It gained `Matching`
+  (`Links` default: Invoicer unchanged; `Tagged`; `Fifo`) and
+  `ReceivablesOptions::as_of`, plus `match_number` (`bill:` before
+  `invoice:` for payables) and `fifo_party`. reporter-core depends on core
+  only, never on invoicer-core.
+- **Flags.** Window from `-b -e -p --today` (`native::period`: hledger's
+  smart dates without guesses; relative forms limited to today/yesterday/
+  tomorrow, this/last/next unit, N units ago/ahead). Query terms and
+  `-C -U -P -R` (as `status:`/`real:` terms, core `Query` with inherited
+  account tags) filter aging, balances, ledger and trial-balance; `--pivot`
+  (hledger fields or a tag: posting, transaction, account declaration)
+  groups those four; an interval only for `statement cashflow`; `--date2`
+  refused. Anything a command doesn't take is an error naming why.
+- **Setting.** `[reporter] aging-match = "invoice-tag" | "fifo"` read from a
+  hand-made `ledgeline.toml` at pre-flight (`Inputs::aging_match`); an
+  unknown value is an error on aging/balances, never silently the default.
+- **Reconciliation.** Open items always sum to the accounts' balance: what
+  the engine can't itemise (multi-commodity, costed or virtual postings)
+  is one "(not itemised)" current item.
+- **Tests.** `native/tests.rs` (flag rules, errors, pivot, merging, and a
+  proptest over random books in both matchings: aging = balances = ledger
+  closing = trial-balance row = hand balance; debits = credits);
+  `ledgeline-reporter/tests/native_commands.rs` (every command on the
+  `fixtures/business` books against hand-computed figures; hledger
+  cross-checks under `LEDGELINE_HLEDGER`: `bal --pivot customer`, payable
+  balance, `bal -B -e` at three dates, ledger closings vs `bal -e`; CLI
+  without hledger). The five `fixtures/business/reports/*.md` seed the §12
+  business gallery groups.

@@ -1,0 +1,15 @@
+; Invented hours. 2026-11-03 is billed on invoice 1004; December is after
+; the cutoff.
+2026-11-02
+time:acme:dev        2.5
+time:internal        1
+
+2026-11-03
+time:acme:dev        1.5  ; invoice: 1004
+
+2026-11-20
+time:acme:dev        3
+time:globex:support  0.75
+
+2026-12-02
+time:acme:dev        2

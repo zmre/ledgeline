@@ -15,6 +15,7 @@
 //! | [`table`] | §4 | [`DataTable`], the one shape every display reads, built from hledger's JSON |
 //! | [`root`] | §1, §3 | a report folder: finding reports, resolving `journal:`, the pre-flight gate, args files |
 //! | [`engine`] | §3, §4 | the [`Engine`] trait, the result cache and concurrency limit, `HledgerEngine` |
+//! | [`native`] | §3.1, §9 | [`native::NativeEngine`]: Reporter's own report commands (aging, balances, statement, ledger, trial balance, …) computed by core |
 //! | [`redact`] | §3, §5 | absolute paths out of hledger's stderr and parse errors |
 //! | [`render`] | §4.2, §11 | display blocks → SVG (charts, tiles) or HTML (tables), deterministic, no fonts |
 //! | [`template`] | §11 | template blocks: sandboxed Tera over a block's table, sanitised HTML |
@@ -28,6 +29,7 @@
 pub mod blocks;
 pub mod engine;
 pub mod grammar;
+pub mod native;
 pub mod redact;
 pub mod render;
 pub mod report;
@@ -45,6 +47,7 @@ pub use engine::{Engine, EngineError};
 pub use grammar::{
     ArgsError, ArgsPath, ArgsResolver, BlockBody, Display, NoArgsFiles, SourceError,
 };
+pub use native::NativeEngine;
 pub use render::{BlockRender, RenderContext, Rendered, ThemeMode, render, render_block};
 pub use report::{Block, Report, Section, strip_snapshots};
 pub use root::{Inputs, InputsError, JournalSource, Journals, ReportRoot, WriteRefused};
