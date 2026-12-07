@@ -38,6 +38,9 @@
 //!   shape, and `book_import`, which recognises every such export (plan 39)
 //! - `hledger_conf` — the `--alias` options an `hledger.conf` declares, and
 //!   writing one into it (Enhanced imports)
+//! - `hledger` — running the `hledger` binary (behind the `process` feature),
+//!   the checks on arguments taken from untrusted input, and typed decoding of
+//!   its JSON reports (plan 57 R1, shared by Ledgeline and Reporter)
 //! - `date_shift` — moving a whole journal by whole months, so the sample
 //!   ledger always ends in the current month
 //! - `sample_books` — the sample books both apps open (the household and its
@@ -84,6 +87,7 @@ pub mod edit;
 pub mod export;
 pub mod feeds;
 pub mod grouped_csv;
+pub mod hledger;
 pub mod hledger_conf;
 pub mod holdings;
 pub mod journal_meta;

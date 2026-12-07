@@ -475,7 +475,7 @@ app (plan 55 D2). To move to a new release:
 Once nixpkgs' own `hledger` reaches 2.x, the `haskellPackages` override can go
 and `hledger2` can be `pkgs.hledger`.
 
-Keep it at or above `MIN_HLEDGER` in `crates/ledgeline-server/src/hledger.rs`
+Keep it at or above `MIN_HLEDGER` in `crates/ledgeline-core/src/hledger/process.rs`
 (currently 1.40, the release that renamed `--rules-file` to `--rules`).
 
 ## How the app finds hledger

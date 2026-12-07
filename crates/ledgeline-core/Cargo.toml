@@ -20,6 +20,15 @@ exclude = ["examples/**"]
 # harness-less bench and fail for want of a `main`.
 autobenches = false
 
+[features]
+# Running the `hledger` binary as a subprocess (`hledger::Invocation::run`,
+# `hledger::Hledger::resolve`). Off by default, and off in the iOS build, where
+# there is no `hledger` to run: the types still compile, so code that merely
+# names an invocation needs no `cfg`, and running one answers
+# `HledgerError::Disabled` without spawning anything. Turned on by
+# `ledgeline`'s `external-tools` feature.
+process = []
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }

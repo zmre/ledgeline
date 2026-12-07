@@ -11,7 +11,7 @@
 //! always agree about which file that is.
 //!
 //! Ledgeline READS the file and never delegates to it: every hledger subprocess
-//! still passes `--no-conf` (see `hledger.rs`). What it honours is
+//! still passes `--no-conf` (see `ledgeline_core::hledger`). What it honours is
 //! [`ConfSettings`] — general-section `--auto` and per-report `--depth`.
 //!
 //! # Writing
