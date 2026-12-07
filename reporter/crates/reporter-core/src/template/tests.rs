@@ -291,21 +291,25 @@ fn output_loops_and_ranges_are_bounded() {
         "{:?}",
         run(big).err()
     );
-    let deep = "{% for a in rows %}{% for b in rows %}{% for c in rows %}{%- for d in rows %}{% endfor %}{% endfor %}{% endfor %}{% endfor %}";
+    let deep = "{% for a in rows %}{% for b in rows %}{% for c in rows %}.{% endfor %}{% endfor %}{% endfor %}";
     assert!(matches!(run(deep), Err(TemplateError::TooDeep(_))));
-    let ok_deep = "{% for a in rows %}{% for b in rows %}{% for c in rows %}.{% endfor %}{% endfor %}{% endfor %}";
-    assert_eq!(body(&run(ok_deep).unwrap()), ".".repeat(27));
+    let ok_deep = "{% for a in rows %}{% for b in rows %}.{% endfor %}{% endfor %}";
+    assert_eq!(body(&run(ok_deep).unwrap()), ".".repeat(9));
     let range = run("{% for i in range(end=1001) %}{% endfor %}").unwrap_err();
     assert!(range.to_string().contains("at most 1000"), "{range}");
 }
 
 #[test]
-fn a_template_that_runs_too_long_is_abandoned() {
-    // 10⁹ empty iterations: nothing is printed, so only the clock stops it.
-    let slow = "{% for i in range(end=1000) %}{% for j in range(end=1000) %}{% for k in range(end=1000) %}{% endfor %}{% endfor %}{% endfor %}";
+fn a_loop_that_prints_nothing_cannot_run_away() {
+    // Such a loop can't be interrupted (only writes are checked), so nesting
+    // is what bounds it: three deep is refused before anything runs, and the
+    // worst two-deep loop (10⁶ empty iterations) ends well inside the limit.
+    let three = "{% for i in range(end=1000) %}{% for j in range(end=1000) %}{% for k in range(end=1000) %}{% endfor %}{% endfor %}{% endfor %}";
+    assert!(matches!(run(three), Err(TemplateError::TooDeep(_))));
+    let two = "{% for i in range(end=1000) %}{% for j in range(end=1000) %}{% endfor %}{% endfor %}";
     let started = Instant::now();
-    assert!(matches!(run(slow), Err(TemplateError::TooSlow(_))));
-    assert!(started.elapsed() < RENDER_TIME_LIMIT + Duration::from_secs(1));
+    assert!(run(two).is_ok());
+    assert!(started.elapsed() < RENDER_TIME_LIMIT);
 }
 
 #[test]

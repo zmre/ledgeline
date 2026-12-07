@@ -69,8 +69,11 @@ pub const MAX_TEMPLATE_BYTES: u64 = 64 << 10;
 pub const MAX_OUTPUT_BYTES: usize = 256 << 10;
 /// How long a template may take.
 pub const RENDER_TIME_LIMIT: Duration = Duration::from_secs(2);
-/// How deep `{% for %}` loops may nest.
-pub const MAX_LOOP_DEPTH: usize = 3;
+/// How deep `{% for %}` loops may nest. Two, not three: a loop that prints
+/// nothing can't be interrupted, and three loops over a 5 000-row table is
+/// ~10^11 iterations, which an abandoned thread would grind through for
+/// hours. Two is ~2.5 × 10^7 at worst: seconds.
+pub const MAX_LOOP_DEPTH: usize = 2;
 /// The most items `range()` gives.
 pub const MAX_RANGE: i64 = 1_000;
 
@@ -302,13 +305,54 @@ impl Write for Bounded {
     }
 }
 
+/// Whether a template render is still running, possibly one abandoned past
+/// its deadline. Only one runs at a time, so a hostile template that keeps a
+/// thread busy can't pile up more of them on every live update: a later
+/// render waits up to [`RENDER_TIME_LIMIT`] for the slot, then gives up.
+static RENDERING: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+static SLOT_FREED: std::sync::Condvar = std::sync::Condvar::new();
+
+/// Holds the render slot; frees it when the worker ends, however it ends.
+struct Running;
+
+impl Running {
+    fn take() -> Option<Self> {
+        let busy = RENDERING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (mut busy, _) = SLOT_FREED
+            .wait_timeout_while(busy, RENDER_TIME_LIMIT, |busy| *busy)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *busy {
+            return None;
+        }
+        *busy = true;
+        Some(Self)
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        *RENDERING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
+        SLOT_FREED.notify_one();
+    }
+}
+
 /// Render on a worker thread, waiting at most [`RENDER_TIME_LIMIT`].
 fn run_bounded(tera: tera::Tera, ctx: tera::Context) -> Result<String, Stop> {
+    let Some(running) = Running::take() else {
+        return Err(Stop::Failed(
+            "another template is still rendering; try again in a moment".to_string(),
+        ));
+    };
     let deadline = Instant::now() + RENDER_TIME_LIMIT;
     let (send, receive) = mpsc::channel();
     let worker = std::thread::Builder::new()
         .name("lr-template".to_string())
         .spawn(move || {
+            let _running = running;
             let mut writer = Bounded {
                 out: Vec::new(),
                 deadline,

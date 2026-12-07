@@ -303,3 +303,13 @@ desktop does (#157, PR #164), replacing phase 1c's stricter rule.
     own returns a map); `percent` rounds half away from zero.
   - `--images` on the CLI beats frontmatter and `ledgeline.toml`.
   - Non-report markdown (`type:` not `report`) is refused by `embed`.
+
+### 2026-12-07 — lead review of phase 2b: template runaway guard
+
+A Tera loop that prints nothing can't be interrupted (only writes check the
+deadline), so the render thread is abandoned, not stopped. With `for` loops
+three deep over a 5 000-row table that is ~10^11 iterations of CPU per
+render, repeated on every live update. Now: loops nest at most **two** deep
+(worst case ~2.5 × 10^7 iterations, seconds), and only one template renders
+at a time; a later render waits up to the time limit for the slot, then
+fails with "another template is still rendering".
