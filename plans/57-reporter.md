@@ -212,7 +212,8 @@ Refined while building (phase 7, 2026-12-07; details in `reporter/PLAN.md`):
 - What the open-item engine can't itemise (multi-commodity, costed or virtual postings) is one "(not itemised)" row, so aging always equals the account balance.
 - Query terms choose which items show; matching always sees the whole book.
 - Payables read a payment's `bill:` tag, then `invoice:`; both stay supported.
-- Trial balance with `-b` and at cost: pending Patrick's answer (explained 2026-12-07).
+- Trial balance with `-b`: balance-sheet accounts at their full balance, revenue and expenses for the window only, earlier profit as one retained-earnings row.
+- Trial balance is at cost, so debits always equal credits.
 
 Plain hledger already covers the rest of QuickBooks' list, so those become **gallery reports** (§12):
 

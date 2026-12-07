@@ -17,7 +17,7 @@ file orders the work and keeps the build log.
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
 | 6a    | Design pause: accounts editor with Patrick                                                    | —           |
 | 6b    | Shared accounts editor; Track area                                                            | —           |
-| 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (two trial-balance defaults pending Patrick) |
+| 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (trial-balance defaults confirmed by Patrick 2026-12-07) |
 | 8     | Assistant extraction (R2) and Reporter's assistant                                           | —           |
 | 9     | Samples, logo, packaging, docs → first release (desktop, hledger)                            | —           |
 | Later | Native engine to parity → native everywhere; iOS; script plugins; importers                  | own plan    |
@@ -272,6 +272,11 @@ desktop does (#157, PR #164), replacing phase 1c's stricter rule.
     missed (hledger ends a report at the last posting); today's period is
     "not yet" unless done.
   - Shown percentages round half away from zero (0.25 % → 0.3 %).
+- Patrick's answers (2026-12-07): ActualVsGoal gains `span=current|all`
+  (current stays the default); keep Ledgeline's dark palette;
+  `format=percent` adds `%` without scaling; days after the last column
+  count as missed; the CLI reads `better:`/`target:` from the journal's
+  account tags.
 
 ### 2026-12-07 — phase 2b: snapshots, template blocks, CLI `embed`
 
