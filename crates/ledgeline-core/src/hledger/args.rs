@@ -11,7 +11,7 @@
 //!   `-f /etc/passwd`, `--output-file=x`) or `@` (hledger reads `@FILE` as an
 //!   *argument file*, from anywhere on disk, splices its lines in as
 //!   arguments, and echoes them back in its errors), may not hold a control
-//!   character, and is at most [`MAX_QUERY_TERM_LEN`] bytes.
+//!   character, and is at most [`MAX_QUERY_TERM_LEN`] characters.
 //! - **Plain words** ([`plain_word`]): option values such as a period or a
 //!   `--pivot` tag, where the caller names the characters it accepts.
 //!
@@ -38,7 +38,8 @@ pub enum QueryTermError {
     /// It holds a control character (a newline, a tab, a NUL…).
     #[error("it may not hold a control character")]
     ControlCharacter,
-    /// It is longer than [`MAX_QUERY_TERM_LEN`] bytes.
+    /// It is longer than [`MAX_QUERY_TERM_LEN`] characters (not bytes, so
+    /// a non-ASCII term gets the same room as its error message promises).
     #[error("it is longer than {MAX_QUERY_TERM_LEN} characters")]
     TooLong,
 }
@@ -59,7 +60,7 @@ pub fn check_query_term(term: &str) -> Result<(), QueryTermError> {
         Err(QueryTermError::ArgumentFile)
     } else if term.chars().any(char::is_control) {
         Err(QueryTermError::ControlCharacter)
-    } else if term.len() > MAX_QUERY_TERM_LEN {
+    } else if term.chars().count() > MAX_QUERY_TERM_LEN {
         Err(QueryTermError::TooLong)
     } else {
         Ok(())
@@ -174,5 +175,14 @@ mod tests {
         assert_eq!(period("2026; rm"), None);
         assert_eq!(period("   "), None);
         assert_eq!(period(&"1".repeat(MAX_PLAIN_WORD_LEN + 1)), None);
+    }
+
+    #[test]
+    fn the_length_limit_counts_characters_not_bytes() {
+        assert_eq!(check_query_term(&"é".repeat(MAX_QUERY_TERM_LEN)), Ok(()));
+        assert_eq!(
+            check_query_term(&"é".repeat(MAX_QUERY_TERM_LEN + 1)),
+            Err(QueryTermError::TooLong)
+        );
     }
 }

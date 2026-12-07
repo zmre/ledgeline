@@ -263,9 +263,9 @@ fn query_terms() {
         ["expenses", "not:food", "amt:>0", "desc:a b", "not:x"]
     );
     for (source, want) in [
-        ("bal -- -x", QueryTermError::Dash),
-        ("bal -", QueryTermError::Dash),
-        ("bal @x", QueryTermError::At),
+        ("bal -- -x", QueryTermError::Flag),
+        ("bal -", QueryTermError::Flag),
+        ("bal @x", QueryTermError::ArgumentFile),
     ] {
         assert!(
             matches!(err(source), SpecError::BadQueryTerm { reason, .. } if reason == want),
@@ -276,7 +276,7 @@ fn query_terms() {
     assert!(matches!(
         DataSpec::from_words(&words),
         Err(SpecError::BadQueryTerm {
-            reason: QueryTermError::Control,
+            reason: QueryTermError::ControlCharacter,
             ..
         })
     ));
@@ -290,9 +290,15 @@ fn query_terms() {
     ));
     let ok = format!("bal {}", "é".repeat(300));
     spec(&ok);
-    assert_eq!(check_query_term("a\u{7}"), Err(QueryTermError::Control));
-    assert_eq!(check_query_term("a\u{85}"), Err(QueryTermError::Control));
-    assert_eq!(check_query_term("@x"), Err(QueryTermError::At));
+    assert_eq!(
+        check_query_term("a\u{7}"),
+        Err(QueryTermError::ControlCharacter)
+    );
+    assert_eq!(
+        check_query_term("a\u{85}"),
+        Err(QueryTermError::ControlCharacter)
+    );
+    assert_eq!(check_query_term("@x"), Err(QueryTermError::ArgumentFile));
     assert_eq!(check_query_term("x@y"), Ok(()));
 }
 

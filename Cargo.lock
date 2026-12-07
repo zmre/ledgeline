@@ -3331,6 +3331,7 @@ dependencies = [
 name = "ledgeline-reporter-core"
 version = "0.5.0"
 dependencies = [
+ "ledgeline-core",
  "proptest",
  "pulldown-cmark",
  "serde_json",

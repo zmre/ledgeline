@@ -17,6 +17,9 @@ publish = false
 # Pure Rust and iOS-safe: nothing here spawns a process or touches the
 # filesystem (args files come in through `grammar::ArgsResolver`).
 [dependencies]
+# Shared hledger rules (query-term checks; later the runner and JSON decoder).
+# Without its `process` feature, so this crate stays iOS-safe.
+ledgeline-core = { workspace = true }
 thiserror = { workspace = true }
 # The block source is split shell-style (plan 57 §2). Already in Cargo.lock.
 shlex = "2"

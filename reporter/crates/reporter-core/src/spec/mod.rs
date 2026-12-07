@@ -41,7 +41,7 @@ use crate::text::{has_control, shell_quote};
 
 /// The most characters in one query term or flag value (shared with the AI's
 /// `query_terms()`).
-pub const MAX_TERM_CHARS: usize = 300;
+pub const MAX_TERM_CHARS: usize = MAX_QUERY_TERM_LEN;
 
 /// The most words a source may have, after args files are expanded.
 pub const MAX_WORDS: usize = 256;
@@ -857,43 +857,9 @@ fn check_value(def: &FlagDef, value: String) -> Result<String, String> {
     }
 }
 
-/// Why a query term is refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum QueryTermError {
-    /// It would read as a flag.
-    #[error("it starts with `-`, so hledger would read it as a flag")]
-    Dash,
-    /// It would read as an args file.
-    #[error("it starts with `@`, so hledger would read it as an arguments file")]
-    At,
-    /// A control character.
-    #[error("it contains a control character")]
-    Control,
-    /// Over [`MAX_TERM_CHARS`].
-    #[error("it is longer than 300 characters")]
-    TooLong,
-}
-
-// MERGE SEAM(R1): replace with ledgeline_core::hledger::args::check_query_term
-/// Whether `term` may be passed to hledger as a positional query term: it
-/// may not start with `-` or `@`, hold a control character, or run past
-/// [`MAX_TERM_CHARS`] characters. The rules the AI's `query_terms()` uses.
-///
-/// # Errors
-/// The first rule `term` breaks.
-pub fn check_query_term(term: &str) -> Result<(), QueryTermError> {
-    if term.starts_with('-') {
-        Err(QueryTermError::Dash)
-    } else if term.starts_with('@') {
-        Err(QueryTermError::At)
-    } else if has_control(term) {
-        Err(QueryTermError::Control)
-    } else if term.chars().count() > MAX_TERM_CHARS {
-        Err(QueryTermError::TooLong)
-    } else {
-        Ok(())
-    }
-}
+// Query terms follow the shared rules in `ledgeline-core` (plan 57 R1): the
+// same checks the assistant's `hledger` tool applies.
+pub use ledgeline_core::hledger::args::{MAX_QUERY_TERM_LEN, QueryTermError, check_query_term};
 
 /// Why a source can't be used in a report.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
