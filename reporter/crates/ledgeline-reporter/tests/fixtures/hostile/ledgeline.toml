@@ -1,0 +1,2 @@
+# Marks this folder as a report root for the CLI tests. Hostile reports
+# and journals: every one of them must be refused before hledger runs.

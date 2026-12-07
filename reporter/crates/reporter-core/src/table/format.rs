@@ -1,0 +1,363 @@
+//! Writing a [`DataTable`] out: amounts in the journal's commodity styles,
+//! and the table as markdown (snapshots, `query -O md`), CSV and JSON.
+//!
+//! Markdown and CSV share one text grid ([`DataTable::text_grid`]), so the
+//! two never disagree about which columns a table has.
+
+use ledgeline_core::display::{MAX_QUANTITY_DECIMALS, format_amount};
+use ledgeline_core::model::{AmountStyle, CommoditySide};
+use ledgeline_core::view::wire::plain_decimal;
+use serde_json::{Value, json};
+
+use super::{Cell, DataTable, Mixed, Quantity, Row, Styles};
+
+/// Two no-break spaces per tree level: markdown keeps them, where it would
+/// collapse ordinary spaces.
+const INDENT: &str = "\u{a0}\u{a0}";
+
+impl Styles {
+    /// One quantity as the journal writes it (`$1,234.56`, `3.1 mi`, `12`).
+    /// Precision is the commodity's display precision, capped at
+    /// [`MAX_QUANTITY_DECIMALS`] and never rounding a non-zero value to zero.
+    #[must_use]
+    pub fn format_quantity(&self, quantity: &Quantity) -> String {
+        let fallback;
+        let style = match self.get(&quantity.commodity) {
+            Some(style) => style,
+            None => {
+                fallback = plain_style(&quantity.commodity, quantity.value.places);
+                &fallback
+            }
+        };
+        format_amount(
+            &quantity.commodity,
+            quantity.value,
+            style,
+            MAX_QUANTITY_DECIMALS,
+        )
+    }
+
+    /// A mixed amount, commodities joined with `, `; `0` when empty.
+    #[must_use]
+    pub fn format(&self, amount: &Mixed) -> String {
+        if amount.quantities().is_empty() {
+            return "0".to_string();
+        }
+        amount
+            .quantities()
+            .iter()
+            .map(|q| self.format_quantity(q))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// A cell: its amount, and ` / goal` when it has one.
+    #[must_use]
+    pub fn format_cell(&self, cell: &Cell) -> String {
+        match &cell.goal {
+            Some(goal) => format!("{} / {}", self.format(&cell.value), self.format(goal)),
+            None => self.format(&cell.value),
+        }
+    }
+}
+
+/// The style for a commodity hledger reported none for: a one-character
+/// symbol on the left (`$5`), anything else on the right after a space
+/// (`5 mi`), at the value's own precision.
+fn plain_style(commodity: &str, places: u32) -> AmountStyle {
+    let symbol = commodity.chars().count() == 1 && !commodity.chars().all(char::is_alphanumeric);
+    AmountStyle {
+        side: if symbol {
+            CommoditySide::Left
+        } else {
+            CommoditySide::Right
+        },
+        spaced: !symbol,
+        decimal_mark: Some('.'),
+        digit_groups: None,
+        precision: places,
+    }
+}
+
+/// A table as rows of text, for markdown and CSV.
+struct TextGrid {
+    header: Vec<String>,
+    /// How many leading columns are text (left-aligned); the rest are amounts.
+    text_columns: usize,
+    rows: Vec<TextRow>,
+}
+
+struct TextRow {
+    cells: Vec<String>,
+    /// A heading or totals row.
+    strong: bool,
+}
+
+impl DataTable {
+    /// The table as a GitHub-flavoured markdown table, amounts in the
+    /// journal's styles, tree rows indented, section and totals rows bold.
+    #[must_use]
+    pub fn to_markdown(&self) -> String {
+        let grid = self.text_grid(true);
+        let line = |cells: &[String]| format!("| {} |\n", cells.join(" | "));
+        let rule: Vec<String> = (0..grid.header.len())
+            .map(|i| {
+                if i < grid.text_columns {
+                    "---".to_string()
+                } else {
+                    "---:".to_string()
+                }
+            })
+            .collect();
+        let header: Vec<String> = grid.header.iter().map(|h| escape_md(h)).collect();
+        let body = grid.rows.iter().map(|row| {
+            let cells: Vec<String> = row
+                .cells
+                .iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    let text = escape_md(text);
+                    if row.strong && i == 0 && !text.trim().is_empty() {
+                        format!("**{text}**")
+                    } else {
+                        text
+                    }
+                })
+                .collect();
+            line(&cells)
+        });
+        std::iter::once(line(&header))
+            .chain(std::iter::once(line(&rule)))
+            .chain(body)
+            .collect()
+    }
+
+    /// The table as CSV (RFC 4180 quoting, `\n` line ends), amounts in the
+    /// journal's styles, full account names.
+    #[must_use]
+    pub fn to_csv(&self) -> String {
+        let grid = self.text_grid(false);
+        std::iter::once(&grid.header)
+            .chain(grid.rows.iter().map(|r| &r.cells))
+            .map(|cells| {
+                let mut line = cells
+                    .iter()
+                    .map(|c| csv_field(c))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                line.push('\n');
+                line
+            })
+            .collect()
+    }
+
+    /// The table as JSON, amounts exact (`"quantity": "1234.50"` strings),
+    /// with the styles to show them.
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        json!({
+            "kind": self.kind.name(),
+            "title": self.title,
+            "rowHeader": self.row_header,
+            "columns": self.columns.iter().map(|c| json!({
+                "label": c.label,
+                "start": c.period.as_ref().and_then(|p| p.start.clone()),
+                "end": c.period.as_ref().and_then(|p| p.end.clone()),
+            })).collect::<Vec<_>>(),
+            "rows": self.rows.iter().map(row_json).collect::<Vec<_>>(),
+            "sections": self.sections.iter().map(|s| json!({
+                "title": s.title,
+                "rows": [s.rows.start, s.rows.end],
+                "totals": row_json(&s.totals),
+                "increasesTotal": s.increases_total,
+            })).collect::<Vec<_>>(),
+            "totals": self.totals.as_ref().map(row_json),
+            "show": {
+                "rowTotal": self.show.row_total,
+                "rowAverage": self.show.row_average,
+                "grandTotal": self.show.grand_total,
+            },
+            "styles": self.styles.iter().map(|(commodity, style)| (commodity.to_string(), json!({
+                "side": match style.side { CommoditySide::Left => "left", CommoditySide::Right => "right" },
+                "spaced": style.spaced,
+                "decimalMark": style.decimal_mark.map(String::from),
+                "digitGroups": style.digit_groups.as_deref().map(|g| json!({
+                    "mark": g.mark.to_string(),
+                    "sizes": g.sizes,
+                })),
+                "precision": style.precision,
+            }))).collect::<serde_json::Map<_, _>>(),
+        })
+    }
+
+    /// The text grid. `display` indents tree rows by their short labels (for
+    /// markdown); otherwise rows show their full names (for CSV).
+    fn text_grid(&self, display: bool) -> TextGrid {
+        let value_header = self.columns.iter().map(|c| c.label.clone());
+        if self.kind.is_detail() {
+            return self.detail_grid(value_header.collect());
+        }
+        let header = std::iter::once(self.row_header.clone())
+            .chain(value_header)
+            .chain(self.show.row_total.then(|| "Total".to_string()))
+            .chain(self.show.row_average.then(|| "Average".to_string()))
+            .collect();
+        let row_text = |row: &Row| -> String {
+            match (display, row.depth) {
+                (true, Some(depth)) => format!(
+                    "{}{}",
+                    INDENT.repeat(usize::try_from(depth).unwrap_or(0)),
+                    row.label
+                ),
+                (true, None) => row.label.clone(),
+                (false, _) => row.name.clone(),
+            }
+        };
+        let values = |row: &Row, name: String, strong: bool| TextRow {
+            cells: std::iter::once(Some(name))
+                .chain(row.cells.iter().map(|c| Some(self.styles.format_cell(c))))
+                .chain(
+                    self.show
+                        .row_total
+                        .then(|| row.total.as_ref().map(|c| self.styles.format_cell(c))),
+                )
+                .chain(
+                    self.show
+                        .row_average
+                        .then(|| row.average.as_ref().map(|c| self.styles.format_cell(c))),
+                )
+                .map(|cell| cell.unwrap_or_default())
+                .collect(),
+            strong,
+        };
+        let width = 1
+            + self.columns.len()
+            + usize::from(self.show.row_total)
+            + usize::from(self.show.row_average);
+        let mut rows: Vec<TextRow> = Vec::new();
+        if self.sections.is_empty() {
+            rows.extend(self.rows.iter().map(|r| values(r, row_text(r), false)));
+        } else {
+            for section in &self.sections {
+                let mut heading = vec![String::new(); width];
+                heading[0].clone_from(&section.title);
+                rows.push(TextRow {
+                    cells: heading,
+                    strong: true,
+                });
+                rows.extend(
+                    self.rows[section.rows.clone()]
+                        .iter()
+                        .map(|r| values(r, row_text(r), false)),
+                );
+                if self.show.grand_total {
+                    rows.push(values(&section.totals, section.totals.label.clone(), true));
+                }
+            }
+        }
+        if let Some(totals) = self.totals.as_ref().filter(|_| self.show.grand_total) {
+            rows.push(values(totals, totals.label.clone(), true));
+        }
+        TextGrid {
+            header,
+            text_columns: 1,
+            rows,
+        }
+    }
+
+    /// Detail tables: date and description on each transaction's first row.
+    fn detail_grid(&self, value_header: Vec<String>) -> TextGrid {
+        let header = ["Date", "Description", self.row_header.as_str()]
+            .into_iter()
+            .map(str::to_string)
+            .chain(value_header)
+            .collect();
+        let rows = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let first = index == 0
+                    || row.detail.as_ref().map(|d| d.transaction)
+                        != self.rows[index - 1].detail.as_ref().map(|d| d.transaction);
+                let (date, description) = match (&row.detail, first) {
+                    (Some(detail), true) => (detail.date.clone(), detail.description.clone()),
+                    _ => (String::new(), String::new()),
+                };
+                TextRow {
+                    cells: [date, description, row.label.clone()]
+                        .into_iter()
+                        .chain(row.cells.iter().map(|c| self.styles.format_cell(c)))
+                        .collect(),
+                    strong: false,
+                }
+            })
+            .collect();
+        TextGrid {
+            header,
+            text_columns: 3,
+            rows,
+        }
+    }
+}
+
+fn row_json(row: &Row) -> Value {
+    json!({
+        "name": row.name,
+        "label": row.label,
+        "depth": row.depth,
+        "section": row.section,
+        "detail": row.detail.as_ref().map(|d| json!({
+            "date": d.date,
+            "description": d.description,
+            "code": d.code,
+            "transaction": d.transaction,
+        })),
+        "cells": row.cells.iter().map(cell_json).collect::<Vec<_>>(),
+        "total": row.total.as_ref().map(cell_json),
+        "average": row.average.as_ref().map(cell_json),
+    })
+}
+
+fn cell_json(cell: &Cell) -> Value {
+    json!({
+        "value": mixed_json(&cell.value),
+        "goal": cell.goal.as_ref().map(mixed_json),
+    })
+}
+
+fn mixed_json(amount: &Mixed) -> Value {
+    amount
+        .quantities()
+        .iter()
+        .map(|q| json!({"commodity": q.commodity, "quantity": plain_decimal(q.value)}))
+        .collect()
+}
+
+/// A markdown table cell: the punctuation that would start inline markup
+/// (or raw HTML) backslash-escaped, pipes too, line breaks flattened. Account
+/// names and descriptions come from the journal, so a snapshot must show them
+/// as text.
+fn escape_md(text: &str) -> String {
+    text.chars()
+        .fold(String::with_capacity(text.len()), |mut out, c| {
+            match c {
+                '\\' | '|' | '*' | '_' | '`' | '[' | ']' | '<' | '>' | '~' => {
+                    out.push('\\');
+                    out.push(c);
+                }
+                '\r' | '\n' => out.push(' '),
+                _ => out.push(c),
+            }
+            out
+        })
+}
+
+/// One CSV field, quoted when it has to be.
+fn csv_field(text: &str) -> String {
+    if text.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", text.replace('"', "\"\""))
+    } else {
+        text.to_string()
+    }
+}

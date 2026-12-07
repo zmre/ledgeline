@@ -1,0 +1,6 @@
+; Climbs out of the report folder: the pre-flight parse refuses it, so
+; hledger (which would follow it) never runs.
+include ../../../../../../../../../../etc/hosts
+
+2026-01-01 x
+    (a)    1

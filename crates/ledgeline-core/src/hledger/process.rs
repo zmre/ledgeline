@@ -641,6 +641,8 @@ pub struct Invocation {
     /// Let hledger read a config file. `false` everywhere but the legacy
     /// version probe and [`Hledger::manual`]; there is no public setter.
     read_config: bool,
+    /// The child's working directory; `None` inherits ours.
+    current_dir: Option<PathBuf>,
 }
 
 impl Invocation {
@@ -654,6 +656,7 @@ impl Invocation {
             stdin: None,
             max_output: None,
             read_config: false,
+            current_dir: None,
         }
     }
 
@@ -736,6 +739,16 @@ impl Invocation {
         self
     }
 
+    /// Run the child in `dir` (Reporter: the report root, plan 57 §3). Not
+    /// a config-file concern — [`NO_CONF`] still stops hledger reading one
+    /// from `dir` or above — but it keeps anything hledger resolves against
+    /// its working directory inside the books, not wherever the app started.
+    #[must_use]
+    pub fn current_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.current_dir = Some(dir.into());
+        self
+    }
+
     /// Feed `bytes` to the child on stdin and close it.
     ///
     /// Needed for the concatenation form the balance check requires: hledger's
@@ -811,6 +824,9 @@ impl Invocation {
             // the whole dry-run preview depends on.
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(dir) = &self.current_dir {
+            command.current_dir(dir);
+        }
         // Invariant 6: nothing but the allowlist, read from our own
         // environment at the moment of the call.
         command

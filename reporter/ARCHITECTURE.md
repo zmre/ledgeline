@@ -20,17 +20,17 @@ the build log are in [PLAN.md](PLAN.md).
 - **Shared with Ledgeline.** Shell, theme, prefs, keymap, assistant and
   accounts editor are shared code, not copies.
 
-## Layout (planned)
+## Layout
 
 | Path                                   | Role                                                              |
 | -------------------------------------- | ----------------------------------------------------------------- |
-| `reporter/crates/reporter-core`        | report model, block grammar, `DataSpec`, `DataTable`, engines, renderers, snapshots, trackers |
-| `reporter/crates/ledgeline-reporter`   | app server, MBR embedding, GUI shell, CLI                         |
+| `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature). Planned: renderers, snapshots, trackers |
+| `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`. Planned: app server, MBR embedding, GUI shell |
 | `reporter/web`                         | SvelteKit SPA                                                     |
 | `reporter/web/widget`                  | script injected into MBR report pages                             |
 | `reporter/spikes/`                     | Phase 0 spike inputs (S3 capture script)                          |
 
-## Data flow (planned)
+## Data flow
 
 ```
 report.md ──parse──▶ blocks ──validate──▶ DataSpec ──Engine──▶ DataTable ──BlockKind──▶ SVG / HTML / markdown
@@ -38,3 +38,28 @@ report.md ──parse──▶ blocks ──validate──▶ DataSpec ──Eng
                                HledgerEngine (desktop v1)      cache keyed by (spec, journal revisions)
                                NativeEngine (later)            invalidated by the file watcher → SSE
 ```
+
+### As built (phase 1)
+
+- **`DataTable`** (`reporter_core::table`) is the contract displays read.
+  Columns are periods (`[start, end)`) or named value columns; every row,
+  totals row and section totals row has exactly one `Cell` per column; a
+  cell is an exact `Mixed` amount (one `Dec` per commodity, empty = zero)
+  plus, in budget tables only, a goal. `Row::total`/`average` sit outside
+  the grid and `Show` says whether `-T`/`-A`/`-N` asked for them. Detail
+  tables (register, aregister, print) carry date, description and a
+  transaction ordinal per row. `Styles` holds hledger's `astyle` per
+  commodity, and `to_markdown`/`to_csv`/`to_json` write it out. Built from
+  `ledgeline_core::hledger::json` only, never from floats.
+- **`ReportRoot`** (`reporter_core::root`) wraps the folder's vault: it
+  finds `type: report` files (dot-folders, `node_modules`, `target`,
+  `build`, `dist` skipped; no symlinks), resolves a report's journals
+  (`journal:` → the only standalone journal → hand-made `ledgeline.toml
+  [reporter] journal` → error) and runs the pre-flight parse. Its local
+  vault does not follow links out of the folder.
+- **Engines** (`reporter_core::engine`). `Engine::run(&DataSpec, &Inputs)`.
+  `HledgerEngine` (feature `hledger`) runs the canonical argv through
+  core's runner with the root as working directory, 30 s, 8 MB, at most 4
+  at once; caches by (argv, every source's content fingerprint from
+  pre-flight, today's date); refuses tables over 5 000 cells; redacts
+  stderr. Reporter commands answer `NotYet` until phase 7.
