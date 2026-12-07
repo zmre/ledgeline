@@ -1,0 +1,6 @@
+; The folder's own journal, including a file outside it. Invented data.
+include ../shared/prices.journal
+
+2026-11-03 Market
+    expenses:food        $20.00
+    assets:cash

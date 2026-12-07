@@ -1,0 +1,3 @@
+# Marks this folder as the report root for the CLI tests: journals and
+# includes outside it (../shared/) are read as Ledgeline reads them, with a
+# notice. Invented books, no real data.

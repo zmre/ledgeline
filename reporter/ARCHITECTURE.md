@@ -56,7 +56,11 @@ report.md ──parse──▶ blocks ──validate──▶ DataSpec ──Eng
   `build`, `dist` skipped; no symlinks), resolves a report's journals
   (`journal:` → the only standalone journal → hand-made `ledgeline.toml
   [reporter] journal` → error) and runs the pre-flight parse. Its local
-  vault does not follow links out of the folder.
+  vault follows links and paths out of the folder exactly as Ledgeline's
+  desktop does (`LocalVault::following_links_out`, core's guards reused:
+  no hidden, system, network or non-regular targets). `Inputs` lists the
+  files read from outside (`outside_files`, for the notice);
+  `ReportRoot::may_write` keeps every write inside and off links out.
 - **Engines** (`reporter_core::engine`). `Engine::run(&DataSpec, &Inputs)`.
   `HledgerEngine` (feature `hledger`) runs the canonical argv through
   core's runner with the root as working directory, 30 s, 8 MB, at most 4

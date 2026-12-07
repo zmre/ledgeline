@@ -1,5 +1,7 @@
 //! The `ledgeline-reporter` binary end to end, on the invented roots in
-//! `tests/fixtures/` (`books/`: clean; `hostile/`: everything refused).
+//! `tests/fixtures/` (`books/`: clean; `hostile/`: everything refused;
+//! `outside/books/`: clean, reading files from `outside/shared/`, outside the
+//! report folder, as Ledgeline reads them).
 //!
 //! Tests that need real hledger are gated on `LEDGELINE_HLEDGER` and skip
 //! cleanly without it (the nix `tests` check sets it). The refusal tests use
@@ -69,7 +71,8 @@ fn check_reports_every_hostile_block_and_journal() {
         "`--pager` is not supported in reports",
         "reports/escape.md: error: escape.journal was refused before hledger ran",
         "reports/absolute.md: error: absolute.journal was refused before hledger ran",
-        "reports/outside.md: error: journal `../../books/all.journal`: it must be inside the report folder",
+        "reports/hidden.md: error: journal `../../books/.private.journal`: it leads into a \
+         hidden location",
         "11 problems",
     ] {
         assert!(
@@ -80,6 +83,56 @@ fn check_reports_every_hostile_block_and_journal() {
     // Nothing names where the fixtures are on this machine.
     let root = std::fs::canonicalize(fixtures()).expect("canonical");
     assert!(!stdout.contains(&*root.to_string_lossy()), "{stdout}");
+}
+
+#[test]
+fn check_notes_files_read_from_outside_the_folder_without_failing() {
+    let (code, stdout, _) = run(reporter()
+        .arg("check")
+        .arg(fixtures().join("outside/books")));
+    assert_eq!(code, 0, "{stdout}");
+    for expected in [
+        "reports/food.md: note: reads a file from outside the folder: ../shared/prices.journal",
+        "reports/garden.md: note: reads 2 files from outside the folder: \
+         ../shared/garden.journal, ../shared/prices.journal",
+        "0 problems",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "missing {expected:?} in\n{stdout}"
+        );
+    }
+    let root = std::fs::canonicalize(fixtures()).expect("canonical");
+    assert!(!stdout.contains(&*root.to_string_lossy()), "{stdout}");
+}
+
+#[test]
+fn query_reads_a_journal_outside_the_folder_and_says_so() {
+    let Some(hledger) = real_hledger() else {
+        return;
+    };
+    let garden = fixtures().join("outside/books/reports/garden.md");
+    let (code, stdout, stderr) = run(reporter()
+        .arg("query")
+        .arg(&garden)
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("| expenses:garden | $20.50 |"), "{stdout}");
+    assert!(
+        stderr.contains(
+            "note: reports/garden.md: reads 2 files from outside the folder: \
+             ../shared/garden.journal, ../shared/prices.journal"
+        ),
+        "{stderr}"
+    );
+    let food = fixtures().join("outside/books/reports/food.md");
+    let (code, stdout, stderr) = run(reporter()
+        .arg("query")
+        .arg(&food)
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("| expenses:food | $20.00 |"), "{stdout}");
+    assert!(stderr.contains("../shared/prices.journal"), "{stderr}");
 }
 
 #[test]

@@ -66,6 +66,8 @@ hledger can already track *anything* over time (money, workouts, weight, habits,
   - The sidebar is the user's own folder tree.
 - **Journal linking.**
   - Frontmatter `journal:` is a string or a list, relative to the `.md` (or `/`-rooted). Each entry becomes one input file.
+  - **Files outside the folder are read as Ledgeline reads them** (Patrick, 2026-12-07; #157, PR #164). An entry, and every include, may leave the folder: `../shared/x.journal`, `~/x.journal`, a drive-absolute path on Windows, or a symlink out. (A leading `/` still means the root, as `@/x.args` does, so a Unix absolute path is written `~/…` or `../…`.) The same vault and guards as the desktop apply: no hidden targets; no system folders (`/etc`, `/usr`, `/var`, `/System`, `/Library`, `C:\Windows`…; `~/Library` is fine) at any hop of a link chain; no network or device paths; regular files only; the glob budget; no include inside a symlinked file that lands outside where the folder can't name it. An outside file's text never reaches an error. Each refusal says which guard refused it (core's `IncludeRefusal`).
+  - Reading out is never silent: a notice lists the files read from outside the folder (`check` prints a note, `query` prints it to stderr, the app shows it). Reporter never writes outside the folder or through a link out (`ReportRoot::may_write`), so snapshots and entries stay in it.
   - Fallbacks, in order: a hand-made `ledgeline.toml [reporter] journal` (an explicit setting beats a guess, Patrick 2026-12-07); then the root's only standalone journal; then a "Choose journal…" prompt that writes `journal:` (an explicit action).
   - The docs warn that sibling input files don't share directives. The samples use an `all.journal` with includes.
 - **Views.**
@@ -176,8 +178,9 @@ Query terms may not start with `-` or `@`. Control characters and terms over 300
 - stderr is redacted (`redact::Redactor`, `conceal_outside`).
 
 ### Pre-flight gate
-- Before hledger runs, the native parse (`parse_journal_in` on a `LocalVault`) applies Ledgeline's outside-folder guards.
-- A refused include means hledger never runs, because hledger itself follows any include.
+- Before hledger runs, the native parse (`parse_journal_in` on the desktop's links-out-following `LocalVault`) applies Ledgeline's outside-folder guards (§1): files outside the folder are followed exactly as Ledgeline follows them, and refused exactly where it refuses them.
+- A refused include means hledger never runs, because hledger itself follows any include. The refusal names its guard (hidden, system folder, network path, beyond a linked folder).
+- The pre-flight result lists the files read from outside the folder, by their spelling from it, for the notice. hledger gets each journal by its absolute path.
 
 ### Caps and tests
 - Results are capped (for example 5 000 cells). Past the cap, the block asks the user to narrow the query.
@@ -634,7 +637,7 @@ The first release is desktop-only and uses hledger. Until the "Later" work lands
   - `snapshot-images: files`: removing a block deletes its SVG on the next update; switching to `inline` empties and removes the folder; files other than `lr-*.svg` survive; `check` lists an orphan folder after a rename and `embed --prune` removes it.
 - **Security:**
   - Hostile blocks are refused: `-o`, `--rules`, `@../../x`, add-on command words, `repl`, `get`.
-  - Hostile journals (`include ../../etc`) are stopped at pre-flight.
+  - Hostile journals (`include ../../etc`, hidden targets, network paths, an include inside a symlinked file that lands outside) are stopped at pre-flight; a plain `../shared/x.journal` is read, with the notice.
   - Hostile markdown and templates are inert: raw `<script>`, `on*` attributes, `grid-template` with `url(`, `style` with `url(`.
   - A test proves Ledgeline's hledger calls get a scrubbed environment.
 - **Gates:** `just pre-push` (with SSH keepalives) before every push. iOS checks (simulator at 100, 150 and 200% scale, then the phone) belong to the later mobile plan.

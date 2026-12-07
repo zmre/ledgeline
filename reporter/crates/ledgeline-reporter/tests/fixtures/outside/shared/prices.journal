@@ -1,0 +1,4 @@
+; Outside the report folder (outside/books): read through `include ../shared/…`
+; and through `journal: ../../shared/…`, as Ledgeline reads such files.
+; Invented data.
+P 2026-11-01 KIWI $2.00

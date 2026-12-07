@@ -33,6 +33,17 @@ impl Redactor {
         self.swap_dir(home, "~/")
     }
 
+    /// Replace one file's absolute path with `shown`: how a file read from
+    /// outside the root is named (its spelling from the root, plan 57 §3), so
+    /// hledger's stderr names it as the notice does.
+    #[must_use]
+    pub fn rename(mut self, path: &Path, shown: &str) -> Self {
+        for spelling in spellings(path) {
+            self.swaps.push((spelling, shown.to_string()));
+        }
+        self
+    }
+
     fn swap_dir(mut self, dir: &Path, replacement: &str) -> Self {
         let bare = if replacement.is_empty() {
             "."
@@ -143,6 +154,21 @@ mod tests {
         );
         assert_eq!(redactor.apply("in /Users/me/books."), "in ..");
         assert_eq!(redactor.apply("cwd /Users/me"), "cwd ~");
+    }
+
+    #[test]
+    fn a_file_outside_the_root_is_named_by_its_spelling() {
+        let redactor = Redactor::default()
+            .hide_prefix(Path::new("/u/books"))
+            .rename(Path::new("/u/shared/x.journal"), "../shared/x.journal");
+        assert_eq!(
+            redactor.apply("/u/shared/x.journal:2: bad, from /u/books/all.journal"),
+            "../shared/x.journal:2: bad, from all.journal"
+        );
+        assert_eq!(
+            redactor.apply("/u/shared/x.journals"),
+            "/u/shared/x.journals"
+        );
     }
 
     #[test]

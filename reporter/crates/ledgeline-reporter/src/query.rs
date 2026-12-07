@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use reporter_core::{Block, DataSpec, Report};
 use serde_json::{Value, json};
 
-use crate::session::{Session, find_root, source_line};
+use crate::session::{Session, find_root, outside_notice, source_line};
 use crate::{Format, PROBLEMS, QueryArgs, out, usage};
 
 /// One block's outcome.
@@ -78,6 +78,9 @@ pub fn run(args: &QueryArgs) -> ExitCode {
             return ExitCode::from(PROBLEMS);
         }
     };
+    if let Some(notice) = outside_notice(&inputs) {
+        eprintln!("note: {path}: {notice}");
+    }
     let specs: Vec<(&Block, _)> = blocks
         .iter()
         .map(|&block| (block, session.spec(&path, block)))

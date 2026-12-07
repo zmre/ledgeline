@@ -85,6 +85,23 @@ pub fn find_root(start: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+/// The notice for files a report's journals read from outside the folder,
+/// by their spellings from it (plan 57 §1), or `None` when there are none.
+pub fn outside_notice(inputs: &Inputs) -> Option<String> {
+    match inputs.outside_files() {
+        [] => None,
+        files => Some(format!(
+            "reads {} from outside the folder: {}",
+            if files.len() == 1 {
+                "a file".to_string()
+            } else {
+                format!("{} files", files.len())
+            },
+            files.join(", ")
+        )),
+    }
+}
+
 /// The 1-based file line of a block's source (its fence line, plus the
 /// source's line in the body).
 pub fn source_line(block: &Block) -> usize {

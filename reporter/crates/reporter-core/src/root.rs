@@ -3,19 +3,45 @@
 //! before hledger may read them.
 //!
 //! Everything goes through a [`Vault`], so this module is iOS-safe; the
-//! desktop hands in a [`LocalVault`] ([`ReportRoot::local`]).
+//! desktop hands in a [`LocalVault`] that follows links out
+//! ([`ReportRoot::local`]).
+//!
+//! # Files outside the folder: as Ledgeline reads them
+//!
+//! Reporter reads files outside the opened folder exactly as Ledgeline's
+//! desktop does (#157, PR #164; plan 57 §1, Patrick 2026-12-07): a symlink
+//! that leads out, and every `include` form hledger accepts out of the folder
+//! (`../x`, an absolute path, `~/x`), are followed — by the same vault
+//! ([`LocalVault::following_links_out`]) and the same parser guards, never a
+//! copy of them. Those guards refuse a hidden target (a name starting with
+//! `.`), a system folder (`/etc`, `/usr`, `/var`, `/System`, `/Library`,
+//! `C:\Windows`, … — `~/Library` is allowed, iCloud lives there) at every hop
+//! of a link chain, a network or device path (`\\server\…`, `//server/…`,
+//! `\\?\…`, `\\.\…`, `/net/…`), and anything but a regular file; the glob
+//! budget applies outside the folder too; an include inside a symlinked file
+//! that lands outside the folder where the folder has no name for it stays
+//! refused; and an outside file's text never reaches an error. A refusal
+//! carries its [`IncludeRefusal`], so the message says why.
+//!
+//! Reading out is not writing out: Reporter never writes outside the folder
+//! automatically, nor through a link out of it ([`ReportRoot::may_write`],
+//! for the snapshot writer of Phase 2). And it is never silent: [`Inputs`]
+//! lists every file read from outside the folder
+//! ([`Inputs::outside_files`]), for a visible notice.
 //!
 //! # Which journals a report reads
 //!
 //! 1. Frontmatter `journal:` (a string or a list). Each entry is relative to
-//!    the report's own folder, or to the root when it starts with `/`; it
-//!    must stay inside the root, name an existing file with a journal
-//!    extension ([`JOURNAL_EXTENSIONS`]), and may be a link only to a file
-//!    inside the root.
+//!    the report's own folder, or to the root when it starts with `/` (as
+//!    `@/x.args` is). It is judged as an `include` written there would be
+//!    ([`admit_named_journal`]), so it may leave the root (`../shared/x.journal`,
+//!    `~/books/x.journal`, a drive-absolute path on Windows, a link out) under
+//!    the guards above; it must have a journal extension
+//!    ([`JOURNAL_EXTENSIONS`]) and be a regular file.
 //! 2. Otherwise a hand-made `ledgeline.toml` at the root with
-//!    `[reporter] journal = "…"` (a string or a list, root-relative). It is
-//!    only read, never created or written. An explicit setting wins over a
-//!    guess (Patrick, 2026-12-07).
+//!    `[reporter] journal = "…"` (a string or a list, root-relative, judged
+//!    the same way). It is only read, never created or written. An explicit
+//!    setting wins over a guess (Patrick, 2026-12-07).
 //! 3. Otherwise the root's **only standalone journal**: a journal file under
 //!    the root that no other journal under the root includes (the native
 //!    parse decides, so it is the include graph hledger would follow).
@@ -24,25 +50,25 @@
 //! # The pre-flight gate
 //!
 //! hledger follows every `include`, wherever it points. So before it runs,
-//! each journal is parsed natively ([`parse_journal_in`]) through this
-//! root's vault, which applies Ledgeline's outside-folder guards: an include
-//! that leaves the root (`../../etc/x`, `/etc/x`, `~/x`, a symlink out), one
-//! into a hidden folder, or anything else the parser refuses stops the
-//! report with [`InputsError::Refused`], and hledger never runs. A
-//! [`ReportRoot::local`] vault **does not follow links out of the root** —
-//! stricter than Ledgeline's desktop, because reports and their books arrive
-//! in repositories, and a snapshot could carry what an outside file holds
-//! into one. Every file the parse read comes back with its content
-//! fingerprint ([`Inputs::sources`]), which is what the engine's cache keys on.
+//! each journal is parsed natively ([`parse_journal_in`]) through this root's
+//! vault, which applies the guards above: anything they or the parser refuse
+//! stops the report with [`InputsError::Refused`], and hledger never runs.
+//! hledger is then handed each journal by its absolute path. Every file the
+//! parse read comes back with its content fingerprint ([`Inputs::sources`]),
+//! which is what the engine's cache keys on.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use ledgeline_core::dirscan::list_books_files;
+use ledgeline_core::journals::files_outside;
 use ledgeline_core::ledger_file::{self, LEDGER_FILE, LedgerFile};
-use ledgeline_core::parse::parse_journal_in;
-use ledgeline_core::vault::{LocalVault, Vault, VaultError, VaultPath, VaultPathError};
+use ledgeline_core::parse::{IncludeRefusal, ParseError, admit_named_journal, parse_journal_in};
+use ledgeline_core::vault::{
+    LinkedOut, LocalVault, Vault, VaultError, VaultPath, canonicalize_existing_prefix,
+    network_or_device,
+};
 use thiserror::Error;
 
 use crate::grammar::{ArgsPath, ArgsResolver};
@@ -82,6 +108,51 @@ fn is_markdown_name(name: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
 }
 
+/// Why a guard refused a journal entry, in a report author's terms.
+fn refusal_reason(refusal: IncludeRefusal) -> &'static str {
+    match refusal {
+        IncludeRefusal::Hidden => {
+            "it leads into a hidden location (a file or folder whose name starts with '.'), \
+             which reports never read"
+        }
+        IncludeRefusal::System => {
+            "it leads into a system folder (such as /etc, /usr or C:\\Windows), which reports \
+             never read"
+        }
+        IncludeRefusal::Network => {
+            "it is a network or device path, which reports never read; copy the file to this \
+             computer and name it there"
+        }
+        IncludeRefusal::NotRegularFile => "it is not a regular file (a pipe, socket or device)",
+        IncludeRefusal::BeyondLinkedFolder => {
+            "it lies beyond a linked folder, where the report folder has no name for it"
+        }
+        IncludeRefusal::NotFollowed => {
+            "it is outside the report folder, and these books can't be read from outside it"
+        }
+    }
+}
+
+/// Why [`ReportRoot::may_write`] refused a path.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum WriteRefused {
+    /// The path names a file outside the root.
+    #[error("{0} is outside the report folder; Reporter never writes there")]
+    Outside(String),
+    /// The path, or a folder on its way, is a link that leads out of the root
+    /// (or into a place no vault follows one).
+    #[error("{0} leads out of the report folder through a link; Reporter never writes through one")]
+    LinkedOut(String),
+    /// Where the path leads could not be decided.
+    #[error("{path}: {message}")]
+    Unresolved {
+        /// Root-relative.
+        path: String,
+        /// Why.
+        message: String,
+    },
+}
+
 /// Why a report can't get its inputs.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum InputsError {
@@ -92,6 +163,8 @@ pub enum InputsError {
         entry: String,
         /// Why.
         why: String,
+        /// The guard that refused it, when one did.
+        refusal: Option<IncludeRefusal>,
     },
     /// No journal was named and none could be chosen.
     #[error("{}", no_journal_message(candidates))]
@@ -105,10 +178,12 @@ pub enum InputsError {
     /// The pre-flight parse refused a journal; hledger did not run.
     #[error("{journal} was refused before hledger ran (hledger did not run): {message}")]
     Refused {
-        /// The journal, root-relative.
+        /// The journal, root-relative (`../x` for one outside the root).
         journal: String,
         /// The parser's reason, with absolute paths redacted.
         message: String,
+        /// The guard that refused an include, when one did.
+        refusal: Option<IncludeRefusal>,
     },
     /// A file (a report) couldn't be read.
     #[error("{path}: {message}")]
@@ -174,6 +249,7 @@ pub struct Inputs {
     journals: Vec<VaultPath>,
     local_files: Option<Vec<PathBuf>>,
     sources: Vec<SourceStamp>,
+    outside: Vec<String>,
     redactor: Redactor,
 }
 
@@ -204,8 +280,20 @@ impl Inputs {
         &self.sources
     }
 
-    /// Rewrites the root (to relative paths) and the home folder (to `~`)
-    /// out of messages.
+    /// The files read from outside the root — journals and their includes,
+    /// by a path or through a link out — named as the user would find them
+    /// from the root (`../shared/x.journal`, or a link by its own name), in
+    /// order, each once: what the notice that says so lists
+    /// ([`ledgeline_core::journals::files_outside`]). Empty when everything
+    /// was read from inside.
+    #[must_use]
+    pub fn outside_files(&self) -> &[String] {
+        &self.outside
+    }
+
+    /// Rewrites the root (to relative paths), the files read from outside it
+    /// (to [their spellings](Self::outside_files)) and the home folder (to
+    /// `~`) out of messages.
     #[must_use]
     pub fn redactor(&self) -> &Redactor {
         &self.redactor
@@ -229,11 +317,12 @@ impl ReportRoot {
         }
     }
 
-    /// A root over a local folder. The vault does **not** follow links out
-    /// of it (see the [module docs](self)).
+    /// A root over a local folder, read as Ledgeline's desktop reads one: its
+    /// vault follows links and paths out of the folder under Ledgeline's
+    /// guards (see the [module docs](self)).
     #[must_use]
     pub fn local(root: &Path) -> Self {
-        Self::new(Box::new(LocalVault::new(root)))
+        Self::new(Box::new(LocalVault::new(root).following_links_out()))
     }
 
     /// The vault.
@@ -367,39 +456,42 @@ impl ReportRoot {
     /// [`InputsError::Refused`] with the parser's (redacted) reason.
     pub fn preflight(&self, journals: &[VaultPath]) -> Result<Inputs, InputsError> {
         let root = self.vault().root().to_path_buf();
-        let redactor = std::env::home_dir()
+        let base = std::env::home_dir()
             .filter(|home| home.is_absolute())
             .map_or_else(Redactor::default, |home| {
                 Redactor::default().hide_home(&home)
             })
             .hide_prefix(&root);
-        let sources = journals
+        let parsed = journals
             .iter()
             .map(|journal| {
-                parse_journal_in(self.vault(), journal, &HashMap::new())
-                    .map(|parsed| {
-                        parsed
-                            .sources
-                            .into_iter()
-                            .map(|source| SourceStamp {
-                                revision: source
-                                    .read
-                                    .as_ref()
-                                    .map(|(_, revision)| revision.token())
-                                    .unwrap_or_default(),
-                                path: source.path,
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .map_err(|error| InputsError::Refused {
+                parse_journal_in(self.vault(), journal, &HashMap::new()).map_err(|error| {
+                    InputsError::Refused {
                         journal: journal.to_string(),
-                        message: redactor.apply(&error.to_string()),
-                    })
+                        message: base.apply(&error.to_string()),
+                        refusal: error.include_refusal(),
+                    }
+                })
             })
-            .collect::<Result<Vec<_>, _>>()?
+            .collect::<Result<Vec<_>, _>>()?;
+        let outside = files_outside(
+            self.vault(),
+            &VaultPath::root(),
+            parsed.iter().flat_map(|p| &p.journal.source_files),
+        );
+        let sources: Vec<SourceStamp> = parsed
             .into_iter()
-            .flatten()
+            .flat_map(|parsed| parsed.sources)
+            .map(|source| SourceStamp {
+                revision: source
+                    .read
+                    .as_ref()
+                    .map(|(_, revision)| revision.token())
+                    .unwrap_or_default(),
+                path: source.path,
+            })
             .collect();
+        let redactor = self.outside_names(&sources, &outside, base);
         let local_files = journals
             .iter()
             .map(|journal| self.vault().local_path(journal))
@@ -409,8 +501,70 @@ impl ReportRoot {
             journals: journals.to_vec(),
             local_files,
             sources,
+            outside,
             redactor,
         })
+    }
+
+    /// `redactor`, also renaming each source read from outside the root —
+    /// its local path and, through a link, where that leads — to its
+    /// spelling in `outside`.
+    fn outside_names(
+        &self,
+        sources: &[SourceStamp],
+        outside: &[String],
+        redactor: Redactor,
+    ) -> Redactor {
+        let root_key = self.vault().key(&VaultPath::root());
+        sources
+            .iter()
+            .filter_map(|source| {
+                let local = self.vault().local_path(&source.path)?;
+                let shown = VaultPath::reaching(&root_key, &local).ok()?.to_string();
+                outside.contains(&shown).then_some((source, local, shown))
+            })
+            .fold(redactor, |redactor, (source, local, shown)| {
+                let redactor = redactor.rename(&local, &shown);
+                match self.vault().follow_link_out(&source.path) {
+                    Ok(Some(LinkedOut { target, .. })) => redactor.rename(&target, &shown),
+                    _ => redactor,
+                }
+            })
+    }
+
+    /// Whether Reporter may write `path` (a snapshot, later an entry): only
+    /// inside the root, and never through a link that leads out of it — the
+    /// path itself or any folder on its way (plan 57 §1: files outside the
+    /// folder are read as Ledgeline reads them, but never written
+    /// automatically). A path that does not exist yet is judged by the
+    /// folders above it. Phase 2's snapshot writer asks this before every
+    /// write.
+    ///
+    /// # Errors
+    /// [`WriteRefused::Outside`] for a path outside the root,
+    /// [`WriteRefused::LinkedOut`] for one a link leads out of it,
+    /// [`WriteRefused::Unresolved`] when the vault can't say where it leads.
+    pub fn may_write(&self, path: &VaultPath) -> Result<(), WriteRefused> {
+        if path.is_outside() {
+            return Err(WriteRefused::Outside(path.to_string()));
+        }
+        // Resolving, not following: `canonicalize` answers `OutsideRoot` for
+        // a link out even on a vault that follows links out, and asking it
+        // marks nothing as followed.
+        match canonicalize_existing_prefix(self.vault(), path) {
+            Ok(resolved) if !resolved.is_outside() => Ok(()),
+            Ok(_)
+            | Err(
+                VaultError::OutsideRoot { .. }
+                | VaultError::HiddenTarget { .. }
+                | VaultError::SystemTarget { .. }
+                | VaultError::NetworkTarget { .. },
+            ) => Err(WriteRefused::LinkedOut(path.to_string())),
+            Err(error) => Err(WriteRefused::Unresolved {
+                path: path.to_string(),
+                message: std::io::Error::from(error.kind()).to_string(),
+            }),
+        }
     }
 
     /// `[reporter] journal` from a hand-made `ledgeline.toml` at the root:
@@ -455,60 +609,69 @@ impl ReportRoot {
             .iter()
             .map(|entry| {
                 self.resolve_entry(base, entry)
-                    .map_err(|why| InputsError::BadEntry {
+                    .map_err(|(why, refusal)| InputsError::BadEntry {
                         entry: entry.escape_debug().to_string(),
                         why,
+                        refusal,
                     })
             })
             .collect()
     }
 
-    /// One journal entry: lexically inside the root, a journal extension, an
-    /// existing file (a link only to a file inside the root).
-    fn resolve_entry(&self, base: &VaultPath, raw: &str) -> Result<VaultPath, String> {
-        let outside = || "it must be inside the report folder".to_string();
+    /// One journal entry, judged as an `include` written in `base` (or, with
+    /// a leading `/`, at the root) would be — Ledgeline's guards, the same
+    /// vault — then required to have a journal extension and to be a regular
+    /// file, through a link out too.
+    fn resolve_entry(
+        &self,
+        base: &VaultPath,
+        raw: &str,
+    ) -> Result<VaultPath, (String, Option<IncludeRefusal>)> {
+        let plain = |why: String| (why, None);
         if raw.trim().is_empty() {
-            return Err("it is empty".to_string());
+            return Err(plain("it is empty".to_string()));
         }
         if has_control(raw) {
-            return Err("it contains a control character".to_string());
+            return Err(plain("it contains a control character".to_string()));
         }
-        let bytes = raw.as_bytes();
-        let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
-        if raw.starts_with("//") || raw.starts_with('\\') || raw.starts_with('~') || drive {
-            return Err(outside());
+        // Judged on the whole entry, before `/` is read as the root: `//x` is
+        // a network path, never `/x` from the root.
+        if network_or_device(raw) {
+            return Err(refused(IncludeRefusal::Network));
         }
-        let lexical = match raw.strip_prefix('/') {
-            Some(rest) => VaultPath::new(rest),
-            None => base.join(raw),
-        }
-        .map_err(|error| match error {
-            VaultPathError::Escapes(_) | VaultPathError::Absolute(_) => outside(),
-            other => other.to_string(),
-        })?;
-        if !lexical.file_name().is_some_and(is_journal_name) {
-            return Err(format!(
+        let (base, written) = match raw.strip_prefix('/') {
+            Some(rest) => (VaultPath::root(), rest),
+            None => (base.clone(), raw),
+        };
+        if !written
+            .rsplit(['/', '\\'])
+            .next()
+            .is_some_and(is_journal_name)
+        {
+            return Err(plain(format!(
                 "a journal must end in one of .{}",
                 JOURNAL_EXTENSIONS.join(", .")
-            ));
+            )));
         }
-        let path = self
-            .vault()
-            .canonicalize(&lexical)
-            .map_err(|error| match error {
-                VaultError::NotFound { .. } => format!("{lexical} was not found"),
-                VaultError::OutsideRoot { .. }
-                | VaultError::HiddenTarget { .. }
-                | VaultError::SystemTarget { .. }
-                | VaultError::NetworkTarget { .. } => {
-                    "it leads outside the report folder".to_string()
-                }
-                other => other.to_string(),
-            })?;
-        if self.vault().is_file(&path) {
-            Ok(path)
-        } else {
-            Err(format!("{lexical} is not a regular file"))
+        let path = admit_named_journal(self.vault(), &base, written).map_err(|error| {
+            match (error.include_refusal(), error) {
+                (Some(refusal), _) => refused(refusal),
+                (None, ParseError::Include(why)) => plain(why),
+                (None, other) => plain(other.to_string()),
+            }
+        })?;
+        let not_found = || plain(format!("{path} was not found"));
+        let not_regular = || plain(format!("{path} is not a regular file"));
+        // A link out (or a path out) was followed while it was admitted; what
+        // it leads to is described by following it again.
+        let entry = match self.vault().follow_link_out(&path) {
+            Ok(Some(LinkedOut { entry, .. })) => entry,
+            _ => self.vault().stat(&path).ok().flatten(),
+        };
+        match entry {
+            Some(entry) if entry.is_file() => Ok(path),
+            Some(_) => Err(not_regular()),
+            None => Err(not_found()),
         }
     }
 
@@ -520,6 +683,11 @@ impl ReportRoot {
             .map_err(|error| read_failure(&error, cap))?;
         String::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_string())
     }
+}
+
+/// A guard's refusal of a journal entry.
+fn refused(refusal: IncludeRefusal) -> (String, Option<IncludeRefusal>) {
+    (refusal_reason(refusal).to_string(), Some(refusal))
 }
 
 fn read_failure(error: &VaultError, cap: u64) -> String {
