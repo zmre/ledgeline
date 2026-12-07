@@ -207,12 +207,14 @@ impl Frame {
                 let points = column_points(table);
                 // A row holding only other commodities isn't in this chart
                 // (the warning names them); a row of zeros is.
-                let series = table
-                    .rows
-                    .iter()
-                    .filter(|r| !only_other_commodities(r, &commodity))
-                    .map(|r| row_series(r, &r.name, &commodity))
-                    .collect();
+                let series = own_shares(
+                    table
+                        .rows
+                        .iter()
+                        .filter(|r| !only_other_commodities(r, &commodity))
+                        .map(|r| row_series(r, &r.name, &commodity))
+                        .collect(),
+                );
                 let totals = table
                     .totals
                     .as_ref()
@@ -428,6 +430,66 @@ fn only_other_commodities(row: &Row, commodity: &str) -> bool {
     any && !mine
 }
 
+/// In tree mode (`bal -t`, or a depth-clipped tree) hledger lists parents
+/// with amounts that already include their children, so stacking, pie slices
+/// and "Top" would count them twice. Each parent keeps only its own share
+/// (its amount minus its nearest listed children's), labelled
+/// `parent (other)` as Ledgeline's outlines do (plan 50), and is dropped when
+/// that share is zero throughout. Flat tables pass through unchanged.
+const OWN_SHARE: &str = " (other)";
+
+fn own_shares(series: Vec<Series>) -> Vec<Series> {
+    let names: Vec<&str> = series.iter().map(|s| s.name.as_str()).collect();
+    // A row's parent: the longest other listed name it extends with `:`.
+    let parent_of = |name: &str| -> Option<usize> {
+        names
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                name.len() > p.len() && name.starts_with(*p) && name[p.len()..].starts_with(':')
+            })
+            .max_by_key(|(_, p)| p.len())
+            .map(|(i, _)| i)
+    };
+    let parents: Vec<Option<usize>> = names.iter().map(|n| parent_of(n)).collect();
+    if parents.iter().all(Option::is_none) {
+        return series;
+    }
+    let mut own: Vec<Series> = series.clone();
+    for (child, parent) in parents.iter().enumerate() {
+        let Some(parent) = *parent else { continue };
+        let kid = &series[child];
+        let mine = &mut own[parent];
+        for (v, k) in mine.values.iter_mut().zip(&kid.values) {
+            *v = sub(*v, *k);
+        }
+        for (g, k) in mine.goals.iter_mut().zip(&kid.goals) {
+            if let (Some(g), Some(k)) = (g.as_mut(), k) {
+                *g = sub(*g, *k);
+            }
+        }
+        mine.total = sub(mine.total, kid.total);
+    }
+    let has_children: Vec<bool> = (0..series.len())
+        .map(|i| parents.contains(&Some(i)))
+        .collect();
+    own.into_iter()
+        .zip(has_children)
+        .filter_map(|(mut s, parent)| {
+            if !parent {
+                return Some(s);
+            }
+            let empty = s.values.iter().all(Dec::is_zero)
+                && s.goals.iter().all(|g| g.is_none_or(|g| g.is_zero()));
+            if empty {
+                return None;
+            }
+            s.label = format!("{}{OWN_SHARE}", s.label);
+            Some(s)
+        })
+        .collect()
+}
+
 fn row_series(row: &Row, name: &str, commodity: &str) -> Series {
     let values = row.series(commodity);
     let total = row
@@ -609,7 +671,13 @@ fn share_labels(series: &mut [Series]) {
     let names: Vec<&str> = series.iter().map(|s| s.name.as_str()).collect();
     let labels = short_labels(&names);
     for (s, label) in series.iter_mut().zip(labels) {
-        s.label = label;
+        // A tree parent's own share keeps its `(other)` mark.
+        let own = s.label.ends_with(OWN_SHARE);
+        s.label = if own {
+            format!("{label}{OWN_SHARE}")
+        } else {
+            label
+        };
     }
 }
 
@@ -868,5 +936,75 @@ mod tests {
         let m = mean(&[Dec::new(1, 0), Dec::new(2, 0)]).unwrap();
         assert_eq!(plain_decimal(m), "1.5");
         assert!(mean(&[]).is_none());
+    }
+}
+
+#[cfg(test)]
+mod own_share_tests {
+    use super::*;
+
+    fn s(name: &str, values: &[i128]) -> Series {
+        Series {
+            name: name.to_string(),
+            label: name.to_string(),
+            values: values.iter().map(|v| Dec::new(*v, 0)).collect(),
+            goals: vec![None; values.len()],
+            total: Dec::new(values.iter().sum(), 0),
+            color: String::new(),
+        }
+    }
+
+    #[test]
+    fn tree_parents_keep_only_their_own_share() {
+        let out = own_shares(vec![
+            s("expenses", &[300, 40]),
+            s("expenses:food", &[100, 10]),
+            s("expenses:food:dining", &[60, 0]),
+            s("expenses:rent", &[150, 30]),
+        ]);
+        let got: Vec<(&str, Vec<Dec>)> = out
+            .iter()
+            .map(|s| (s.label.as_str(), s.values.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("expenses (other)", vec![Dec::new(50, 0), Dec::new(0, 0)]),
+                (
+                    "expenses:food (other)",
+                    vec![Dec::new(40, 0), Dec::new(10, 0)]
+                ),
+                (
+                    "expenses:food:dining",
+                    vec![Dec::new(60, 0), Dec::new(0, 0)]
+                ),
+                ("expenses:rent", vec![Dec::new(150, 0), Dec::new(30, 0)]),
+            ]
+        );
+        // The shares add back up to the parent: nothing counted twice.
+        let first: Dec = sum(&out.iter().map(|s| s.values[0]).collect::<Vec<_>>());
+        assert_eq!(first, Dec::new(300, 0));
+    }
+
+    #[test]
+    fn a_parent_with_no_own_postings_disappears_and_flat_tables_are_untouched() {
+        let out = own_shares(vec![s("a", &[3]), s("a:b", &[1]), s("a:c", &[2])]);
+        assert_eq!(
+            out.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            ["a:b", "a:c"]
+        );
+        let flat = vec![s("food", &[1]), s("rent", &[2])];
+        assert_eq!(own_shares(flat.clone()), flat);
+    }
+
+    #[test]
+    fn shortened_labels_keep_the_other_mark() {
+        let mut series = own_shares(vec![s("expenses", &[3]), s("expenses:food", &[1])]);
+        share_labels(&mut series);
+        assert!(
+            series[0].label.ends_with(OWN_SHARE),
+            "{:?}",
+            series[0].label
+        );
     }
 }
