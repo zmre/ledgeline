@@ -393,7 +393,6 @@ CLI run them without hledger.
     warning naming the account), once per report on stderr. An account declared twice takes each tag's last value.
   - **`span=all` sums actuals from columns with no goal too**, like the
     whole-range actual hledger's `-T` total shows.
-||||||| 8cf37e2c
 
 
 ### 2026-12-07 — R2: the assistant as shared code
