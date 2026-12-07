@@ -109,7 +109,7 @@ Streak
 ### Grammar
 - **Source lines.** The first non-blank lines, up to a blank line, are the **source**.
   - They are joined and split shell-style (`shell-words`). A `#` at the start of a line makes a comment.
-  - `@path.args` inlines an args file from inside the root. It has one argument per line, as hledger expects, but **we** expand it; hledger never sees the `@`.
+  - `@path.args` inlines an args file from inside the root. The path is relative to the `.md` (like `journal:`); `@/path.args` is from the root (Patrick, 2026-12-07). It has one argument per line, as hledger expects, but **we** expand it; hledger never sees the `@`.
   - The first word is either an hledger command (§3) or a Reporter report command (§3.1).
 - **Display blocks.** After a blank line come zero or more display blocks: a `TypeName` line, then indented `key=value` lines (several pairs per line allowed; quoting is allowed).
   - No display block means a table.
@@ -157,6 +157,7 @@ Allowed:
 - **Calculation and accumulation:** `-H --cumulative --change --valuechange --gain --budget[=DESC] --count`
 - **Valuation and cost:** `-B -V -X --value --infer-costs --infer-equity`
 - **Layout and filtering:** `-l -t --depth --drop -S -% --invert -T -A -E --pivot --alias --auto --forecast[=P] --related --transpose --summary-only --declared -C -U -P -R --real --date2 --empty`
+- **Also allowed (Patrick, 2026-12-07):** `-N/--no-total` and `--sum` (bal and compound reports only, as hledger 2.0 takes them), `--lots` (every command). `--layout` stays refused.
 
 Refused, each with a reason:
 - **Inputs and config:** `-f/--file --rules -o/--output-file --view --conf -n`. We set `-f`, `--conf` and `-n` ourselves.
@@ -189,7 +190,7 @@ QuickBooks has reports hledger can't produce, mainly anything that needs open it
 | ------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `aging receivable [--by customer] [--buckets 30,60,90] [--detail]` | A/R aging summary/detail, Collections, Open invoices        | open items matched by `invoice:` tag (Invoicer's convention), FIFO by `customer:` as fallback — a setting (`[reporter] aging-match = invoice-tag \| fifo`) |
 | `aging payable [--by vendor] …`            | A/P aging summary/detail, Unpaid bills                                        | same, `bill:` tag / payee                                           |
-| `balances receivable\|payable --by customer\|vendor [--detail]` | Customer/Vendor balance summary/detail                    | the open-item engine                                                |
+| `balances receivable\|payable [--by customer\|vendor] [--detail]` (default: customer for receivable, vendor for payable) | Customer/Vendor balance summary/detail                    | the open-item engine                                                |
 | `statement cashflow`                       | Statement of cash flows (operating/investing/financing)                       | `reports/cash_flow_statement`                                       |
 | `ledger [ACCTS]`                           | General ledger, Transaction detail by account                                 | per-account running register (`view/running.rs`)                    |
 | `trial-balance`                            | Trial balance                                                                 | `account_report`                                                    |

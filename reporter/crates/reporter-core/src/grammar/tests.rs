@@ -203,22 +203,22 @@ fn hashed_ids_follow_the_normalised_text() {
 
 #[test]
 fn args_paths() {
+    let at_root = |raw| ArgsPath::resolve(raw, "");
     assert_eq!(
-        ArgsPath::parse("shared/spending.args").unwrap().as_str(),
+        at_root("shared/spending.args").unwrap().as_str(),
         "shared/spending.args"
     );
-    assert_eq!(
-        ArgsPath::parse("./a/../b/x.args").unwrap().as_str(),
-        "b/x.args"
-    );
-    assert_eq!(ArgsPath::parse("a\\x.args").unwrap().as_str(), "a/x.args");
+    assert_eq!(at_root("./a/../b/x.args").unwrap().as_str(), "b/x.args");
+    assert_eq!(at_root("a\\x.args").unwrap().as_str(), "a/x.args");
+    assert_eq!(at_root("/x.args").unwrap().as_str(), "x.args");
     for bad in [
-        "/etc/x.args",
+        "//server/x.args",
         "\\\\server\\x.args",
         "C:x.args",
         "c:\\x.args",
         "~/x.args",
         "../x.args",
+        "/../x.args",
         "a/../../x.args",
         "a\\..\\..\\x.args",
         "x.journal",
@@ -227,8 +227,44 @@ fn args_paths() {
         "",
         "a\nb.args",
     ] {
-        assert!(ArgsPath::parse(bad).is_err(), "{bad:?}");
+        assert!(at_root(bad).is_err(), "{bad:?}");
     }
+}
+
+#[test]
+fn args_paths_are_relative_to_the_report() {
+    let in_reports = |raw| ArgsPath::resolve(raw, "reports/health");
+    assert_eq!(
+        in_reports("x.args").unwrap().as_str(),
+        "reports/health/x.args"
+    );
+    assert_eq!(
+        in_reports("../../shared/x.args").unwrap().as_str(),
+        "shared/x.args"
+    );
+    assert_eq!(
+        in_reports("/shared/x.args").unwrap().as_str(),
+        "shared/x.args"
+    );
+    assert!(in_reports("../../../x.args").is_err());
+}
+
+#[test]
+fn a_resolver_supplies_the_report_folder() {
+    struct InReports(Files);
+    impl ArgsResolver for InReports {
+        fn report_dir(&self) -> &str {
+            "reports"
+        }
+        fn read_args(&self, path: &ArgsPath) -> Result<String, String> {
+            self.0.read_args(path)
+        }
+    }
+    let resolver = InReports(files(&[("reports/spend.args", "expenses\n-M\n")]));
+    let words = BlockBody::parse("bal @spend.args\n")
+        .words(&resolver)
+        .unwrap();
+    assert_eq!(words, ["bal", "expenses", "-M"]);
 }
 
 #[test]

@@ -132,6 +132,8 @@ pub static FLAGS: &[FlagDef] = &[
     flag("gain", None, NO, BAL_CMP),
     flag("budget", None, Arity::Optional, BAL),
     flag("count", None, NO, BAL_CMP),
+    // hledger's default calculation mode, written out (Patrick, 2026-12-07).
+    flag("sum", None, NO, BAL_CMP),
     // Valuation and cost.
     flag("cost", Some('B'), NO, HLEDGER),
     flag("market", Some('V'), NO, HLEDGER),
@@ -164,6 +166,10 @@ pub static FLAGS: &[FlagDef] = &[
     flag("transpose", None, NO, BAL),
     flag("summary-only", None, NO, BAL_CMP),
     flag("declared", None, NO, BAL_CMP),
+    // Allowed 2026-12-07 (Patrick). Scopes measured on hledger 2.0: reg, areg
+    // and print reject -N/--no-total; every command takes --lots.
+    flag("no-total", Some('N'), NO, BAL_CMP),
+    flag("lots", None, NO, HLEDGER),
     flag("cleared", Some('C'), NO, ALL),
     flag("unmarked", Some('U'), NO, ALL),
     flag("pending", Some('P'), NO, ALL),
@@ -285,18 +291,15 @@ pub static OTHER_HLEDGER_FLAGS: &[&str] = &[
     "lang",
     "layout",
     "locations",
-    "lots",
     "match",
     "new",
     "no-elide",
-    "no-total",
     "period-titles",
     "pretty",
     "round",
     "sort",
     "strict",
     "subreport-titles",
-    "sum",
     "title",
     "txn-tolerance",
     "verbose-tags",

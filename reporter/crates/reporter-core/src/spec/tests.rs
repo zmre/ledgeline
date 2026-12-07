@@ -202,16 +202,28 @@ fn every_refused_flag_is_refused_with_its_reason() {
 
 #[test]
 fn unknown_flags_are_refused() {
+    for source in ["bal -I", "bal --layout=tidy", "bal -é"] {
+        assert!(matches!(err(source), SpecError::UnknownFlag(_)), "{source}");
+    }
+}
+
+#[test]
+fn no_total_sum_and_lots_are_allowed_where_hledger_takes_them() {
+    // Allowed by Patrick 2026-12-07; scopes measured on hledger 2.0.
     for source in [
         "bal --sum",
         "bal -N",
-        "bal -I",
-        "bal --lots",
-        "bal --layout=tidy",
         "bal -MN",
-        "bal -é",
+        "is --no-total",
+        "bs --sum",
+        "bal --lots",
+        "reg --lots",
+        "print --lots",
     ] {
-        assert!(matches!(err(source), SpecError::UnknownFlag(_)), "{source}");
+        assert!(DataSpec::from_words(&words(source)).is_ok(), "{source}");
+    }
+    for source in ["reg -N", "areg x --no-total", "print --sum", "reg --sum"] {
+        assert!(DataSpec::from_words(&words(source)).is_err(), "{source}");
     }
 }
 

@@ -352,6 +352,13 @@ pub fn hashed_id(normalised: &str) -> String {
 /// vault (so symlinks and outside-folder rules are the vault's), and tests
 /// over a map. Core never opens a file itself.
 pub trait ArgsResolver {
+    /// The folder of the report being parsed, relative to the report root,
+    /// `/`-separated (`""` for the root). A relative `@path` resolves from
+    /// here, like the report's `journal:` frontmatter (Patrick, 2026-12-07).
+    fn report_dir(&self) -> &str {
+        ""
+    }
+
     /// The text of the args file at `path`, relative to the report root.
     ///
     /// # Errors
@@ -372,20 +379,24 @@ impl ArgsResolver for NoArgsFiles {
 /// The largest args file read, in bytes.
 pub const MAX_ARGS_FILE_BYTES: usize = 64 * 1024;
 
-/// An args file's path: relative to the report root, `/`-separated,
-/// normalised, inside the root, ending in `.args`.
+/// An args file's path, resolved and normalised: relative to the report
+/// root, `/`-separated, inside the root, ending in `.args`.
+///
+/// As written, `@x.args` is relative to the report's own folder and
+/// `@/x.args` to the root, the same rule as `journal:`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArgsPath(String);
 
 impl ArgsPath {
-    /// Check and normalise the path in an `@path` word (without the `@`).
+    /// Resolve the path in an `@path` word (without the `@`) written in a
+    /// report whose folder is `report_dir` (root-relative, `/`-separated).
     /// `\` counts as a separator too, so a Windows-style path can't hide a
     /// `..`.
     ///
     /// # Errors
-    /// [`ArgsError`] for an absolute path, one that leaves the root, one that
-    /// isn't `*.args`, or one with control characters.
-    pub fn parse(raw: &str) -> Result<Self, ArgsError> {
+    /// [`ArgsError`] for a home, drive or network path, one that leaves the
+    /// root, one that isn't `*.args`, or one with control characters.
+    pub fn resolve(raw: &str, report_dir: &str) -> Result<Self, ArgsError> {
         let bad = |why| ArgsError::BadPath {
             path: raw.escape_debug().to_string(),
             why,
@@ -401,11 +412,17 @@ impl ArgsPath {
         if raw.ends_with(['/', '\\']) {
             return Err(bad("args files must end in `.args`"));
         }
-        if raw.starts_with(['/', '\\', '~']) || drive {
-            return Err(bad("it must be relative to the report folder"));
+        // `/x.args` is from the root; `//x`, `\\x`, `~`, `C:` are never ours.
+        let network = raw.starts_with("//") || raw.starts_with('\\');
+        if network || raw.starts_with('~') || drive {
+            return Err(bad("it must be inside the report folder"));
         }
+        let (base, rest) = match raw.strip_prefix('/') {
+            Some(rest) => ("", rest),
+            None => (report_dir, raw),
+        };
         let mut parts: Vec<&str> = Vec::new();
-        for part in raw.split(['/', '\\']) {
+        for part in base.split('/').chain(rest.split(['/', '\\'])) {
             match part {
                 "" | "." => {}
                 ".." => {
@@ -487,7 +504,7 @@ fn expand_args_files(
             out.push(word);
             continue;
         };
-        let path = ArgsPath::parse(raw)?;
+        let path = ArgsPath::resolve(raw, resolver.report_dir())?;
         let text = resolver
             .read_args(&path)
             .map_err(|message| ArgsError::Read {
