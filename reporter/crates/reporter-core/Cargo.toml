@@ -1,0 +1,41 @@
+[package]
+# `ledgeline-` on crates.io like the invoicer's crates; `reporter_core` in code.
+name = "ledgeline-reporter-core"
+description = "Ledgeline Reporter core: report files, the ledgeline-report block grammar and the hledger allowlist."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["hledger", "reports", "accounting", "markdown", "finance"]
+categories = ["finance"]
+# Plan 57 phase 1: not on crates.io until the `ledgeline-reporter` binary
+# that will depend on it is.
+publish = false
+
+# Every dependency below is already in Cargo.lock, so this crate adds none.
+# Pure Rust and iOS-safe: nothing here spawns a process or touches the
+# filesystem (args files come in through `grammar::ArgsResolver`).
+[dependencies]
+thiserror = { workspace = true }
+# The block source is split shell-style (plan 57 §2). Already in Cargo.lock.
+shlex = "2"
+# Sections and fences are found with the CommonMark parser MBR renders with,
+# so a report splits here exactly as it does on screen. Default features off:
+# no HTML writer and no `getopts` (that is for its binary).
+pulldown-cmark = { version = "0.13", default-features = false }
+# Frontmatter is read with the YAML parser MBR (and invoicer-core) uses, so a
+# report's keys read the same in all three. Default features off, as MBR has
+# them.
+yaml-rust2 = { version = "0.13", default-features = false }
+# Block ids hash the normalised block text. The version the shell and server
+# already use.
+sha2 = "0.11"
+
+[dev-dependencies]
+proptest = { workspace = true }
+# The gated hledger test checks the JSON parses.
+serde_json = { workspace = true }
+
+[lib]
+name = "reporter_core"

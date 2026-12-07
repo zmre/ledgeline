@@ -135,3 +135,26 @@ with curl. No browser run.
   `.mbr/user.css` cannot override Reporter's theme, which breaks N3.
 
 ## Build log
+
+### 2026-12-07 — phase 1: `reporter-core` model, grammar, `DataSpec`
+
+`reporter/crates/reporter-core` (`ledgeline-reporter-core`, `publish = false`):
+`report` (frontmatter, sections, blocks, snapshot regions), `grammar` (block
+body, `@file.args`, ids), `spec` (allowlist → `DataSpec`), `blocks`
+(`BlockKind` registry). No engine, rendering or CLI yet. The query-term check
+is a local stand-in marked `MERGE SEAM(R1)`.
+
+hledger 2.0's argument parsing, checked on the binary, and what the validator
+does with it:
+
+| hledger 2.0 | Validator |
+| --- | --- |
+| `-MH`, `-MTA` combine; `-Tb2026-10` gives `-b` the rest; `-bM` is begin `M` | same |
+| `-p=monthly`, `-X=mi`: one `=` after a short flag is dropped (`-p==x` → `=x`) | same |
+| `-12` is `--depth=12`; `-MH2` is "Unknown flag: -2" | same |
+| `--budget food`, `--forecast 2027`: the word is a query term (`=` required) | same |
+| `--depth fitness=1` and `--depth=fitness=1` both work | both, canonical `--depth=fitness=1` |
+| `-p -M` takes `-M` as the period, but `--period -M` and `-X -M` error; `--depth -1` errors after `-1` is rewritten | refused; write `--period=-M` |
+| unambiguous long prefixes work (`--forec`, `--pi`) | refused, full names suggested |
+| per-command flags: `reg`/`areg` reject `--budget -T -S -% -l -t --count…`; `print` also `-H -A --drop --related`; `bs/bse/is/cf` reject `--budget --invert --related --transpose` | refused up front with the reason |
+| an argfile line is one argument, verbatim: `-b this month` is `-b` with ` this month` | same, plus trimmed lines, `#` comments and blank lines skipped; nested `@` refused |

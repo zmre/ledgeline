@@ -12,6 +12,9 @@ members = [
     "invoicer/crates/invoicer-core",
     "invoicer/crates/ledgeline-invoicer",
     "invoicer/crates/invoicer-ffi",
+    # Plan 57: Ledgeline Reporter's core (report model, block grammar,
+    # DataSpec). Not published yet.
+    "reporter/crates/reporter-core",
 ]
 resolver = "3"
 

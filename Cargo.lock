@@ -3328,6 +3328,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ledgeline-reporter-core"
+version = "0.5.0"
+dependencies = [
+ "proptest",
+ "pulldown-cmark",
+ "serde_json",
+ "sha2 0.11.3",
+ "shlex",
+ "thiserror 2.0.21",
+ "yaml-rust2",
+]
+
+[[package]]
 name = "ledgeline-shell"
 version = "0.5.0"
 dependencies = [
