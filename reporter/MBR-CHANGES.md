@@ -15,6 +15,7 @@ Baseline: MBR 0.8.1. Ledgeline pins `=0.8.0`; bump together with wry and tao.
 | MD5  | yes     | `.mbr/user.css` can override host theme vars |
 | MD7  | yes     | `LiveServer` keeps host customisations; rebuild on theme change |
 | MD8  | defence in depth | Turn off per-note `template:` by note type |
+| MD9  | yes     | Host switch to turn off MBR's page-level shortcuts |
 | MD6  | nice    | Default page template by `type` (old M12) |
 | MD4  | **dropped** | Snapshot stripping is done by a host vault wrapper (S1) |
 
@@ -80,6 +81,20 @@ Baseline: MBR 0.8.1. Ledgeline pins `=0.8.0`; bump together with wry and tao.
   `/.mbr/` and `/.ledgeline-reporter/`.
 - Add config to ignore `template:` (or allow only `.mbr/` templates) for given
   note types, so the template can't load scripts even if the CSP changes.
+
+## MD9 — host turns off page-level shortcuts
+
+- Reporter wants every key in a report frame (plan 57 §7.1). MBR binds
+  single keys on the page (`/`, `e`, `f`, `r`, `t`, `c`, `-`, `=`, `d`,
+  `j`/`k`, `g g`, `H`/`L`, `[`/`]`).
+- Add `ServerConfig.page_shortcuts: bool` (default `true`). When `false`,
+  MBR's document-level key handler does nothing. Keys inside MBR panels the
+  host opens, and Reveal's own slide keys, keep working.
+- Expose the reading actions (scroll by line or page, top, bottom) as small
+  functions on `window.mbr`, so the host can call them for the keys it keeps.
+- Fallback until this ships: the host's capture-phase `window` listener in
+  `extra_head_html` runs before MBR's handlers and claims keys with
+  `stopImmediatePropagation`.
 
 ## MD6 — default page template by `type`
 

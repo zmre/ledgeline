@@ -430,6 +430,37 @@ Today's `AccountsPanel.svelte` is a wall of form fields. The new one is used by 
 - **Export.** PDF and Excel live in the File menu and the toolbar.
 - **First run.** When no reports exist, offer starters from what's found: a money set, one card per tracker, and a repo set when `github:` accounts exist.
 
+### 7.1 Keyboard (Patrick, 2026-12-07: shortcuts for everything)
+
+**Rule: every action has a keyboard path.**
+- Each action is registered once in the shared keymap (`packages/ui/src/keys`) with a label and a group.
+- That one registration feeds four places: `?` help, the command palette, the native menus (accelerators via ledgeline-shell) and button tooltips.
+- A contract test fails if any toolbar button, menu item or context action has no binding and no palette entry. The same test idea already covers the iOS section ids.
+
+**Report chooser** (`/` or `mod+k`, from anywhere in the open folder):
+- A dialog in the SPA backed by MBR's search API, `POST /.mbr/search`. That gives MBR's ranking, fuzzy matching, snippets and `field:value` facets.
+- The `type:report` facet is pre-set as a locked chip. Backspace in an empty query removes the chip, which widens the search to every note.
+- With an empty query it lists recent reports first, then the folder tree order.
+- `Tab` toggles "current folder only". `↑/↓` and `ctrl+n/p` move. `Enter` opens, `mod+Enter` opens in a new window, `Esc` closes.
+- `/` means "search the list here" in Ledgeline and Invoicer. In Reporter, the list is your reports.
+
+**Command palette** (`mod+shift+p`): every registered action, searchable, each with its key.
+
+| Where     | Keys |
+| --------- | ---- |
+| Global    | `?` help · `mod+shift+p` palette · `/` or `mod+k` report chooser · `g r` Reports · `g t` Track · `g a` accounts · `mod+,` settings · `mod+j` assistant · `l` or `mod+l` quick log · `mod+n` new report · `mod+o` open folder · `H`/`L` previous/next report in the folder |
+| Report    | `j`/`k` next/previous block (scrolls into view) · `ctrl+d/u/f/b` scroll · `g g`/`G` top/bottom · `f` expand block · `e` edit block (report source when no block is focused) · `E` edit report source · `n` new block after this one · `alt+↑/↓` move block · `mod+backspace` delete block (confirm) · `y` copy the hledger command · `v` cycle view (document, dashboard, slides) · `p` present slides · `R` refresh snapshots · `mod+e` export (PDF, Excel) |
+| In a chart | arrow keys move between marks (values announced) · `Enter` expands at that mark · `Esc` leaves |
+| Block editor | `mod+1`/`mod+2` Source/Display tab · `mod+s` save · `Esc` cancel (asks if there are changes) |
+| Track     | `1`–`9` focus a tracker card · `space` check off · `Enter` log the typed value · `t`/`y` set today/yesterday · `mod+z` undo the last entry · `o` open tracker detail · `N` new tracker |
+
+**Key ownership inside report frames.** Report pages are MBR pages, and MBR binds single keys of its own (`/`, `e`, `f`, `r`, `t`, `c`, `-`, `=`, `d`, `j/k`, `g g`).
+- In a report frame, Reporter owns every key. The widget forwards each keydown to the SPA keymap.
+- The SPA calls back into the frame for the reading keys it keeps: scrolling, and `g g`/`G`.
+- Reveal's own keys keep working while slides play, and so do MBR panels that are open.
+- The clean mechanism is MBR change **MD9**: let a host turn off MBR's page-level shortcuts.
+- Until MD9 lands: the widget's script is in `extra_head_html`, so its capture-phase `window` keydown listener is registered before MBR's components load. It can claim keys with `stopImmediatePropagation`. Spike this in Phase 4.
+
 ## 8. AI sidebar
 
 - **Shared machinery (after R2).** The panel, profiles, tiers and verification are shared with Ledgeline; `mod+j` opens it.
@@ -483,6 +514,7 @@ Today's `AccountsPanel.svelte` is a wall of form fields. The new one is used by 
 | MD6  | (Nice to have.) M12: default page template by `type`.                                                                                                                        |
 | MD7  | **Needed (spike S1):** `LiveServer::init_with(…, customize)` applied in `init` and `swap`, and `LiveServer::rebuild()` for theme changes. Today `LiveServer` drops `extra_head_html`, `theme_vars` and `embedded`. |
 | MD8  | Defence in depth (spike S2): ignore per-note `template:` for given note types. |
+| MD9  | **Needed (§7.1):** a host switch that turns off MBR's page-level single-key shortcuts. Keys inside MBR's open panels and Reveal's slide keys keep working. |
 
 - **Docs gotcha:** a `---` directly under a line of text is a setext H2. Leave a blank line before every separator.
 - **MBR pins:** we're on `=0.8.0` and MBR is at 0.8.1. Bump together with wry and tao.
@@ -559,8 +591,8 @@ Each phase lands as one or more PRs to the integration branch `2026-12-xx-report
 | 0 | Rebase onto gh-tracker; commit plan and `reporter/` docs. Spikes: **S1** MBR render-from-source keeps template, scripts and slides; **S2** report CSP with MBR components + widget, in an iframe and over the iOS scheme, with the theme passed through; **S3** hledger 2.0 JSON goldens for every allowed command and flag; **S4** data-URI images on github.com, Obsidian, VS Code | spike notes in plan build log |
 | 1 | R1 (runner into core, env scrub applied in Ledgeline too, shared validator and decoder). `reporter-core`: model, grammar, `DataSpec` and proptests, `DataTable`, `HledgerEngine`, cache. CLI `query` and `check` | goldens; security proptests; Ledgeline suites unchanged |
 | 2 | SVG renderer for all types including Calendar; template blocks; snapshot embed/strip; CLI `render` and `embed --check` | Patrick reviews the gallery visually; embed is idempotent |
-| 3 | MBR MD1–MD3, MD5, MD7 (MD8 defence in depth) → MBR release → pin bump | published |
-| 4 | App shell (Invoicer pattern, R3 SSE, R4, settings schema); SPA chrome; report view with widget, live updates, expand, view switcher; PDF and Excel export (R6) | external journal edit updates the block; PDF matches the screen |
+| 3 | MBR MD1–MD3, MD5, MD7, MD9 (MD8 defence in depth) → MBR release → pin bump | published |
+| 4 | App shell (Invoicer pattern, R3 SSE, R4, settings schema); SPA chrome; **keymap, report chooser, command palette, frame key routing (§7.1)**; report view with widget, live updates, expand, view switcher; PDF and Excel export (R6) | external journal edit updates the block; PDF matches the screen |
 | 5 | Block editor, new-report presets, **gallery copy**, reorder, source view, starters | keyboard-only walkthrough |
 | 6a | **Design pause:** accounts editor mockups → Patrick session (N5) | design approved |
 | 6b | R5 shared accounts editor (both apps); Track: tracker model and inference, writers, tag index, Today, quick log, detail, goals, Streak/Calendar | each kind logs in under 10 s; `log` CLI; Ledgeline accounts e2e updated |
@@ -590,7 +622,7 @@ The first release is desktop-only and uses hledger. Until the "Later" work lands
   - Copy a gallery report and see the copy open.
   - Quick-log each tracker kind.
   - Export PDF.
-  - Keyboard-only flows; narrow-width stacking.
+  - Keyboard-only flows: open a report through the chooser, edit and move a block, log each tracker kind, export, all without the mouse. The keymap contract test passes. Narrow-width stacking.
 - **CLI:**
   - `embed samples/health/*.md`, then plain `mbr` on the folder shows the grid, the snapshots and the collapsed "Show query" blocks.
   - A second `embed --check` exits 0.
