@@ -1,0 +1,1050 @@
+; Invented tracking data for ledgeline-reporter's renderer gallery and
+; tests (plan 57 phase 2). No real data. Generated once by a throwaway
+; script with fixed rules (no randomness), then committed.
+;
+; - routine:stretch, routine:floss: daily checks (unbalanced virtual
+;   postings), 2026-06-01 to 2026-12-06. Flossing is scheduled on weekdays
+;   (the `~` rule below), so weekends are rest days for Streak of=goal.
+; - health:weight: a weekly level (balance assignments).
+; - expenses:household:*: spending March to August 2026, charged to a card,
+;   so the money reports in money.md (September to November, checking)
+;   don't move. December's few entries are at the end.
+
+account liabilities:visa                ; type: L
+account expenses:household              ; type: X
+account routine:stretch                 ; track: check
+account routine:floss                   ; track: check
+account health:weight                   ; track: level, unit: lb, better: down, target: 170
+
+~ every weekday from 2026-06-01
+    (routine:floss)      1
+
+2026-06-01 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-02 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-03 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-04 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-05 routine
+    (routine:floss)      1
+
+2026-06-06 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-07 routine
+    (routine:stretch)    1
+
+2026-06-08 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-09 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-10 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-11 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-12 routine
+    (routine:floss)      1
+
+2026-06-13 routine
+    (routine:stretch)    1
+
+2026-06-15 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-16 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-17 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-18 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-19 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-20 routine
+    (routine:stretch)    1
+
+2026-06-21 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-22 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-23 routine
+    (routine:floss)      1
+
+2026-06-24 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-25 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-26 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-27 routine
+    (routine:stretch)    1
+
+2026-06-28 routine
+    (routine:stretch)    1
+
+2026-06-29 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-06-30 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-01 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-02 routine
+    (routine:floss)      1
+
+2026-07-03 routine
+    (routine:stretch)    1
+
+2026-07-04 routine
+    (routine:stretch)    1
+
+2026-07-06 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-07 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-08 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-09 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-10 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-11 routine
+    (routine:floss)      1
+
+2026-07-12 routine
+    (routine:stretch)    1
+
+2026-07-13 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-14 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-15 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-16 routine
+    (routine:stretch)    1
+
+2026-07-17 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-18 routine
+    (routine:stretch)    1
+
+2026-07-19 routine
+    (routine:stretch)    1
+
+2026-07-20 routine
+    (routine:floss)      1
+
+2026-07-21 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-22 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-23 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-24 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-25 routine
+    (routine:stretch)    1
+
+2026-07-26 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-27 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-28 routine
+    (routine:floss)      1
+
+2026-07-30 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-07-31 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-01 routine
+    (routine:stretch)    1
+
+2026-08-02 routine
+    (routine:stretch)    1
+
+2026-08-03 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-04 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-05 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-06 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-07 routine
+    (routine:floss)      1
+
+2026-08-08 routine
+    (routine:stretch)    1
+
+2026-08-09 routine
+    (routine:stretch)    1
+
+2026-08-10 routine
+    (routine:floss)      1
+
+2026-08-12 routine
+    (routine:floss)      1
+
+2026-08-13 routine
+    (routine:floss)      1
+
+2026-08-14 routine
+    (routine:floss)      1
+
+2026-08-15 routine
+    (routine:floss)      1
+
+2026-08-17 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-18 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-19 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-20 routine
+    (routine:floss)      1
+
+2026-08-21 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-22 routine
+    (routine:stretch)    1
+
+2026-08-23 routine
+    (routine:stretch)    1
+
+2026-08-24 routine
+    (routine:stretch)    1
+
+2026-08-25 routine
+    (routine:floss)      1
+
+2026-08-26 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-27 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-28 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-29 routine
+    (routine:stretch)    1
+
+2026-08-30 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-08-31 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-01 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-02 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-03 routine
+    (routine:floss)      1
+
+2026-09-04 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-05 routine
+    (routine:stretch)    1
+
+2026-09-06 routine
+    (routine:stretch)    1
+
+2026-09-07 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-08 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-09 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-10 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-11 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-13 routine
+    (routine:stretch)    1
+
+2026-09-14 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-15 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-16 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-17 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-18 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-19 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-20 routine
+    (routine:stretch)    1
+
+2026-09-21 routine
+    (routine:floss)      1
+
+2026-09-22 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-23 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-24 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-25 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-26 routine
+    (routine:stretch)    1
+
+2026-09-27 routine
+    (routine:stretch)    1
+
+2026-09-28 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-29 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-09-30 routine
+    (routine:floss)      1
+
+2026-10-01 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-02 routine
+    (routine:stretch)    1
+
+2026-10-03 routine
+    (routine:stretch)    1
+
+2026-10-04 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-05 routine
+    (routine:floss)      1
+
+2026-10-06 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-07 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-08 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-09 routine
+    (routine:floss)      1
+
+2026-10-10 routine
+    (routine:stretch)    1
+
+2026-10-11 routine
+    (routine:stretch)    1
+
+2026-10-12 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-13 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-14 routine
+    (routine:stretch)    1
+
+2026-10-15 routine
+    (routine:stretch)    1
+
+2026-10-16 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-17 routine
+    (routine:stretch)    1
+
+2026-10-19 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-20 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-21 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-22 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-23 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-24 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-25 routine
+    (routine:stretch)    1
+
+2026-10-26 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-27 routine
+    (routine:floss)      1
+
+2026-10-29 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-30 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-10-31 routine
+    (routine:stretch)    1
+
+2026-11-01 routine
+    (routine:stretch)    1
+
+2026-11-02 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-03 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-04 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-05 routine
+    (routine:floss)      1
+
+2026-11-06 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-07 routine
+    (routine:stretch)    1
+
+2026-11-08 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-09 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-10 routine
+    (routine:stretch)    1
+
+2026-11-11 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-12 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-13 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-15 routine
+    (routine:stretch)    1
+
+2026-11-16 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-17 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-18 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-19 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-20 routine
+    (routine:floss)      1
+
+2026-11-21 routine
+    (routine:stretch)    1
+
+2026-11-22 routine
+    (routine:stretch)    1
+
+2026-11-24 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-25 routine
+    (routine:floss)      1
+
+2026-11-26 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-27 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-28 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-11-29 routine
+    (routine:stretch)    1
+
+2026-11-30 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-12-01 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-12-02 routine
+    (routine:floss)      1
+
+2026-12-03 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-12-04 routine
+    (routine:stretch)    1
+    (routine:floss)      1
+
+2026-12-05 routine
+    (routine:stretch)    1
+
+2026-12-06 routine
+    (routine:stretch)    1
+
+2026-06-01 weigh-in
+    (health:weight)      = 188.4 lb
+
+2026-06-08 weigh-in
+    (health:weight)      = 188.6 lb
+
+2026-06-15 weigh-in
+    (health:weight)      = 187.2 lb
+
+2026-06-22 weigh-in
+    (health:weight)      = 187.5 lb
+
+2026-06-29 weigh-in
+    (health:weight)      = 186.1 lb
+
+2026-07-06 weigh-in
+    (health:weight)      = 186.4 lb
+
+2026-07-13 weigh-in
+    (health:weight)      = 186.4 lb
+
+2026-07-20 weigh-in
+    (health:weight)      = 185.1 lb
+
+2026-07-27 weigh-in
+    (health:weight)      = 184.8 lb
+
+2026-08-03 weigh-in
+    (health:weight)      = 185.0 lb
+
+2026-08-10 weigh-in
+    (health:weight)      = 183.6 lb
+
+2026-08-17 weigh-in
+    (health:weight)      = 183.9 lb
+
+2026-08-24 weigh-in
+    (health:weight)      = 182.5 lb
+
+2026-08-31 weigh-in
+    (health:weight)      = 182.8 lb
+
+2026-09-07 weigh-in
+    (health:weight)      = 182.8 lb
+
+2026-09-14 weigh-in
+    (health:weight)      = 181.5 lb
+
+2026-09-21 weigh-in
+    (health:weight)      = 181.2 lb
+
+2026-09-28 weigh-in
+    (health:weight)      = 181.4 lb
+
+2026-10-05 weigh-in
+    (health:weight)      = 180.0 lb
+
+2026-10-12 weigh-in
+    (health:weight)      = 180.3 lb
+
+2026-10-19 weigh-in
+    (health:weight)      = 178.9 lb
+
+2026-10-26 weigh-in
+    (health:weight)      = 179.2 lb
+
+2026-11-02 weigh-in
+    (health:weight)      = 179.2 lb
+
+2026-11-09 weigh-in
+    (health:weight)      = 177.9 lb
+
+2026-11-16 weigh-in
+    (health:weight)      = 177.6 lb
+
+2026-11-23 weigh-in
+    (health:weight)      = 177.8 lb
+
+2026-11-30 weigh-in
+    (health:weight)      = 176.4 lb
+
+2026-03-01 Subscriptions
+    expenses:household:subscriptions and memberships for the whole family  $39.99
+    liabilities:visa
+
+2026-03-02 Transport
+    expenses:household:transport  $60.00
+    liabilities:visa
+
+2026-03-03 Groceries
+    expenses:household:groceries  $142.18
+    liabilities:visa
+
+2026-03-06 Dining
+    expenses:household:dining  $48.50
+    liabilities:visa
+
+2026-03-09 Fun
+    expenses:household:fun  $25.00
+    liabilities:visa
+
+2026-03-10 Groceries
+    expenses:household:groceries  $96.40
+    liabilities:visa
+
+2026-03-12 Utilities
+    expenses:household:utilities  $131.90
+    liabilities:visa
+
+2026-03-15 Transport
+    expenses:household:transport  $38.40
+    liabilities:visa
+
+2026-03-17 Groceries
+    expenses:household:groceries  $121.75
+    liabilities:visa
+
+2026-03-20 Dining
+    expenses:household:dining  $72.25
+    liabilities:visa
+
+2026-03-24 Groceries
+    expenses:household:groceries  $88.10
+    liabilities:visa
+
+2026-03-27 Fun
+    expenses:household:fun  $64.99
+    liabilities:visa
+
+2026-04-01 Subscriptions
+    expenses:household:subscriptions and memberships for the whole family  $38.16
+    liabilities:visa
+
+2026-04-02 Transport
+    expenses:household:transport  $56.57
+    liabilities:visa
+
+2026-04-03 Groceries
+    expenses:household:groceries  $132.18
+    liabilities:visa
+
+2026-04-06 Dining
+    expenses:household:dining  $45.99
+    liabilities:visa
+
+2026-04-09 Fun
+    expenses:household:fun  $24.37
+    liabilities:visa
+
+2026-04-10 Groceries
+    expenses:household:groceries  $90.06
+    liabilities:visa
+
+2026-04-12 Utilities
+    expenses:household:utilities  $122.72
+    liabilities:visa
+
+2026-04-15 Transport
+    expenses:household:transport  $36.70
+    liabilities:visa
+
+2026-04-17 Groceries
+    expenses:household:groceries  $113.38
+    liabilities:visa
+
+2026-04-20 Dining
+    expenses:household:dining  $67.84
+    liabilities:visa
+
+2026-04-24 Groceries
+    expenses:household:groceries  $82.42
+    liabilities:visa
+
+2026-04-27 Fun
+    expenses:household:fun  $61.16
+    liabilities:visa
+
+2026-05-01 Subscriptions
+    expenses:household:subscriptions and memberships for the whole family  $45.93
+    liabilities:visa
+
+2026-05-02 Transport
+    expenses:household:transport  $67.54
+    liabilities:visa
+
+2026-05-03 Groceries
+    expenses:household:groceries  $156.29
+    liabilities:visa
+
+2026-05-06 Dining
+    expenses:household:dining  $55.12
+    liabilities:visa
+
+2026-05-09 Fun
+    expenses:household:fun  $29.74
+    liabilities:visa
+
+2026-05-10 Groceries
+    expenses:household:groceries  $106.85
+    liabilities:visa
+
+2026-05-12 Utilities
+    expenses:household:utilities  $145.19
+    liabilities:visa
+
+2026-05-15 Transport
+    expenses:household:transport  $44.21
+    liabilities:visa
+
+2026-05-17 Groceries
+    expenses:household:groceries  $134.23
+    liabilities:visa
+
+2026-05-20 Dining
+    expenses:household:dining  $80.77
+    liabilities:visa
+
+2026-05-24 Groceries
+    expenses:household:groceries  $97.89
+    liabilities:visa
+
+2026-05-27 Fun
+    expenses:household:fun  $72.93
+    liabilities:visa
+
+2026-06-01 Subscriptions
+    expenses:household:subscriptions and memberships for the whole family  $45.99
+    liabilities:visa
+
+2026-06-02 Transport
+    expenses:household:transport  $69.00
+    liabilities:visa
+
+2026-06-03 Groceries
+    expenses:household:groceries  $163.51
+    liabilities:visa
+
+2026-06-06 Dining
+    expenses:household:dining  $55.77
+    liabilities:visa
+
+2026-06-09 Fun
+    expenses:household:fun  $28.75
+    liabilities:visa
+
+2026-06-10 Groceries
+    expenses:household:groceries  $110.86
+    liabilities:visa
+
+2026-06-12 Utilities
+    expenses:household:utilities  $151.69
+    liabilities:visa
+
+2026-06-15 Transport
+    expenses:household:transport  $44.16
+    liabilities:visa
+
+2026-06-17 Groceries
+    expenses:household:groceries  $140.01
+    liabilities:visa
+
+2026-06-20 Dining
+    expenses:household:dining  $83.09
+    liabilities:visa
+
+2026-06-24 Groceries
+    expenses:household:groceries  $101.31
+    liabilities:visa
+
+2026-06-27 Fun
+    expenses:household:fun  $74.74
+    liabilities:visa
+
+2026-07-01 Subscriptions
+    expenses:household:subscriptions and memberships for the whole family  $40.16
+    liabilities:visa
+
+2026-07-02 Transport
+    expenses:household:transport  $59.57
+    liabilities:visa
+
+2026-07-03 Groceries
+    expenses:household:groceries  $139.28
+    liabilities:visa
+
+2026-07-06 Dining
+    expenses:household:dining  $48.41
+    liabilities:visa
+
+2026-07-09 Fun
+    expenses:household:fun  $81.98
+    liabilities:visa
+
+2026-07-10 Groceries
+    expenses:household:groceries  $94.88
+    liabilities:visa
+
+2026-07-12 Utilities
+    expenses:household:utilities  $129.31
+    liabilities:visa
+
+2026-07-15 Transport
+    expenses:household:transport  $38.62
+    liabilities:visa
+
+2026-07-17 Groceries
+    expenses:household:groceries  $119.47
+    liabilities:visa
+
+2026-07-20 Dining
+    expenses:household:dining  $71.45
+    liabilities:visa
+
+2026-07-24 Groceries
+    expenses:household:groceries  $86.83
+    liabilities:visa
+
+2026-07-27 Fun
+    expenses:household:fun  $206.11
+    liabilities:visa
+
+2026-08-01 Subscriptions
+    expenses:household:subscriptions and memberships for the whole family  $44.33
+    liabilities:visa
+
+2026-08-02 Transport
+    expenses:household:transport  $65.14
+    liabilities:visa
+
+2026-08-03 Groceries
+    expenses:household:groceries  $150.61
+    liabilities:visa
+
+2026-08-06 Dining
+    expenses:household:dining  $53.18
+    liabilities:visa
+
+2026-08-09 Fun
+    expenses:household:fun  $28.74
+    liabilities:visa
+
+2026-08-10 Groceries
+    expenses:household:groceries  $103.00
+    liabilities:visa
+
+2026-08-12 Utilities
+    expenses:household:utilities  $139.92
+    liabilities:visa
+
+2026-08-15 Transport
+    expenses:household:transport  $42.68
+    liabilities:visa
+
+2026-08-17 Groceries
+    expenses:household:groceries  $129.36
+    liabilities:visa
+
+2026-08-20 Dining
+    expenses:household:dining  $77.88
+    liabilities:visa
+
+2026-08-24 Groceries
+    expenses:household:groceries  $94.36
+    liabilities:visa
+
+2026-08-27 Fun
+    expenses:household:fun  $70.33
+    liabilities:visa
+
+; December so far: the current period for ActualVsGoal's pace tick (the
+; gallery renders with today = 2026-12-07). On the card, so the checking
+; account's register in money.md doesn't move.
+2026-12-01 Landlord  ; color:red
+    expenses:rent        $1,200.00
+    liabilities:visa
+
+2026-12-03 Corner Market  ; color:blue
+    expenses:food          $210.40
+    liabilities:visa
+
+2026-12-02 run  ; type:road
+    (fitness:run)       6.0 mi

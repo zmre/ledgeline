@@ -163,6 +163,71 @@ impl DataTable {
             .collect()
     }
 
+    /// The table as an HTML `<table class="lr-table">`: the markdown table's
+    /// cells, every text escaped, amounts right-aligned (`class="num"`),
+    /// totals and section rows bold. `totals=false` drops the totals and
+    /// section-totals rows; `transpose` swaps rows and columns.
+    #[must_use]
+    pub fn to_html(&self, totals: bool, transpose: bool) -> String {
+        let grid = self.text_grid(true);
+        let mut header = grid.header.clone();
+        let mut rows: Vec<(Vec<String>, bool)> = grid
+            .rows
+            .into_iter()
+            .filter(|r| totals || !r.strong || r.cells.iter().skip(1).all(String::is_empty))
+            .map(|r| (r.cells, r.strong))
+            .collect();
+        let mut text_columns = grid.text_columns;
+        if transpose {
+            let width = header.len();
+            let all: Vec<Vec<String>> = std::iter::once(header.clone())
+                .chain(rows.iter().map(|(cells, _)| cells.clone()))
+                .collect();
+            let flipped: Vec<Vec<String>> = (0..width)
+                .map(|i| {
+                    all.iter()
+                        .map(|row| row.get(i).cloned().unwrap_or_default())
+                        .collect()
+                })
+                .collect();
+            header = flipped.first().cloned().unwrap_or_default();
+            rows = flipped
+                .into_iter()
+                .skip(1)
+                .map(|cells| (cells, false))
+                .collect();
+            text_columns = 1;
+        }
+        let mut html = String::from("<table class=\"lr-table\"><thead><tr>");
+        for (i, h) in header.iter().enumerate() {
+            let class = if i < text_columns {
+                ""
+            } else {
+                " class=\"num\""
+            };
+            html.push_str(&format!("<th{class}>{}</th>", escape_html(h)));
+        }
+        html.push_str("</tr></thead><tbody>");
+        for (cells, strong) in &rows {
+            html.push_str(if *strong {
+                "<tr class=\"strong\">"
+            } else {
+                "<tr>"
+            });
+            for (i, cell) in cells.iter().enumerate() {
+                let class = if i < text_columns {
+                    ""
+                } else {
+                    " class=\"num\""
+                };
+                html.push_str(&format!("<td{class}>{}</td>", escape_html(cell)));
+            }
+            html.push_str("</tr>");
+        }
+        html.push_str("</tbody></table>");
+        html
+    }
+
     /// The table as CSV (RFC 4180 quoting, `\n` line ends), amounts in the
     /// journal's styles, full account names.
     #[must_use]
@@ -379,6 +444,26 @@ fn escape_md(text: &str) -> String {
                 }
                 '\r' | '\n' => out.push(' '),
                 _ => out.push(c),
+            }
+            out
+        })
+}
+
+/// Text for HTML: markup characters escaped, `(` and `=` encoded so no
+/// account name can read as `url(` or an `on…=` attribute.
+fn escape_html(text: &str) -> String {
+    text.chars()
+        .fold(String::with_capacity(text.len()), |mut out, c| {
+            match c {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"),
+                '\'' => out.push_str("&#39;"),
+                '(' => out.push_str("&#40;"),
+                '=' => out.push_str("&#61;"),
+                c if c.is_control() => out.push(' '),
+                c => out.push(c),
             }
             out
         })

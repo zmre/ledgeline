@@ -11,7 +11,7 @@ file orders the work and keeps the build log.
 | ----- | --------------------------------------------------------------------------------------------- | ----------- |
 | 0     | Plan, docs, spikes S1–S4                                                                      | done        |
 | 1     | R1 hledger runner into core (env scrub everywhere); reporter-core model, grammar, `DataSpec`, `DataTable`, `HledgerEngine`; CLI `query`, `check` | built (1a–1c) |
-| 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | —           |
+| 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | 2a built (renderer, CLI `render`) |
 | 3     | MBR changes → MBR release → pin bump                                                          | —           |
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | —           |
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
@@ -212,3 +212,30 @@ does with it:
   folder above the report with `ledgeline.toml`, `.mbr/` or `.git` (below
   `$HOME`), or `--root`. Report discovery uses core's `list_books_files`,
   not MBR's ignore rules yet (no MBR dependency until phase 4).
+
+### 2026-12-07 — phase 2a: the SVG renderer, CLI `render`
+
+- `reporter_core::render` (see ARCHITECTURE "As built (phase 2a)"): every v1
+  display type; Template is a stub that warns and shows the table.
+- `ledgeline-reporter render FILE.md [--block ID] [-o OUT.svg | --dir DIR]
+  [--width N] [--today D] [--live]`: one SVG per block with a chart (a
+  block's displays stacked), snapshot colours unless `--live`; tables are
+  skipped with a note.
+- Fixtures: `books/tracking.journal` (included from `all.journal`): daily
+  `routine:*` checks with a weekday `~` goal, a weekly `health:weight`
+  level, six `expenses:household:*` categories (March–August, on a card),
+  and a few December entries for the pace tick. New namespaces and dates, so
+  the phase 1 CLI expectations are unchanged.
+- Decisions taken while building (for review):
+  - Snapshots carry their own surface rect: a light viewer on a dark OS
+    would otherwise show dark-mode ink on a light page.
+  - Status colours never carry meaning alone: ValueChange adds an arrow and
+    "better"/"worse", ActualVsGoal the verdict words, Streak a legend.
+  - Default-dark's palette fails the dataviz skill's dark lightness band
+    (it passes CVD, normal-vision and contrast); kept, to match Ledgeline.
+  - ActualVsGoal reads each bar in its own goal's commodity (bars share no
+    axis), so a budget mixing `$` and `mi` needs no `commodity=`.
+  - Streak: periods after the table's last column up to today count as
+    missed (hledger ends a report at the last posting); today's period is
+    "not yet" unless done.
+  - Shown percentages round half away from zero (0.25 % → 0.3 %).

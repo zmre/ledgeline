@@ -16,6 +16,7 @@
 //! | [`root`] | §1, §3 | a report folder: finding reports, resolving `journal:`, the pre-flight gate, args files |
 //! | [`engine`] | §3, §4 | the [`Engine`] trait, the result cache and concurrency limit, `HledgerEngine` |
 //! | [`redact`] | §3, §5 | absolute paths out of hledger's stderr and parse errors |
+//! | [`render`] | §4.2, §11 | display blocks → SVG (charts, tiles) or HTML (tables), deterministic, no fonts |
 //!
 //! Reports travel in repos, so everything that reads one treats it as
 //! untrusted: the validator is an allowlist, the YAML loader is guarded
@@ -26,19 +27,21 @@ pub mod blocks;
 pub mod engine;
 pub mod grammar;
 pub mod redact;
+pub mod render;
 pub mod report;
 pub mod root;
 pub mod spec;
 pub mod table;
 mod text;
 
-pub use blocks::{BlockKind, OptionDef, ValueKind};
+pub use blocks::{BlockKind, KindId, OptionDef, ValueKind};
 #[cfg(feature = "hledger")]
 pub use engine::HledgerEngine;
 pub use engine::{Engine, EngineError};
 pub use grammar::{
     ArgsError, ArgsPath, ArgsResolver, BlockBody, Display, NoArgsFiles, SourceError,
 };
+pub use render::{BlockRender, RenderContext, Rendered, ThemeMode, render, render_block};
 pub use report::{Block, Report, Section, strip_snapshots};
 pub use root::{Inputs, InputsError, JournalSource, Journals, ReportRoot};
 pub use spec::{DataSpec, HledgerCommand, HledgerSpec, NativeCommand, NativeSpec, SpecError};

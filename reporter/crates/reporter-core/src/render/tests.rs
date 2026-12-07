@@ -1,0 +1,859 @@
+//! Renderer tests over hand-made tables: every kind against empty, single
+//! point, negative, multi-commodity and long-label tables; options; the
+//! output rules (well-formed, deterministic, no script / `url(` / event
+//! attributes) over random tables.
+
+use ledgeline_core::Dec;
+use ledgeline_core::model::{AmountStyle, CommoditySide};
+use proptest::prelude::*;
+
+use super::*;
+use crate::blocks::{KINDS, lookup};
+use crate::table::{
+    Cell, Column, DataTable, Mixed, Period, Quantity, Row, Show, Styles, TableKind,
+};
+
+// ---------------------------------------------------------------- builders
+
+fn style(side: CommoditySide, spaced: bool, precision: u32) -> AmountStyle {
+    AmountStyle {
+        side,
+        spaced,
+        decimal_mark: Some('.'),
+        digit_groups: None,
+        precision,
+    }
+}
+
+fn styles() -> Styles {
+    let mut s = Styles::default();
+    s.learn("$", &style(CommoditySide::Left, false, 2));
+    s.learn("mi", &style(CommoditySide::Right, true, 1));
+    s.learn("", &style(CommoditySide::Left, false, 0));
+    s
+}
+
+fn mixed(parts: &[(&str, i128, u32)]) -> Mixed {
+    Mixed::new(parts.iter().map(|&(c, v, p)| Quantity {
+        commodity: c.to_string(),
+        value: Dec::new(v, p),
+    }))
+}
+
+fn cell(parts: &[(&str, i128, u32)]) -> Cell {
+    Cell::amount(mixed(parts))
+}
+
+fn row(name: &str, cells: Vec<Cell>) -> Row {
+    Row {
+        name: name.to_string(),
+        label: name.to_string(),
+        depth: None,
+        section: None,
+        detail: None,
+        cells,
+        total: None,
+        average: None,
+    }
+}
+
+/// Monthly columns from 2026-01.
+fn months(n: usize) -> Vec<Column> {
+    (0..n)
+        .map(|i| {
+            let start = dates::Day::from_ymd(2026, u32::try_from(i % 12).unwrap() + 1, 1);
+            Column {
+                label: start.iso()[..7].to_string(),
+                period: Some(Period {
+                    start: Some(start.iso()),
+                    end: Some(start.next_month().iso()),
+                }),
+            }
+        })
+        .collect()
+}
+
+/// Daily columns from `first`.
+fn days(first: &str, n: usize) -> Vec<Column> {
+    let d0 = dates::Day::parse(first).unwrap();
+    (0..n)
+        .map(|i| {
+            let d = d0.plus(i64::try_from(i).unwrap());
+            Column {
+                label: d.iso(),
+                period: Some(Period {
+                    start: Some(d.iso()),
+                    end: Some(d.plus(1).iso()),
+                }),
+            }
+        })
+        .collect()
+}
+
+fn table(kind: TableKind, columns: Vec<Column>, rows: Vec<Row>) -> DataTable {
+    DataTable {
+        kind,
+        title: None,
+        row_header: "Account".to_string(),
+        columns,
+        rows,
+        sections: Vec::new(),
+        totals: None,
+        show: Show::default(),
+        styles: styles(),
+    }
+}
+
+/// Dollars per month for each named row.
+fn money(rows: &[(&str, &[i128])]) -> DataTable {
+    let n = rows.first().map_or(0, |r| r.1.len());
+    table(
+        TableKind::Periodic,
+        months(n),
+        rows.iter()
+            .map(|(name, values)| row(name, values.iter().map(|v| cell(&[("$", *v, 2)])).collect()))
+            .collect(),
+    )
+}
+
+fn display(text: &str) -> crate::grammar::BlockBody {
+    crate::grammar::BlockBody::parse(&format!("bal x\n\n{text}\n"))
+}
+
+fn ctx() -> RenderContext {
+    RenderContext {
+        today: Some("2026-12-07".to_string()),
+        ..RenderContext::new("lr-test")
+    }
+}
+
+fn render_text(text: &str, t: &DataTable) -> Rendered {
+    let body = display(text);
+    render(body.displays.first(), t, &ctx())
+}
+
+/// Every kind's name with a typical option set.
+const EVERY: &[&str] = &[
+    "Table",
+    "Value goal=10",
+    "ValueChange",
+    "Average",
+    "Top count=3 others=yes",
+    "Bar",
+    "Bar stacked",
+    "Bar horizontal goal-line=5",
+    "Line area points",
+    "Line cumulative goal-line=5",
+    "Pie donut others-after=2",
+    "ActualVsGoal",
+    "Streak show=both score=yes",
+    "Calendar weeks=4",
+    "Template file=blocks/x.html",
+];
+
+// ------------------------------------------------------------ well-formed
+
+/// A tag-balance check (no XML crate): every element opened is closed in
+/// order, attributes are quoted, and nothing unsafe appears.
+pub(crate) fn check_markup(svg: &str) -> Result<(), String> {
+    // (`javascript:` in text is harmless: no attribute here takes a URL, and
+    // `href=` can't appear because `=` in text is always encoded.)
+    for bad in ["<script", "url(", "<foreignObject", "href="] {
+        if svg.to_ascii_lowercase().contains(&bad.to_ascii_lowercase()) {
+            return Err(format!("contains {bad}"));
+        }
+    }
+    let mut stack: Vec<&str> = Vec::new();
+    let mut rest = svg;
+    while let Some(open) = rest.find('<') {
+        let close = rest[open..].find('>').ok_or("unclosed tag")? + open;
+        let tag = &rest[open + 1..close];
+        if let Some(name) = tag.strip_prefix('/') {
+            let top = stack.pop().ok_or("a close with nothing open")?;
+            if top != name {
+                return Err(format!("</{name}> closes <{top}>"));
+            }
+        } else {
+            let name = tag.split_whitespace().next().unwrap_or("");
+            // Attributes: ` name="value"` only, none an event handler.
+            let mut attrs = tag[name.len()..].trim_end_matches('/').trim();
+            while !attrs.is_empty() {
+                let eq = attrs
+                    .find("=\"")
+                    .ok_or_else(|| format!("unquoted attribute in <{tag}>"))?;
+                let key = attrs[..eq].trim();
+                if key.to_ascii_lowercase().starts_with("on") {
+                    return Err(format!("event attribute {key}"));
+                }
+                let end = attrs[eq + 2..].find('"').ok_or("unterminated attribute")? + eq + 2;
+                attrs = attrs[end + 1..].trim_start();
+            }
+            if !tag.ends_with('/') {
+                stack.push(name);
+            }
+        }
+        rest = &rest[close + 1..];
+    }
+    if stack.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("unclosed {stack:?}"))
+    }
+}
+
+fn assert_ok(r: &Rendered, what: &str) {
+    for markup in r.svg.iter().chain(&r.html) {
+        if let Err(e) = check_markup(markup) {
+            panic!("{what}: {e}\n{markup}");
+        }
+    }
+    assert!(!r.alt_text.is_empty(), "{what}: no alt text");
+}
+
+#[test]
+fn the_checker_catches_what_it_should() {
+    assert!(check_markup(r#"<svg a="1"><g><rect x="0"/></g></svg>"#).is_ok());
+    assert!(check_markup("<svg><g></svg>").is_err());
+    assert!(check_markup(r#"<svg onload="x"></svg>"#).is_err());
+    assert!(check_markup(r#"<svg x=1></svg>"#).is_err());
+    assert!(check_markup("<svg><style>a{b:url(x)}</style></svg>").is_err());
+}
+
+// ------------------------------------------------------------------ kinds
+
+#[test]
+fn every_kind_has_a_renderer_and_typed_options() {
+    for kind in KINDS {
+        let mut w = Vec::new();
+        let options = Options::parse(kind, None, &mut w);
+        assert!(w.is_empty(), "{}: {w:?}", kind.name);
+        let r = render_text(kind.name, &money(&[("expenses:food", &[100, 200, 300])]));
+        assert_eq!(r.kind, kind.id);
+        assert_ok(&r, kind.name);
+        let _ = options;
+    }
+}
+
+#[test]
+fn options_are_typed_and_misfits_keep_defaults() {
+    use options::*;
+    let parse = |text: &str| {
+        let body = display(text);
+        let d = body.displays.first().unwrap();
+        let mut w = body.warnings.clone();
+        (Options::parse(d.kind.unwrap(), Some(d), &mut w), w)
+    };
+    let (o, w) = parse(
+        "Bar stacked horizontal goal-line=-12.5 legend=right labels=no limit=3 colors=\"3 other\"",
+    );
+    assert!(w.is_empty(), "{w:?}");
+    assert_eq!(o.common.legend, Legend::Right);
+    assert_eq!(o.common.labels, Labels::Off);
+    assert_eq!(o.common.limit, Some(3));
+    assert_eq!(
+        o.common.colors,
+        vec![ColorChoice::Slot(2), ColorChoice::Named("ot")]
+    );
+    assert_eq!(
+        o.kind,
+        KindOptions::Bar(BarOptions {
+            stacked: true,
+            horizontal: true,
+            goal_line: Some(Dec::new(-125, 1)),
+        })
+    );
+    let (o, w) = parse("Value of=average goal=60 better=down");
+    assert!(w.is_empty());
+    assert_eq!(
+        o.kind,
+        KindOptions::Value(ValueOptions {
+            of: ValueOf::Average,
+            goal: Some(Dec::new(60, 0)),
+            better: Some(Better::Down),
+        })
+    );
+    let (o, _) = parse("Streak of=goal show=best score");
+    assert_eq!(
+        o.kind,
+        KindOptions::Streak(StreakOptions {
+            of: StreakOf::Goal,
+            show: StreakShow::Best,
+            score: true,
+        })
+    );
+    let (o, _) = parse("Calendar weeks=60 week-start=Sunday goal=1");
+    let KindOptions::Calendar(c) = o.kind else {
+        panic!()
+    };
+    assert_eq!(
+        (c.weeks, c.sunday_first, c.goal),
+        (53, true, Some(Dec::new(1, 0)))
+    );
+    // Misfits: the grammar warns, the typed reading keeps the default.
+    let (o, w) = parse("Pie donut=maybe others-after=0 height=tall colors=\"3 #ff0000\"");
+    assert_eq!(
+        o.kind,
+        KindOptions::Pie(PieOptions {
+            donut: false,
+            others_after: 7
+        })
+    );
+    assert_eq!(o.common.height, None);
+    assert_eq!(o.common.colors, vec![ColorChoice::Slot(2)]);
+    let text = w
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    for expected in ["donut=maybe", "others-after=0", "height=tall", "#ff0000"] {
+        assert!(text.contains(expected), "{expected} in {text}");
+    }
+    let (o, w) = parse("Top count=0 by=last");
+    assert_eq!(
+        o.kind,
+        KindOptions::Top(TopOptions {
+            count: 5,
+            by_last: true,
+            others: false
+        })
+    );
+    assert_eq!(w.len(), 1);
+    let (_, w) = parse("Table group=customer");
+    assert!(w[0].message.contains("group"));
+    // A block with no display block is the table.
+    let mut w = Vec::new();
+    let o = Options::parse(crate::blocks::TABLE, None, &mut w);
+    assert!(matches!(
+        o.kind,
+        KindOptions::Table(TableOptions {
+            totals: true,
+            transpose: false
+        })
+    ));
+    assert!(lookup("calendar").unwrap().option("week-start").is_some());
+}
+
+#[test]
+fn empty_tables_render_an_empty_state() {
+    let empty = table(TableKind::Periodic, Vec::new(), Vec::new());
+    for text in EVERY {
+        let r = render_text(text, &empty);
+        assert_ok(&r, text);
+    }
+    let r = render_text("Bar", &empty);
+    assert!(r.svg.as_deref().unwrap().contains("No data"));
+    // Columns but no rows.
+    let no_rows = table(TableKind::Periodic, months(3), Vec::new());
+    for text in EVERY {
+        assert_ok(&render_text(text, &no_rows), text);
+    }
+}
+
+#[test]
+fn a_single_point_draws_a_mark() {
+    let one = money(&[("expenses:food", &[4_250])]);
+    for text in EVERY {
+        let r = render_text(text, &one);
+        assert_ok(&r, text);
+        // (ActualVsGoal needs goals, Calendar daily data: both say so.)
+        if let Some(svg) = &r.svg
+            && !text.starts_with("ActualVsGoal")
+            && !text.starts_with("Calendar")
+        {
+            assert!(svg.contains(r#"class="mark""#), "{text} has no mark");
+        }
+    }
+    let line = render_text("Line", &one);
+    assert!(
+        line.svg.unwrap().contains("<circle class=\"c1 l-sf\""),
+        "a lone point gets a dot"
+    );
+}
+
+#[test]
+fn negative_values_go_below_the_baseline() {
+    let t = money(&[
+        ("income:salary", &[-300_000, -310_000]),
+        ("expenses:rent", &[120_000, 120_000]),
+    ]);
+    for text in EVERY {
+        assert_ok(&render_text(text, &t), text);
+    }
+    let bar = render_text("Bar", &t).svg.unwrap();
+    assert!(bar.contains(r#"data-value="-3000""#));
+    assert!(bar.contains(">$-"), "a negative tick: {bar}");
+    let pie = render_text("Pie", &t);
+    assert!(
+        pie.warnings
+            .iter()
+            .any(|w| w.message.contains("income:salary"))
+    );
+    let inverted = render_text("Pie invert", &t);
+    assert!(
+        inverted
+            .warnings
+            .iter()
+            .any(|w| w.message.contains("expenses:rent"))
+    );
+    let top = render_text("Top", &t).svg.unwrap();
+    // Ranked by size: the salary (3,000+) first.
+    assert!(top.find("income:salary").unwrap() < top.find("expenses:rent").unwrap());
+}
+
+#[test]
+fn other_commodities_are_named_in_a_warning() {
+    let t = table(
+        TableKind::Periodic,
+        months(2),
+        vec![
+            row(
+                "fitness:run",
+                vec![cell(&[("mi", 31, 1)]), cell(&[("mi", 50, 1)])],
+            ),
+            row("expenses:shoes", vec![cell(&[("$", 12_000, 2)]), cell(&[])]),
+        ],
+    );
+    let r = render_text("Bar", &t);
+    let w = r
+        .warnings
+        .iter()
+        .map(ToString::to_string)
+        .collect::<String>();
+    assert!(w.contains("also has $") && w.contains("showing mi"), "{w}");
+    let r = render_text("Bar commodity=$", &t);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    assert!(r.svg.unwrap().contains("$120.00"));
+    let r = render_text("Bar commodity=kcal", &t);
+    assert!(r.warnings.iter().any(|w| w.message.contains("no kcal")));
+}
+
+#[test]
+fn long_labels_are_cut_and_kept_whole_in_data() {
+    let long = "expenses:household:subscriptions and memberships for the whole extended family";
+    let t = money(&[(long, &[100, 200]), ("expenses:food", &[300, 400])]);
+    for text in ["Bar", "Line", "Pie", "Top"] {
+        let r = render_text(text, &t);
+        assert_ok(&r, text);
+        let svg = r.svg.unwrap();
+        assert!(svg.contains('…'), "{text}: no truncation");
+        assert!(
+            svg.contains(&svg::escape(long)),
+            "{text}: full name kept in data-series"
+        );
+    }
+    let narrow = RenderContext {
+        width: 240,
+        ..ctx()
+    };
+    let one = money(&[(long, &[100, 200])]);
+    for text in ["Streak", "Value", "ValueChange", "Average"] {
+        let body = display(text);
+        let r = render(body.displays.first(), &one, &narrow);
+        assert_ok(&r, text);
+        assert!(
+            r.svg.unwrap().contains('…'),
+            "{text}: no truncation at 240px"
+        );
+    }
+}
+
+#[test]
+fn pie_folds_past_others_after() {
+    let t = table(
+        TableKind::Balance,
+        vec![Column {
+            label: "Amount".into(),
+            period: None,
+        }],
+        ["a", "b", "c", "d", "e"]
+            .iter()
+            .zip([500, 400, 300, 200, 100])
+            .map(|(n, v)| row(n, vec![cell(&[("$", v, 0)])]))
+            .collect(),
+    );
+    let svg = render_text("Pie others-after=2", &t).svg.unwrap();
+    assert_eq!(svg.matches(r#"class="mark""#).count(), 3);
+    assert!(
+        svg.contains(r#"data-series="&#40;other)" data-x="total" data-value="600""#),
+        "{svg}"
+    );
+    assert!(svg.contains("(other) 40%") || svg.contains("&#40;other) 40%"));
+}
+
+#[test]
+fn calendars_align_weeks() {
+    let t = table(
+        TableKind::Periodic,
+        days("2026-11-23", 14),
+        vec![row(
+            "habits:x",
+            (0..14).map(|i| cell(&[("", i % 2, 0)])).collect(),
+        )],
+    );
+    // Today, 2026-12-07, is a Monday: with Monday weeks it is the first day
+    // of the last column; two weeks back starts on Monday 2026-11-23.
+    let monday = render_text("Calendar weeks=3", &t).svg.unwrap();
+    let first = |svg: &str| {
+        let at = svg.find("data-x=\"").unwrap() + 8;
+        svg[at..at + 10].to_string()
+    };
+    assert_eq!(first(&monday), "2026-11-23");
+    let sunday = render_text("Calendar weeks=3 week-start=sunday", &t)
+        .svg
+        .unwrap();
+    assert_eq!(first(&sunday), "2026-11-22");
+    // Days after today are not drawn: the last cell is today.
+    let last = monday.rfind("data-x=\"").unwrap() + 8;
+    assert_eq!(&monday[last..last + 10], "2026-12-07");
+    // Weekly data is refused with a warning.
+    let weekly = money(&[("x", &[1, 2])]);
+    let r = render_text("Calendar", &weekly);
+    assert!(r.warnings.iter().any(|w| w.message.contains("-D")));
+}
+
+#[test]
+fn streak_today_not_logged_and_rest_days() {
+    let t = table(
+        TableKind::Periodic,
+        days("2026-12-01", 7),
+        vec![row(
+            "habits:x",
+            [1, 1, 1, 1, 1, 1, 0]
+                .iter()
+                .map(|v| cell(&[("", *v, 0)]))
+                .collect(),
+        )],
+    );
+    let r = render_text("Streak show=both", &t);
+    assert!(
+        r.alt_text.contains("current streak 6 days"),
+        "{}",
+        r.alt_text
+    );
+    assert!(r.svg.unwrap().contains("not yet"));
+    // Rest days (zero goals) neither break nor count.
+    let goals = [1, 1, 0, 0, 1, 1, 1];
+    let done = [1, 1, 0, 0, 1, 1, 0];
+    let mut budget = table(
+        TableKind::Budget,
+        days("2026-12-01", 7),
+        vec![row(
+            "habits:x",
+            goals
+                .iter()
+                .zip(done)
+                .map(|(g, v)| Cell {
+                    value: mixed(&[("", v, 0)]),
+                    goal: Some(mixed(&[("", *g, 0)])),
+                })
+                .collect(),
+        )],
+    );
+    let r = render_text("Streak of=goal show=both", &budget);
+    assert!(
+        r.alt_text.contains("current streak 4 days"),
+        "{}",
+        r.alt_text
+    );
+    budget.kind = TableKind::Periodic;
+    let r = render_text("Streak of=goal", &budget);
+    assert!(r.warnings.iter().any(|w| w.message.contains("--budget")));
+}
+
+#[test]
+fn actual_vs_goal_reads_each_row_in_its_commodity() {
+    let t = table(
+        TableKind::Budget,
+        months(12),
+        vec![
+            row(
+                "expenses:food",
+                (0..12)
+                    .map(|_| Cell {
+                        value: mixed(&[("$", 21_040, 2)]),
+                        goal: Some(mixed(&[("$", 400, 0)])),
+                    })
+                    .collect(),
+            ),
+            row(
+                "fitness:run",
+                (0..12)
+                    .map(|_| Cell {
+                        value: mixed(&[("mi", 60, 1)]),
+                        goal: Some(mixed(&[("mi", 40, 0)])),
+                    })
+                    .collect(),
+            ),
+        ],
+    );
+    let r = render_text("ActualVsGoal", &t);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    // December holds today (the 7th of 31): food is ahead of pace,
+    // running behind it.
+    assert!(r.alt_text.contains("$210.40 of $400"), "{}", r.alt_text);
+    assert!(r.alt_text.contains("ahead of pace"), "{}", r.alt_text);
+    assert!(r.alt_text.contains("6.0 mi of 40"), "{}", r.alt_text);
+    assert!(r.alt_text.contains("behind pace"), "{}", r.alt_text);
+    let svg = r.svg.unwrap();
+    assert!(svg.contains(r#"class="warn""#) && svg.contains(r#"class="info""#));
+    assert!(svg.contains(r#"fill-opacity="0.55""#), "a pace tick");
+    let r = render_text("ActualVsGoal pace=no", &t);
+    assert!(!r.svg.unwrap().contains(r#"fill-opacity="0.55""#));
+    let r = render_text("ActualVsGoal", &money(&[("x", &[1])]));
+    assert!(r.warnings.iter().any(|w| w.message.contains("--budget")));
+}
+
+#[test]
+fn themes_live_and_snapshot() {
+    let t = money(&[("a", &[1, 2]), ("b", &[3, 4])]);
+    let body = display("Bar");
+    let live = render(body.displays.first(), &t, &ctx()).svg.unwrap();
+    assert!(live.contains("var(--chart-1,#422ad5)"));
+    assert!(!live.contains("@media"));
+    let snap_ctx = RenderContext {
+        theme: ThemeMode::Snapshot,
+        ..ctx()
+    };
+    let snap = render(body.displays.first(), &t, &snap_ctx).svg.unwrap();
+    assert!(!snap.contains("var("));
+    assert!(snap.contains("@media (prefers-color-scheme:dark)"));
+    assert!(
+        snap.contains(r#"<rect class="sf""#),
+        "a snapshot brings its surface"
+    );
+}
+
+#[test]
+fn svg_has_title_desc_and_accessible_marks() {
+    let r = render_text(
+        "Bar title=\"Food <spend>\"",
+        &money(&[("expenses:food", &[100, 200])]),
+    );
+    let svg = r.svg.unwrap();
+    assert!(svg.contains(r#"<title id="lr-test-t">Food &lt;spend&gt;</title>"#));
+    assert!(svg.contains(r#"<desc id="lr-test-d">"#));
+    assert!(
+        svg.contains(r#"role="img" tabindex="-1" aria-label="2026-01: $1.00""#)
+            || svg.contains(r#"aria-label="Jan 2026: $1.00""#),
+        "{svg}"
+    );
+    assert!(svg.contains(r#"data-label="$2.00""#));
+    assert!(svg.contains(r#"tabindex="0""#));
+}
+
+#[test]
+fn stacked_displays_make_one_svg() {
+    let body = display("Value goal=3\n\nBar");
+    let r = render_block(&body, &money(&[("a", &[1, 2])]), &ctx());
+    assert_eq!(r.parts.len(), 2);
+    let svg = r.svg.unwrap();
+    assert_eq!(svg.matches("<svg").count(), 1);
+    assert!(svg.contains("translate(0 "));
+    check_markup(&svg).unwrap();
+    // No display block: a table, no SVG.
+    let r = render_block(
+        &crate::grammar::BlockBody::parse("bal x\n"),
+        &money(&[("a", &[1])]),
+        &ctx(),
+    );
+    assert!(r.svg.is_none());
+    assert!(
+        r.parts[0]
+            .html
+            .as_deref()
+            .unwrap()
+            .starts_with("<table class=\"lr-table\">")
+    );
+}
+
+#[test]
+fn table_html_escapes_and_transposes() {
+    let t = money(&[("<b onclick=x>", &[100, 200])]);
+    let html = render_text("Table", &t).html.unwrap();
+    check_markup(&html).unwrap();
+    assert!(html.contains("&lt;b onclick&#61;x&gt;"));
+    let flipped = render_text("Table transpose", &t).html.unwrap();
+    assert!(
+        flipped.contains("<th>Account</th><th class=\"num\">&lt;b"),
+        "{flipped}"
+    );
+    let r = render_text("Template file=blocks/kpi.html", &t);
+    assert!(r.warnings[0].message.contains("not supported yet"));
+}
+
+#[test]
+fn formats_and_units() {
+    let hours = table(
+        TableKind::Periodic,
+        months(2),
+        vec![row(
+            "time:writing",
+            vec![cell(&[("", 15, 1)]), cell(&[("", 225, 2)])],
+        )],
+    );
+    let svg = render_text("Value format=duration", &hours).svg.unwrap();
+    assert!(svg.contains("2h 15m"), "{svg}");
+    let svg = render_text("Value unit=pages", &hours).svg.unwrap();
+    assert!(
+        svg.contains("2.25 pages") || svg.contains("2 pages"),
+        "{svg}"
+    );
+    let svg = render_text(
+        "Value precision=0 commodity=$",
+        &money(&[("a", &[12_345, 67_891])]),
+    )
+    .svg
+    .unwrap();
+    assert!(svg.contains("$679"), "{svg}");
+}
+
+#[test]
+fn hints_set_direction_and_target() {
+    let t = table(
+        TableKind::Periodic,
+        months(2),
+        vec![row(
+            "body:weight",
+            vec![cell(&[("mi", 1820, 1)]), cell(&[("mi", 1800, 1)])],
+        )],
+    );
+    let mut c = ctx();
+    c.hints.push(AccountHint {
+        account: "body".to_string(),
+        better: Some(Better::Down),
+        target: Some(Dec::new(175, 0)),
+    });
+    assert_eq!(
+        c.hint("body:weight").map(|h| h.account.as_str()),
+        Some("body")
+    );
+    assert!(c.hint("bodyweight").is_none());
+    let body = display("ValueChange");
+    let r = render(body.displays.first(), &t, &c);
+    assert!(r.alt_text.ends_with("better."), "{}", r.alt_text);
+    let body = display("Value");
+    let r = render(body.displays.first(), &t, &c);
+    assert!(
+        r.alt_text.contains("175 mi goal") || r.alt_text.contains("175.0 mi goal"),
+        "{}",
+        r.alt_text
+    );
+}
+
+#[test]
+fn output_is_deterministic() {
+    let t = money(&[
+        ("a", &[100, -250, 300]),
+        ("b", &[50, 60, 70]),
+        ("c", &[1, 2, 3]),
+    ]);
+    for text in EVERY {
+        assert_eq!(render_text(text, &t), render_text(text, &t), "{text}");
+    }
+}
+
+// ------------------------------------------------------------- properties
+
+fn any_name() -> impl Strategy<Value = String> {
+    prop_oneof![
+        "[a-z]{1,8}(:[a-z]{1,8}){0,2}",
+        // Hostile and odd names: markup, CSS, handlers, quotes, controls.
+        Just("<script>alert(1)</script>".to_string()),
+        Just("x\" onload=\"alert(1)".to_string()),
+        Just("url(javascript:alert(1))".to_string()),
+        Just("a'b&c<d>e=f".to_string()),
+        Just("tab\there\u{7}".to_string()),
+        "\\PC{0,40}",
+    ]
+}
+
+fn any_table() -> impl Strategy<Value = DataTable> {
+    let commodity = prop_oneof![Just("$"), Just("mi"), Just(""), Just("<x>")];
+    (
+        1usize..8,
+        0usize..6,
+        proptest::collection::vec(commodity, 1..3),
+        any::<bool>(),
+    )
+        .prop_flat_map(|(n_cols, n_rows, commodities, daily)| {
+            let rows = proptest::collection::vec(
+                (
+                    any_name(),
+                    proptest::collection::vec(
+                        (
+                            0..commodities.len(),
+                            -1_000_000_i128..1_000_000,
+                            0u32..3,
+                            proptest::option::of(0i128..5000),
+                        ),
+                        n_cols,
+                    ),
+                ),
+                n_rows,
+            );
+            (Just(n_cols), Just(commodities), Just(daily), rows)
+        })
+        .prop_map(|(n_cols, commodities, daily, rows)| {
+            let columns = if daily {
+                days("2026-11-20", n_cols)
+            } else {
+                months(n_cols)
+            };
+            let any_goal = rows
+                .iter()
+                .any(|(_, cells)| cells.iter().any(|c| c.3.is_some()));
+            let rows = rows
+                .into_iter()
+                .map(|(name, cells)| {
+                    row(
+                        &name,
+                        cells
+                            .into_iter()
+                            .map(|(c, v, p, g)| Cell {
+                                value: mixed(&[(commodities[c], v, p)]),
+                                goal: g.map(|g| mixed(&[(commodities[c], g, 0)])),
+                            })
+                            .collect(),
+                    )
+                })
+                .collect();
+            let kind = if any_goal {
+                TableKind::Budget
+            } else {
+                TableKind::Periodic
+            };
+            table(kind, columns, rows)
+        })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    #[test]
+    fn no_output_ever_carries_script_url_or_handlers(t in any_table(), snapshot in any::<bool>()) {
+        let c = RenderContext {
+            theme: if snapshot { ThemeMode::Snapshot } else { ThemeMode::Live },
+            ..ctx()
+        };
+        for text in EVERY {
+            let body = display(text);
+            let r = render(body.displays.first(), &t, &c);
+            for markup in r.svg.iter().chain(&r.html) {
+                prop_assert!(check_markup(markup).is_ok(), "{text}: {:?}\n{markup}", check_markup(markup));
+                let lower = markup.to_ascii_lowercase();
+                prop_assert!(!lower.contains("<script"));
+                prop_assert!(!lower.contains("url("));
+                prop_assert!(!lower.contains(" on") || !regex_like_handler(&lower), "{text}: handler in {markup}");
+            }
+        }
+    }
+}
+
+/// Whether `markup` has ` on<letters>=` (an event attribute) outside text.
+fn regex_like_handler(markup: &str) -> bool {
+    markup.match_indices(" on").any(|(i, _)| {
+        let rest = &markup[i + 3..];
+        let letters = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+        letters > 0 && rest.as_bytes().get(letters) == Some(&b'=')
+    })
+}

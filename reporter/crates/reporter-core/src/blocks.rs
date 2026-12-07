@@ -2,9 +2,11 @@
 //! the options each one takes.
 //!
 //! Plan 57 §11 makes every built-in type a [`BlockKind`] in one registry that
-//! the grammar, the editor's forms and the CLI all read. This slice holds only
-//! the schema (names, options and value kinds), which is what the grammar
-//! needs to warn about unknown types and options. Rendering arrives in phase 2.
+//! the grammar, the editor's forms, the renderer and the CLI all read. A kind
+//! holds its schema (names, options and value kinds), which is what the
+//! grammar needs to warn about unknown types and options, and its [`KindId`],
+//! which [`crate::render`] dispatches on to turn the options into that kind's
+//! typed options and draw it.
 //!
 //! Unknown things are warnings, never errors: a report written for a newer
 //! Reporter still shows, as a table, in an older one.
@@ -127,9 +129,41 @@ pub const COMMON_OPTIONS: &[OptionDef] = &[
     opt("limit", ValueKind::Count),
 ];
 
+/// Which built-in display a [`BlockKind`] is: what [`crate::render`]
+/// dispatches on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum KindId {
+    /// The table itself (markdown / HTML, no SVG).
+    Table,
+    /// A stat tile: one number.
+    Value,
+    /// A stat tile: the latest number against an earlier one.
+    ValueChange,
+    /// A stat tile: the mean of the periods on their range.
+    Average,
+    /// Ranked horizontal bars of the rows.
+    Top,
+    /// Columns or bars: periods × rows.
+    Bar,
+    /// Lines: periods × rows.
+    Line,
+    /// Part-to-whole of the row totals.
+    Pie,
+    /// Budget bars with a goal marker and a pace tick.
+    ActualVsGoal,
+    /// Consecutive done periods.
+    Streak,
+    /// A day heatmap.
+    Calendar,
+    /// A user template (§11); a stub until template blocks land.
+    Template,
+}
+
 /// A display type: its name and its own options (plan 57 §2 table).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BlockKind {
+    /// Which built-in it is.
+    pub id: KindId,
     /// Its name as the docs spell it (`ActualVsGoal`). Matched in any case.
     pub name: &'static str,
     /// Options only this type takes, beside [`COMMON_OPTIONS`].
@@ -150,8 +184,9 @@ impl BlockKind {
     }
 }
 
-const fn kind(name: &'static str, options: &'static [OptionDef]) -> BlockKind {
+const fn kind(id: KindId, name: &'static str, options: &'static [OptionDef]) -> BlockKind {
     BlockKind {
+        id,
         name,
         options,
         open_options: false,
@@ -164,6 +199,7 @@ pub const TABLE: &BlockKind = &KINDS[0];
 /// Every v1 display type (plan 57 §2).
 pub const KINDS: &[BlockKind] = &[
     kind(
+        KindId::Table,
         "Table",
         &[
             opt("totals", ValueKind::Bool),
@@ -172,6 +208,7 @@ pub const KINDS: &[BlockKind] = &[
         ],
     ),
     kind(
+        KindId::Value,
         "Value",
         &[
             opt(
@@ -179,9 +216,11 @@ pub const KINDS: &[BlockKind] = &[
                 ValueKind::Choice(&["last", "total", "average", "first"]),
             ),
             opt("goal", ValueKind::Number),
+            opt("better", ValueKind::Choice(&["up", "down"])),
         ],
     ),
     kind(
+        KindId::ValueChange,
         "ValueChange",
         &[
             opt("compare", ValueKind::Choice(&["previous", "year-ago"])),
@@ -190,10 +229,12 @@ pub const KINDS: &[BlockKind] = &[
         ],
     ),
     kind(
+        KindId::Average,
         "Average",
         &[opt("range", ValueKind::Choice(&["minmax", "p10p90"]))],
     ),
     kind(
+        KindId::Top,
         "Top",
         &[
             opt("count", ValueKind::Count),
@@ -202,6 +243,7 @@ pub const KINDS: &[BlockKind] = &[
         ],
     ),
     kind(
+        KindId::Bar,
         "Bar",
         &[
             opt("stacked", ValueKind::Bool),
@@ -210,6 +252,7 @@ pub const KINDS: &[BlockKind] = &[
         ],
     ),
     kind(
+        KindId::Line,
         "Line",
         &[
             opt("area", ValueKind::Bool),
@@ -219,14 +262,23 @@ pub const KINDS: &[BlockKind] = &[
         ],
     ),
     kind(
+        KindId::Pie,
         "Pie",
         &[
             opt("donut", ValueKind::Bool),
             opt("others-after", ValueKind::Count),
         ],
     ),
-    kind("ActualVsGoal", &[opt("pace", ValueKind::Bool)]),
     kind(
+        KindId::ActualVsGoal,
+        "ActualVsGoal",
+        &[
+            opt("pace", ValueKind::Bool),
+            opt("better", ValueKind::Choice(&["up", "down"])),
+        ],
+    ),
+    kind(
+        KindId::Streak,
         "Streak",
         &[
             opt("of", ValueKind::Choice(&["nonzero", "goal"])),
@@ -235,13 +287,16 @@ pub const KINDS: &[BlockKind] = &[
         ],
     ),
     kind(
+        KindId::Calendar,
         "Calendar",
         &[
             opt("weeks", ValueKind::Count),
             opt("goal", ValueKind::Number),
+            opt("week-start", ValueKind::Choice(&["monday", "sunday"])),
         ],
     ),
     BlockKind {
+        id: KindId::Template,
         name: "Template",
         options: &[opt("file", ValueKind::Text)],
         open_options: true,

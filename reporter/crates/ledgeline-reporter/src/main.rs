@@ -13,6 +13,7 @@
 
 mod check;
 mod query;
+mod render;
 mod session;
 
 use std::io::Write;
@@ -39,6 +40,8 @@ enum Command {
     /// Validate every report under a folder (frontmatter, blocks, journals,
     /// pre-flight) without writing anything.
     Check(CheckArgs),
+    /// Write each block's chart as SVG (tables have none).
+    Render(RenderArgs),
 }
 
 #[derive(clap::Args)]
@@ -68,6 +71,34 @@ struct CheckArgs {
     run: bool,
 }
 
+#[derive(clap::Args)]
+struct RenderArgs {
+    /// The report (`type: report` markdown).
+    file: PathBuf,
+    /// Only the block with this id (`lr-…`).
+    #[arg(long)]
+    block: Option<String>,
+    /// Write the one chart here.
+    #[arg(short = 'o', long, conflicts_with = "dir")]
+    output: Option<PathBuf>,
+    /// Write every chart here as `<block id>.svg`.
+    #[arg(long)]
+    dir: Option<PathBuf>,
+    /// The width to lay out for, in pixels.
+    #[arg(long, default_value_t = 640)]
+    width: u32,
+    /// Today's date for streaks, pace and calendars (default: the local date).
+    #[arg(long)]
+    today: Option<String>,
+    /// Colour with the theme's CSS variables (for inlining in a page)
+    /// instead of built-in light and dark colours.
+    #[arg(long)]
+    live: bool,
+    /// The folder the report belongs to (as for `query`).
+    #[arg(long)]
+    root: Option<PathBuf>,
+}
+
 /// `query`'s output formats.
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Format {
@@ -88,6 +119,7 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Query(args) => query::run(&args),
         Command::Check(args) => check::run(&args),
+        Command::Render(args) => render::run(&args),
     }
 }
 

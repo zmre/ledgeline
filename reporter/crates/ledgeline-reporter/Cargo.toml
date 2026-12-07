@@ -1,6 +1,6 @@
 [package]
 name = "ledgeline-reporter"
-description = "Ledgeline Reporter: reports and trackers over hledger journals (plan 57). For now the CLI's `query` and `check`."
+description = "Ledgeline Reporter: reports and trackers over hledger journals (plan 57). For now the CLI's `query`, `check` and `render`."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -23,6 +23,9 @@ ledgeline-reporter-core = { path = "../reporter-core", features = ["hledger"] }
 ledgeline-core = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 serde_json = { workspace = true }
+# `render`'s default `--today` (the local date). The features reporter-core's
+# engine already builds it with.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [dev-dependencies]
 # Scratch copies of the fixture roots and a stand-in hledger.
