@@ -188,6 +188,13 @@ const ITEMS: &[(&str, &str, &str, &str)] = &[
         "bal expenses:household -M -b 2026-06 -e 2026-09 -T",
         "Table",
     ),
+    // New cases go last, so the numbered files above keep their names.
+    (
+        "goal-all",
+        "ActualVsGoal span=all (September to December summed, pace over the range)",
+        "bal expenses fitness -M --budget -b 2026-09 -e 2027-01",
+        "ActualVsGoal span=all",
+    ),
 ];
 
 fn hledger() -> Option<String> {

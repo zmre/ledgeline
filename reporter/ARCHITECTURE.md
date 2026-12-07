@@ -88,8 +88,10 @@ render_block(body, table, ctx)        → each display, and their charts stacked
   on Calendar.
 - **`RenderContext`**: block id (prefixes the SVG's ids), width, height
   hint, `ThemeMode::Live | Snapshot`, today (`YYYY-MM-DD`), and
-  `AccountHint`s (`better:`, `target:` tags, inherited by subaccounts). The
-  CLI does not read the hints from the journal yet.
+  `AccountHint`s (`better:`, `target:` tags, inherited by subaccounts).
+  `render::account_hints` builds them from the pre-flight parse's `account`
+  directives (`Inputs::account_hints`); the CLI's `render` and `embed` fill
+  them.
 - **`Frame`** (`render/data.rs`): one commodity's series over the x points.
   `commodity=` wins, else `DataTable::default_commodity`, with a warning
   naming the others (rows holding only other commodities drop out).

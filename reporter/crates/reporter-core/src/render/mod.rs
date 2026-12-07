@@ -37,7 +37,9 @@
 //!   with `of=goal`, `v = min(actual ÷ goal, 1)` (partial credit). Rest
 //!   periods and today-not-yet leave `s` unchanged.
 //! - **ActualVsGoal**: per account, the period holding today (else the
-//!   last). The track runs to `max(actual, 1.25 × goal)` like Ledgeline's
+//!   last); with `span=all`, every column summed (actuals all, goals where
+//!   there are any; a row with none is left out) and paced over the whole
+//!   range, first day to last, with no tick once it is past. The track runs to `max(actual, 1.25 × goal)` like Ledgeline's
 //!   budget bars; the goal marker is an ink bar, and the pace tick sits at
 //!   `goal × elapsed ÷ period length` (days, today included). Colour comes
 //!   from the account's direction: `better=down` (spending) is good while at
@@ -53,6 +55,7 @@
 
 pub mod data;
 pub mod dates;
+pub mod hints;
 mod kinds;
 pub mod metrics;
 pub mod options;
@@ -70,6 +73,7 @@ use crate::Warning;
 use crate::blocks::{KindId, TABLE};
 use crate::grammar::{BlockBody, Display};
 use crate::table::DataTable;
+pub use hints::account_hints;
 pub use options::{Better, Options};
 
 /// Where the SVG will be shown, which decides how it is coloured.

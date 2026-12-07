@@ -292,3 +292,68 @@ fn template_blocks_embed_their_html_from_the_blocks_folder() {
     assert!(!text.contains("onclick") && !text.contains("<script"));
     assert_eq!(embed(&root, "reports/kpi.md", &["--check"], &hledger).0, 0);
 }
+
+#[test]
+fn account_tags_set_direction_and_target_in_render_and_embed() {
+    let Some(hledger) = hledger() else { return };
+    let (_dir, root) = books();
+    // A tag Reporter can't read warns and is ignored.
+    let mut journal = fs::read_to_string(root.join("all.journal")).unwrap();
+    journal.push_str("\naccount fitness:swim          ; better: sideways\n");
+    fs::write(root.join("all.journal"), journal).unwrap();
+    // body:weight falls and is tagged `better: down`; health:weight is tagged
+    // `target: 170`. No block says `better=` except the second.
+    let report = "---\ntype: report\n---\n\n```ledgeline-report\nbal body:weight -M -H -b 2026-09 -e 2026-12\n\nValueChange\n```\n\n```ledgeline-report\nbal body:weight -M -H -b 2026-09 -e 2026-12\n\nValueChange better=up\n```\n\n```ledgeline-report\nbal health:weight -W -H -b 2026-06-01 -e 2026-12-01\n\nValue\n```\n";
+    let file = root.join("reports/tags.md");
+    fs::write(&file, report).unwrap();
+
+    let charts = root.join("charts");
+    let (code, stdout, stderr) = reporter(
+        &[
+            "render",
+            file.to_str().unwrap(),
+            "--dir",
+            charts.to_str().unwrap(),
+            "--today",
+            "2026-12-07",
+        ],
+        &hledger,
+    );
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert!(
+        stderr.contains("account fitness:swim: `better: sideways` is not up or down"),
+        "{stderr}"
+    );
+    let svgs: Vec<String> = names(&charts)
+        .iter()
+        .map(|n| fs::read_to_string(charts.join(n)).unwrap())
+        .collect();
+    let changes: Vec<&String> = svgs
+        .iter()
+        .filter(|s| s.contains(r#"data-kind="ValueChange""#))
+        .collect();
+    assert_eq!(changes.len(), 2);
+    // The tag makes the fall "better"; the option still wins ("worse").
+    let verdicts: Vec<bool> = changes.iter().map(|s| s.contains("better.")).collect();
+    assert!(
+        changes
+            .iter()
+            .all(|s| s.contains("better.") || s.contains("worse.")),
+        "every ValueChange has a verdict: {changes:?}"
+    );
+    assert_eq!(verdicts.iter().filter(|b| **b).count(), 1, "{changes:?}");
+    let value = svgs
+        .iter()
+        .find(|s| s.contains(r#"data-kind="Value""#))
+        .expect("the Value chart");
+    assert!(value.contains("170.0 lb goal"), "{value}");
+
+    let (code, stdout, stderr) = embed(&root, "reports/tags.md", &[], &hledger);
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("better.") && text.contains("worse."),
+        "{text}"
+    );
+    assert!(text.contains("170.0 lb goal"), "{text}");
+}

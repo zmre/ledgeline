@@ -275,6 +275,7 @@ pub const KINDS: &[BlockKind] = &[
         &[
             opt("pace", ValueKind::Bool),
             opt("better", ValueKind::Choice(&["up", "down"])),
+            opt("span", ValueKind::Choice(&["current", "all"])),
         ],
     ),
     kind(
@@ -328,6 +329,11 @@ mod tests {
         assert!(bar.option("title").is_some());
         assert!(bar.option("id").is_some());
         assert!(bar.option("donut").is_none());
+        let goal = lookup("ActualVsGoal").unwrap();
+        assert_eq!(
+            goal.option("span").map(|o| o.kind),
+            Some(ValueKind::Choice(&["current", "all"]))
+        );
     }
 
     #[test]

@@ -56,6 +56,13 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "2026-12-10",
     ),
     (
+        "goal-all",
+        "bal_budget",
+        "bal -M --budget -b 2026-10 -e 2027-01",
+        "ActualVsGoal span=all",
+        "2026-12-10",
+    ),
+    (
         "streak-calendar",
         "bal_count",
         "bal -D --count habits -b 2026-12-01 -e 2026-12-04",

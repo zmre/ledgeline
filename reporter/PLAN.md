@@ -367,3 +367,29 @@ CLI run them without hledger.
     already parsed journal.
   - **Statement depth 2** and **insights/saas default window 24 months**,
     as Ledgeline's own screens.
+
+### 2026-12-07 — renderer follow-ups: `span=`, account hints in the CLI
+
+- ActualVsGoal takes `span=current|all` (default `current`, output
+  unchanged). `span=all` sums each row's actuals over every column and its
+  goals over the columns that have one; a row with no goal anywhere is left
+  out, as one with no goal this period is today. The pace tick runs over
+  the whole range (its first day to the day after its last) and disappears
+  once the range is past. The mark's `data-x` is `total` and the period
+  note reads `Sep 2026 – Dec 2026`. New golden `goal-all`, gallery case 29.
+- `render::account_hints` (pure) reads `better: up|down` and `target: N`
+  from `account` directives; `Inputs::account_hints` feeds it the
+  pre-flight's parse, so the journal is not read twice. The CLI's `render`
+  and `embed` put the hints in the `RenderContext` (`query` and `check`
+  don't render). An explicit `better=`/`goal=` option still wins.
+- Decisions taken while building (for review):
+  - **Inheritance is per tag.** `RenderContext::hint` takes the nearest
+    account that has any hint, so each hint already carries the tags its
+    ancestors give and it lacks: `fitness ; better: up` plus
+    `fitness:run ; target: 40` gives `fitness:run:trail` both.
+  - **`target:` reads the number it starts with** (`170 lb`, `40mi`) as
+    `goal=` does (`.` decimals); a leading symbol (`$500`) is not a number.
+  - **Unreadable values warn and are ignored** (`better: sideways` gets a
+    warning naming the account), once per report on stderr. An account declared twice takes each tag's last value.
+  - **`span=all` sums actuals from columns with no goal too**, like the
+    whole-range actual hledger's `-T` total shows.

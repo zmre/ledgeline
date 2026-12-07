@@ -64,6 +64,10 @@ pub fn run(args: &RenderArgs) -> ExitCode {
             return ExitCode::from(PROBLEMS);
         }
     };
+    let (hints, hint_warnings) = inputs.account_hints();
+    for warning in &hint_warnings {
+        eprintln!("warning: {path}: {warning}");
+    }
     let specs: Vec<_> = blocks
         .iter()
         .map(|&b| (b, session.spec(&path, b)))
@@ -102,6 +106,7 @@ pub fn run(args: &RenderArgs) -> ExitCode {
                 ThemeMode::Snapshot
             },
             today: Some(today.clone()),
+            hints: hints.clone(),
             ..RenderContext::new(block.id.clone())
         };
         let rendered = render_block(&block.body, &table, &ctx);

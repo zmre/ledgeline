@@ -606,6 +606,71 @@ fn actual_vs_goal_reads_each_row_in_its_commodity() {
 }
 
 #[test]
+fn actual_vs_goal_span_all_sums_every_column() {
+    // A goal only from October; actuals every month; one row never budgeted.
+    let t = table(
+        TableKind::Budget,
+        months(12),
+        vec![
+            row(
+                "expenses:food",
+                (0..12)
+                    .map(|i| Cell {
+                        value: mixed(&[("$", 10_000, 2)]),
+                        goal: (i >= 9).then(|| mixed(&[("$", 500, 0)])),
+                    })
+                    .collect(),
+            ),
+            row(
+                "expenses:misc",
+                (0..12).map(|_| cell(&[("$", 100, 2)])).collect(),
+            ),
+        ],
+    );
+    let r = render_text("ActualVsGoal", &t);
+    assert!(r.alt_text.contains("$100.00 of $500"), "{}", r.alt_text);
+    assert!(r.alt_text.contains("day 7 of 31"), "{}", r.alt_text);
+
+    let r = render_text("ActualVsGoal span=all", &t);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    // Every actual, the three goals there are; misc has none and is left out.
+    assert!(
+        r.alt_text.contains("$1200.00 of $1500.00"),
+        "{}",
+        r.alt_text
+    );
+    assert!(!r.alt_text.contains("misc"), "{}", r.alt_text);
+    // Pace over the whole year: 2026-12-07 is day 341 of 365, so the pace
+    // is $1,401.37 and $1,200 spent is under it.
+    assert!(r.alt_text.contains("day 341 of 365"), "{}", r.alt_text);
+    assert!(r.alt_text.contains("$300.00 left"), "{}", r.alt_text);
+    let svg = r.svg.unwrap();
+    assert!(svg.contains(r#"fill-opacity="0.55""#), "a pace tick");
+    assert!(svg.contains(r#"data-x="total""#), "{svg}");
+
+    // Once the range is past there is no tick.
+    let body = display("ActualVsGoal span=all");
+    let past = RenderContext {
+        today: Some("2027-01-01".to_string()),
+        ..ctx()
+    };
+    let r = render(body.displays.first(), &t, &past);
+    assert!(!r.alt_text.contains("day "), "{}", r.alt_text);
+    assert!(!r.svg.unwrap().contains(r#"fill-opacity="0.55""#));
+
+    // No goal anywhere: the same warning as with one column.
+    let mut budget = money(&[("x", &[1, 2])]);
+    budget.kind = TableKind::Budget;
+    let r = render_text("ActualVsGoal span=all", &budget);
+    assert!(r.warnings.iter().any(|w| w.message.contains("--budget")));
+    let r = render_text("ActualVsGoal span=bogus", &t);
+    assert!(
+        r.alt_text.contains("$100.00 of $500"),
+        "a misfit keeps current"
+    );
+}
+
+#[test]
 fn themes_live_and_snapshot() {
     let t = money(&[("a", &[1, 2]), ("b", &[3, 4])]);
     let body = display("Bar");
