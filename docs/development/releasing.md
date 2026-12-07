@@ -16,7 +16,7 @@ notarization fails.
 ## What ships
 
 Two DMGs, four MSIs and two portable zips, attached to one GitHub Release with
-one `SHA256SUMS.txt` covering all eight, plus five crates on crates.io (see
+one `SHA256SUMS.txt` covering all eight, plus six crates on crates.io (see
 [Publishing to crates.io](#publishing-to-cratesio)):
 
 | Installer                                    | App                      | Built by                                                     |
@@ -371,6 +371,7 @@ cargo install ledgeline-invoicer
 |---------------------------|------------------------------------|----------------------------------------------|
 | `ledgeline-core`          | `crates/ledgeline-core/`           | The engine both apps use                     |
 | `ledgeline-shell`         | `crates/ledgeline-shell/`          | The desktop/server shell both apps use       |
+| `ledgeline-assistant`     | `crates/ledgeline-assistant/`      | The assistant Ledgeline hosts (plan 57 R2)   |
 | `ledgeline`               | `crates/ledgeline-server/`         | Ledgeline (the binary)                       |
 | `ledgeline-invoicer-core` | `invoicer/crates/invoicer-core/`   | The invoicer's documents and booking engine  |
 | `ledgeline-invoicer`      | `invoicer/crates/ledgeline-invoicer/` | Ledgeline Invoicer (the binary)           |
@@ -384,7 +385,7 @@ because `cargo publish` rejects a package whose dependency is not on the registr
 
 `scripts/publish-crates.sh` stages both real SPAs (`.#spaBuild`,
 `.#invoicerSpaBuild`) into their crates, refuses build.rs's placeholder, and
-publishes all five in ONE `cargo publish`, which (cargo 1.90+) packages and
+publishes all six in ONE `cargo publish`, which (cargo 1.90+) packages and
 verify-builds every crate before uploading any. CI runs it with `--dry-run` in
 the release workflow's `crates-dry-run` job on every run, dry or tagged, and
 for real in `publish`. `release` needs `crates-dry-run`, so a crate that will
@@ -448,7 +449,7 @@ These details are easy to undo by accident:
 Rehearse the whole thing locally without publishing anything:
 
 ```sh
-just package-crates   # builds both SPAs, packages the five crates, counts each crate's spa/ files
+just package-crates   # builds both SPAs, packages the six crates, counts each crate's spa/ files
 ```
 
 ## Bumping the bundled hledger

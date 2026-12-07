@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Publish ledgeline-core, ledgeline-shell, ledgeline,
+# Publish ledgeline-core, ledgeline-shell, ledgeline-assistant, ledgeline,
 # ledgeline-invoicer-core and ledgeline-invoicer to crates.io.
 #
-#   scripts/publish-crates.sh --dry-run   package and verify-build all five
+#   scripts/publish-crates.sh --dry-run   package and verify-build all six
 #   scripts/publish-crates.sh             ...and upload them
 #
 # Used by release.yml for both: the `crates-dry-run` job (every run, dry or
@@ -96,5 +96,5 @@ echo "Staged docs ($(find "$docs" -type f | wc -l | tr -d ' ') files)."
 echo "==> cargo publish $mode"
 # shellcheck disable=SC2086 # $mode is empty or one word
 nix develop path:. --command cargo publish $mode \
-  -p ledgeline-core -p ledgeline-shell -p ledgeline \
+  -p ledgeline-core -p ledgeline-shell -p ledgeline-assistant -p ledgeline \
   -p ledgeline-invoicer-core -p ledgeline-invoicer --allow-dirty

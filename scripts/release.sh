@@ -15,7 +15,8 @@
 # in its own way:
 #
 #   * `[workspace.dependencies] ledgeline-core.version`,
-#     `ledgeline-shell.version` and `ledgeline-invoicer-core.version` — REQUIRED for
+#     `ledgeline-shell.version`, `ledgeline-assistant.version` and
+#     `ledgeline-invoicer-core.version` — REQUIRED for
 #     `cargo publish` (a path dependency with no version is rejected), and cargo
 #     has no `version.workspace` inheritance for it. A stale value here does not
 #     break any local build, because `path` wins inside the workspace. It breaks
@@ -55,8 +56,8 @@ DOCS_URL="https://zmre.github.io/ledgeline/"
 # The workspace crates whose versioned [workspace.dependencies] entry
 # (`name = { path = "...", version = "..." }`) must follow the workspace, and
 # every workspace crate Cargo.lock records.
-DEP_CRATES=("ledgeline-core:crates/ledgeline-core" "ledgeline-shell:crates/ledgeline-shell" "ledgeline-invoicer-core:invoicer/crates/invoicer-core")
-LOCK_CRATES=("ledgeline-core" "ledgeline-shell" "ledgeline" "ledgeline-invoicer-core" "ledgeline-invoicer")
+DEP_CRATES=("ledgeline-core:crates/ledgeline-core" "ledgeline-shell:crates/ledgeline-shell" "ledgeline-assistant:crates/ledgeline-assistant" "ledgeline-invoicer-core:invoicer/crates/invoicer-core")
+LOCK_CRATES=("ledgeline-core" "ledgeline-shell" "ledgeline-assistant" "ledgeline" "ledgeline-invoicer-core" "ledgeline-invoicer")
 
 die() { echo "error: $*" >&2; exit 1; }
 

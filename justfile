@@ -388,7 +388,7 @@ version-check:
 version-set version:
     ./scripts/release.sh set {{version}}
 
-# Builds both SPAs, packages the five published crates, and proves the real
+# Builds both SPAs, packages the six published crates, and proves the real
 # UIs — not build.rs's placeholders — are inside the .crates. Publishes NOTHING.
 #
 # `--exclude ledgeline-ffi` / `--exclude invoicer-ffi`: the iOS staticlibs are
@@ -399,7 +399,8 @@ version-set version:
 # and `ledgeline-reporter-core` and `ledgeline-reporter` (plan 57) are not
 # published yet.
 # This rehearses exactly what release.yml publishes: ledgeline-core,
-# ledgeline-shell, ledgeline, ledgeline-invoicer-core, ledgeline-invoicer.
+# ledgeline-shell, ledgeline-assistant, ledgeline, ledgeline-invoicer-core,
+# ledgeline-invoicer.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build
