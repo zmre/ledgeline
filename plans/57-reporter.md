@@ -238,6 +238,7 @@ New top-level `reporter/`, mirroring `invoicer/`:
   - It is generic over an `AssistantHost` trait: base prompt, facts, tool catalog, books access (journal snapshot, vault, optional hledger).
   - Ledgeline's **book tools** (transactions, totals, reports catalog, `propose_changes` with `declare_account`, `rename_account`, account `set_tag`, `add_transaction`, `edit_line`…) move into it, so Reporter gets them.
   - Move `web/src/lib/assistant/` into `packages/ui/src/assistant`.
+  - Also move frontmatter parsing (locate rule + YAML alias-bomb guard), now copied in invoicer-core and reporter-core, into one shared copy in `ledgeline-core` (Patrick, 2026-12-07). Invoicer's tests guard it.
   - Ledgeline's behaviour must not change; its `ai_endpoints` tests and e2e must pass unmodified.
 - **R3 — live events.** Promote Invoicer's SSE (`app/api.rs` `GET /api/events` and `invoicer/web/src/lib/events.ts`) into ledgeline-shell and packages/ui.
 - **R4 — companions.** Add a `REPORTER` const in `ledgeline-shell/src/gui/companion.rs`, with "Open in Ledgeline" in both directions.
