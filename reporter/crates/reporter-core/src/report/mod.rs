@@ -96,9 +96,13 @@ impl Report {
     pub fn parse(text: &str) -> Self {
         let mut warnings = Vec::new();
         let frontmatter = Frontmatter::parse(text, &mut warnings);
-        let (sections, raw_blocks) = scan(text, frontmatter.body_start(text));
-        let blocks = assign_ids(text, raw_blocks, &mut warnings);
+        // Snapshot regions are Reporter's output, not the author's source: a
+        // fence or a rule inside one (a template's HTML, an error message)
+        // is neither a block nor a section break.
         let snapshots = SnapshotScan::scan(text);
+        let regions: Vec<Range<usize>> = snapshots.regions.iter().map(|r| r.span.clone()).collect();
+        let (sections, raw_blocks) = scan(text, frontmatter.body_start(text), &regions);
+        let blocks = assign_ids(text, raw_blocks, &mut warnings);
         warnings.extend(snapshots.warnings.iter().cloned());
         Self {
             text: text.to_string(),
@@ -160,7 +164,7 @@ pub(crate) fn body_events(text: &str) -> impl Iterator<Item = (Event<'_>, Range<
 }
 
 /// The line holding byte `at`, with its line end.
-pub(crate) fn line_span(text: &str, at: usize) -> Range<usize> {
+pub fn line_span(text: &str, at: usize) -> Range<usize> {
     let start = text[..at].rfind('\n').map_or(0, |n| n + 1);
     let end = text[at..].find('\n').map_or(text.len(), |n| at + n + 1);
     start..end
@@ -180,8 +184,10 @@ fn rule_attrs(paragraph: &str) -> Option<&str> {
     rest.ends_with('}').then(|| &line[4..])
 }
 
-/// Walk the body once: sections and raw blocks.
-fn scan(text: &str, body_start: usize) -> (Vec<Section>, Vec<RawBlock>) {
+/// Walk the body once: sections and raw blocks, ignoring anything that
+/// starts inside one of `regions` (snapshot regions).
+fn scan(text: &str, body_start: usize, regions: &[Range<usize>]) -> (Vec<Section>, Vec<RawBlock>) {
+    let in_region = |at: usize| regions.iter().any(|r| r.contains(&at));
     let mut sections = vec![Section {
         span: body_start..text.len(),
         rule: None,
@@ -205,6 +211,7 @@ fn scan(text: &str, body_start: usize) -> (Vec<Section>, Vec<RawBlock>) {
             Event::Start(tag) => {
                 if depth == 0 {
                     if matches!(tag, Tag::Paragraph)
+                        && !in_region(range.start)
                         && let Some(attrs) = rule_attrs(&text[range.clone()])
                     {
                         candidate = Some((line_span(text, range.start), attrs.to_string()));
@@ -214,6 +221,7 @@ fn scan(text: &str, body_start: usize) -> (Vec<Section>, Vec<RawBlock>) {
                 }
                 if let Tag::CodeBlock(CodeBlockKind::Fenced(info)) = &tag
                     && info.trim() == FENCE_LANGUAGE
+                    && !in_region(range.start)
                 {
                     open_block = Some(RawBlock {
                         section: sections.len() - 1,
@@ -252,7 +260,7 @@ fn scan(text: &str, body_start: usize) -> (Vec<Section>, Vec<RawBlock>) {
                     span.end = range.end;
                 }
             }
-            Event::Rule if depth == 0 => {
+            Event::Rule if depth == 0 && !in_region(range.start) => {
                 split(
                     &mut sections,
                     line_span(text, range.start),

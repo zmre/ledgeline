@@ -4,7 +4,10 @@
 //! - `query FILE.md [--block ID] [-O md|csv|json]` prints a report's block
 //!   tables (all of them, or one);
 //! - `check [ROOT] [--run]` validates every report under a folder without
-//!   writing anything, and with `--run` also runs each block.
+//!   writing anything, and with `--run` also runs each block;
+//! - `render FILE.md` writes each block's chart as SVG;
+//! - `embed FILE.md… [--check] [--prune]` writes snapshots into reports
+//!   (`--check`: exit 1 if any would change).
 //!
 //! Exit codes: 0 when all is well, 1 when problems were found (a block that
 //! doesn't validate or run, a journal that can't be resolved or fails
@@ -12,6 +15,7 @@
 //! file, no hledger).
 
 mod check;
+mod embed;
 mod query;
 mod render;
 mod session;
@@ -42,6 +46,9 @@ enum Command {
     Check(CheckArgs),
     /// Write each block's chart as SVG (tables have none).
     Render(RenderArgs),
+    /// Run reports' blocks and write their snapshots (charts, tables,
+    /// errors) into the reports.
+    Embed(EmbedArgs),
 }
 
 #[derive(clap::Args)]
@@ -99,6 +106,40 @@ struct RenderArgs {
     root: Option<PathBuf>,
 }
 
+#[derive(clap::Args)]
+struct EmbedArgs {
+    /// The reports (`type: report` markdown).
+    #[arg(required = true)]
+    files: Vec<PathBuf>,
+    /// Write nothing; exit 1 if any report (or, with --prune, any orphan
+    /// folder) would change.
+    #[arg(long)]
+    check: bool,
+    /// Also remove orphan `<name>.snapshots/` folders (no report beside
+    /// them) under each report's folder; only `lr-*.svg` files are deleted.
+    #[arg(long)]
+    prune: bool,
+    /// Where images go (default: frontmatter `snapshot-images:`, then
+    /// `ledgeline.toml [reporter] snapshot-images`, then inline).
+    #[arg(long, value_enum)]
+    images: Option<ImageMode>,
+    /// Today's date for streaks, pace and calendars (default: the local date).
+    #[arg(long)]
+    today: Option<String>,
+    /// The folder the reports belong to (as for `query`).
+    #[arg(long)]
+    root: Option<PathBuf>,
+}
+
+/// `embed --images`.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ImageMode {
+    /// `data:` URIs in the report.
+    Inline,
+    /// SVG files in `<report name>.snapshots/` beside it.
+    Files,
+}
+
 /// `query`'s output formats.
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Format {
@@ -120,6 +161,7 @@ fn main() -> ExitCode {
         Command::Query(args) => query::run(&args),
         Command::Check(args) => check::run(&args),
         Command::Render(args) => render::run(&args),
+        Command::Embed(args) => embed::run(&args),
     }
 }
 

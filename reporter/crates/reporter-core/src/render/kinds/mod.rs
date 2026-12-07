@@ -19,12 +19,14 @@ use super::svg::{Anchor, Canvas, Font};
 use super::{Drawn, RenderContext, theme};
 use crate::Warning;
 use crate::blocks::KindId;
+use crate::grammar::Display;
 use crate::table::DataTable;
 
 /// Draw `id` with its options.
 pub(crate) fn draw(
     id: KindId,
     options: &Options,
+    display: Option<&Display>,
     table: &DataTable,
     ctx: &RenderContext,
     warnings: &mut Vec<Warning>,
@@ -32,7 +34,10 @@ pub(crate) fn draw(
     let common = &options.common;
     let mut drawn = match &options.kind {
         KindOptions::Table(o) => table::draw(table, *o, common),
-        KindOptions::Template(o) => table::template(table, o, common, warnings),
+        KindOptions::Template(o) => {
+            let given = display.map_or(&[][..], |d| d.options.as_slice());
+            table::template(table, o, common, given, ctx, warnings)
+        }
         KindOptions::Value(o) => tiles::value(table, o, common, ctx, warnings),
         KindOptions::ValueChange(o) => tiles::change(table, *o, common, ctx, warnings),
         KindOptions::Average(o) => tiles::average(table, *o, common, ctx, warnings),

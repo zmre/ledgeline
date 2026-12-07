@@ -1,6 +1,6 @@
 [package]
 name = "ledgeline-reporter"
-description = "Ledgeline Reporter: reports and trackers over hledger journals (plan 57). For now the CLI's `query`, `check` and `render`."
+description = "Ledgeline Reporter: reports and trackers over hledger journals (plan 57). For now the CLI's `query`, `check`, `render` and `embed`."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

@@ -73,7 +73,8 @@ use thiserror::Error;
 
 use crate::grammar::{ArgsPath, ArgsResolver};
 use crate::redact::Redactor;
-use crate::report::{Frontmatter, Report};
+use crate::report::{Frontmatter, Report, SnapshotImages};
+use crate::template::{MAX_TEMPLATE_BYTES, TemplateError, TemplatePath};
 use crate::text::has_control;
 
 /// The file extensions hledger reads as journals (plan 57 §1).
@@ -89,8 +90,8 @@ pub const MAX_ARGS_BYTES: u64 = 64 << 10;
 /// How deep, and over how many files, the root is scanned for reports and
 /// journals. The scan skips dot-folders, `node_modules`, `target`, `build`
 /// and `dist`, and never follows a symlink.
-const SCAN_DEPTH: usize = 16;
-const SCAN_FILES: usize = 20_000;
+pub(crate) const SCAN_DEPTH: usize = 16;
+pub(crate) const SCAN_FILES: usize = 20_000;
 
 /// Whether `name` has a journal extension.
 #[must_use]
@@ -564,6 +565,44 @@ impl ReportRoot {
                 path: path.to_string(),
                 message: std::io::Error::from(error.kind()).to_string(),
             }),
+        }
+    }
+
+    /// The text of the template a `Template` display in the report at
+    /// `report` names with `file=` (plan 57 §11): resolved as `@x.args` is
+    /// ([`TemplatePath::resolve`]), read through the vault (never through a
+    /// symlink), UTF-8, at most [`MAX_TEMPLATE_BYTES`].
+    ///
+    /// # Errors
+    /// [`TemplateError::BadPath`] or [`TemplateError::Read`].
+    pub fn template_source(&self, report: &VaultPath, file: &str) -> Result<String, TemplateError> {
+        let report_dir = report.parent().unwrap_or_default().to_string();
+        let path = TemplatePath::resolve(file, &report_dir)?;
+        let read = |message: String| TemplateError::Read {
+            path: path.as_str().to_string(),
+            message,
+        };
+        let vault_path = VaultPath::new(path.as_str()).map_err(|e| read(e.to_string()))?;
+        self.read_text(&vault_path, MAX_TEMPLATE_BYTES)
+            .map_err(read)
+    }
+
+    /// `[reporter] snapshot-images` from a hand-made `ledgeline.toml` at the
+    /// root (plan 57 §5, N7): only read, never written. `None` when there is
+    /// no file, no key, or a value other than `inline` or `files` (the
+    /// caller falls back to `inline`).
+    #[must_use]
+    pub fn snapshot_images_setting(&self) -> Option<SnapshotImages> {
+        let path = VaultPath::root().child(LEDGER_FILE).ok()?;
+        match ledger_file::read(self.vault(), &path) {
+            LedgerFile::Present { document, .. } => {
+                match document.get("reporter")?.get("snapshot-images")?.as_str()? {
+                    "inline" => Some(SnapshotImages::Inline),
+                    "files" => Some(SnapshotImages::Files),
+                    _ => None,
+                }
+            }
+            LedgerFile::Missing | LedgerFile::Unusable(_) => None,
         }
     }
 

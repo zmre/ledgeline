@@ -158,7 +158,7 @@ fn write(file: &Path, svg: &str) -> Result<(), String> {
     std::fs::write(file, format!("{svg}\n")).map_err(|e| format!("{}: {e}", file.display()))
 }
 
-fn is_iso_date(text: &str) -> bool {
+pub(crate) fn is_iso_date(text: &str) -> bool {
     let b = text.as_bytes();
     b.len() == 10
         && b[4] == b'-'

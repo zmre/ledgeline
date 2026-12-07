@@ -502,6 +502,24 @@ impl Vault for LocalVault {
         fs::remove_file(self.native(path)).map_err(|e| VaultError::from_io(path, e))
     }
 
+    fn remove_dir(&self, path: &VaultPath) -> Result<(), VaultError> {
+        Self::inside_only(path)?;
+        let native = self.native(path);
+        // `remove_dir` on a symlink to a folder fails (`ENOTDIR`) on Unix,
+        // but on Windows it removes a directory junction's target listing;
+        // judge the entry itself first.
+        match fs::symlink_metadata(&native) {
+            Ok(metadata) if metadata.is_dir() => {
+                fs::remove_dir(native).map_err(|e| VaultError::from_io(path, e))
+            }
+            Ok(_) => Err(VaultError::from_io(
+                path,
+                io::Error::new(io::ErrorKind::NotADirectory, "not a folder"),
+            )),
+            Err(e) => Err(VaultError::from_io(path, e)),
+        }
+    }
+
     fn availability(&self, path: &VaultPath) -> super::Availability {
         if path.is_outside() && !self.is_followed(path) {
             return super::Availability::Unknown;
@@ -752,6 +770,25 @@ mod tests {
         vault.write_atomic(&vp("deep/er/f"), b"f").unwrap();
         vault.remove_file(&vp("deep/er/f")).unwrap();
         assert_eq!(vault.stat(&vp("deep/er/f")).unwrap(), None);
+    }
+
+    #[test]
+    fn remove_dir_takes_only_an_empty_folder_and_never_a_link() {
+        let (dir, vault) = fixture("rmdir");
+        vault.create_dir_all(&vp("snaps")).unwrap();
+        vault.write_atomic(&vp("snaps/a.svg"), b"a").unwrap();
+        assert!(vault.remove_dir(&vp("snaps")).is_err(), "not empty");
+        assert!(vault.remove_dir(&vp("snaps/a.svg")).is_err(), "a file");
+        vault.remove_file(&vp("snaps/a.svg")).unwrap();
+        vault.remove_dir(&vp("snaps")).unwrap();
+        assert!(!dir.path().join("snaps").exists());
+        #[cfg(unix)]
+        {
+            let target = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(target.path(), dir.path().join("link")).unwrap();
+            assert!(vault.remove_dir(&vp("link")).is_err(), "a link");
+            assert!(target.path().is_dir());
+        }
     }
 
     #[cfg(unix)]

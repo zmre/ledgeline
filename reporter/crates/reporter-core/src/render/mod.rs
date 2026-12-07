@@ -62,6 +62,8 @@ pub mod svg;
 mod tests;
 pub mod theme;
 
+use std::collections::BTreeMap;
+
 use ledgeline_core::Dec;
 
 use crate::Warning;
@@ -110,6 +112,12 @@ pub struct RenderContext {
     pub today: Option<String>,
     /// Account tags (`better:`, `target:`).
     pub hints: Vec<AccountHint>,
+    /// Template blocks' sources by `file=` as written (plan 57 §11): the
+    /// text, or why it couldn't be read. The caller reads them (through
+    /// [`crate::ReportRoot::template_source`]); rendering reads no file. A
+    /// `Template` display whose file is missing here shows its table with a
+    /// warning.
+    pub templates: BTreeMap<String, Result<String, String>>,
 }
 
 /// The default layout width.
@@ -126,6 +134,7 @@ impl RenderContext {
             theme: ThemeMode::Live,
             today: None,
             hints: Vec::new(),
+            templates: BTreeMap::new(),
         }
     }
 
@@ -207,7 +216,7 @@ fn render_part(
     let kind = display.and_then(|d| d.kind).unwrap_or(TABLE);
     let mut warnings = Vec::new();
     let options = Options::parse(kind, display, &mut warnings);
-    let drawn = kinds::draw(kind.id, &options, table, ctx, &mut warnings);
+    let drawn = kinds::draw(kind.id, &options, display, table, ctx, &mut warnings);
     let line = display.map(|d| d.line);
     for w in &mut warnings {
         if w.line.is_none() {

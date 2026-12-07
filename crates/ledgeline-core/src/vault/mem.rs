@@ -588,6 +588,36 @@ impl Vault for MemVault {
         }
     }
 
+    fn remove_dir(&self, path: &VaultPath) -> Result<(), VaultError> {
+        outside_refused(path)?;
+        let mut state = self.write_state();
+        if !state.dirs.contains(path) {
+            return Err(if state.occupied(path) {
+                io_error(path, io::ErrorKind::NotADirectory, "not a folder")
+            } else {
+                VaultError::not_found(path)
+            });
+        }
+        let occupied = state
+            .files
+            .keys()
+            .any(|p| p.parent().as_ref() == Some(path))
+            || state
+                .links
+                .keys()
+                .any(|p| p.parent().as_ref() == Some(path))
+            || state.dirs.iter().any(|p| p.parent().as_ref() == Some(path));
+        if occupied {
+            return Err(io_error(
+                path,
+                io::ErrorKind::DirectoryNotEmpty,
+                "the folder is not empty",
+            ));
+        }
+        state.dirs.remove(path);
+        Ok(())
+    }
+
     fn availability(&self, path: &VaultPath) -> Availability {
         let state = self.read_state();
         match state.files.get(path) {
@@ -799,6 +829,19 @@ mod tests {
         vault.write_atomic(&vp("new/deeper/x"), b"x").unwrap();
         vault.remove_file(&vp("new/deeper/x")).unwrap();
         assert!(vault.remove_file(&vp("new/deeper/x")).is_err());
+    }
+
+    #[test]
+    fn remove_dir_takes_only_an_empty_folder() {
+        let vault = MemVault::new().with_file("a/b/x.svg", "x");
+        assert!(vault.remove_dir(&vp("a/b")).is_err(), "not empty");
+        assert!(vault.remove_dir(&vp("a/b/x.svg")).is_err(), "a file");
+        assert!(vault.remove_dir(&vp("a/nope")).unwrap_err().is_not_found());
+        vault.remove_file(&vp("a/b/x.svg")).unwrap();
+        assert!(vault.remove_dir(&vp("a")).is_err(), "holds b");
+        vault.remove_dir(&vp("a/b")).unwrap();
+        assert!(!vault.is_dir(&vp("a/b")));
+        vault.remove_dir(&vp("a")).unwrap();
     }
 
     #[test]

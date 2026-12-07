@@ -291,6 +291,16 @@ fn snapshots_are_found_and_linked_by_id() {
 }
 
 #[test]
+fn fences_and_rules_inside_regions_are_not_source() {
+    let text = "a\n\n```ledgeline-report\nbal\n```\n<!-- ledgeline-report:begin lr-1 -->\n```ledgeline-report\nbal x\n```\n\n---\n\n--- {area=z}\n<!-- ledgeline-report:end lr-1 -->\n\n---\n\nb\n";
+    let report = Report::parse(text);
+    assert_eq!(report.blocks.len(), 1, "{:?}", report.blocks);
+    assert_eq!(report.blocks[0].body_text, "bal\n");
+    assert_eq!(report.sections.len(), 2, "only the rule outside splits");
+    assert_eq!(report.sections[1].attrs, None);
+}
+
+#[test]
 fn line_span_covers_line_ends() {
     let text = "ab\r\ncd\nef";
     assert_eq!(line_span(text, 0), 0..4);
