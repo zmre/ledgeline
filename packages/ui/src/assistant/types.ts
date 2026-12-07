@@ -1,6 +1,6 @@
-import type {Dec} from "#lib/domain/money.js";
+import type {Dec} from "#ui/money/dec.js";
 
-// The assistant's wire shapes (plan 49, `crates/ledgeline-server/src/ai/api.rs`).
+// The assistant's wire shapes (plan 49, `crates/ledgeline-assistant/src/api.rs`).
 // Decoded by `./decode`; everything above that line works with these.
 
 export const PROVIDER_KINDS = ["openai-compatible", "ollama", "openai", "anthropic", "gemini", "openrouter"] as const;

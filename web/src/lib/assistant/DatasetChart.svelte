@@ -10,6 +10,9 @@
      get the always-visible legend, a pie always does, and every mark has a
      tooltip. One series needs no legend: the tab's title names it.
 
+     Ledgeline's chart for the shared results view (`#ui/assistant`
+     ResultView's `chart`), styled with the open journal's commodity styles.
+
      What can't be drawn honestly (several commodities in a cell, a pie with
      more than eight slices) is a sentence instead of a chart. -->
 <script lang="ts">
@@ -17,28 +20,16 @@
     import ChartLegend from "#ui/components/ChartLegend.svelte";
     import {rootPx} from "#ui/theme/scale.js";
     import {axisTickLabelProps, fittedTicks, labelFormatter, remPadding} from "#lib/components/periodAxis.js";
-    import type {CommodityStyles} from "#lib/api/normalize.js";
     import {styleOf} from "#lib/format/amounts.js";
     import {chartColors} from "#lib/format/chartColors.svelte.js";
     import {formatChartValue, formatCompactChartValue} from "#lib/insights/series.js";
-    import type {ChartKind} from "../types";
-    import {waterfall, type ChartRow, type ChartSeries, type WaterfallBar} from "./data";
+    import {journal} from "#lib/stores/journal.svelte.js";
+    import {waterfall, type ChartViewProps, type WaterfallBar} from "#ui/assistant/results/data.js";
 
-    let {
-        kind,
-        rows,
-        series,
-        styles = new Map(),
-        container = $bindable(null),
-    }: {
-        kind: ChartKind;
-        rows: readonly ChartRow[];
-        series: readonly ChartSeries[];
-        /** The journal's display styles, for axis and tooltip figures. */
-        styles?: CommodityStyles;
-        /** The element holding the chart, for the SVG/PNG downloads. */
-        container?: HTMLElement | null;
-    } = $props();
+    let {kind, rows, series, container = $bindable(null)}: ChartViewProps = $props();
+
+    /** The journal's display styles, for axis and tooltip figures. */
+    const styles = $derived(journal.reportStyles);
 
     // One commodity on the value axis: the first series' (`chartData` refuses mixed columns).
     const commodity = $derived(series.find((s) => s.commodity !== null)?.commodity ?? "");

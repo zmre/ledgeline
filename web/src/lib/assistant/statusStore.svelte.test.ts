@@ -4,9 +4,9 @@
 
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {FAKE_ENGINE} from "#lib/testing/fakeEngine.js";
-import {liveAssistantApi} from "./api";
-import {OFF_STATUS, statusBody} from "./fixtures";
-import {AssistantStatus} from "./statusStore.svelte";
+import {liveAssistantApi} from "./live";
+import {OFF_STATUS, statusBody} from "#ui/assistant/fixtures.js";
+import {AssistantStatus} from "#ui/assistant/statusStore.svelte.js";
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), {status, headers: {"Content-Type": "application/json"}});
 

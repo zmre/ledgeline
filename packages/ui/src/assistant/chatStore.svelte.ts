@@ -27,13 +27,11 @@
 // it, with the last message put back in the input, unsent. The pick stays
 // for later New chats until the app quits; it is never saved.
 
-import {ConflictError, NotFoundError} from "#lib/api/native.js";
+import {ConflictError, NotFoundError} from "#ui/api/client.js";
 import type {AssistantApi} from "./api";
 import {AssistantProposals} from "./proposals/store.svelte";
 import {SavedReports} from "./results/savedReports.svelte";
 import {AssistantResults} from "./results/store.svelte";
-import {journal} from "#lib/stores/journal.svelte.js";
-import {assistantStatus} from "./statusStore.svelte";
 import {applyEvents, sentence, withProposal, type AttachedFile, type ChatItem} from "./transcript";
 import type {WireAttachment, WireSession} from "./types";
 
@@ -463,12 +461,3 @@ export class AssistantChat {
         if (epoch === this.#epoch && this.busy && this.#watchers > 0 && this.session !== null) void this.#pump();
     }
 }
-
-/** The app's one conversation, on the engine the status store is connected to. */
-export const assistantChat = new AssistantChat(
-    () => assistantStatus.api,
-    () => void assistantStatus.refresh(),
-    // The same re-read every other write in the SPA does (`editing.svelte.ts`):
-    // forced, so a refresh already in flight from before the write can't stand in for it.
-    () => void journal.refresh({force: true})
-);

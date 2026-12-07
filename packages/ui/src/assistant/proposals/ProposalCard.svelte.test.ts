@@ -5,7 +5,7 @@
 
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";
-import {ConflictError} from "#lib/api/native.js";
+import {ConflictError} from "#ui/api/client.js";
 import type {AssistantApi} from "../api";
 import {AssistantChat} from "../chatStore.svelte";
 import {localProfile} from "../fixtures";

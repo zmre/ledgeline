@@ -6,16 +6,27 @@
      first) and focus goes back to where it was.
 
      Rendered only while the engine says the assistant is on (A1); the root
-     layout mounts it. -->
+     layout mounts it and supplies the way to its full view. -->
 <script lang="ts">
-    import {goto} from "$app/navigation";
-    import {resolve} from "$app/paths";
     import {dismissible} from "#ui/keys/dismissible.js";
     import type {AssistantChat as Chat} from "../chatStore.svelte";
     import type {WireProfile} from "../types";
     import AssistantChat from "./AssistantChat.svelte";
 
-    let {chat, profile, profiles = [], top = 0}: {chat: Chat; profile: WireProfile | null; profiles?: readonly WireProfile[]; top?: number} = $props();
+    let {
+        chat,
+        profile,
+        profiles = [],
+        top = 0,
+        onOpenFullView,
+    }: {
+        chat: Chat;
+        profile: WireProfile | null;
+        profiles?: readonly WireProfile[];
+        top?: number;
+        /** Go to the app's full assistant view (Ledgeline: `/assistant`), where results show. */
+        onOpenFullView: () => void;
+    } = $props();
     let root: HTMLElement | undefined = $state();
 
     // Poll a running turn only while the panel is open.
@@ -60,7 +71,7 @@
         onClose={() => chat.closePanel()}
         onOpenResults={() => {
             chat.closePanel();
-            void goto(resolve("/assistant"));
+            onOpenFullView();
         }}
     />
 </aside>

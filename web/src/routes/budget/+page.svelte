@@ -47,7 +47,7 @@
     import {exportBudgetXlsx} from "#lib/export/xlsx.js";
     import BudgetTable from "#lib/reports/ui/BudgetTable.svelte";
     import {rowGoals, type GoalRef, type RowGoals} from "#lib/budget/rowGoals.js";
-    import ExportButton from "#lib/reports/ui/ExportButton.svelte";
+    import ExportButton from "#ui/components/ExportButton.svelte";
     import {today} from "#lib/reports/periods.js";
     import {dataView} from "#lib/stores/loadState.js";
     import {journal} from "#lib/stores/journal.svelte.js";

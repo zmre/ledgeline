@@ -241,7 +241,7 @@ describe("COMPONENT AssistantPanel", () => {
     it("closes on Escape, from the input too", async () => {
         const chat = new Chat(() => null);
         chat.openPanel();
-        render(AssistantPanel, {chat, profile: localProfile()});
+        render(AssistantPanel, {chat, profile: localProfile(), onOpenFullView: () => {}});
         const input = screen.getByTestId("chat-input");
         input.focus();
         await fireEvent.keyDown(input, {key: "Escape"});

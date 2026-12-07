@@ -4,13 +4,17 @@
 
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";
-import {ConflictError} from "#lib/api/native.js";
+import {ConflictError} from "#ui/api/client.js";
 import type {AssistantApi} from "../api";
 import {decodeRecipeRun, decodeRecipes} from "../decode";
 import {pendingApi} from "../testApi";
 import type {WireRecipe, WireRecipeRun, WireRecipes} from "../types";
 import {dataset} from "./fixtures";
+import ChartProbe from "#ui/testing/fixtures/ChartProbe.svelte";
 import ResultsPane from "./ResultsPane.svelte";
+
+/** What the app supplies: its chart, and an .xlsx exporter (Export only shows with one). */
+const host = {chart: ChartProbe, exportWorkbook: async () => {}};
 import {SavedReports} from "./savedReports.svelte";
 import SavedReportsList from "./SavedReportsList.svelte";
 import {AssistantResults, type ResultView} from "./store.svelte";
@@ -119,7 +123,7 @@ describe("COMPONENT Save as report", () => {
         const results = new AssistantResults(() => fake);
         const reports = new SavedReports(() => fake, results);
         results.open({key: "k", sessionId: "s1", datasetId: "d3", title: "Spending", spec: {kind: "table"}});
-        render(ResultsPane, {results, reports});
+        render(ResultsPane, {results, reports, ...host});
         await screen.findByTestId("dataset-table");
         await fireEvent.click(screen.getByTestId("result-show-chart"));
         await fireEvent.click(screen.getByTestId("result-save"));
@@ -136,7 +140,7 @@ describe("COMPONENT Save as report", () => {
         const fake = fakeApi({saveRecipe: () => Promise.reject(new Error("this result can't be saved as a report: it can't be remade"))});
         const results = new AssistantResults(() => fake);
         results.open({key: "k", sessionId: "s1", datasetId: "d3", title: "Spending", spec: {kind: "table"}});
-        render(ResultsPane, {results, reports: new SavedReports(() => fake, results)});
+        render(ResultsPane, {results, reports: new SavedReports(() => fake, results), ...host});
         await screen.findByTestId("dataset-table");
         await fireEvent.click(screen.getByTestId("result-save"));
         await fireEvent.click(screen.getByTestId("result-save-confirm"));
@@ -148,7 +152,7 @@ describe("COMPONENT Save as report", () => {
     it("isn't offered without saved reports", async () => {
         const results = new AssistantResults(() => fakeApi());
         results.open({key: "k", sessionId: "s1", datasetId: "d3", title: "Spending", spec: {kind: "table"}});
-        render(ResultsPane, {results});
+        render(ResultsPane, {results, ...host});
         await screen.findByTestId("dataset-table");
         expect(screen.queryByTestId("result-save")).toBeNull();
     });

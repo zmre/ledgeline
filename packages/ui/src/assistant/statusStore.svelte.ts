@@ -3,12 +3,14 @@
 // change. While `enabled` is false nothing outside Settings shows: no button,
 // no shortcut, no key-help row, no panel.
 //
+// Each app makes one (with its live client) and the root layout connects it.
+//
 // An engine without the route (a build without the `ai` feature) answers 404,
 // which reads as `built: false`. A failed fetch keeps the last answer: a
 // network blip must not make the panel vanish mid-conversation.
 
-import {NativeApiUnavailableError} from "#lib/api/native.js";
-import {liveAssistantApi, type AssistantApi} from "./api";
+import {NativeApiUnavailableError} from "#ui/api/client.js";
+import type {AssistantApi} from "./api";
 import type {WireAiStatus, WireProfile} from "./types";
 
 export class AssistantStatus {
@@ -18,6 +20,12 @@ export class AssistantStatus {
 
     #api: AssistantApi | null = null;
     #epoch = 0;
+    /** The app's live client for an engine URL (Ledgeline's is `liveAssistantApi`). */
+    readonly #liveApi: ((serverUrl: string) => AssistantApi) | null;
+
+    constructor(liveApi: ((serverUrl: string) => AssistantApi) | null = null) {
+        this.#liveApi = liveApi;
+    }
 
     /** True only when the engine says so: the one gate for everything outside Settings. */
     get enabled(): boolean {
@@ -38,8 +46,10 @@ export class AssistantStatus {
     }
 
     /** Connect to an engine (the layout calls this once per connection) and load. */
-    connect(serverUrl: string, api: AssistantApi = liveAssistantApi(serverUrl)): Promise<void> {
-        this.#api = api;
+    connect(serverUrl: string, api?: AssistantApi): Promise<void> {
+        const client = api ?? this.#liveApi?.(serverUrl);
+        if (client === undefined) throw new Error("AssistantStatus.connect: no client for this engine (pass one, or a live client to the constructor)");
+        this.#api = client;
         this.#epoch += 1;
         this.status = null;
         this.error = null;
@@ -75,5 +85,3 @@ export class AssistantStatus {
         this.error = null;
     }
 }
-
-export const assistantStatus = new AssistantStatus();

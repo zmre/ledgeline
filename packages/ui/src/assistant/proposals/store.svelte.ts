@@ -18,7 +18,7 @@
 //   SPA does it (`journal.refresh({force: true})`, injected here as
 //   `onBooksChanged`).
 
-import {NotFoundError} from "#lib/api/native.js";
+import {NotFoundError} from "#ui/api/client.js";
 import type {AssistantApi} from "../api";
 import {sentence} from "../transcript";
 import type {WireChangesets, WireProposal} from "../types";

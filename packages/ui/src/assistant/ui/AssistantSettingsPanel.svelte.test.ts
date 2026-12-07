@@ -4,7 +4,7 @@
 
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {NativeApiUnavailableError, ValidationError} from "#lib/api/native.js";
+import {NativeApiUnavailableError, ValidationError} from "#ui/api/client.js";
 import type {AssistantApi} from "../api";
 import {configBody, hostedProfile, localProfile, OFF_STATUS, statusBody} from "../fixtures";
 import {AssistantStatus} from "../statusStore.svelte";

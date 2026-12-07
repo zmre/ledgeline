@@ -8,16 +8,17 @@
      which is what shows or hides it everywhere else. -->
 <script lang="ts">
     import {onMount} from "svelte";
-    import {NativeApiUnavailableError} from "#lib/api/native.js";
+    import {NativeApiUnavailableError} from "#ui/api/client.js";
     import {formatKeys} from "#ui/keys/chord.js";
     import type {AssistantApi} from "../api";
     import {KIND_LABELS, profileInput, TIER_HELP, TIER_LABELS, type ProfileDraft} from "../profiles";
-    import {assistantStatus} from "../statusStore.svelte";
+    import type {AssistantStatus} from "../statusStore.svelte";
     import {sentence} from "../transcript";
     import type {DiscoverInput, WireAiConfig, WireDiscovery, WireProfile} from "../types";
     import ProfileEditor from "./ProfileEditor.svelte";
 
-    let {status = assistantStatus}: {status?: typeof assistantStatus} = $props();
+    /** The app's status store (Ledgeline's `assistantStatus`): its client, and the status every change re-reads. */
+    let {status}: {status: AssistantStatus} = $props();
 
     let config = $state.raw<WireAiConfig | null>(null);
     let unsupported = $state(false);

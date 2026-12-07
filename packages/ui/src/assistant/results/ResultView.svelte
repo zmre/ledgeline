@@ -13,13 +13,21 @@
      its recipe, shown the way it is showing now (the user's own chart
      included), so it can be run again on later books without the model. -->
 <script lang="ts">
-    import type {CommodityStyles} from "#lib/api/normalize.js";
-    import {buildDatasetWorkbook, downloadWorkbook} from "#lib/export/xlsx.js";
-    import ExportButton from "#lib/reports/ui/ExportButton.svelte";
-    import {tick} from "svelte";
-    import {CHART_KINDS, type ChartKind, type ViewSpec} from "../types";
-    import {CHART_KIND_LABELS, chartData, chartSpec, defaultChartChoice, fileStem, withChartKind, withChartValue, withChartX, type ChartChoice} from "./data";
-    import DatasetChart from "./DatasetChart.svelte";
+    import ExportButton from "#ui/components/ExportButton.svelte";
+    import {tick, type Component} from "svelte";
+    import {CHART_KINDS, type ChartKind, type ViewSpec, type WireDataset} from "../types";
+    import {
+        CHART_KIND_LABELS,
+        chartData,
+        chartSpec,
+        defaultChartChoice,
+        fileStem,
+        withChartKind,
+        withChartValue,
+        withChartX,
+        type ChartChoice,
+        type ChartViewProps,
+    } from "./data";
     import DatasetTable from "./DatasetTable.svelte";
     import {chartSvg, downloadBlob, serializeSvg, svgToPng} from "./image";
     import type {AssistantResults, ResultView} from "./store.svelte";
@@ -27,12 +35,16 @@
     let {
         results,
         view,
-        styles,
+        chart: Chart,
+        exportWorkbook,
         onSave,
     }: {
         results: AssistantResults;
         view: ResultView;
-        styles?: CommodityStyles;
+        /** The app's chart component (Ledgeline's `DatasetChart`). */
+        chart: Component<ChartViewProps, object, "container">;
+        /** Write every row of `dataset` as an .xlsx file named `file`; no Export button without it. */
+        exportWorkbook?: (dataset: WireDataset, file: string) => Promise<void>;
         /** Keep this view as a saved report; rejects with a sentence to show. */
         onSave?: (spec: ViewSpec, name: string) => Promise<void>;
     } = $props();
@@ -56,8 +68,8 @@
     let imageError = $state<string | null>(null);
 
     async function exportXlsx(): Promise<void> {
-        const all = await results.all(view);
-        await downloadWorkbook(await buildDatasetWorkbook(all, {exported: new Date().toLocaleString()}), `${stem}.xlsx`);
+        if (exportWorkbook === undefined) return;
+        await exportWorkbook(await results.all(view), `${stem}.xlsx`);
     }
 
     async function download(format: "svg" | "png"): Promise<void> {
@@ -172,7 +184,9 @@
                 </button>
             {/if}
             {#if data !== null}
-                <ExportButton run={exportXlsx} label="Export this result as xlsx" />
+                {#if exportWorkbook !== undefined}
+                    <ExportButton run={exportXlsx} label="Export this result as xlsx" />
+                {/if}
                 {#if isChart && chart?.ok === true}
                     <button type="button" class="btn btn-sm" onclick={() => void download("png")} data-testid="result-png">Download PNG</button>
                     <button type="button" class="btn btn-sm" onclick={() => void download("svg")} data-testid="result-svg">Download SVG</button>
@@ -285,7 +299,7 @@
             {#if data.rows.length < data.total}
                 <p class="text-xs text-muted">Charting the first {data.rows.length.toLocaleString()} of {data.total.toLocaleString()} rows.</p>
             {/if}
-            <DatasetChart kind={chart.kind} rows={chart.rows} series={chart.series} {styles} bind:container />
+            <Chart kind={chart.kind} rows={chart.rows} series={chart.series} bind:container />
         {/if}
         {#if imageError !== null}
             <p class="text-sm text-error-text" role="alert">{imageError}</p>

@@ -7,7 +7,7 @@
 // session; the engine keeps a session's last 64 datasets and a 404 says that
 // one has gone.
 
-import {NotFoundError} from "#lib/api/native.js";
+import {NotFoundError} from "#ui/api/client.js";
 import type {AssistantApi} from "../api";
 import {sentence} from "../transcript";
 import type {ViewSpec, WireDataset} from "../types";

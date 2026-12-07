@@ -3,8 +3,8 @@
 // only while someone is watching, and errors land in the transcript.
 
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {ConflictError, NotFoundError} from "#lib/api/native.js";
-import {ApiUnreachableError} from "#lib/api/client.js";
+import {ConflictError, NotFoundError} from "#ui/api/client.js";
+import {ApiUnreachableError} from "#ui/api/client.js";
 import type {AssistantApi} from "./api";
 import {ATTACHED_ONE, AssistantChat, ENDED_NOTICE, RESTARTED_NOTICE} from "./chatStore.svelte";
 import {localProfile} from "./fixtures";

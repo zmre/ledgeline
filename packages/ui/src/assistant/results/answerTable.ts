@@ -8,7 +8,7 @@
 // ("$1,234.56", "-1,234.56 EUR", "(12)", "12.5%"), a date column when every
 // filled cell is a date, and text otherwise.
 
-import {dec} from "#lib/domain/money.js";
+import {dec} from "#ui/money/dec.js";
 import type {AmountCell, ColumnKind, DatasetCell, DatasetColumn, WireDataset} from "../types";
 
 export const ANSWER_PROVENANCE = "the assistant's answer, as typed (not checked against your books)";

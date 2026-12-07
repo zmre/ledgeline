@@ -7,7 +7,7 @@
 // commodities down one column) is refused with a sentence rather than drawn
 // as one commodity.
 
-import {cmp, toNumber} from "#lib/domain/money.js";
+import {cmp, toNumber} from "#ui/money/dec.js";
 import type {AmountCell, ChartKind, ColumnKind, DatasetCell, DatasetColumn, ViewSpec} from "../types";
 
 export type SortDirection = "asc" | "desc";
@@ -74,6 +74,19 @@ export interface ChartSeries {
     key: string;
     /** Its commodity, when an amount column (for axis and tooltip formatting). */
     commodity: string | null;
+}
+
+/**
+ * What the app's chart component takes (Ledgeline's is `DatasetChart`, drawn
+ * with its own chart styling): the kind and the exact series from
+ * [`chartData`], and a bindable `container` holding the drawn chart, for the
+ * SVG/PNG downloads.
+ */
+export interface ChartViewProps {
+    kind: ChartKind;
+    rows: readonly ChartRow[];
+    series: readonly ChartSeries[];
+    container?: HTMLElement | null;
 }
 
 export type ChartData = {ok: true; kind: ChartKind; x: string; rows: ChartRow[]; series: ChartSeries[]} | {ok: false; message: string};

@@ -3,12 +3,26 @@
      full view (`/assistant`); the side panel only links here. Memory only,
      cleared with the chat (A4). -->
 <script lang="ts">
-    import type {CommodityStyles} from "#lib/api/normalize.js";
+    import type {Component} from "svelte";
+    import type {WireDataset} from "../types";
+    import type {ChartViewProps} from "./data";
     import ResultView from "./ResultView.svelte";
     import type {SavedReports} from "./savedReports.svelte";
     import {ANSWER_SESSION, type AssistantResults} from "./store.svelte";
 
-    let {results, styles, reports}: {results: AssistantResults; styles?: CommodityStyles; reports?: SavedReports} = $props();
+    let {
+        results,
+        reports,
+        chart,
+        exportWorkbook,
+    }: {
+        results: AssistantResults;
+        reports?: SavedReports;
+        /** The app's chart component (see `ResultView`). */
+        chart: Component<ChartViewProps, object, "container">;
+        /** The app's .xlsx exporter (see `ResultView`). */
+        exportWorkbook?: (dataset: WireDataset, file: string) => Promise<void>;
+    } = $props();
 
     const KIND_LABELS: Record<string, string> = {
         table: "table",
@@ -49,7 +63,8 @@
                 <ResultView
                     {results}
                     view={shown}
-                    {styles}
+                    {chart}
+                    {exportWorkbook}
                     onSave={reports === undefined || shown.sessionId === ANSWER_SESSION
                         ? undefined
                         : async (spec, name) => {

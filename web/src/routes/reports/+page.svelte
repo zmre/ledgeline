@@ -30,7 +30,7 @@
     import BalanceSheetView from "#lib/reports/ui/BalanceSheetView.svelte";
     import CashFlowChart from "#lib/reports/ui/CashFlowChart.svelte";
     import CashFlowStatementView from "#lib/reports/ui/CashFlowStatementView.svelte";
-    import ExportButton from "#lib/reports/ui/ExportButton.svelte";
+    import ExportButton from "#ui/components/ExportButton.svelte";
     import IncomeStatementView from "#lib/reports/ui/IncomeStatementView.svelte";
     import NetWorthChart from "#lib/reports/ui/NetWorthChart.svelte";
     import ReportControls from "#lib/reports/ui/ReportControls.svelte";

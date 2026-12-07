@@ -7,13 +7,14 @@ import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {ValidationError} from "#lib/api/native.js";
 import {FAKE_ENGINE} from "#lib/testing/fakeEngine.js";
-import {liveAssistantApi, type AssistantApi} from "./api";
-import {AssistantChat, ATTACHED_ONE, ATTACHMENTS_LOST, NO_VISION} from "./chatStore.svelte";
-import {decodeAttachment} from "./decode";
-import {hostedProfile, localProfile} from "./fixtures";
-import {pendingApi} from "./testApi";
-import type {WireAttachment, WireProfile, WireSession} from "./types";
-import AssistantChatView from "./ui/AssistantChat.svelte";
+import type {AssistantApi} from "#ui/assistant/api.js";
+import {liveAssistantApi} from "./live";
+import {AssistantChat, ATTACHED_ONE, ATTACHMENTS_LOST, NO_VISION} from "#ui/assistant/chatStore.svelte.js";
+import {decodeAttachment} from "#ui/assistant/decode.js";
+import {hostedProfile, localProfile} from "#ui/assistant/fixtures.js";
+import {pendingApi} from "#ui/assistant/testApi.js";
+import type {WireAttachment, WireProfile, WireSession} from "#ui/assistant/types.js";
+import AssistantChatView from "#ui/assistant/ui/AssistantChat.svelte";
 
 const session = (profile: WireProfile, vision = false): WireSession => ({
     id: "s1",

@@ -4,7 +4,7 @@
 
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";
-import {NotFoundError} from "#lib/api/native.js";
+import {NotFoundError} from "#ui/api/client.js";
 import type {AssistantApi} from "../api";
 import {AssistantChat} from "../chatStore.svelte";
 import {localProfile} from "../fixtures";
@@ -12,7 +12,11 @@ import {pendingApi} from "../testApi";
 import type {WireDataset} from "../types";
 import {PIE_TOO_MANY} from "./data";
 import {amount, dataset} from "./fixtures";
+import ChartProbe from "#ui/testing/fixtures/ChartProbe.svelte";
 import ResultsPane from "./ResultsPane.svelte";
+
+/** What the app supplies: its chart, and an .xlsx exporter (Export only shows with one). */
+const host = {chart: ChartProbe, exportWorkbook: async () => {}};
 import {AssistantResults, DATASET_GONE, type ResultView} from "./store.svelte";
 
 function api(answer: (offset: number, limit: number) => Promise<WireDataset>): AssistantApi & {dataset: ReturnType<typeof vi.fn>} {
@@ -119,7 +123,7 @@ describe("COMPONENT ResultsPane", () => {
     it("shows a table with the journal's formatting, sortable, with provenance and Copy command", async () => {
         const results = new AssistantResults(() => api(paged(3)));
         results.open(view());
-        render(ResultsPane, {results});
+        render(ResultsPane, {results, ...host});
         const table = await screen.findByTestId("dataset-table");
         const firstColumn = () => [...table.querySelectorAll("tbody tr")].map((tr) => tr.querySelector("td")?.textContent);
         expect(firstColumn()).toEqual(["p0", "p1", "p2"]);
@@ -140,7 +144,7 @@ describe("COMPONENT ResultsPane", () => {
         const fake = api(paged(700));
         const results = new AssistantResults(() => fake);
         results.open(view());
-        render(ResultsPane, {results});
+        render(ResultsPane, {results, ...host});
         const more = await screen.findByTestId("dataset-more");
         expect(more.textContent).toContain("Showing 500 of 700 rows");
         await fireEvent.click(within(more).getByRole("button"));
@@ -151,7 +155,7 @@ describe("COMPONENT ResultsPane", () => {
     it("says a pie has too many slices instead of drawing one", async () => {
         const results = new AssistantResults(() => api(paged(9)));
         results.open(view({spec: {kind: "pie", x: "payee", y: ["total"]}}));
-        render(ResultsPane, {results});
+        render(ResultsPane, {results, ...host});
         expect((await screen.findByTestId("result-chart-refused")).textContent).toBe(PIE_TOO_MANY);
         expect(screen.queryByTestId("result-png")).toBeNull();
     });
@@ -159,7 +163,7 @@ describe("COMPONENT ResultsPane", () => {
     it("draws a chart with its image downloads", async () => {
         const results = new AssistantResults(() => api(paged(4)));
         results.open(view({spec: {kind: "bar", x: "payee", y: ["total"]}}));
-        render(ResultsPane, {results});
+        render(ResultsPane, {results, ...host});
         expect((await screen.findByTestId("dataset-chart")).getAttribute("data-kind")).toBe("bar");
         expect(screen.getByTestId("result-png")).toBeTruthy();
         expect(screen.getByTestId("result-svg")).toBeTruthy();
@@ -168,7 +172,7 @@ describe("COMPONENT ResultsPane", () => {
     it("says when a dataset is gone", async () => {
         const results = new AssistantResults(() => api(() => Promise.reject(new NotFoundError("gone"))));
         results.open(view());
-        render(ResultsPane, {results});
+        render(ResultsPane, {results, ...host});
         expect((await screen.findByTestId("result-unavailable")).textContent?.trim()).toBe(DATASET_GONE);
     });
 
@@ -176,7 +180,7 @@ describe("COMPONENT ResultsPane", () => {
         const results = new AssistantResults(() => api(paged(2)));
         results.open(view({key: "a", title: "First"}));
         results.open(view({key: "b", title: "Second"}));
-        render(ResultsPane, {results});
+        render(ResultsPane, {results, ...host});
         const tabs = screen.getAllByTestId("result-tab");
         expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["false", "true"]);
         await fireEvent.click(tabs[0]);
@@ -189,7 +193,7 @@ describe("COMPONENT ResultsPane", () => {
         async function charted() {
             const results = new AssistantResults(() => api(paged(4)));
             results.open(view());
-            render(ResultsPane, {results});
+            render(ResultsPane, {results, ...host});
             await screen.findByTestId("dataset-table");
             await fireEvent.click(screen.getByTestId("result-show-chart"));
         }
@@ -241,7 +245,7 @@ describe("COMPONENT ResultsPane", () => {
         it("isn't offered on the model's own charts", async () => {
             const results = new AssistantResults(() => api(paged(4)));
             results.open(view({spec: {kind: "bar", x: "payee", y: ["total"]}}));
-            render(ResultsPane, {results});
+            render(ResultsPane, {results, ...host});
             await screen.findByTestId("dataset-chart");
             expect(screen.queryByTestId("result-show-chart")).toBeNull();
         });

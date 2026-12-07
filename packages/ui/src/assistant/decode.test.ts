@@ -2,7 +2,7 @@
 // sends, lenient only on an event type a later work package adds.
 
 import {describe, expect, it} from "vitest";
-import {ApiShapeError} from "#lib/api/client.js";
+import {ApiShapeError} from "#ui/api/client.js";
 import {
     decodeAiConfig,
     decodeAiStatus,

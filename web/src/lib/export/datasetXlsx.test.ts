@@ -4,7 +4,7 @@
 
 import {describe, expect, it} from "vitest";
 import {Workbook} from "exceljs";
-import {amount, dataset} from "#lib/assistant/results/fixtures.js";
+import {amount, dataset} from "#ui/assistant/results/fixtures.js";
 import {buildDatasetWorkbook, sheetName} from "./xlsx";
 
 async function readBack(built: Workbook): Promise<Workbook> {

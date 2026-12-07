@@ -6,8 +6,8 @@
 // leniency is an event of a type this build doesn't know (a later work
 // package's), which decodes as `unknown` so an older SPA skips it.
 
-import {ApiShapeError} from "#lib/api/client.js";
-import {arr, bool, decodeViewDec, num, obj, str, strings} from "#lib/api/journalViewDecode.js";
+import {ApiShapeError} from "#ui/api/client.js";
+import {arr, bool, decodeViewDec, num, obj, str, strings} from "#ui/api/decode.js";
 import {
     ATTACHMENT_KINDS,
     CHART_KINDS,
