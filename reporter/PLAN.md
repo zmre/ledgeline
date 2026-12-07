@@ -60,11 +60,8 @@ Decoder rules this sets:
 | github.com                                  | **no**: the sanitiser drops `src`    |
 | markdown-it (VS Code's built-in preview, Marp, Markdown Preview Enhanced) | **no**: `validateLink` only allows `data:image/(gif\|png\|jpeg\|webp);` |
 
-Proposal for Patrick: keep inline base64 as the default (one self-contained
-file), and add `snapshot-images: inline | files`. `files` writes
-`<report>.snapshots/lr-XXXX.svg` beside the report and links it relatively,
-which GitHub and VS Code render. It is the same setting at both levels: global
-`[reporter]` and per-report frontmatter.
+**Decided (Patrick, 2026-12-07):** add `snapshot-images: inline | files`
+(N7 in plan 57). See plan 57 §5 for the `files` layout and cleanup rules.
 
 ### S1 — strip snapshots, keep MBR's full served page (done 2026-12-07)
 

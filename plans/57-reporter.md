@@ -36,6 +36,7 @@ hledger can already track *anything* over time (money, workouts, weight, habits,
 | N4  | Plain MBR shows a `type: report` file's `ledgeline-report` blocks collapsed behind a "Show query" button, with the snapshot visible.                           |
 | N5  | The accounts editor is redesigned and shared by Ledgeline and Reporter, with a design pause with Patrick before it is built.                                    |
 | N6  | Calendar (heatmap) block is in v1.                                                                                                                             |
+| N7  | Snapshot images can be inline `data:` URIs or SVG files beside the report (`snapshot-images: inline \| files`). Reporter removes the files it no longer references when it updates. |
 
 ## 0. Branch and sequencing
 
@@ -287,7 +288,7 @@ New top-level `reporter/`, mirroring `invoicer/`:
 | (none) / `--server`                             | GUI / headless server (ports 5180–5184, SPA dev 4373)                    |
 | `query FILE.md [--block ID] [-O md\|csv\|json]` | prints a block's table                                                   |
 | `render FILE.md [--block ID] -o OUT.svg`        | writes SVG/HTML                                                          |
-| `embed FILE.md… [--check]`                      | writes snapshots; `--check` exits 1 if stale                             |
+| `embed FILE.md… [--check] [--prune]`            | writes snapshots; `--check` exits 1 if stale; `--prune` removes orphan `.snapshots/` folders |
 | `export FILE.md --pdf OUT.pdf`                  | PDF (desktop)                                                            |
 | `check [ROOT]`                                  | validates all reports without writing                                    |
 | `log TRACKER VALUE [--date D] [--tag k:v] [--note T]` | quick entry for scripts and importers (same writers as the GUI)    |
@@ -329,7 +330,11 @@ Pie
   - The GUI setting `[reporter] snapshots = off | on-save | auto` defaults to `off`. Frontmatter `snapshots:` overrides it per report.
   - `auto` writes at most once per N minutes per file.
 - **Size.** An SVG over ~200 KB embeds the table only, with a warning.
-- **Spike S4 result:** inline SVG `data:` images render in MBR, Obsidian and Typora, but not on github.com or in markdown-it viewers (VS Code preview, Marp). Proposed: `snapshot-images: inline | files` (global and per report; `files` writes `<report>.snapshots/lr-XXXX.svg` and links it). Awaiting Patrick.
+- **Image mode (N7)** — `snapshot-images: inline | files`, set globally in `[reporter]` and per report in frontmatter. Spike S4: inline SVG `data:` images render in MBR, Obsidian and Typora, but not on github.com or in markdown-it viewers (VS Code preview, Marp). `files` renders in all of them and keeps the markdown small.
+  - **Layout.** `files` writes `<report-stem>.snapshots/lr-XXXXXXXX.svg` beside the report and links it relatively (`[lr-XXXXXXXX]: report.snapshots/lr-XXXXXXXX.svg`). The name is the block id, so a changed result overwrites the same file. A file is written only when its bytes change.
+  - **Cleanup on every update.** After writing, Reporter deletes any `lr-*.svg` in that report's `.snapshots/` folder that the report no longer references (removed blocks, or a switch back to `inline`). It removes the folder once it is empty. Deletion is limited to `lr-*.svg` names inside the report's own snapshots folder, and anything else there is left alone. Writes and deletes go through the vault, never outside the folder, and never through symlinks.
+  - **Orphans.** A renamed or deleted report leaves its folder behind. `check` lists orphan `.snapshots/` folders, and `embed --prune` (or the app's "Clean up snapshots") removes them. Reporter never deletes these on its own, because the report may only have moved.
+  - **Switching modes** rewrites the references and cleans up in the same update.
 
 ## 6. Track area — patterns, entry, goals
 
@@ -587,6 +592,7 @@ The first release is desktop-only and uses hledger. Until the "Later" work lands
 - **CLI:**
   - `embed samples/health/*.md`, then plain `mbr` on the folder shows the grid, the snapshots and the collapsed "Show query" blocks.
   - A second `embed --check` exits 0.
+  - `snapshot-images: files`: removing a block deletes its SVG on the next update; switching to `inline` empties and removes the folder; files other than `lr-*.svg` survive; `check` lists an orphan folder after a rename and `embed --prune` removes it.
 - **Security:**
   - Hostile blocks are refused: `-o`, `--rules`, `@../../x`, add-on command words, `repl`, `get`.
   - Hostile journals (`include ../../etc`) are stopped at pre-flight.
