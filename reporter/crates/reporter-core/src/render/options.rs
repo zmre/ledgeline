@@ -411,6 +411,8 @@ pub struct GoalOptions {
     pub pace: bool,
     /// `better=`: overrides each account's direction.
     pub better: Option<Better>,
+    /// `span=all`: every column summed, not only the current one.
+    pub span_all: bool,
 }
 
 /// `Streak`'s `of=`.
@@ -575,6 +577,7 @@ impl Options {
             KindId::ActualVsGoal => KindOptions::ActualVsGoal(GoalOptions {
                 pace: o.flag("pace", true),
                 better,
+                span_all: o.choice("span", &["current", "all"]) == Some("all"),
             }),
             KindId::Streak => KindOptions::Streak(StreakOptions {
                 of: match o.choice("of", &["nonzero", "goal"]) {

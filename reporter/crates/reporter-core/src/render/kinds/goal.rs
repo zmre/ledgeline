@@ -1,13 +1,16 @@
 //! `ActualVsGoal`: one Ledgeline budget bar per account with a goal in the
-//! current period (the one holding today, else the last): a track to
+//! current period (the one holding today, else the last; `span=all`: every
+//! period summed, paced over the whole range): a track to
 //! `max(actual, 1.25 × goal)`, the fill, an ink goal marker ringed in the
 //! surface colour, and a quieter pace tick where the account should be by
 //! today. The words carry the verdict (`$51.90 over`, `12 mi to go`), so the
 //! colour never stands alone.
 
+use std::collections::BTreeSet;
+
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, abs, px, short_labels, sub};
+use super::super::data::{Fmt, Frame, abs, add, px, short_labels, sub};
 use super::super::dates::Day;
 use super::super::metrics;
 use super::super::options::{Better, Common, GoalOptions};
@@ -15,7 +18,7 @@ use super::super::svg::{Anchor, Canvas, Font, Mark};
 use super::super::{Drawn, RenderContext};
 use super::{BODY, PAD, SMALL, chart_title, empty, heading};
 use crate::Warning;
-use crate::table::{DataTable, TableKind};
+use crate::table::{Cell, DataTable, Mixed, TableKind};
 
 const ROW: f64 = 58.0;
 
@@ -126,6 +129,57 @@ fn words(v: Verdict, amount: &str) -> String {
     }
 }
 
+/// One account's bar over `cells` (one column, or every one summed): actual
+/// and goal in the goal's commodity. `None` when no cell has a goal, or the
+/// goals are all in other commodities than `commodity=`.
+fn bar(
+    name: &str,
+    label: String,
+    cells: &[Cell],
+    table: &DataTable,
+    common: &Common,
+    warnings: &mut Vec<Warning>,
+) -> Option<Bar> {
+    let goals: Vec<&Mixed> = cells.iter().filter_map(|c| c.goal.as_ref()).collect();
+    if goals.is_empty() {
+        return None;
+    }
+    let commodity = match &common.commodity {
+        Some(wanted) => wanted.clone(),
+        None => goals
+            .iter()
+            .find_map(|g| g.commodities().next())
+            .or_else(|| cells.iter().find_map(|c| c.value.commodities().next()))
+            .unwrap_or("")
+            .to_string(),
+    };
+    let goal_commodities: BTreeSet<&str> = goals.iter().flat_map(|g| g.commodities()).collect();
+    if goal_commodities.len() > 1 {
+        warnings.push(Warning::new(
+            None,
+            format!("{name}: the goal has several commodities; showing {commodity}"),
+        ));
+    }
+    if !goal_commodities.is_empty() && !goal_commodities.contains(commodity.as_str()) {
+        return None;
+    }
+    // Summed from the first cell, not from zero, so one column reads exactly
+    // as it is written.
+    let total = |values: Vec<Dec>| {
+        values
+            .into_iter()
+            .reduce(add)
+            .map_or_else(Dec::zero, abs)
+    };
+    Some(Bar {
+        name: name.to_string(),
+        label,
+        actual: total(cells.iter().map(|c| c.value.get(&commodity)).collect()),
+        goal: total(goals.iter().map(|g| g.get(&commodity)).collect()),
+        fmt: Fmt::new(table, &commodity, common),
+    })
+}
+
 pub(super) fn draw(
     table: &DataTable,
     o: GoalOptions,
@@ -149,18 +203,34 @@ pub(super) fn draw(
         return empty(ctx, common.title.as_deref(), "ActualVsGoal", "No goals");
     }
     let today = ctx.today();
-    let column = today
-        .and_then(|t| {
-            frame.points.iter().position(|p| match (p.start, p.end) {
-                (Some(s), Some(e)) => t >= s && t < e,
-                _ => false,
+    let last = frame.points.len() - 1;
+    // The columns read: the period holding today (else the last), or with
+    // `span=all` every one, summed (Ledgeline's Budget "whole range").
+    let (from, to) = if o.span_all {
+        (0, last)
+    } else {
+        let column = today
+            .and_then(|t| {
+                frame.points.iter().position(|p| match (p.start, p.end) {
+                    (Some(s), Some(e)) => t >= s && t < e,
+                    _ => false,
+                })
             })
-        })
-        .unwrap_or(frame.points.len() - 1);
-    let point = &frame.points[column];
-    let pace = match (o.pace, point.start, point.end, today) {
+            .unwrap_or(last);
+        (column, column)
+    };
+    let (first, final_point) = (&frame.points[from], &frame.points[to]);
+    let pace = match (o.pace, first.start, final_point.end, today) {
         (true, Some(s), Some(e), Some(t)) => elapsed(s, e, t),
         _ => None,
+    };
+    let (span_label, span_key) = if from == to {
+        (first.label.clone(), first.key.clone())
+    } else {
+        (
+            format!("{} – {}", first.label, final_point.label),
+            "total".to_string(),
+        )
     };
     let names: Vec<&str> = table.rows.iter().map(|r| r.name.as_str()).collect();
     let mut rows: Vec<Bar> = table
@@ -168,34 +238,8 @@ pub(super) fn draw(
         .iter()
         .zip(short_labels(&names))
         .filter_map(|(row, label)| {
-            let cell = row.cells.get(column)?;
-            let goal = cell.goal.as_ref()?;
-            let commodity = match &common.commodity {
-                Some(wanted) => wanted.clone(),
-                None => goal.commodities().next().map_or_else(
-                    || cell.value.commodities().next().unwrap_or("").to_string(),
-                    str::to_string,
-                ),
-            };
-            if goal.quantities().len() > 1 {
-                warnings.push(Warning::new(
-                    None,
-                    format!(
-                        "{}: the goal has several commodities; showing {commodity}",
-                        row.name
-                    ),
-                ));
-            }
-            if !goal.quantities().is_empty() && !goal.commodities().any(|c| c == commodity) {
-                return None;
-            }
-            Some(Bar {
-                name: row.name.clone(),
-                label,
-                actual: abs(cell.value.get(&commodity)),
-                goal: abs(goal.get(&commodity)),
-                fmt: Fmt::new(table, &commodity, common),
-            })
+            let cells = row.cells.get(from..(to + 1).min(row.cells.len()))?;
+            bar(row.name.as_str(), label, cells, table, common, warnings)
         })
         .collect();
     if let Some(limit) = common.limit {
@@ -206,7 +250,11 @@ pub(super) fn draw(
             ctx,
             common.title.as_deref(),
             "ActualVsGoal",
-            "No goals this period",
+            if o.span_all {
+                "No goals in this range"
+            } else {
+                "No goals this period"
+            },
         );
     }
 
@@ -214,8 +262,8 @@ pub(super) fn draw(
     let mut c = Canvas::new(w, 0.0);
     let mut y = heading(&mut c, common.title.as_deref());
     let period_note = match pace {
-        Some((e, len)) => format!("{} · day {e} of {len}", point.label),
-        None => point.label.clone(),
+        Some((e, len)) => format!("{span_label} · day {e} of {len}"),
+        None => span_label.clone(),
     };
     c.text(
         PAD,
@@ -255,7 +303,7 @@ pub(super) fn draw(
         let plain = Fmt::plain(actual);
         c.open_mark(&Mark {
             series: &s.name,
-            x: &point.key,
+            x: &span_key,
             value: &plain,
             label: &figures,
             aria: &aria,
@@ -325,7 +373,7 @@ pub(super) fn draw(
         canvas: Some(c),
         html: None,
         title: chart_title(common.title.as_deref(), || {
-            format!("Goals, {}", point.label)
+            format!("Goals, {span_label}")
         }),
         alt: format!(
             "Actual against goal, {period_note}: {}.",

@@ -134,7 +134,7 @@ Common options: `title`, `height`, `colors`, `legend=yes|no|bottom|right`, `labe
 | Bar            | periods × rows                                    | `stacked`, `horizontal`, `goal-line=N`                   |
 | Line           | periods × rows                                    | `area`, `cumulative`, `points`, `goal-line=N`            |
 | Pie            | row totals                                        | `donut`, `others-after=N`                                |
-| ActualVsGoal   | `--budget` table, Ledgeline-style bars with a pace tick | `pace=yes`                                         |
+| ActualVsGoal   | `--budget` table, Ledgeline-style bars with a pace tick | `pace=yes`, `better=up\|down`, `span=current\|all` |
 | Streak         | `-D/-W/-M`, consecutive periods back from now     | `of=nonzero\|goal`, `show=current\|best\|both`, `score=yes` |
 | Calendar       | `-D` heatmap (GitHub/Loop style)                  | `weeks=26`, `goal=N`                                     |
 | Template       | rendered by a template block (§11)                | `file=blocks/x.html` + its own options                   |
