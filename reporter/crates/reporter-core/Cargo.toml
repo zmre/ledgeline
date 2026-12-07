@@ -1,7 +1,7 @@
 [package]
 # `ledgeline-` on crates.io like the invoicer's crates; `reporter_core` in code.
 name = "ledgeline-reporter-core"
-description = "Ledgeline Reporter core: report files, the ledgeline-report block grammar and the hledger allowlist."
+description = "Ledgeline Reporter core: report files, the ledgeline-report block grammar, the hledger allowlist and the SVG renderer."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

@@ -3331,6 +3331,7 @@ dependencies = [
 name = "ledgeline-reporter"
 version = "0.5.0"
 dependencies = [
+ "chrono",
  "clap",
  "ledgeline-core",
  "ledgeline-reporter-core",
