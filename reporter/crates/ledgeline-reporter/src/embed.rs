@@ -171,6 +171,17 @@ fn embed_one(
         .resolve_journals(path, &report.frontmatter)
         .and_then(|journals| root.preflight(&journals.paths))
         .map_err(|error| Failure::Problem(format!("{error}; nothing written")))?;
+    let (hints, hint_warnings) = inputs.account_hints();
+    for warning in &hint_warnings {
+        eprintln!("warning: {path}: {warning}");
+    }
+    // What every block's render shares; each gets its own id.
+    let base = RenderContext {
+        theme: ThemeMode::Snapshot,
+        today: Some(today.to_string()),
+        hints,
+        ..RenderContext::new(String::new())
+    };
     let specs: Vec<_> = report
         .blocks
         .iter()
@@ -186,7 +197,7 @@ fn embed_one(
     for (block, spec) in report.blocks.iter().zip(specs) {
         let outcome = match spec {
             Err(error) => Outcome::Failed(error.to_string()),
-            Ok(spec) => run_block(session, path, block, &spec, &inputs, today),
+            Ok(spec) => run_block(session, path, block, &spec, &inputs, &base),
         };
         if let Outcome::Failed(message) = &outcome {
             failed = true;
@@ -245,16 +256,15 @@ fn run_block(
     block: &Block,
     spec: &DataSpec,
     inputs: &Inputs,
-    today: &str,
+    base: &RenderContext,
 ) -> Outcome {
     let table = match session.run(spec, inputs) {
         Ok(table) => table,
         Err(error) => return Outcome::Failed(error),
     };
     let mut ctx = RenderContext {
-        theme: ThemeMode::Snapshot,
-        today: Some(today.to_string()),
-        ..RenderContext::new(block.id.clone())
+        id: block.id.clone(),
+        ..base.clone()
     };
     for display in &block.body.displays {
         if display.kind.is_some_and(|k| k.id == KindId::Template)

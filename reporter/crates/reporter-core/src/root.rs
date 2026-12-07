@@ -312,6 +312,14 @@ impl Inputs {
         &self.parsed
     }
 
+    /// The journals' account hints (`better:`, `target:` tags) for
+    /// [`crate::RenderContext::hints`], read from the pre-flight's parse, and
+    /// a warning for each tag value that can't be read.
+    #[must_use]
+    pub fn account_hints(&self) -> (Vec<crate::render::AccountHint>, Vec<crate::Warning>) {
+        crate::render::account_hints(self.parsed.iter().flat_map(|p| &p.journal.accounts))
+    }
+
     /// How `aging` and `balances` match payments to invoices: `[reporter]
     /// aging-match` in a hand-made `ledgeline.toml` (`invoice-tag`, the
     /// default, or `fifo`), or why its value can't be used.

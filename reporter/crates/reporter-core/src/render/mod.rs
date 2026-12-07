@@ -55,6 +55,7 @@
 
 pub mod data;
 pub mod dates;
+pub mod hints;
 mod kinds;
 pub mod metrics;
 pub mod options;
@@ -72,6 +73,7 @@ use crate::Warning;
 use crate::blocks::{KindId, TABLE};
 use crate::grammar::{BlockBody, Display};
 use crate::table::DataTable;
+pub use hints::account_hints;
 pub use options::{Better, Options};
 
 /// Where the SVG will be shown, which decides how it is coloured.
