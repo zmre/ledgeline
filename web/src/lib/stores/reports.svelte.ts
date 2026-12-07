@@ -23,7 +23,7 @@ import type {
     PeriodReport,
     SectionedReport,
 } from "#lib/reports/types.js";
-import type {PeriodInterval, ReportInterval, ReportParams} from "#lib/reports/ui/params.js";
+import {isPeriodInterval, type PeriodInterval, type ReportInterval, type ReportParams} from "#lib/reports/ui/params.js";
 import type {LoadStatus} from "./loadState";
 import {createResource} from "./resource.svelte";
 
@@ -67,7 +67,7 @@ export function buildReportQuery(params: ReportParams): ReportQuery {
         case "subs":
             return {tab: "subs"};
         case "bs":
-            return params.interval !== "total"
+            return isPeriodInterval(params.interval)
                 ? {tab: "bs", asOf: params.asOf, from: params.bsFrom, interval: params.interval}
                 : {tab: "bs", asOf: params.asOf};
         case "is":

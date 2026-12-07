@@ -54,6 +54,8 @@ describe("UNIT reports/ui/params", () => {
                 isDepth: null,
                 isBudget: false,
                 empty: false,
+                // Accounts: every commodity until one is picked.
+                commodity: null,
                 insStart: "2024-07-01",
                 insEnd: "2026-06-30",
             });
@@ -144,6 +146,15 @@ describe("UNIT reports/ui/params", () => {
             // An unknown grain is the single date too, not the shared monthly default.
             expect(searchToParams("tab=bs&interval=hourly", DFLT).interval).toBe("total");
             expect(searchToParams("tab=bs&interval=total", DFLT).interval).toBe("total");
+        });
+
+        it("offers daily and weekly on the Accounts tab only", () => {
+            expect(searchToParams("tab=accounts&interval=daily", DFLT).interval).toBe("daily");
+            expect(searchToParams("tab=accounts&interval=weekly", DFLT).interval).toBe("weekly");
+            expect(searchToParams("tab=cf&interval=daily", DFLT).interval).not.toBe("daily");
+            expect(searchToParams("tab=is&interval=weekly", DFLT).interval).toBe("total");
+            expect(searchToParams("tab=bs&interval=daily", DFLT).interval).toBe("total");
+            expect(searchToParams("tab=nw&interval=weekly", DFLT).interval).not.toBe("weekly");
         });
 
         it("reads a multi-period balance sheet's start and grain, defaulting the start to the trailing year", () => {
@@ -421,10 +432,11 @@ describe("UNIT reports/ui/params — the Accounts tab (2026-10-28)", () => {
     const now = "2026-10-28";
     const dflt = defaultReportParams(now);
 
-    it("is a tab after Net Worth, with cash flow's range-and-grain controls and a depth", () => {
+    it("is a tab after Net Worth, with cash flow's range-and-grain controls and a depth, plus daily and weekly", () => {
         expect(TAB_ORDER).toEqual(["insights", "bs", "is", "cf", "nw", "accounts", "subs"]);
         expect(TAB_LABELS.accounts).toBe("Accounts");
-        expect(TAB_CONTROLS.accounts).toEqual(TAB_CONTROLS.cf);
+        expect({...TAB_CONTROLS.accounts, intervals: []}).toEqual({...TAB_CONTROLS.cf, intervals: []});
+        expect(TAB_CONTROLS.accounts.intervals).toEqual(["total", "daily", "weekly", "monthly", "quarterly", "yearly"]);
     });
 
     it("shares cash flow's range, so switching between the two keeps it", () => {
@@ -434,6 +446,19 @@ describe("UNIT reports/ui/params — the Accounts tab (2026-10-28)", () => {
         expect(search).toContain("from=2026-01-01");
         expect(search).toContain("empty=1");
         expect(searchToParams(search, dflt)).toEqual(params);
+    });
+
+    it("round-trips the chosen commodity, a bare-number one included, and writes nothing for All", () => {
+        for (const commodity of ["line", "$", ""]) {
+            const params = {...dflt, tab: "accounts" as const, commodity};
+            expect(searchToParams(paramsToSearch(params), dflt)).toEqual(params);
+        }
+        expect(paramsToSearch({...dflt, tab: "accounts", commodity: null})).not.toContain("commodity");
+    });
+
+    it("writes and reads `commodity` only on the Accounts tab", () => {
+        expect(paramsToSearch({...dflt, tab: "cf", commodity: "$"})).not.toContain("commodity");
+        expect(searchToParams("tab=cf&commodity=%24", dflt).commodity).toBeNull();
     });
 
     it("writes `empty` only on its own tab", () => {

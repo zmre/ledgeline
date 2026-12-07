@@ -25,12 +25,15 @@ export type PeriodInterval = "monthly" | "quarterly" | "yearly";
 /**
  * A report's column grain. `total` is ONE column over the whole range — the
  * P&L's comparative statement, or cash flow's single column — and is offered
- * only by the ranged reports (see `TAB_CONTROLS.*.intervals`).
+ * only by the ranged reports (see `TAB_CONTROLS.*.intervals`). `daily` and
+ * `weekly` are offered only by the Accounts tab.
  */
-export type ReportInterval = "total" | PeriodInterval;
+export type ReportInterval = "total" | "daily" | "weekly" | PeriodInterval;
 
 export const INTERVAL_LABELS: Record<ReportInterval, string> = {
     total: "Total",
+    daily: "Daily",
+    weekly: "Weekly",
     monthly: "Monthly",
     quarterly: "Quarterly",
     yearly: "Yearly",
@@ -46,12 +49,24 @@ export function intervalLabel(tab: ReportTab, interval: ReportInterval): string 
 }
 
 /** Whether the balance sheet is in its multi-period mode (one column per period end). */
+/** Whether `interval` is a month, quarter or year: the grains every periodic report takes (the balance sheet's columns, net worth). */
+export function isPeriodInterval(interval: ReportInterval): interval is PeriodInterval {
+    return interval === "monthly" || interval === "quarterly" || interval === "yearly";
+}
+
 export function bsMultiPeriod(p: Pick<ReportParams, "interval">): boolean {
     return p.interval !== "total";
 }
 
 /** Every grain, in the order the Interval select lists them. */
 const ALL_INTERVALS: readonly ReportInterval[] = ["total", "monthly", "quarterly", "yearly"];
+/**
+ * The Accounts tab's grains: every one, down to a day. Daily and weekly suit
+ * journals that count things (commits, reps, km), and the server caps a
+ * report at 1200 columns, so a long range is still answered with an error
+ * rather than a frozen page. The statements stay at a month or coarser.
+ */
+const ACCOUNT_INTERVALS: readonly ReportInterval[] = ["total", "daily", "weekly", "monthly", "quarterly", "yearly"];
 /**
  * The grains a snapshot report can take. Net worth's columns are balances AT a
  * date, and summing them into a Total means nothing, so it is never offered.
@@ -111,6 +126,12 @@ export interface ReportParams {
     isBudget: boolean;
     /** Accounts: whether declared and known accounts with nothing in any column are rows too. */
     empty: boolean;
+    /**
+     * Accounts: the one commodity every cell is narrowed to, and charted in;
+     * null for all of them. Client-side only (the report already carries
+     * every commodity), so it is not part of the report query.
+     */
+    commodity: string | null;
     /** Insights: inclusive comparison-span start (split at its midpoint by the engine). */
     insStart: ISODate;
     /** Insights: inclusive comparison-span end. */
@@ -166,7 +187,7 @@ export const TAB_CONTROLS: Record<ReportTab, ControlsConfig> = {
     nw: {asOf: false, asOfFrom: false, range: false, end: true, intervals: PERIODIC_INTERVALS, count: true, depth: true, budget: false},
     // Every account per period (2026-10-28): a report about a period, like
     // cash flow, whose window it shares.
-    accounts: {asOf: false, asOfFrom: false, range: true, end: false, intervals: ALL_INTERVALS, count: false, depth: true, budget: false},
+    accounts: {asOf: false, asOfFrom: false, range: true, end: false, intervals: ACCOUNT_INTERVALS, count: false, depth: true, budget: false},
     // Subscriptions scan a fixed trailing window, so they expose no controls.
     subs: {asOf: false, asOfFrom: false, range: false, end: false, intervals: [], count: false, depth: false, budget: false},
 };
@@ -313,6 +334,7 @@ export function defaultReportParams(now: ISODate = today()): ReportParams {
         isDepth: null,
         isBudget: false,
         empty: false,
+        commodity: null,
         insStart: ins.start,
         insEnd: ins.end,
     };
@@ -451,11 +473,12 @@ export function paramsToSearch(p: ReportParams): string {
     } else if (c.depth) q.set("depth", String(p.depth));
     if (c.budget && p.isBudget) q.set("budget", "1");
     if (p.tab === "accounts") q.set("empty", p.empty ? "1" : "0");
+    if (p.tab === "accounts" && p.commodity !== null) q.set("commodity", p.commodity);
     return q.toString();
 }
 
 const isTab = (v: string): v is ReportTab => (TAB_ORDER as string[]).includes(v);
-const isInterval = (v: string): v is ReportInterval => (ALL_INTERVALS as string[]).includes(v);
+const isInterval = (v: string): v is ReportInterval => (ACCOUNT_INTERVALS as string[]).includes(v);
 
 function parseDate(v: string | null, fallback: ISODate): ISODate {
     return v !== null && isIsoDate(v) ? v : fallback;
@@ -531,6 +554,7 @@ export function searchToParams(search: string, dflt: ReportParams): ReportParams
         isDepth: tab === "is" ? isDepthParam(q) : dflt.isDepth,
         isBudget: tab === "is" ? q.get("budget") === "1" : dflt.isBudget,
         empty: tab === "accounts" ? q.get("empty") === "1" : dflt.empty,
+        commodity: tab === "accounts" ? q.get("commodity") : dflt.commodity,
         insStart: parseDate(q.get("istart"), dflt.insStart),
         insEnd: parseDate(q.get("iend"), dflt.insEnd),
     };
