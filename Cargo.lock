@@ -3328,15 +3328,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "ledgeline-reporter"
+version = "0.5.0"
+dependencies = [
+ "clap",
+ "ledgeline-core",
+ "ledgeline-reporter-core",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ledgeline-reporter-core"
 version = "0.5.0"
 dependencies = [
+ "chrono",
+ "dunce",
  "ledgeline-core",
  "proptest",
  "pulldown-cmark",
+ "serde",
  "serde_json",
  "sha2 0.11.3",
  "shlex",
+ "tempfile",
  "thiserror 2.0.21",
  "yaml-rust2",
 ]

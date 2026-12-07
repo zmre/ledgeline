@@ -1,8 +1,10 @@
 //! Ledgeline Reporter's core (plan 57): the report model, the
-//! `ledgeline-report` block grammar and the hledger allowlist.
+//! `ledgeline-report` block grammar, the hledger allowlist, the normalised
+//! [`DataTable`], journal resolution with its pre-flight gate, and engines.
 //!
-//! This first slice is pure parsing and validation. Nothing here runs hledger,
-//! renders a chart or touches the filesystem, so it builds for iOS as it is.
+//! iOS-safe by default: files are read only through a
+//! `ledgeline_core::vault::Vault`, and nothing spawns a process. The
+//! `hledger` feature adds `engine::HledgerEngine` (desktop).
 //!
 //! | Module | Plan 57 | What it does |
 //! | --- | --- | --- |
@@ -10,6 +12,10 @@
 //! | [`grammar`] | §2 | a block's body: source lines, display blocks, block ids, `@file.args` expansion |
 //! | [`spec`] | §3, §3.1 | the allowlist validator that turns source words into a [`spec::DataSpec`] |
 //! | [`blocks`] | §2, §11 | the registry of display types and their options |
+//! | [`table`] | §4 | [`DataTable`], the one shape every display reads, built from hledger's JSON |
+//! | [`root`] | §1, §3 | a report folder: finding reports, resolving `journal:`, the pre-flight gate, args files |
+//! | [`engine`] | §3, §4 | the [`Engine`] trait, the result cache and concurrency limit, `HledgerEngine` |
+//! | [`redact`] | §3, §5 | absolute paths out of hledger's stderr and parse errors |
 //!
 //! Reports travel in repos, so everything that reads one treats it as
 //! untrusted: the validator is an allowlist, the YAML loader is guarded
@@ -17,17 +23,26 @@
 //! text.
 
 pub mod blocks;
+pub mod engine;
 pub mod grammar;
+pub mod redact;
 pub mod report;
+pub mod root;
 pub mod spec;
+pub mod table;
 mod text;
 
 pub use blocks::{BlockKind, OptionDef, ValueKind};
+#[cfg(feature = "hledger")]
+pub use engine::HledgerEngine;
+pub use engine::{Engine, EngineError};
 pub use grammar::{
     ArgsError, ArgsPath, ArgsResolver, BlockBody, Display, NoArgsFiles, SourceError,
 };
 pub use report::{Block, Report, Section, strip_snapshots};
+pub use root::{Inputs, InputsError, JournalSource, Journals, ReportRoot};
 pub use spec::{DataSpec, HledgerCommand, HledgerSpec, NativeCommand, NativeSpec, SpecError};
+pub use table::{DataTable, TableKind};
 
 /// Something worth telling the author that doesn't stop the report: an
 /// unknown display type, an option the type doesn't have, a stray snapshot

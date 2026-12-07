@@ -10,7 +10,7 @@ file orders the work and keeps the build log.
 | Phase | Work                                                                                          | Status      |
 | ----- | --------------------------------------------------------------------------------------------- | ----------- |
 | 0     | Plan, docs, spikes S1–S4                                                                      | done        |
-| 1     | R1 hledger runner into core (env scrub everywhere); reporter-core model, grammar, `DataSpec`, `DataTable`, `HledgerEngine`; CLI `query`, `check` | —           |
+| 1     | R1 hledger runner into core (env scrub everywhere); reporter-core model, grammar, `DataSpec`, `DataTable`, `HledgerEngine`; CLI `query`, `check` | built (1a–1c) |
 | 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | —           |
 | 3     | MBR changes → MBR release → pin bump                                                          | —           |
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | —           |
@@ -186,3 +186,29 @@ does with it:
 - The S3 table above misreads one shape: `areg`'s fourth element is the other
   accounts as a list of strings, and its two transactions are "as written" and
   "as seen from the account".
+
+### 2026-12-07 — phase 1c: `DataTable`, engine, journals, CLI
+
+- `reporter_core::table`: `DataTable` from every hledger JSON shape (goldens
+  `v1/` and `v2/` both build, rectangular). Budget cells keep the goal;
+  hledger's `null` actual reads as zero. `-T`, `-A`, `-N` and `--pivot`
+  are read from the spec, because hledger computes row totals and
+  averages whether or not they were asked for (and with `-H` the "total"
+  is the last balance).
+- `reporter_core::root`: journal resolution and pre-flight as plan §1/§3.
+  The vault does **not** follow symlinks out of the folder (stricter than
+  Ledgeline's desktop open). Any parse error blocks the report, not only a
+  refused include: a parse that stopped early has not checked the includes
+  after the error.
+- `reporter_core::engine`: `Engine`, `HledgerEngine` (feature `hledger`),
+  `ResultCache`, `Limiter`. `DataSpec::hledger_argv` already ends in
+  `--no-conf --pager=n --color=n -O json -f …`; the engine drops its
+  `--no-conf` because core's runner prepends one to every argv.
+- Core: `Invocation::current_dir` (plan §3: hledger runs in the root).
+- `reporter_core::redact`: a path-only port of the server's `Redactor`,
+  marked MERGE SEAM(R2).
+- `ledgeline-reporter` (bin, `publish = false`): `query` and `check`; exit
+  0 / 1 problems / 2 usage or I/O. The root for `query` is the nearest
+  folder above the report with `ledgeline.toml`, `.mbr/` or `.git` (below
+  `$HOME`), or `--root`. Report discovery uses core's `list_books_files`,
+  not MBR's ignore rules yet (no MBR dependency until phase 4).

@@ -14,8 +14,15 @@ categories = ["finance"]
 publish = false
 
 # Every dependency below is already in Cargo.lock, so this crate adds none.
-# Pure Rust and iOS-safe: nothing here spawns a process or touches the
-# filesystem (args files come in through `grammar::ArgsResolver`).
+# Pure Rust and iOS-safe by default: nothing spawns a process, and files are
+# read only through a `ledgeline_core::vault::Vault` (args files, journals,
+# reports). The `hledger` feature adds the desktop engine.
+[features]
+# `engine::HledgerEngine`: runs report blocks on the hledger binary. Off by
+# default so the iOS build (and anything else without a process to spawn)
+# never links the runner's spawning half; `ledgeline-reporter` turns it on.
+hledger = ["ledgeline-core/process", "dep:chrono"]
+
 [dependencies]
 # Shared hledger rules (query-term checks; later the runner and JSON decoder).
 # Without its `process` feature, so this crate stays iOS-safe.
@@ -34,11 +41,21 @@ yaml-rust2 = { version = "0.13", default-features = false }
 # Block ids hash the normalised block text. The version the shell and server
 # already use.
 sha2 = "0.11"
+# hledger's `-O json` is decoded through `ledgeline_core::hledger::json`
+# (serde); a `DataTable` is written back out as JSON for the CLI.
+serde = { workspace = true }
+# The redactor's Windows `\\?\C:\` → `C:\` spellings, as core's runner prints.
+dunce = { workspace = true }
+serde_json = { workspace = true }
+# The engine's cache keys on today's date (relative periods such as
+# `-b "this month"` move at midnight). The features ledgeline-server and the
+# invoicer already build it with.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"], optional = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
-# The gated hledger test checks the JSON parses.
-serde_json = { workspace = true }
+# Scratch report roots for the journal-resolution and cache tests.
+tempfile = "3"
 
 [lib]
 name = "reporter_core"

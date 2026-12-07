@@ -1,0 +1,7 @@
+# Spending by month: one hledger argument per line.
+expenses
+-M
+-b
+2026-09
+-e
+2026-12

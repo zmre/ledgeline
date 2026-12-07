@@ -1,0 +1,6 @@
+# Marks this folder as the report root: `ledgeline-reporter query` looks
+# upward from a report for ledgeline.toml, .mbr/ or .git. The key below is
+# the last journal fallback (plan 57 §1); here the folder's only standalone
+# journal, all.journal, is found first. Invented books, no real data.
+[reporter]
+journal = "all.journal"

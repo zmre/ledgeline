@@ -1,0 +1,29 @@
+[package]
+name = "ledgeline-reporter"
+description = "Ledgeline Reporter: reports and trackers over hledger journals (plan 57). For now the CLI's `query` and `check`."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+# Plan 57 phase 1: not published until the app ships (phase 9), with its core.
+publish = false
+
+[[bin]]
+name = "ledgeline-reporter"
+path = "src/main.rs"
+bench = false
+
+# Every dependency is already in Cargo.lock (clap with the features
+# ledgeline-server, the invoicer and repo-journal use), so this adds none.
+[dependencies]
+# Reports, specs, tables, journal resolution and the hledger engine.
+ledgeline-reporter-core = { path = "../reporter-core", features = ["hledger"] }
+# Vault paths and hledger discovery (`sibling_hledger`).
+ledgeline-core = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+# Scratch copies of the fixture roots and a stand-in hledger.
+tempfile = "3"

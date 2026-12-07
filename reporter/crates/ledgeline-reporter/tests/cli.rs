@@ -1,0 +1,262 @@
+//! The `ledgeline-reporter` binary end to end, on the invented roots in
+//! `tests/fixtures/` (`books/`: clean; `hostile/`: everything refused).
+//!
+//! Tests that need real hledger are gated on `LEDGELINE_HLEDGER` and skip
+//! cleanly without it (the nix `tests` check sets it). The refusal tests use
+//! a stand-in `#!/bin/sh` hledger that records every run, to prove hledger
+//! never runs for a refused report.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+/// The binary, with no hledger setting of its own unless a test gives one.
+fn reporter() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ledgeline-reporter"));
+    command.env_remove("LEDGELINE_HLEDGER");
+    command
+}
+
+fn run(command: &mut Command) -> (i32, String, String) {
+    let Output {
+        status,
+        stdout,
+        stderr,
+    } = command.output().expect("the binary runs");
+    (
+        status.code().expect("an exit code"),
+        String::from_utf8_lossy(&stdout).into_owned(),
+        String::from_utf8_lossy(&stderr).into_owned(),
+    )
+}
+
+fn real_hledger() -> Option<String> {
+    let path = std::env::var("LEDGELINE_HLEDGER")
+        .ok()
+        .filter(|v| !v.is_empty());
+    if path.is_none() {
+        eprintln!("skipped; set LEDGELINE_HLEDGER to an hledger binary to run it");
+    }
+    path
+}
+
+#[test]
+fn check_passes_the_clean_root_without_hledger() {
+    let (code, stdout, _) = run(reporter().arg("check").arg(fixtures().join("books")));
+    assert_eq!(code, 0, "{stdout}");
+    assert!(
+        stdout.contains("checked 2 reports (11 blocks): 0 problems, 0 warnings"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn check_reports_every_hostile_block_and_journal() {
+    let (code, stdout, _) = run(reporter().arg("check").arg(fixtures().join("hostile")));
+    assert_eq!(code, 1, "{stdout}");
+    for expected in [
+        "reports/flags.md:9: error: lr-",
+        "`-o` is not supported in reports",
+        "`--rules` is not supported in reports",
+        "`-f` is not supported in reports",
+        "it leaves the report folder",
+        "`repl` is not supported in reports",
+        "`get` is not supported in reports",
+        "unknown command `iadd`",
+        "`--pager` is not supported in reports",
+        "reports/escape.md: error: escape.journal was refused before hledger ran",
+        "reports/absolute.md: error: absolute.journal was refused before hledger ran",
+        "reports/outside.md: error: journal `../../books/all.journal`: it must be inside the report folder",
+        "11 problems",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "missing {expected:?} in\n{stdout}"
+        );
+    }
+    // Nothing names where the fixtures are on this machine.
+    let root = std::fs::canonicalize(fixtures()).expect("canonical");
+    assert!(!stdout.contains(&*root.to_string_lossy()), "{stdout}");
+}
+
+#[test]
+fn usage_and_io_errors_exit_2() {
+    let (code, ..) = run(&mut reporter());
+    assert_eq!(code, 2, "no subcommand");
+    let (code, _, stderr) = run(reporter().args(["query", "/no/such/report.md"]));
+    assert_eq!(code, 2, "{stderr}");
+    let (code, _, stderr) = run(reporter().args(["check", "/no/such/folder"]));
+    assert_eq!(code, 2, "{stderr}");
+    let money = fixtures().join("books/reports/money.md");
+    let (code, _, stderr) = run(reporter()
+        .arg("query")
+        .arg(&money)
+        .args(["--block", "lr-nope"]));
+    assert_eq!(code, 2);
+    assert!(stderr.contains("no block `lr-nope`"), "{stderr}");
+    let (code, _, stderr) = run(reporter().arg("query").arg(&money).args(["-O", "csv"]));
+    assert_eq!(code, 2);
+    assert!(stderr.contains("--block"), "{stderr}");
+}
+
+#[test]
+fn a_missing_hledger_is_a_usage_error_naming_the_setting() {
+    let money = fixtures().join("books/reports/money.md");
+    let (code, _, stderr) = run(reporter()
+        .arg("query")
+        .arg(&money)
+        .env("LEDGELINE_HLEDGER", "/no/such/hledger")
+        .env("PATH", ""));
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("LEDGELINE_HLEDGER"), "{stderr}");
+}
+
+#[test]
+fn query_prints_markdown_tables_in_the_journal_styles() {
+    let Some(hledger) = real_hledger() else {
+        return;
+    };
+    let (code, stdout, stderr) = run(reporter()
+        .arg("query")
+        .arg(fixtures().join("books/reports/money.md"))
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stderr}");
+    for expected in [
+        "| expenses:food | $793.65 |",
+        "| color | Amount |",
+        "| expenses:food | $198.55 / $400.00 | $143.20 / $400.00 | $451.90 / $400.00 |",
+        "| **Revenues** |",
+        "| **Net** | $1,601.45 | $906.80 | $1,348.10 |",
+        "| 2026-11-18 | Corner Market | expenses:food | $-451.90 | $8,856.35 |",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "missing {expected:?} in\n{stdout}"
+        );
+    }
+}
+
+#[test]
+fn query_one_block_as_csv_and_json() {
+    let Some(hledger) = real_hledger() else {
+        return;
+    };
+    let health = fixtures().join("books/reports/health.md");
+    let (code, stdout, stderr) = run(reporter()
+        .arg("query")
+        .arg(&health)
+        .args(["-O", "json"])
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stderr}");
+    let blocks: serde_json::Value = serde_json::from_str(&stdout).expect("JSON");
+    let weight = blocks
+        .as_array()
+        .and_then(|b| b.iter().find(|b| b["source"] == "register body:weight"))
+        .expect("the weight block");
+    assert_eq!(weight["table"]["kind"], "register");
+    assert_eq!(
+        weight["table"]["rows"][2]["cells"][1]["value"][0]["quantity"],
+        "181.0"
+    );
+    let id = blocks[3]["id"].as_str().expect("an id").to_string();
+    let (code, stdout, stderr) = run(reporter()
+        .arg("query")
+        .arg(&health)
+        .args(["--block", &id, "-O", "csv"])
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stdout,
+        "Account,2026-11-27,2026-11-28,2026-11-29,2026-11-30\n\
+         habits:meditate,1,1,0,1\n\
+         habits:read,1,0,1,1\n\
+         Total,2,1,1,2\n"
+    );
+}
+
+#[test]
+fn check_run_executes_every_block() {
+    let Some(hledger) = real_hledger() else {
+        return;
+    };
+    let (code, stdout, _) = run(reporter()
+        .args(["check", "--run"])
+        .arg(fixtures().join("books"))
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stdout}");
+    assert!(stdout.contains("0 problems"), "{stdout}");
+}
+
+#[cfg(unix)]
+mod refused {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// A stand-in hledger that answers `--version` and records any other run.
+    fn fake_hledger(dir: &Path) -> (PathBuf, PathBuf) {
+        let script = dir.join("hledger");
+        let log = dir.join("runs");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = \"--version\" ]; then echo \
+                 'hledger 2.0'; exit 0; fi\ndone\necho \"$@\" >> '{}'\nprintf '%s' \
+                 '[[],[]]'\n",
+                log.display()
+            ),
+        )
+        .expect("write the script");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        (script, log)
+    }
+
+    #[test]
+    fn hledger_never_runs_for_a_refused_report() {
+        let tools = tempfile::tempdir().expect("tempdir");
+        let (script, log) = fake_hledger(tools.path());
+        let (code, stdout, _) = run(reporter()
+            .args(["check", "--run"])
+            .arg(fixtures().join("hostile"))
+            .env("LEDGELINE_HLEDGER", &script));
+        assert_eq!(code, 1, "{stdout}");
+        for report in ["escape.md", "absolute.md"] {
+            let (code, _, stderr) = run(reporter()
+                .arg("query")
+                .arg(fixtures().join("hostile/reports").join(report))
+                .env("LEDGELINE_HLEDGER", &script));
+            assert_eq!(code, 1, "{stderr}");
+            assert!(stderr.contains("refused before hledger ran"), "{stderr}");
+        }
+        assert!(
+            !log.exists(),
+            "hledger ran: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+    }
+
+    #[test]
+    fn the_stand_in_does_run_for_a_clean_report() {
+        // The control for the test above: the same stand-in is reached when
+        // nothing is refused, so its silence there means something.
+        let tools = tempfile::tempdir().expect("tempdir");
+        let (script, log) = fake_hledger(tools.path());
+        // The report's first block, a plain `balance`, whose JSON the
+        // stand-in's `[[],[]]` is.
+        let money = fixtures().join("books/reports/money.md");
+        let (code, stdout, stderr) = run(reporter()
+            .arg("query")
+            .arg(&money)
+            .args(["--block", "lr-8d491868"])
+            .env("LEDGELINE_HLEDGER", &script));
+        assert_eq!(code, 0, "{stdout}{stderr}");
+        let runs = std::fs::read_to_string(&log).expect("hledger ran");
+        assert_eq!(runs.lines().count(), 1);
+        let line = runs.lines().next().unwrap_or_default();
+        assert_eq!(line.matches("--no-conf").count(), 1, "{line}");
+        assert!(line.contains("--pager=n --color=n -O json -f "), "{line}");
+    }
+}
