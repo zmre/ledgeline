@@ -10,14 +10,14 @@ file orders the work and keeps the build log.
 | Phase | Work                                                                                          | Status      |
 | ----- | --------------------------------------------------------------------------------------------- | ----------- |
 | 0     | Plan, docs, spikes S1–S4                                                                      | done        |
-| 1     | R1 hledger runner into core (env scrub everywhere); reporter-core model, grammar, `DataSpec`, `DataTable`, `HledgerEngine`; CLI `query`, `check` | built (1a–1c) |
-| 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | built (2a renderer, CLI `render`; 2b snapshots, template blocks, CLI `embed`) |
+| 1     | R1 hledger runner into core (env scrub everywhere); reporter-core model, grammar, `DataSpec`, `DataTable`, `HledgerEngine`; CLI `query`, `check` | done |
+| 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | done (gallery approved by Patrick 2026-12-07) |
 | 3     | MBR changes → MBR release → pin bump                                                          | MBR PR #414 open; release after Patrick's security work |
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | —           |
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
 | 6a    | Design pause: accounts editor with Patrick                                                    | —           |
 | 6b    | Shared accounts editor; Track area                                                            | —           |
-| 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | built (native engine, business fixtures; gallery reports seeded) |
+| 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (two trial-balance defaults pending Patrick) |
 | 8     | Assistant extraction (R2) and Reporter's assistant                                           | —           |
 | 9     | Samples, logo, packaging, docs → first release (desktop, hledger)                            | —           |
 | Later | Native engine to parity → native everywhere; iOS; script plugins; importers                  | own plan    |
