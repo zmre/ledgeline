@@ -1,0 +1,778 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-10-01",
+    "tdate2": null,
+    "tdescription": "Opening",
+    "tindex": 3,
+    "tpostings": [
+      {
+        "paccount": "assets:checking",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 100000,
+              "decimalPlaces": 2,
+              "floatingPoint": 1000
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "type",
+            "C"
+          ]
+        ],
+        "ptransaction_": "3"
+      },
+      {
+        "paccount": "equity:opening",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -100000,
+              "decimalPlaces": 2,
+              "floatingPoint": -1000
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "3"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 10,
+        "sourceName": "/books/all.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 13,
+        "sourceName": "/books/all.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  },
+  {
+    "tcode": "",
+    "tcomment": "customer:acme, invoice:101\n",
+    "tdate": "2026-10-05",
+    "tdate2": null,
+    "tdescription": "Acme",
+    "tindex": 4,
+    "tpostings": [
+      {
+        "paccount": "assets:checking",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 50000,
+              "decimalPlaces": 2,
+              "floatingPoint": 500
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "type",
+            "C"
+          ]
+        ],
+        "ptransaction_": "4"
+      },
+      {
+        "paccount": "income:sales",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -50000,
+              "decimalPlaces": 2,
+              "floatingPoint": -500
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "type",
+            "R"
+          ]
+        ],
+        "ptransaction_": "4"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 14,
+        "sourceName": "/books/all.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 17,
+        "sourceName": "/books/all.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": [
+      [
+        "customer",
+        "acme"
+      ],
+      [
+        "invoice",
+        "101"
+      ]
+    ]
+  },
+  {
+    "tcode": "",
+    "tcomment": "color:blue\n",
+    "tdate": "2026-11-03",
+    "tdate2": null,
+    "tdescription": "Grocer",
+    "tindex": 5,
+    "tpostings": [
+      {
+        "paccount": "expenses:food",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 4210,
+              "decimalPlaces": 2,
+              "floatingPoint": 42.1
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "type",
+            "X"
+          ]
+        ],
+        "ptransaction_": "5"
+      },
+      {
+        "paccount": "assets:checking",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -4210,
+              "decimalPlaces": 2,
+              "floatingPoint": -42.1
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "type",
+            "C"
+          ]
+        ],
+        "ptransaction_": "5"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 18,
+        "sourceName": "/books/all.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 21,
+        "sourceName": "/books/all.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": [
+      [
+        "color",
+        "blue"
+      ]
+    ]
+  },
+  {
+    "tcode": "",
+    "tcomment": "type:trail\n",
+    "tdate": "2026-11-04",
+    "tdate2": null,
+    "tdescription": "run",
+    "tindex": 6,
+    "tpostings": [
+      {
+        "paccount": "fitness:run",
+        "pamount": [
+          {
+            "acommodity": "mi",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 50,
+              "decimalPlaces": 1,
+              "floatingPoint": 5
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "VirtualPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "track",
+            "sum"
+          ],
+          [
+            "unit",
+            "mi"
+          ]
+        ],
+        "ptransaction_": "6"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 22,
+        "sourceName": "/books/all.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 24,
+        "sourceName": "/books/all.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": [
+      [
+        "type",
+        "trail"
+      ]
+    ]
+  },
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-11-05",
+    "tdate2": null,
+    "tdescription": "weigh-in",
+    "tindex": 7,
+    "tpostings": [
+      {
+        "paccount": "body:weight",
+        "pamount": [
+          {
+            "acommodity": "lb",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 1824,
+              "decimalPlaces": 1,
+              "floatingPoint": 182.4
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": {
+          "baamount": {
+            "acommodity": "lb",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 1824,
+              "decimalPlaces": 1,
+              "floatingPoint": 182.4
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          },
+          "bainclusive": false,
+          "baposition": {
+            "sourceColumn": 21,
+            "sourceLine": 25,
+            "sourceName": "/books/all.journal"
+          },
+          "batotal": false
+        },
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "VirtualPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "track",
+            "level"
+          ],
+          [
+            "unit",
+            "lb"
+          ]
+        ],
+        "ptransaction_": "7"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 24,
+        "sourceName": "/books/all.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 26,
+        "sourceName": "/books/all.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  },
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-12-01",
+    "tdate2": null,
+    "tdescription": "",
+    "tindex": 1,
+    "tpostings": [
+      {
+        "paccount": "habits:meditate",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 1,
+              "decimalPlaces": 0,
+              "floatingPoint": 1
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "VirtualPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 1,
+        "sourceName": "/books/habits.timedot"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 3,
+        "sourceName": "/books/habits.timedot"
+      }
+    ],
+    "tstatus": "Cleared",
+    "ttags": []
+  },
+  {
+    "tcode": "",
+    "tcomment": "type:road\n",
+    "tdate": "2026-12-01",
+    "tdate2": null,
+    "tdescription": "run",
+    "tindex": 8,
+    "tpostings": [
+      {
+        "paccount": "fitness:run",
+        "pamount": [
+          {
+            "acommodity": "mi",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 31,
+              "decimalPlaces": 1,
+              "floatingPoint": 3.1
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "VirtualPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "track",
+            "sum"
+          ],
+          [
+            "unit",
+            "mi"
+          ]
+        ],
+        "ptransaction_": "8"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 26,
+        "sourceName": "/books/all.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 28,
+        "sourceName": "/books/all.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": [
+      [
+        "type",
+        "road"
+      ]
+    ]
+  },
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-12-02",
+    "tdate2": null,
+    "tdescription": "",
+    "tindex": 2,
+    "tpostings": [
+      {
+        "paccount": "habits:meditate",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 1,
+              "decimalPlaces": 0,
+              "floatingPoint": 1
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "VirtualPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 3,
+        "sourceName": "/books/habits.timedot"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 5,
+        "sourceName": "/books/habits.timedot"
+      }
+    ],
+    "tstatus": "Cleared",
+    "ttags": []
+  },
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-12-02",
+    "tdate2": null,
+    "tdescription": "weigh-in",
+    "tindex": 9,
+    "tpostings": [
+      {
+        "paccount": "body:weight",
+        "pamount": [
+          {
+            "acommodity": "lb",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -14,
+              "decimalPlaces": 1,
+              "floatingPoint": -1.4
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": {
+          "baamount": {
+            "acommodity": "lb",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 1810,
+              "decimalPlaces": 1,
+              "floatingPoint": 181
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          },
+          "bainclusive": false,
+          "baposition": {
+            "sourceColumn": 21,
+            "sourceLine": 29,
+            "sourceName": "/books/all.journal"
+          },
+          "batotal": false
+        },
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "VirtualPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "track",
+            "level"
+          ],
+          [
+            "unit",
+            "lb"
+          ]
+        ],
+        "ptransaction_": "9"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 28,
+        "sourceName": "/books/all.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 30,
+        "sourceName": "/books/all.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  }
+]

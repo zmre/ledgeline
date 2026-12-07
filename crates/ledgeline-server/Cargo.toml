@@ -54,7 +54,7 @@ path = "src/main.rs"
 # `--no-default-features --features watcher,external-tools,ai`.
 default = ["gui", "watcher", "external-tools", "keychain", "ai", "update-check"]
 watcher = ["dep:notify"]
-external-tools = []
+external-tools = ["ledgeline-core/process"]
 # Bank sync (plan 43) keeps each connection's SimpleFIN access URL in the OS
 # keychain — macOS Keychain, Linux Secret Service, Windows Credential Manager —
 # through `keyring-core` and one native store crate per platform. Without it

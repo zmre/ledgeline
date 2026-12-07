@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ledgeline_core::Dec;
+use ledgeline_core::hledger::json as hj;
 use ledgeline_core::model::{Amount, AmountStyle, Commodity, Journal};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -371,27 +372,30 @@ pub(crate) fn preview(
 // hledger JSON
 // ---------------------------------------------------------------------------
 
-/// One hledger JSON amount: `{acommodity, aquantity: {decimalMantissa,
-/// decimalPlaces}}`.
+// The shapes, and the exact-amount rule, are `ledgeline_core::hledger::json`'s
+// (shared with Reporter); this section only lays them out as tables.
+
+/// One hledger JSON amount as `(commodity, exact quantity)`: what the decoder
+/// reads per amount, as the tests pin it.
+#[cfg(test)]
 fn amount(json: &Json) -> Option<(String, Dec)> {
-    let commodity = json.get("acommodity")?.as_str()?.to_string();
-    let quantity = json.get("aquantity")?;
-    let mantissa = quantity.get("decimalMantissa")?.as_i64()?;
-    let places = u32::try_from(quantity.get("decimalPlaces")?.as_u64()?).ok()?;
-    Some((commodity, Dec::new(i128::from(mantissa), places)))
+    let amount = hj::Amount::deserialize(json).ok()?;
+    Some((amount.commodity, amount.quantity))
+}
+
+/// hledger's amounts as one mixed amount, same commodities added together.
+fn merged(amounts: &[hj::Amount]) -> Mixed {
+    amounts.iter().fold(Mixed::default(), |sum, amount| {
+        sum.add(&Mixed::single(&amount.commodity, amount.quantity))
+            .unwrap_or(sum)
+    })
 }
 
 /// A JSON array of amounts as one mixed amount.
 fn mixed(json: &Json) -> Option<Mixed> {
-    json.as_array()?
-        .iter()
-        .map(amount)
-        .collect::<Option<Vec<_>>>()
-        .map(|pairs| {
-            pairs.into_iter().fold(Mixed::default(), |sum, (c, q)| {
-                sum.add(&Mixed::single(&c, q)).unwrap_or(sum)
-            })
-        })
+    Vec::<hj::Amount>::deserialize(json)
+        .ok()
+        .map(|amounts| merged(&amounts))
 }
 
 fn column(name: &str, kind: Kind) -> Column {
@@ -401,50 +405,38 @@ fn column(name: &str, kind: Kind) -> Column {
     }
 }
 
-/// A period's label from hledger's `prDates` pair: `2026-01` for a month,
-/// `2026` for a year, else the start date.
+/// A period's label from hledger's `prDates` pair ([`hj::Span::label`]):
+/// `2026-01` for a month, `2026` for a year, else the start date. A missing
+/// date reads as empty. The tables call [`hj::Span::label`] directly; this
+/// is the raw-JSON view of it the tests pin.
+#[cfg(test)]
 fn period_label(pair: &Json) -> String {
     let date = |index: usize| {
         pair.get(index)
             .and_then(|d| d.get("contents"))
             .and_then(Json::as_str)
-            .unwrap_or("")
-            .to_string()
+            .map(str::to_string)
     };
-    let (start, end) = (date(0), date(1));
-    let months = |a: &str, b: &str| -> Option<i32> {
-        let year = |s: &str| s.get(0..4)?.parse::<i32>().ok();
-        let month = |s: &str| s.get(5..7)?.parse::<i32>().ok();
-        Some((year(b)? - year(a)?) * 12 + month(b)? - month(a)?)
-    };
-    match (start.get(8..10), end.get(8..10), months(&start, &end)) {
-        (Some("01"), Some("01"), Some(1)) => start[..7].to_string(),
-        (Some("01"), Some("01"), Some(12)) if start.get(5..7) == Some("01") => {
-            start[..4].to_string()
-        }
-        (Some("01"), Some("01"), Some(3)) => {
-            let quarter = start
-                .get(5..7)
-                .and_then(|m| m.parse::<u32>().ok())
-                .map_or(1, |m| (m - 1) / 3 + 1);
-            format!("{}Q{quarter}", &start[..4])
-        }
-        _ => start,
+    hj::Span {
+        start: date(0),
+        end: date(1),
     }
+    .label()
 }
 
-/// `balance` without an interval: `[[[name, display, indent, [amounts]], …], [total]]`.
+/// `balance` without an interval: one row per account (the total is left out).
 fn simple_balance(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
-    let rows = json.get(0)?.as_array()?;
-    let rows = rows
+    let report = hj::BalanceReport::deserialize(json).ok()?;
+    let rows = report
+        .rows
         .iter()
         .map(|row| {
-            Some(vec![
-                Cell::Text(row.get(0)?.as_str()?.to_string()),
-                Cell::Amount(mixed(row.get(3)?)?),
-            ])
+            vec![
+                Cell::Text(row.name.clone()),
+                Cell::Amount(merged(&row.amounts)),
+            ]
         })
-        .collect::<Option<Vec<_>>>()?;
+        .collect();
     Some((
         vec![
             column("account", Kind::Account),
@@ -454,71 +446,58 @@ fn simple_balance(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
     ))
 }
 
-/// A `PeriodicReport`: `{prDates, prRows: [{prrName, prrAmounts, prrTotal}], prTotals}`.
-fn periodic(json: &Json, label: &str) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
-    let periods: Vec<String> = json
-        .get("prDates")?
-        .as_array()?
+/// One periodic row's cells after its name: a cell per period, then the row
+/// total when there is more than one period.
+fn period_cells(row: &hj::PeriodicRow, periods: usize) -> impl Iterator<Item = Cell> + '_ {
+    row.amounts
         .iter()
-        .map(period_label)
-        .collect();
+        .map(|cell| Cell::Amount(merged(cell)))
+        .chain((periods > 1).then(|| Cell::Amount(merged(&row.total))))
+}
+
+/// A periodic report: a column per period (and a total), a row per account,
+/// then the totals row.
+fn periodic_table(report: &hj::PeriodicReport, label: &str) -> (Vec<Column>, Vec<Vec<Cell>>) {
+    let periods: Vec<String> = report.dates.iter().map(hj::Span::label).collect();
     let columns = std::iter::once(column(label, Kind::Account))
         .chain(periods.iter().map(|p| column(p, Kind::Amount)))
         .chain((periods.len() > 1).then(|| column("total", Kind::Amount)))
         .collect();
-    let row = |row: &Json, name: Cell| -> Option<Vec<Cell>> {
-        let amounts = row.get("prrAmounts")?.as_array()?;
-        let mut cells = vec![name];
-        cells.extend(
-            amounts
-                .iter()
-                .map(|a| mixed(a).map(Cell::Amount))
-                .collect::<Option<Vec<_>>>()?,
-        );
-        if periods.len() > 1 {
-            cells.push(Cell::Amount(mixed(row.get("prrTotal")?)?));
-        }
-        Some(cells)
+    let row = |row: &hj::PeriodicRow, name: String| {
+        std::iter::once(Cell::Text(name))
+            .chain(period_cells(row, periods.len()))
+            .collect::<Vec<_>>()
     };
-    let mut rows = json
-        .get("prRows")?
-        .as_array()?
+    let rows = report
+        .rows
         .iter()
-        .map(|r| {
-            let name = r
-                .get("prrName")
-                .and_then(Json::as_str)
-                .unwrap_or("")
-                .to_string();
-            row(r, Cell::Text(name))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    if let Some(totals) = json.get("prTotals") {
-        rows.push(row(totals, Cell::Text("total".to_string()))?);
-    }
-    Some((columns, rows))
+        .map(|r| row(r, r.name.clone().unwrap_or_default()))
+        .chain(std::iter::once(row(&report.totals, "total".to_string())))
+        .collect();
+    (columns, rows)
+}
+
+/// A `PeriodicReport`: `{prDates, prRows: [{prrName, prrAmounts, prrTotal}], prTotals}`.
+fn periodic(json: &Json, label: &str) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
+    let report = hj::PeriodicReport::deserialize(json).ok()?;
+    Some(periodic_table(&report, label))
 }
 
 /// `register`: `[[date, date2, description, posting, total], …]`.
 fn register(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
-    let rows = json
-        .as_array()?
-        .iter()
+    let rows = Vec::<hj::RegisterRow>::deserialize(json)
+        .ok()?
+        .into_iter()
         .map(|row| {
-            let posting = row.get(3)?;
-            Some(vec![
-                row.get(0)
-                    .and_then(Json::as_str)
-                    .map_or(Cell::Empty, |d| Cell::Date(d.to_string())),
-                row.get(2)
-                    .and_then(Json::as_str)
-                    .map_or(Cell::Empty, |d| Cell::Text(d.to_string())),
-                Cell::Text(posting.get("paccount")?.as_str()?.to_string()),
-                Cell::Amount(mixed(posting.get("pamount")?)?),
-                Cell::Amount(mixed(row.get(4)?)?),
-            ])
+            vec![
+                row.date.map_or(Cell::Empty, Cell::Date),
+                row.description.map_or(Cell::Empty, Cell::Text),
+                Cell::Text(row.posting.account),
+                Cell::Amount(merged(&row.posting.amount)),
+                Cell::Amount(merged(&row.running)),
+            ]
         })
-        .collect::<Option<Vec<_>>>()?;
+        .collect();
     Some((
         vec![
             column("date", Kind::Date),
@@ -532,32 +511,29 @@ fn register(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
 }
 
 /// A compound report (`balancesheet`, `incomestatement`, `cashflow`):
-/// subreports stacked with a `section` column.
+/// subreports stacked with a `section` column, then the net row.
 fn compound(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
+    let report = hj::CompoundReport::deserialize(json).ok()?;
     let mut columns = None;
     let mut rows = Vec::new();
-    for sub in json.get("cbrSubreports")?.as_array()? {
-        let title = sub.get(0)?.as_str()?.to_string();
-        let (cols, sub_rows) = periodic(sub.get(1)?, "account")?;
+    for sub in &report.subreports {
+        let (cols, sub_rows) = periodic_table(&sub.report, "account");
         columns.get_or_insert(cols);
         rows.extend(sub_rows.into_iter().map(|row| {
-            std::iter::once(Cell::Text(title.clone()))
+            std::iter::once(Cell::Text(sub.title.clone()))
                 .chain(row)
                 .collect::<Vec<_>>()
         }));
     }
-    if let Some(totals) = json.get("cbrTotals") {
-        let (_, total_rows) = periodic(
-            &serde_json::json!({"prDates": json.get("cbrDates")?, "prRows": [totals]}),
-            "account",
-        )?;
-        rows.extend(total_rows.into_iter().take(1).map(|mut row| {
-            row[0] = Cell::Text("net".to_string());
-            std::iter::once(Cell::Text("total".to_string()))
-                .chain(row)
-                .collect::<Vec<_>>()
-        }));
-    }
+    rows.push(
+        [
+            Cell::Text("total".to_string()),
+            Cell::Text("net".to_string()),
+        ]
+        .into_iter()
+        .chain(period_cells(&report.totals, report.dates.len()))
+        .collect(),
+    );
     let columns = std::iter::once(column("section", Kind::Text))
         .chain(columns?)
         .collect();

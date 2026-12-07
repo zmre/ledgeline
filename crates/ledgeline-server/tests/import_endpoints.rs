@@ -49,7 +49,7 @@ use ledgeline_shell::app_dirs;
 mod prefs;
 
 #[path = "../src/hledger.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 mod hledger;
 
 use axum::body::Body;
@@ -3302,7 +3302,7 @@ fn assert_no_absolute_path(tree: &Tree, body: &str, what: &str) {
 /// A resolved real hledger, for the tests that need one. Only ever called behind
 /// [`require_hledger`].
 fn resolve_hledger() -> Hledger {
-    Hledger::resolve(&Prefs::default(), &app_dirs::AppDirs::from_env()).unwrap_or_else(|error| {
+    hledger::resolve(&Prefs::default(), &app_dirs::AppDirs::from_env()).unwrap_or_else(|error| {
         panic!("{IMPORT_CHECK} is set but no usable hledger was found: {error}")
     })
 }

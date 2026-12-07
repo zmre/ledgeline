@@ -302,7 +302,7 @@ impl From<&Result<Hledger, HledgerError>> for WireHledger {
 
 /// The machine-readable half of [`WireHledger`].
 ///
-/// Spelled out rather than derived from `Debug`, so a refactor in `hledger.rs`
+/// Spelled out rather than derived from `Debug`, so a refactor in `ledgeline_core::hledger`
 /// cannot silently rename a wire value. `timedOut` is not in the WP-11 contract's
 /// original list — it arrived with `HledgerError::TimedOut`, which exists because
 /// a hung binary and a missing one call for completely different advice.
@@ -315,6 +315,9 @@ const fn hledger_reason(error: &HledgerError) -> &'static str {
         // A build without `external-tools`: the SPA's existing "could not run
         // hledger" advice is the closest it has, and the message says why.
         HledgerError::Disabled => "unrunnable",
+        // Only a caller that sets `Invocation::max_output` can see this, and
+        // no import does; were one to, "could not run" is the honest summary.
+        HledgerError::OutputTooLarge { .. } => "unrunnable",
     }
 }
 
@@ -1680,7 +1683,7 @@ fn hledger_unavailable(error: &HledgerError) -> AppError {
 
 /// A resolved hledger, or the `501`.
 pub(crate) fn resolve_hledger(dirs: &AppDirs) -> Result<Hledger, AppError> {
-    Hledger::resolve(&prefs::load(dirs), dirs).map_err(|error| hledger_unavailable(&error))
+    crate::hledger::resolve(&prefs::load(dirs), dirs).map_err(|error| hledger_unavailable(&error))
 }
 
 /// Run an invocation, mapping a transport failure (spawn, timeout) to a `500`.
@@ -2283,7 +2286,7 @@ pub(crate) async fn capabilities(State(state): State<AppState>) -> Result<Respon
     let aliases = state.clone();
     let Json(body) = compute(move || {
         let prefs = prefs::load(state.app_dirs());
-        let resolved = Hledger::resolve(&prefs, state.app_dirs());
+        let resolved = crate::hledger::resolve(&prefs, state.app_dirs());
         Ok(WireCapabilities {
             hledger: WireHledger::from(&resolved),
             formats: convert_formats(),
@@ -5462,8 +5465,8 @@ pub struct CliQbWritten {
 /// the import sequence is re-implemented here, and there is no second code path
 /// that could import differently: `docs/development/imports-internals.md` describes one pipeline, and
 /// this is a second caller of it rather than a second copy of it. In particular
-/// every subprocess still goes through `hledger.rs`, which stays the only
-/// module in this crate that may spawn one.
+/// every hledger subprocess still goes through `ledgeline_core::hledger`, which
+/// stays the only module that may spawn one.
 ///
 /// The only genuinely new work is turning command-line **paths** into the
 /// journal-relative **handles** the engine speaks, and it is done by asking the
@@ -7101,7 +7104,7 @@ mod tests {
     /// alternative is a list that is correct on the day it is written and quietly
     /// incomplete a month later, which for a security property is worse than no
     /// list. `Hledger::invoke` is the only way to construct an [`Invocation`]
-    /// outside `hledger.rs`, so counting its call sites counts the builders.
+    /// outside `ledgeline_core::hledger`, so counting its call sites counts the builders.
     #[test]
     fn the_lint_covers_every_builder() {
         /// How many `.invoke(` call sites `every_import_invocation_disables_config_files`

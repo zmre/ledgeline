@@ -49,7 +49,7 @@
 //! been valid when it was stored and removed since (a Nix garbage-collect will
 //! do it), and refusing to start because a *preference* went stale is worse than
 //! the alternative. So a stale path survives `load`, and
-//! [`Hledger::resolve`](crate::hledger::Hledger::resolve) simply falls through
+//! [`hledger::resolve`](crate::hledger::resolve) simply falls through
 //! to the next candidate. Every consumer therefore re-validates before use with
 //! the CHEAP half of the check ([`check_executable`]), which lives here, once,
 //! for both of them.
@@ -57,7 +57,7 @@
 //! # `hledgerPath` is a code-execution setting, and is validated like one
 //!
 //! SEC-14. This preference is not a display option: whatever it names becomes
-//! the first candidate in [`Hledger::candidates`](crate::hledger) and is handed
+//! the first candidate in [`hledger::resolve`](crate::hledger::resolve) and is handed
 //! straight to `Command::new` on every import, and it SURVIVES RESTARTS. So the
 //! store-time gate is stricter than "is this a file with an `+x` bit on it":
 //! [`check_storable`] additionally refuses a binary that any user but its owner
@@ -390,20 +390,12 @@ fn set_aside(file: &Path, extension: &str, what: &str) {
     }
 }
 
-/// Whether `path` is a binary we could actually execute — the cheap, purely
-/// stat-based check both this module (as the first step of [`check_storable`])
-/// and [`hledger`](crate::hledger) (at resolve time, once per candidate) use, so
-/// "a runnable-looking hledger path" means one thing in this codebase.
-pub(crate) fn is_executable_file(path: &Path) -> bool {
-    check_executable(path).is_ok()
-}
-
 /// The full STORE-time gate for `hledger_path`: [`check_executable`], plus the
 /// two checks that only make sense at the moment a user chooses a binary
 /// (SEC-14).
 ///
 /// Both extras are here rather than in [`check_executable`] on purpose, because
-/// [`Hledger::candidates`](crate::hledger) runs that one over every candidate on
+/// [`hledger::resolve`](crate::hledger::resolve) runs that one over every candidate on
 /// every resolve:
 ///
 /// * **Not writable by anyone but its owner.** A group- or world-writable
@@ -457,43 +449,12 @@ fn check_not_writable_by_others(_path: &Path) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// [`is_executable_file`] with the reason attached, and the first step of
-/// [`check_storable`] — so the reason reaches the error a rejected
-/// `PUT /api/prefs` returns.
-///
-/// Four properties, each earning its place:
-///
-/// * **Absolute.** A relative path resolves against the process's working
-///   directory, which for a double-clicked desktop app is `/` on macOS and the
-///   user's home on Linux. A preference that means a different binary depending
-///   on how the app was launched is not a preference.
-/// * **Exists.**
-/// * **A regular file.** `exists()` is equally true of a directory, a device
-///   node and a FIFO — the same distinction `recents::is_regular_file` draws,
-///   and here it also keeps us from handing `Command::new` a path that could
-///   take an unbounded time to fail on.
-/// * **Executable.** Checked via the mode bits on unix. This is an
-///   INFORMATIONAL check, not an access-control one: it can race, and the real
-///   authority is the kernel at `exec` time. It exists to produce a good error
-///   at the moment the user typed the path rather than a bad one much later.
-///
-/// On non-unix targets the mode check is skipped (Windows has no execute bit;
-/// executability there is a function of the file extension). Ledgeline builds
-/// for macOS and Linux, so that branch is a courtesy, not a supported path.
+/// Whether `path` is a binary we could actually execute, with the reason
+/// attached: the first step of [`check_storable`], so the reason reaches the
+/// error a rejected `PUT /api/prefs` returns. The check itself (absolute, exists, a regular
+/// file, executable) is [`ledgeline_core::hledger::check_executable`], the one
+/// [`Hledger::resolve`](ledgeline_core::hledger::Hledger::resolve) runs over
+/// every candidate, so the two can never disagree.
 pub(crate) fn check_executable(path: &Path) -> Result<(), &'static str> {
-    if !path.is_absolute() {
-        return Err("must be an absolute path");
-    }
-    let meta = std::fs::metadata(path).map_err(|_| "does not exist")?;
-    if !meta.is_file() {
-        return Err("is not a regular file");
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o111 == 0 {
-            return Err("is not executable");
-        }
-    }
-    Ok(())
+    ledgeline_core::hledger::check_executable(path)
 }

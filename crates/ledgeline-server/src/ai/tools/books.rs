@@ -9,7 +9,7 @@
 //!   never resolve. `grep` is the `regex` crate (linear time, size-limited),
 //!   not a shell.
 //! - `hledger` runs an allowlisted, read-only command through the
-//!   `hledger.rs` choke point: argv built by us from a structured object,
+//!   `ledgeline_core::hledger` choke point: argv built by us from a structured object,
 //!   never a string, `--no-conf`, a timeout, and no flag the model can name.
 //!   `totals` ([`super::data`]) goes through the same checks.
 //! - `accounts` reads the parsed journal; `ledgeline_report` calls the
@@ -448,38 +448,31 @@ pub(crate) struct HledgerArgs {
     pub(crate) tree: Option<bool>,
 }
 
+/// `text`, trimmed, if it is a word hledger will take here
+/// ([`ledgeline_core::hledger::args::plain_word`]).
 fn plain_word(text: &str, what: &str, allowed: impl Fn(char) -> bool) -> Result<String, ToolError> {
-    let text = text.trim();
-    if text.is_empty() || text.len() > 200 || !text.chars().all(allowed) {
-        return Err(ToolError(format!(
-            "{what} \"{text}\" has characters hledger won't take here"
-        )));
-    }
-    Ok(text.to_string())
+    ledgeline_core::hledger::args::plain_word(text, allowed)
+        .map(str::to_string)
+        .ok_or_else(|| {
+            ToolError(format!(
+                "{what} \"{}\" has characters hledger won't take here",
+                text.trim()
+            ))
+        })
 }
 
-/// hledger query terms, checked: none may start with `-` (so none can be a
-/// flag) or `@` (hledger reads `@FILE` as an argument file, from anywhere on
-/// disk, and echoes its lines back in errors), none may hold a control
-/// character. Blank terms are dropped.
+/// hledger query terms, checked by the rules both apps share
+/// ([`ledgeline_core::hledger::args::query_terms`]): none may start with `-`
+/// (so none can be a flag) or `@` (hledger reads `@FILE` as an argument file,
+/// from anywhere on disk, and echoes its lines back in errors), none may hold
+/// a control character. Blank terms are dropped.
 pub(crate) fn query_terms(terms: &[String]) -> Result<Vec<String>, ToolError> {
-    terms
-        .iter()
-        .map(|term| term.trim())
-        .filter(|term| !term.is_empty())
-        .map(|term| {
-            if term.starts_with(['-', '@'])
-                || term.len() > 300
-                || term.chars().any(char::is_control)
-            {
-                Err(ToolError(format!(
-                    "query term \"{term}\" isn't allowed (it may not start with '-' or '@')"
-                )))
-            } else {
-                Ok(term.to_string())
-            }
-        })
-        .collect()
+    ledgeline_core::hledger::args::query_terms(terms).map_err(|refused| {
+        ToolError(format!(
+            "query term \"{}\" isn't allowed (it may not start with '-' or '@')",
+            refused.term
+        ))
+    })
 }
 
 /// The arguments after `hledger`, minus `-f` and `-O`, from the model's

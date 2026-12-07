@@ -1,0 +1,134 @@
+[
+  [
+    "2026-11-04",
+    null,
+    "run",
+    {
+      "paccount": "fitness:run",
+      "pamount": [
+        {
+          "acommodity": "mi",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 50,
+            "decimalPlaces": 1,
+            "floatingPoint": 5
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "pstatus": "Unmarked",
+      "ptags": [
+        [
+          "track",
+          "sum"
+        ],
+        [
+          "unit",
+          "mi"
+        ]
+      ],
+      "ptransaction_": "6",
+      "ptype": "VirtualPosting"
+    },
+    [
+      {
+        "acommodity": "mi",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 50,
+          "decimalPlaces": 1,
+          "floatingPoint": 5
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 1,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    "2026-12-01",
+    null,
+    "run",
+    {
+      "paccount": "fitness:run",
+      "pamount": [
+        {
+          "acommodity": "mi",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 31,
+            "decimalPlaces": 1,
+            "floatingPoint": 3.1
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "pstatus": "Unmarked",
+      "ptags": [
+        [
+          "track",
+          "sum"
+        ],
+        [
+          "unit",
+          "mi"
+        ]
+      ],
+      "ptransaction_": "8",
+      "ptype": "VirtualPosting"
+    },
+    [
+      {
+        "acommodity": "mi",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 81,
+          "decimalPlaces": 1,
+          "floatingPoint": 8.1
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 1,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

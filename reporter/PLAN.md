@@ -158,3 +158,31 @@ does with it:
 | unambiguous long prefixes work (`--forec`, `--pi`) | refused, full names suggested |
 | per-command flags: `reg`/`areg` reject `--budget -T -S -% -l -t --count…`; `print` also `-H -A --drop --related`; `bs/bse/is/cf` reject `--budget --invert --related --transpose` | refused up front with the reason |
 | an argfile line is one argument, verbatim: `-b this month` is `-b` with ` this month` | same, plus trimmed lines, `#` comments and blank lines skipped; nested `@` refused |
+
+### R1 — hledger runner into core (2026-12-07)
+
+- `ledgeline_core::hledger` holds the runner (`Hledger`, `Invocation`,
+  `Output`, `HledgerError`, `Version`, `MIN_HLEDGER`, `NO_CONF`,
+  `check_executable`, `sibling_hledger`, `probe_answers_like_hledger`). The
+  types always compile; spawning needs the new `process` feature, which
+  `ledgeline`'s `external-tools` turns on and the iOS build leaves off.
+  `Hledger::resolve(candidates)` takes the host's ordered list and appends the
+  `$PATH` lookup; Ledgeline's order stays in `ledgeline::hledger::resolve`.
+- Every run clears the environment and copies back `ENV_ALLOWLIST`
+  (+ `WINDOWS_ENV_ALLOWLIST`). Added to the planned list: `LOCALE_ARCHIVE` and
+  `LOCPATH` (a Nix-built hledger on Linux needs them to find any locale but
+  `C.UTF-8`) and `HOMEDRIVE`/`HOMEPATH` on Windows.
+- `Invocation::max_output(bytes)` → `HledgerError::OutputTooLarge { limit }`;
+  no cap by default. Reporter passes 8 MB.
+- `ledgeline_core::hledger::args`: `check_query_term`, `query_terms`,
+  `plain_word` (pure). The assistant's `query_terms`/`plain_word` call them.
+- `ledgeline_core::hledger::json`: typed decoders (`BalanceReport`,
+  `PeriodicReport<C>`, `BudgetReport`, `CompoundReport`, `RegisterRow`,
+  `AregisterRow`, `Transaction`), exact amounts with `model::AmountStyle`.
+  Goldens from hledger 2.0 **and** 1.52 in
+  `crates/ledgeline-core/tests/fixtures/hledger-json/` (`capture.sh`). 1.x
+  differs in one key: the posting kind is `ptype` with `RegularPosting`
+  (2.0: `preal`, `RealPosting`); both decode.
+- The S3 table above misreads one shape: `areg`'s fourth element is the other
+  accounts as a list of strings, and its two transactions are "as written" and
+  "as seen from the account".
