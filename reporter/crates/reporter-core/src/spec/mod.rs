@@ -289,12 +289,15 @@ impl HledgerSpec {
 }
 
 /// A journal path as hledger's `-f` value. One that starts with `-` or `@`
-/// (only possible when relative) gets a `./` so hledger can't read it as a
-/// flag or an args file.
+/// (only possible when relative) gets a `./` prefix so hledger can't read it
+/// as a flag or an args file. A plain prefix, not `Path::join`, so it is
+/// `./` on Windows too (hledger takes either separator there).
 fn journal_arg(journal: &Path) -> OsString {
     let text = journal.as_os_str().to_string_lossy();
     if text.starts_with('-') || text.starts_with('@') {
-        Path::new(".").join(journal).into_os_string()
+        let mut guarded = OsString::from("./");
+        guarded.push(journal.as_os_str());
+        guarded
     } else {
         journal.as_os_str().to_owned()
     }

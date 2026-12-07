@@ -395,14 +395,15 @@ version-set version:
 # `publish = false`, but `cargo package --workspace` packages unpublished
 # members anyway and then rejects their version-less path dependencies.
 # Excluding them beats adding version literals for scripts/release.sh to keep
-# in step. `ledgeline-repo-journal` (plan 56) is a nix-only CLI, not on crates.io.
+# in step. `ledgeline-repo-journal` (plan 56) is a nix-only CLI, not on crates.io,
+# and `ledgeline-reporter-core` (plan 57) is not published yet.
 # This rehearses exactly what release.yml publishes: ledgeline-core,
 # ledgeline-shell, ledgeline, ledgeline-invoicer-core, ledgeline-invoicer.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build
     cd invoicer/web && bun run build
-    cargo package --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --exclude ledgeline-repo-journal --allow-dirty
+    cargo package --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --exclude ledgeline-repo-journal --exclude ledgeline-reporter-core --allow-dirty
     @echo "spa files in the packaged ledgeline crate: $(tar tzf target/package/ledgeline-[0-9]*.crate | grep -c '/spa/')"
     @echo "spa files in the packaged invoicer crate: $(tar tzf target/package/ledgeline-invoicer-[0-9]*.crate | grep -c '/spa/')"
 
