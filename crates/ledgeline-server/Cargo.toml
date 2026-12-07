@@ -160,7 +160,7 @@ toml_edit = "0.25"
 # same as ours, so no second HTTP or TLS stack. It switches on
 # `serde_json/preserve_order` and tokio `test-util` for the whole build (plan 49
 # §2.4); both are harmless here and every suite passes with them.
-genai = { version = "=0.7.6", default-features = false, features = ["rustls-tls"], optional = true }
+genai = { version = "=0.7.7", default-features = false, features = ["rustls-tls"], optional = true }
 # The assistant's read tools call the server's own routes in-process
 # (`Router::oneshot`), so every validation and redaction they apply is the
 # one the SPA gets. Already in the tree through axum.

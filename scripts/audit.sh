@@ -29,7 +29,7 @@ rust_audit() {
 }
 
 spa_audit() {
-  # Neither ignored advisory reaches a user. Ledgeline ships ONE
+  # The ignored advisory does not reach a user. Ledgeline ships ONE
   # artifact out of web/: the static bundle in web/build, embedded into the Rust binary by
   # rust-embed and served by our own axum server. There is no Node runtime
   # and no SvelteKit server — adapter-static emits only _app/, index.html,
@@ -38,35 +38,11 @@ spa_audit() {
   # Every claim below was CHECKED against the built bundle rather than
   # assumed, with `grep -r <marker> web/build/_app`.
   #
-  #   deepmerge  GHSA-gcqx-w48m-w2h4 (low)
-  #     `@sveltejs/vite-plugin-svelte > deepmerge`, a devDependency the Vite
-  #     plugin uses at build time to merge its own config objects. Nothing
-  #     user-supplied is merged, and deepmerge is not in the bundle
-  #     (`isMergeableObject` / `mergeObject` / `deepmerge` absent from
-  #     web/build/_app, checked 2026-10-29). No fixed release exists: 4.3.1
-  #     is the latest and the advisory covers >=4.2.0 <=4.3.1, which is also
-  #     why `bun audit fix` has nothing to offer and main's daily audit went
-  #     red on 2026-10-28.
-  #
-  #   minimatch  GHSA-g3hv-75wg-m249 (moderate, published 2026-10-30)
-  #     DoS via globparts amplification in minimatch < 11.0.1. Three copies:
-  #     10.x under eslint and typescript-eslint (devDependencies, matching
-  #     our own config globs at lint time) and 3.x under
-  #     `exceljs > archiver > archiver-utils > glob@7`, which globs only
-  #     when archiver adds a directory from disk; Ledgeline never does, and
-  #     none of it is in the bundle (`minimatch` / `GLOBSTAR` / `globparts` /
-  #     `archiver-utils` / `readdir-glob` absent from web/build/_app,
-  #     checked 2026-10-30). There is no 3.x/5.x/10.x backport, and an
-  #     `overrides` pin to 11 was tried and BREAKS glob 7 (`glob.sync`
-  #     throws reading `rawGlob.charAt`: v11 changed the parsed set glob 7
-  #     walks), and bun cannot scope an override to one consumer.
-  #
   #   glob  GHSA-c6wh-w8c3-cv3g (moderate, published 2026-12)
   #     An absolute `ignore` pattern is bypassed when `root`/`cwd` contains
   #     braces, glob <= 14.0.5. Our only copy is glob@7.2.3 under
-  #     `exceljs > archiver > archiver-utils > glob`, the same chain as the
-  #     minimatch 3.x entry above: archiver globs only when adding a directory
-  #     from disk, which Ledgeline never does, and it passes no `ignore`. Not
+  #     `exceljs > archiver > archiver-utils > glob`. archiver globs only
+  #     when adding a directory from disk, which Ledgeline never does, and it passes no `ignore`. Not
   #     in the bundle (`archiver-utils` / `readdir-glob` / `fs.realpath` /
   #     `GLOBSTAR` absent from web/build/_app, checked 2026-12-04). The fix is
   #     14.0.6; there is no 7.x backport (7.2.3 is the last 7.x) and glob 14
@@ -76,11 +52,14 @@ spa_audit() {
   #   eslint, was FIXED, not ignored: bun.lock hand-edited to 11.0.10 on
   #   2026-12-04.)
   #
-  #   WHAT WOULD MAKE THESE ACTIONABLE: a deepmerge release past 4.3.1
-  #   (hand-edit the bun.lock entry as below and drop that --ignore), or
-  #   vite-plugin-svelte dropping deepmerge; eslint/typescript-eslint moving
-  #   to minimatch 11 AND exceljs/archiver moving off glob 7 (then drop the
-  #   minimatch and glob --ignores, overriding to ^11 if only one side moved).
+  #   (deepmerge GHSA-gcqx-w48m-w2h4 and minimatch GHSA-g3hv-75wg-m249 were
+  #   DROPPED on 2026-12-07: @sveltejs/vite-plugin-svelte 7.3.3 no longer
+  #   pulls deepmerge, and the minimatch advisory was narrowed to
+  #   >=7.0.0 <11.0.1, which leaves our 3.1.5/5.1.9 out and the 10.x copies
+  #   are gone.)
+  #
+  #   WHAT WOULD MAKE THIS ACTIONABLE: exceljs/archiver moving off glob 7
+  #   (then drop the glob --ignore).
   #   Re-check whenever this list is touched, and drop any --ignore whose
   #   package has since been bumped past the advisory (the postcss and nanoid
   #   ignores went that way on 2026-10-14, cookie GHSA-pxg6-pf52-xh8x with
@@ -97,8 +76,6 @@ spa_audit() {
   #   registry.npmjs.org/<pkg>/<ver> — then `bun install --frozen-lockfile`
   #   to prove bun accepts it, then `just audit`.
   nix develop -L .#spaAudit -c bash -c 'bun audit \
-    --ignore=GHSA-gcqx-w48m-w2h4 \
-    --ignore=GHSA-g3hv-75wg-m249 \
     --ignore=GHSA-c6wh-w8c3-cv3g'
 }
 
