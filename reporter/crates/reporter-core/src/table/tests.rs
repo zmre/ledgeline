@@ -409,6 +409,7 @@ fn markdown_and_csv_escape_what_they_must() {
         kind: TableKind::Balance,
         title: None,
         row_header: "Account".into(),
+        fields: Vec::new(),
         columns: vec![Column {
             label: "Amount".into(),
             period: None,
@@ -418,6 +419,7 @@ fn markdown_and_csv_escape_what_they_must() {
             label: "a|b, \"c\" <script>".into(),
             depth: Some(1),
             section: None,
+            fields: Vec::new(),
             detail: None,
             cells: vec![Cell::amount(Mixed::new([Quantity {
                 commodity: "kWh".into(),

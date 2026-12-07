@@ -57,12 +57,15 @@ pub fn run(args: &CheckArgs) -> ExitCode {
         _ => return usage(&format!("{} is not a folder", args.root.display())),
     };
     let session = Session::new(dir);
+    let (paths, truncated) = session.root().report_paths();
+    // A missing hledger is the machine's problem, but only when a block
+    // needs it: Reporter's own commands run without one.
     if args.run
+        && needs_hledger(&session, &paths)
         && let Err(error) = session.engine()
     {
         return usage(&error.to_string());
     }
-    let (paths, truncated) = session.root().report_paths();
     let mut tally = Tally::default();
     for path in &paths {
         tally.reports += 1;
@@ -161,6 +164,18 @@ fn check_report(
             );
         }
     }
+}
+
+/// Whether any valid block of the reports at `paths` is an hledger report.
+fn needs_hledger(session: &Session, paths: &[VaultPath]) -> bool {
+    paths.iter().any(|path| {
+        session.root().load(path).is_ok_and(|report| {
+            report
+                .blocks
+                .iter()
+                .any(|block| matches!(session.spec(path, block), Ok(DataSpec::Hledger(_))))
+        })
+    })
 }
 
 fn plural(n: usize) -> &'static str {

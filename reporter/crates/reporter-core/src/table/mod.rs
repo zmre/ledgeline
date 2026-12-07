@@ -40,6 +40,18 @@
 //!   and average columns were asked for (`-T`, `-A`; hledger computes both
 //!   regardless, and with `-H` the "total" is the last balance) and whether
 //!   the grand total was turned off (`-N`).
+//! - **Text fields.** [`DataTable::fields`] names text columns (an invoice's
+//!   number, a due date) shown after the row header; every row, totals and
+//!   section totals included, has either no [`Row::fields`] or exactly one
+//!   per name. Only Reporter's own commands (§3.1) set them; charts ignore
+//!   them.
+//! - **Reporter's own kinds.** [`TableKind::Summary`] is a grid of rows
+//!   (customers, accounts, metrics) by named or periodic columns, read like
+//!   a balance report. [`TableKind::OpenItems`] and [`TableKind::Ledger`]
+//!   are detail tables like `aregister`, and may group their rows in
+//!   [`Section`]s (an aging bucket, a customer, an account), each with its
+//!   totals row; a ledger section may open with a row with no
+//!   [`Row::detail`] (the opening balance).
 
 mod build;
 mod format;
@@ -77,6 +89,15 @@ pub enum TableKind {
     Compound,
     /// `print`: one row per posting, an `Amount` column.
     Transactions,
+    /// A Reporter command's grid (aging and balance summaries, the trial
+    /// balance, metrics): rows by named or periodic columns.
+    Summary,
+    /// A Reporter command's open items (aging and balance detail): one row
+    /// per invoice, bill or unapplied credit, the open balance last.
+    OpenItems,
+    /// Reporter's general ledger: one section per account, one row per
+    /// posting, `Amount` and a running `Balance`.
+    Ledger,
 }
 
 impl TableKind {
@@ -84,7 +105,10 @@ impl TableKind {
     /// rather than accounts.
     #[must_use]
     pub const fn is_detail(self) -> bool {
-        matches!(self, Self::Register | Self::Aregister | Self::Transactions)
+        matches!(
+            self,
+            Self::Register | Self::Aregister | Self::Transactions | Self::OpenItems | Self::Ledger
+        )
     }
 
     /// A lower-case name, as the JSON output writes it.
@@ -98,6 +122,9 @@ impl TableKind {
             Self::Aregister => "aregister",
             Self::Compound => "compound",
             Self::Transactions => "transactions",
+            Self::Summary => "summary",
+            Self::OpenItems => "open-items",
+            Self::Ledger => "ledger",
         }
     }
 }
@@ -112,6 +139,9 @@ pub struct DataTable {
     /// What the row names are: `Account`, the `--pivot` field, or (for
     /// `aregister`) `Other accounts`.
     pub row_header: String,
+    /// The names of the text columns after the row header (empty for every
+    /// hledger table).
+    pub fields: Vec<String>,
     /// The value columns, in order.
     pub columns: Vec<Column>,
     /// The rows, in hledger's order.
@@ -183,6 +213,8 @@ pub struct Row {
     pub section: Option<usize>,
     /// The transaction it belongs to, in detail tables.
     pub detail: Option<Detail>,
+    /// One text per [`DataTable::fields`] name, or none.
+    pub fields: Vec<String>,
     /// One cell per column.
     pub cells: Vec<Cell>,
     /// The row total (hledger's, even when `-T` wasn't asked for; see

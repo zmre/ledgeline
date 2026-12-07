@@ -353,9 +353,7 @@ fn style_to_wire(style: &AmountStyle) -> WireStyle {
 /// Map each declared account name to its declaration's tag slice, for the
 /// account-directive tag inheritance shared by the wire `ptags` computation and
 /// the holdings name resolution.
-pub(crate) fn account_tag_map(
-    accounts: &[AccountDeclaration],
-) -> HashMap<&str, &[(String, String)]> {
+pub fn account_tag_map(accounts: &[AccountDeclaration]) -> HashMap<&str, &[(String, String)]> {
     accounts
         .iter()
         .map(|decl| (decl.name.0.as_str(), decl.tags.as_slice()))
@@ -366,7 +364,7 @@ pub(crate) fn account_tag_map(
 /// tags, then each ancestor's, most-specific first (hledger's account-directive
 /// tag inheritance). This is the single implementation of the ancestor walk,
 /// shared by [`posting_tags`] and the holdings engine's name resolution.
-pub(crate) fn inherited_account_tags(
+pub fn inherited_account_tags(
     account: &AccountName,
     account_tags: &HashMap<&str, &[(String, String)]>,
 ) -> Vec<(String, String)> {

@@ -8,6 +8,7 @@ use std::time::Duration;
 use ledgeline_core::hledger::{Hledger, NO_CONF};
 
 use super::{CacheKey, CacheStats, Engine, EngineError, Limiter, MAX_CONCURRENT, ResultCache};
+use crate::native::NativeEngine;
 use crate::root::Inputs;
 use crate::spec::{DataSpec, HledgerSpec};
 use crate::table::DataTable;
@@ -25,6 +26,7 @@ pub struct HledgerEngine {
     hledger: Hledger,
     limiter: Limiter,
     cache: ResultCache,
+    native: NativeEngine,
 }
 
 impl HledgerEngine {
@@ -35,6 +37,17 @@ impl HledgerEngine {
             hledger,
             limiter: Limiter::new(MAX_CONCURRENT),
             cache: ResultCache::default(),
+            native: NativeEngine::new(local_today),
+        }
+    }
+
+    /// The same engine with Reporter's own commands computed as of `today`
+    /// (`YYYY-MM-DD`; the CLI's `--today`).
+    #[must_use]
+    pub fn with_today(self, today: impl Into<String>) -> Self {
+        Self {
+            native: NativeEngine::fixed(today),
+            ..self
         }
     }
 
@@ -90,6 +103,11 @@ impl HledgerEngine {
     }
 }
 
+/// Today in the local time zone, as hledger reads "today".
+fn local_today() -> String {
+    chrono::Local::now().date_naive().to_string()
+}
+
 /// The spec's argv without `--no-conf`: the runner puts that first on every
 /// invocation itself, and `DataSpec::hledger_argv` writes it too so the
 /// command a user copies is complete. Everything else
@@ -105,9 +123,7 @@ impl Engine for HledgerEngine {
     fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, EngineError> {
         match spec {
             DataSpec::Hledger(spec) => self.run_hledger(spec, inputs),
-            DataSpec::Native(native) => Err(EngineError::NotYet {
-                command: native.to_source_string(),
-            }),
+            DataSpec::Native(native) => self.native.run_native(native, inputs),
         }
     }
 }

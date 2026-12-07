@@ -17,6 +17,7 @@ fn row(name: &str, cents: &[i128], section: Option<usize>) -> Row {
         label: name.to_string(),
         depth: None,
         section,
+        fields: Vec::new(),
         detail: None,
         cells: cents.iter().map(|&c| dollars(c)).collect(),
         total: None,
@@ -40,6 +41,7 @@ fn table() -> DataTable {
         kind: TableKind::Periodic,
         title: None,
         row_header: "Account".to_string(),
+        fields: Vec::new(),
         columns: ["2026-10", "2026-11"]
             .iter()
             .map(|l| Column {

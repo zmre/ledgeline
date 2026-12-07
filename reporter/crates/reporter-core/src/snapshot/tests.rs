@@ -40,6 +40,7 @@ fn money() -> DataTable {
         kind: TableKind::Balance,
         title: None,
         row_header: "Account".to_string(),
+        fields: Vec::new(),
         columns: vec![Column {
             label: "Amount".to_string(),
             period: None,
@@ -52,6 +53,7 @@ fn money() -> DataTable {
                 label: (*name).to_string(),
                 depth: None,
                 section: None,
+                fields: Vec::new(),
                 detail: None,
                 cells: vec![cell(cents)],
                 total: None,
