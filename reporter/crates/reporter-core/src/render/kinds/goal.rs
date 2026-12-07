@@ -165,12 +165,7 @@ fn bar(
     }
     // Summed from the first cell, not from zero, so one column reads exactly
     // as it is written.
-    let total = |values: Vec<Dec>| {
-        values
-            .into_iter()
-            .reduce(add)
-            .map_or_else(Dec::zero, abs)
-    };
+    let total = |values: Vec<Dec>| values.into_iter().reduce(add).map_or_else(Dec::zero, abs);
     Some(Bar {
         name: name.to_string(),
         label,
@@ -372,9 +367,7 @@ pub(super) fn draw(
     Drawn {
         canvas: Some(c),
         html: None,
-        title: chart_title(common.title.as_deref(), || {
-            format!("Goals, {span_label}")
-        }),
+        title: chart_title(common.title.as_deref(), || format!("Goals, {span_label}")),
         alt: format!(
             "Actual against goal, {period_note}: {}.",
             alt_rows.join("; ")

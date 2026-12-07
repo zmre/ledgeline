@@ -634,7 +634,11 @@ fn actual_vs_goal_span_all_sums_every_column() {
     let r = render_text("ActualVsGoal span=all", &t);
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
     // Every actual, the three goals there are; misc has none and is left out.
-    assert!(r.alt_text.contains("$1200.00 of $1500.00"), "{}", r.alt_text);
+    assert!(
+        r.alt_text.contains("$1200.00 of $1500.00"),
+        "{}",
+        r.alt_text
+    );
     assert!(!r.alt_text.contains("misc"), "{}", r.alt_text);
     // Pace over the whole year: 2026-12-07 is day 341 of 365, so the pace
     // is $1,401.37 and $1,200 spent is under it.
@@ -660,7 +664,10 @@ fn actual_vs_goal_span_all_sums_every_column() {
     let r = render_text("ActualVsGoal span=all", &budget);
     assert!(r.warnings.iter().any(|w| w.message.contains("--budget")));
     let r = render_text("ActualVsGoal span=bogus", &t);
-    assert!(r.alt_text.contains("$100.00 of $500"), "a misfit keeps current");
+    assert!(
+        r.alt_text.contains("$100.00 of $500"),
+        "a misfit keeps current"
+    );
 }
 
 #[test]
