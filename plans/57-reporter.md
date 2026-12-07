@@ -250,18 +250,18 @@ New top-level `reporter/`, mirroring `invoicer/`:
 ### 4.2 Rendering
 - **A report is an MBR page.** It is served by an embedded `mbr-server` as in Invoicer, so it keeps MBR's sections, mermaid, math and **slides**.
 - **Report-page CSP** (not Invoicer's no-script sandbox):
-  - `script-src 'self'` plus MBR's bootstrap hash, `img-src 'self' data:`, `connect-src 'self'`, `frame-ancestors 'self'`.
+  - `script-src` limited to the `/.mbr/` and `/.ledgeline-reporter/` path prefixes (a per-note `template:` could otherwise load repo JS; spike S2). MBR emits no inline scripts, so no hash is needed. `img-src 'self' data:`, `connect-src 'self'` plus the live-reload `ws:`, `frame-ancestors 'self'`. Full policy in `reporter/PLAN.md` S2.
   - The raw-HTML floor stays `Sanitize`, so authors can't run script.
 - **Theme (N3).**
   - Reporter maps the active theme's tokens (packages/ui `theme/` CSS variables, `--chart-N`) into MBR's host `theme_vars` (M8), so prose, tables and charts use one palette.
-  - It reapplies on theme change through MBR live reload.
+  - It reapplies on theme change through `LiveServer::rebuild()` (MD7), or else a host stylesheet the widget swaps.
   - MBR's override rules still apply: `.mbr` custom CSS must beat host vars (MD5 checks the ordering).
 - **Widget** (injected through `ServerConfig.extra_head_html`):
   - It replaces each `code.language-ledgeline-report` and fetches `POST /api/blocks/render {path, id, width}` → `{svg|html, table, warnings, command, generation}`.
   - It adds hover, crosshair and tooltips, and arrow-key focus across marks with ARIA labels.
   - Expand and Edit buttons `postMessage` to the parent SPA, which forwards unhandled keys to the keymap.
   - It exposes a "settled" promise so PDF export waits for the charts (MBR's `_export_ready` pattern).
-- **Snapshots in-app.** The server strips snapshot regions (§5) before MBR renders the page (spike S1).
+- **Snapshots in-app.** A `StripVault` wrapping MBR's vault drops snapshot regions (§5) on read (spike S1). MBR edit/tasks stay off and MBR may never write report files.
 - **Layout.**
   - Document view: sections stack.
   - Dashboard view: grid (MD1).
@@ -329,7 +329,7 @@ Pie
   - The GUI setting `[reporter] snapshots = off | on-save | auto` defaults to `off`. Frontmatter `snapshots:` overrides it per report.
   - `auto` writes at most once per N minutes per file.
 - **Size.** An SVG over ~200 KB embeds the table only, with a warning.
-- **Spike S4** checks whether github.com renders `data:` images.
+- **Spike S4 result:** inline SVG `data:` images render in MBR, Obsidian and Typora, but not on github.com or in markdown-it viewers (VS Code preview, Marp). Proposed: `snapshot-images: inline | files` (global and per report; `files` writes `<report>.snapshots/lr-XXXX.svg` and links it). Awaiting Patrick.
 
 ## 6. Track area — patterns, entry, goals
 
@@ -471,9 +471,11 @@ Today's `AccountsPanel.svelte` is a wall of form fields. The new one is used by 
 | MD1  | Frontmatter `grid-template` (+ `grid-gap`) on any note → `<main class="mbr-grid" style="grid-template:…">`, validated grammar (no `;`, `url(`, braces). Sections are grid items; named areas assigned to sections in first-appearance order; `--- {area=x}` overrides. Stacks in source order below a container width. Print/PDF aware. |
 | MD2  | Host-claimed fence languages: `<pre data-mbr-claimed>`, and `mbr-hljs` skips them. Today `(language\|lang)-(\w+)` matches `ledgeline` and tries to load it from a CDN.          |
 | MD3  | **Collapsed fences (N4):** when a note's `type` is `report`, `ledgeline-report` fences render as `<details class="mbr-fence-collapsed"><summary>Show query</summary>…</details>`, open on click. The language list and types are configurable in `.mbr/config.toml`, with `ledgeline-report` on `report` as the default. The snapshot that follows the fence stays visible. |
-| MD4  | (Only if spike S1 fails.) A host hook to drop `<!-- ledgeline-report:begin/end -->` regions before rendering.                                                                 |
-| MD5  | Check and, if needed, fix ordering so that `.mbr` custom CSS overrides the host `theme_vars` (N3).                                                                             |
+| MD4  | **Dropped** after spike S1: a `StripVault` wrapping MBR's vault (`ServerConfig.embedded`) strips snapshot regions on read. MBR edit/tasks stay off and MBR writes to report files are refused. |
+| MD5  | **Confirmed needed (spike S2):** emit the host theme `<style>` before the user.css link, so `.mbr` custom CSS (with `!important`) overrides host `theme_vars` (N3). |
 | MD6  | (Nice to have.) M12: default page template by `type`.                                                                                                                        |
+| MD7  | **Needed (spike S1):** `LiveServer::init_with(…, customize)` applied in `init` and `swap`, and `LiveServer::rebuild()` for theme changes. Today `LiveServer` drops `extra_head_html`, `theme_vars` and `embedded`. |
+| MD8  | Defence in depth (spike S2): ignore per-note `template:` for given note types. |
 
 - **Docs gotcha:** a `---` directly under a line of text is a setext H2. Leave a blank line before every separator.
 - **MBR pins:** we're on `=0.8.0` and MBR is at 0.8.1. Bump together with wry and tao.
@@ -550,7 +552,7 @@ Each phase lands as one or more PRs to the integration branch `2026-12-xx-report
 | 0 | Rebase onto gh-tracker; commit plan and `reporter/` docs. Spikes: **S1** MBR render-from-source keeps template, scripts and slides; **S2** report CSP with MBR components + widget, in an iframe and over the iOS scheme, with the theme passed through; **S3** hledger 2.0 JSON goldens for every allowed command and flag; **S4** data-URI images on github.com, Obsidian, VS Code | spike notes in plan build log |
 | 1 | R1 (runner into core, env scrub applied in Ledgeline too, shared validator and decoder). `reporter-core`: model, grammar, `DataSpec` and proptests, `DataTable`, `HledgerEngine`, cache. CLI `query` and `check` | goldens; security proptests; Ledgeline suites unchanged |
 | 2 | SVG renderer for all types including Calendar; template blocks; snapshot embed/strip; CLI `render` and `embed --check` | Patrick reviews the gallery visually; embed is idempotent |
-| 3 | MBR MD1–MD3, MD5 (MD4 if needed) → MBR release → pin bump | published |
+| 3 | MBR MD1–MD3, MD5, MD7 (MD8 defence in depth) → MBR release → pin bump | published |
 | 4 | App shell (Invoicer pattern, R3 SSE, R4, settings schema); SPA chrome; report view with widget, live updates, expand, view switcher; PDF and Excel export (R6) | external journal edit updates the block; PDF matches the screen |
 | 5 | Block editor, new-report presets, **gallery copy**, reorder, source view, starters | keyboard-only walkthrough |
 | 6a | **Design pause:** accounts editor mockups → Patrick session (N5) | design approved |

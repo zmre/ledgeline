@@ -1,0 +1,34 @@
+commodity $1,000.00
+commodity 1.0 mi
+account assets:checking      ; type: C
+account income:sales         ; type: R
+account expenses:food        ; type: X
+account fitness:run          ; track: sum, unit: mi
+account body:weight          ; track: level, unit: lb
+include habits.timedot
+
+2026-10-01 Opening
+    assets:checking   $1,000.00
+    equity:opening
+
+2026-10-05 Acme  ; customer:acme, invoice:101
+    assets:checking   $500.00
+    income:sales
+
+2026-11-03 Grocer  ; color:blue
+    expenses:food   $42.10
+    assets:checking
+
+2026-11-04 run  ; type:trail
+    (fitness:run)   5.0 mi
+2026-11-05 weigh-in
+    (body:weight)   = 182.4 lb
+2026-12-01 run  ; type:road
+    (fitness:run)   3.1 mi
+2026-12-02 weigh-in
+    (body:weight)   = 181.0 lb
+
+~ monthly from 2026-10
+    (fitness:run)   20 mi
+    expenses:food   $300
+    assets:checking

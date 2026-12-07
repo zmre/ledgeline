@@ -1,0 +1,140 @@
+# Ledgeline Reporter — Plan
+
+[plans/57-reporter.md](../plans/57-reporter.md) holds the approved design and the
+decisions (Q1–Q4, N1–N6). [ARCHITECTURE.md](ARCHITECTURE.md) describes the code
+as it is built. [MBR-CHANGES.md](MBR-CHANGES.md) is the hand-off for MBR. This
+file orders the work and keeps the build log.
+
+## Phase map
+
+| Phase | Work                                                                                          | Status      |
+| ----- | --------------------------------------------------------------------------------------------- | ----------- |
+| 0     | Plan, docs, spikes S1–S4                                                                      | done        |
+| 1     | R1 hledger runner into core (env scrub everywhere); reporter-core model, grammar, `DataSpec`, `DataTable`, `HledgerEngine`; CLI `query`, `check` | —           |
+| 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | —           |
+| 3     | MBR changes → MBR release → pin bump                                                          | —           |
+| 4     | App shell, report view, widget, live updates, PDF/Excel export                                | —           |
+| 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
+| 6a    | Design pause: accounts editor with Patrick                                                    | —           |
+| 6b    | Shared accounts editor; Track area                                                            | —           |
+| 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | —           |
+| 8     | Assistant extraction (R2) and Reporter's assistant                                           | —           |
+| 9     | Samples, logo, packaging, docs → first release (desktop, hledger)                            | —           |
+| Later | Native engine to parity → native everywhere; iOS; script plugins; importers                  | own plan    |
+
+## Phase 0 — spikes
+
+### S3 — hledger 2.0 JSON shapes (done 2026-12-07)
+
+Captured with hledger 2.0 (`--no-conf --pager=n --color=n -O json`) on an
+invented journal mixing money, virtual counters, a balance-assigned level and an
+included timedot file. All 16 runs exit 0. Phase 1 turns the capture script and
+its outputs into goldens under `reporter/crates/reporter-core/tests/`.
+
+| Command / flags                                   | Top-level JSON                                     | Notes                                                                 |
+| ------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------- |
+| `bal` (no interval), `bal -%`                     | `[rows, totals]`, row = `[name, display, indent, amounts]` | a different shape from the periodic one                        |
+| `bal -M`/`-D`, `--pivot`, `-H`, `--count`, `-T -A` | `{prDates, prRows, prTotals}`                      | row has `prrName`, `prrAmounts` (one list per period), `prrTotal`, `prrAverage` |
+| `bal --budget`                                    | same keys                                          | **each cell is a pair `[actual, budget \| null]`**                    |
+| `bal -D --count`                                  | same keys                                          | days with nothing are present as empty amount lists → value 0 (good for streaks) |
+| `reg`                                             | array of `[date, date2, description, posting, running]` |                                                                  |
+| `areg`                                            | array of `[txn, txn, bool, amts, amts, amts]`     |                                                                       |
+| `print`                                           | array of transactions (`tdate`, `tpostings`, `ttags`, …) |                                                                 |
+| `bs`, `bse`, `is`, `cf`                           | `{cbrTitle, cbrDates, cbrSubreports, cbrTotals}`   | subreport = `[title, periodic report, increases-total?]`              |
+
+Decoder rules this sets:
+- Read amounts from `aquantity.decimalMantissa` and `decimalPlaces`, never
+  `floatingPoint`. Each amount carries `astyle`, so display follows the
+  journal's commodity style.
+- An empty commodity (`""`) is a bare count (`--count`, timedot hours).
+- `datasets::from_hledger_json` (Ledgeline AI) already reads balance, periodic
+  and compound shapes; R1 moves it to core and adds the budget pair and
+  `areg`.
+
+### S4 — where `data:` SVG images render (done 2026-12-07)
+
+| Viewer                                      | `data:image/svg+xml` in `![x][ref]` |
+| ------------------------------------------- | ------------------------------------ |
+| MBR                                         | yes (tested in MBR's link transform) |
+| Obsidian, Typora                            | yes                                  |
+| github.com                                  | **no**: the sanitiser drops `src`    |
+| markdown-it (VS Code's built-in preview, Marp, Markdown Preview Enhanced) | **no**: `validateLink` only allows `data:image/(gif\|png\|jpeg\|webp);` |
+
+Proposal for Patrick: keep inline base64 as the default (one self-contained
+file), and add `snapshot-images: inline | files`. `files` writes
+`<report>.snapshots/lr-XXXX.svg` beside the report and links it relatively,
+which GitHub and VS Code render. It is the same setting at both levels: global
+`[reporter]` and per-report frontmatter.
+
+### S1 — strip snapshots, keep MBR's full served page (done 2026-12-07)
+
+Scratch crate on mbr-core/mbr-server `=0.8.0`, embedded `Server`, pages fetched
+with curl. No browser run.
+
+- `Renderer::render_source` / `render_note_source` return a whole page, but
+  not the served one. They force `server_mode=false`: no live reload, no
+  `markdown_source`, no siblings or backlinks, and no host head, so no
+  `theme_vars` and no widget script. **Not usable** for report pages.
+- **Chosen: a `StripVault`.** MBR reads every note through its vault
+  (`read_source_fingerprinted` → `vault.read_to_string`), and a host vault goes
+  in through `ServerConfig.embedded`. Invoicer already wraps its vault this way
+  (`app/refresh.rs` `MbrVault`).
+  - The wrapper strips `ledgeline-report:begin/end` regions and the
+    `ledgeline-report:images` block in `read`, `read_to_string` and
+    `read_range` for report files.
+  - Verified: the served page has none of the snapshot text, and it still has
+    `serverMode: true`, live reload, the host theme `<style>`, the widget
+    `<script>`, slides frontmatter and mermaid. Author `<script>` and `onerror`
+    are gone (Sanitize).
+- Rules that come with it:
+  - Embedded storage turns MBR's watcher off. Reporter's watcher calls
+    `server.refresh()`, then sends a `FileChangeEvent` on
+    `server.file_changes()` for live reload, and calls
+    `server.reload_templates()` after `.mbr/` changes.
+  - **MBR must never write report files.** It would write back the stripped
+    text and delete the snapshots. `edit_enabled` and `tasks_enabled` stay off,
+    and the vault refuses `write_atomic`, `rename` and `remove_file` on report
+    `.md` files. Reporter writes through its own vault.
+  - MBR's `markdown_source` is right only when the root is absolute and
+    canonical.
+- MD4 (strip hook) is **not needed**. MD7 is **needed** instead:
+  `LiveServer::init`/`swap` build `ServerConfig` themselves and can't carry
+  `extra_head_html`, `theme_vars` or `embedded`. `Server::reinit` is
+  `pub(crate)`, so the server can't be rebuilt on a theme change without
+  losing live-reload channels and the index.
+
+### S2 — report-page CSP (done 2026-12-07)
+
+- MBR emits **no inline scripts**: only `data-mbr-globals` JSON blocks and the
+  external `/.mbr/mbr-bootstrap.js`. `TEMPLATE_INLINE_SCRIPT_HASHES` is empty.
+  The plan's "bootstrap hash" was wrong; none is needed.
+- Per-class policies exist: `ContentSecurityPolicy { pages, user_files,
+  mbr_assets }`. Headers were confirmed on a page, `site.json` and `user.css`.
+- Mermaid 12.3, reveal, KaTeX and hljs core load from `/.mbr/`. None needs
+  `'unsafe-eval'`.
+- hljs fetches unbundled languages from jsDelivr. A `'self'` policy blocks that
+  request (no highlighting, a console warning). It also tries to fetch
+  `ledgeline` for `language-ledgeline-report`, so MD2 stays.
+- `style-src` keeps `'unsafe-inline'` (mermaid SVG styles, reveal, host
+  theme). Sanitize already strips author `style` attributes.
+- **New finding:** a per-note `template:` page template can load
+  `<script src="/reports/evil.js">` from the repo, and MBR serves `.js` as
+  `text/javascript`. So `script-src 'self'` is not enough. Scripts must be
+  limited to two path prefixes. Proposed `pages` (and `mbr_assets`) policy,
+  built at runtime from the bound origin `O`:
+
+  ```
+  default-src 'self'; script-src O/.mbr/ O/.ledgeline-reporter/;
+  style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:;
+  connect-src 'self' ws://127.0.0.1:PORT; media-src 'self'; frame-src 'self';
+  object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+  ```
+
+  `user_files` keeps `sandbox allow-same-origin`. In dev, `frame-ancestors`
+  also lists the SPA origin. MD8 (turn off per-note `template:` for report
+  notes) is defence in depth.
+- **MD5 confirmed as needed.** `{{ host_head() }}` comes after
+  `<link id="mbr-user-css">`, and every host variable is `!important`. Today
+  `.mbr/user.css` cannot override Reporter's theme, which breaks N3.
+
+## Build log
