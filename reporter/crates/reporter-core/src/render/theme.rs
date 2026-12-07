@@ -240,6 +240,32 @@ pub fn style_sheet<'a>(classes: impl IntoIterator<Item = &'a str>, mode: ThemeMo
     css
 }
 
+/// One colour class's value as a CSS colour, for template blocks' `theme`:
+/// `var(--token,#light)` live (a faded role mixes the token, as Ledgeline
+/// draws it at an opacity), the default-light colour in a snapshot. An
+/// unknown class reads as ink.
+#[must_use]
+pub fn token_value(class: &str, mode: ThemeMode) -> String {
+    let role = resolve(class).map_or_else(|| named("tx").map(|r| (r, Paint::Fill)), Some);
+    let Some((role, _)) = role else {
+        return "currentColor".to_string();
+    };
+    match (mode, role.opacity) {
+        (ThemeMode::Snapshot, _) => role.light.to_string(),
+        (ThemeMode::Live, None) => format!("var({},{})", role.token, role.light),
+        (ThemeMode::Live, Some(opacity)) => {
+            let percent = opacity
+                .trim_start_matches('.')
+                .parse::<u32>()
+                .map_or(100, |n| if opacity.len() == 2 { n * 10 } else { n });
+            format!(
+                "color-mix(in srgb,var({},{}) {percent}%,transparent)",
+                role.token, role.light
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,5 +296,20 @@ mod tests {
         assert!(live.contains("stroke:var(--color-base-content,#18181b)"));
         assert!(!live.contains("@media"));
         assert!(!live.contains("url("));
+    }
+
+    #[test]
+    fn token_values_for_templates() {
+        assert_eq!(token_value("c1", ThemeMode::Snapshot), "#422ad5");
+        assert_eq!(token_value("c1", ThemeMode::Live), "var(--chart-1,#422ad5)");
+        assert_eq!(
+            token_value("tm", ThemeMode::Live),
+            "color-mix(in srgb,var(--color-base-content,#6c6c71) 62%,transparent)"
+        );
+        assert_eq!(
+            token_value("gr", ThemeMode::Live),
+            "color-mix(in srgb,var(--color-base-content,#e7e7e8) 10%,transparent)"
+        );
+        assert_eq!(token_value("nope", ThemeMode::Snapshot), "#18181b");
     }
 }

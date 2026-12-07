@@ -458,7 +458,7 @@ pub struct CalendarOptions {
     pub sunday_first: bool,
 }
 
-/// `Template`'s options (a stub until template blocks land).
+/// `Template`'s options; the rest of the display's options go to the template.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TemplateOptions {
     /// `file=`.

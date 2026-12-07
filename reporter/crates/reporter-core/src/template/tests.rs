@@ -1,0 +1,322 @@
+use ledgeline_core::Dec;
+use ledgeline_core::model::{AmountStyle, CommoditySide};
+
+use super::*;
+use crate::table::{Cell, Column, Mixed, Quantity, Row, Show, Styles, TableKind};
+
+fn dollars(cents: i128) -> Cell {
+    Cell::amount(Mixed::new([Quantity {
+        commodity: "$".to_string(),
+        value: Dec::new(cents, 2),
+    }]))
+}
+
+fn row(name: &str, cents: &[i128], section: Option<usize>) -> Row {
+    Row {
+        name: name.to_string(),
+        label: name.to_string(),
+        depth: None,
+        section,
+        detail: None,
+        cells: cents.iter().map(|&c| dollars(c)).collect(),
+        total: None,
+        average: None,
+    }
+}
+
+fn table() -> DataTable {
+    let mut styles = Styles::default();
+    styles.learn(
+        "$",
+        &AmountStyle {
+            side: CommoditySide::Left,
+            spaced: false,
+            decimal_mark: Some('.'),
+            digit_groups: None,
+            precision: 2,
+        },
+    );
+    DataTable {
+        kind: TableKind::Periodic,
+        title: None,
+        row_header: "Account".to_string(),
+        columns: ["2026-10", "2026-11"]
+            .iter()
+            .map(|l| Column {
+                label: (*l).to_string(),
+                period: None,
+            })
+            .collect(),
+        rows: vec![
+            row("expenses:food", &[10_000, 25_050], Some(0)),
+            row("expenses:rent", &[90_000, 90_000], Some(1)),
+            row("expenses:fun", &[1_000, 0], Some(0)),
+        ],
+        sections: Vec::new(),
+        totals: None,
+        show: Show::default(),
+        styles,
+    }
+}
+
+fn opts(pairs: &[(&str, &str)]) -> Vec<DisplayOption> {
+    pairs
+        .iter()
+        .map(|(k, v)| DisplayOption {
+            key: (*k).to_string(),
+            value: (*v).to_string(),
+            line: 1,
+        })
+        .collect()
+}
+
+fn run(source: &str) -> Result<String, TemplateError> {
+    let t = table();
+    let options = opts(&[("file", "blocks/t.html"), ("label", "Spend")]);
+    let input = TemplateInput {
+        table: &t,
+        options: &options,
+        theme: ThemeMode::Snapshot,
+        block_id: "lr-0000abcd",
+    };
+    render_template("blocks/t.html", source, &input)
+}
+
+fn body(html: &str) -> &str {
+    html.strip_prefix("<div class=\"lr-template\">")
+        .and_then(|h| h.strip_suffix("</div>"))
+        .map_or(html, str::trim)
+}
+
+#[test]
+fn paths_resolve_like_args_files() {
+    let ok = |raw: &str, dir: &str| TemplatePath::resolve(raw, dir).map(|p| p.0);
+    assert_eq!(
+        ok("blocks/x.html", "reports").unwrap(),
+        "reports/blocks/x.html"
+    );
+    assert_eq!(ok("../blocks/x.html", "reports").unwrap(), "blocks/x.html");
+    assert_eq!(
+        ok("/blocks/x.html", "reports/deep").unwrap(),
+        "blocks/x.html"
+    );
+    for bad in [
+        "../../etc/x.html",
+        "/../x.html",
+        "~/x.html",
+        "C:\\x.html",
+        "//server/x.html",
+        "\\\\server\\x.html",
+        "blocks/x.txt",
+        "blocks/x.html/",
+        ".html",
+        "",
+        "blocks/\u{7}.html",
+        "..\\..\\x.html",
+    ] {
+        assert!(ok(bad, "reports").is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn the_context_and_every_helper() {
+    let html = run(concat!(
+        "{{ options.label }} {{ block.id }} {{ table.kind }} {{ table.commodity }}|",
+        "{{ rows | length }} {{ columns[1].label }}|",
+        "{% for r in rows | top(n=2, attribute=\"total.value\") %}{{ r.label }}={{ r.total.value | format_amount }};{% endfor %}|",
+        "{{ rows | sum(attribute=\"total.value\") | format_amount }}|",
+        "{{ rows[0].series | avg }}|",
+        "{% for r in rows | sort_by(attribute=\"label\") %}{{ r.label }},{% endfor %}|",
+        "{% for r in rows | sort_by(attribute=\"total.value\", reverse=true) %}{{ r.label }},{% endfor %}|",
+        "{% for g in rows | group_by(attribute=\"section\") %}{{ g.key }}:{{ g.items | length }},{% endfor %}|",
+        "{{ 25 | percent(of=200) }} {{ 1 | percent(of=3, precision=1) }} {{ 1 | percent(of=0) }}|",
+        "{{ none | format_amount }}|{{ 3.5 | format_amount(commodity=\"mi\") }}|",
+        "{{ theme.chart[0] }} {{ theme.good }}|",
+        "{{ rows[0].cells[1].text }} {{ rows[0].cells[1].amounts[0].quantity }}",
+    ))
+    .unwrap();
+    let text = body(&html);
+    let parts: Vec<&str> = text.split('|').collect();
+    assert_eq!(parts[0], "Spend lr-0000abcd periodic $", "{text}");
+    assert_eq!(parts[1], "3 2026-11");
+    assert_eq!(parts[2], "expenses:rent=$1800.00;expenses:food=$350.50;");
+    assert_eq!(parts[3], "$2160.50");
+    assert_eq!(parts[4], "175.25");
+    assert_eq!(parts[5], "expenses:food,expenses:fun,expenses:rent,");
+    assert_eq!(parts[6], "expenses:rent,expenses:food,expenses:fun,");
+    assert_eq!(parts[7], "0:2,1:1,");
+    assert_eq!(parts[8], "13% 33.3% –");
+    assert_eq!(parts[9], "");
+    assert_eq!(parts[10], "3.50 mi");
+    assert_eq!(parts[11], "#422ad5 #12a772");
+    assert_eq!(parts[12], "$250.50 250.50");
+}
+
+#[test]
+fn sparklines_are_inline_svg_that_survives_sanitising() {
+    let html = run("{{ rows[0].series | sparkline_svg(width=40, height=10) }}").unwrap();
+    assert!(html.contains("<svg class=\"lr-spark\""), "{html}");
+    assert!(
+        html.contains("<polyline points=\"1.0,9.0 39.0,1.0\""),
+        "{html}"
+    );
+    assert!(html.contains("stroke=\"currentColor\""), "{html}");
+}
+
+#[test]
+fn rendering_is_deterministic_and_has_no_blank_lines() {
+    let source =
+        "<ul>\n\n{% for k, v in options %}\n  <li>{{ k }}={{ v }}</li>\n\n{% endfor %}\n</ul>\n";
+    let first = run(source).unwrap();
+    assert_eq!(first, run(source).unwrap());
+    assert!(!first.contains("\n\n"), "{first:?}");
+    assert!(first.find("file=").unwrap() < first.find("label=").unwrap());
+}
+
+#[test]
+fn hostile_markup_is_inert() {
+    let html = run(concat!(
+        "<script>alert(1)</script>",
+        "<p onclick=\"alert(1)\" onmouseover=alert(2)>hi</p>",
+        "<a href=\"javascript:alert(1)\">link</a>",
+        "<img src=x onerror=alert(1)>",
+        "<iframe src=\"https://example.com\"></iframe>",
+        "<style>body{background:url(https://example.com/x)}</style>",
+        "<div style=\"background-color:red;background-image:url(https://example.com/x)\">a</div>",
+        "<div style=\"color:red;width:expression(alert(1))\">b</div>",
+        "<div style=\"color:\\72 ed\">c</div>",
+        "<div style=\"position:fixed;top:0;color:blue\">d</div>",
+        "<span style=\"color: JavaScript:alert(1)\">e</span>",
+        "<svg><use href=\"#x\"></use><a xlink:href=\"javascript:alert(1)\"><text>f</text></a>",
+        "<rect fill=\"url(#evil)\" width=\"3\"></rect><circle r=\"2\" onload=\"alert(1)\"></circle></svg>",
+        "<!-- ledgeline-report:end lr-0000abcd -->",
+        "<form action=\"/x\"><input name=a></form><object data=x></object><embed src=x>",
+        "<math><mi>x</mi></math>",
+        "<div id=\"page\" data-x=\"1\">g</div>",
+    ))
+    .unwrap();
+    let lower = html.to_lowercase();
+    for bad in [
+        "<script",
+        "alert",
+        "onclick",
+        "onmouseover",
+        "onerror",
+        "onload",
+        "href",
+        "src=",
+        "<iframe",
+        "<style",
+        "url(",
+        "expression",
+        "\\72",
+        "position",
+        "javascript",
+        "<use",
+        "<!--",
+        "ledgeline-report",
+        "<form",
+        "<input",
+        "<object",
+        "<embed",
+        "<math",
+        "id=",
+        "data-x",
+        "<img",
+    ] {
+        assert!(!lower.contains(bad), "{bad} survived in {html}");
+    }
+    // A style with anything forbidden in it is dropped whole.
+    assert!(
+        html.contains("<div>a</div><div>b</div><div>c</div>"),
+        "{html}"
+    );
+    assert!(html.contains("<div style=\"color:blue\">d</div>"), "{html}");
+    assert!(html.contains("<p>hi</p>"), "{html}");
+    assert!(html.contains("<rect width=\"3\"></rect>"), "{html}");
+    assert!(html.contains("<text>f</text>"), "{html}");
+}
+
+#[test]
+fn printed_values_are_escaped() {
+    let mut t = table();
+    t.rows[0].label = "<img src=x onerror=alert(1)>".to_string();
+    let options = opts(&[("note", "<script>x</script>")]);
+    let input = TemplateInput {
+        table: &t,
+        options: &options,
+        theme: ThemeMode::Live,
+        block_id: "lr-1",
+    };
+    let html = render_template(
+        "t.html",
+        "{{ rows[0].label }}{{ options.note }}{{ theme.chart[0] }}",
+        &input,
+    )
+    .unwrap();
+    assert!(
+        html.contains("&lt;img src=x onerror=alert(1)&gt;"),
+        "{html}"
+    );
+    assert!(html.contains("&lt;script&gt;x&lt;/script&gt;"), "{html}");
+    assert!(html.contains("var(--chart-1,#422ad5)"), "{html}");
+    assert!(!html.contains("<img"), "{html}");
+}
+
+#[test]
+fn includes_imports_and_extends_name_nothing() {
+    for source in [
+        "{% include \"../../etc/passwd\" %}",
+        "{% include \"/etc/passwd\" %}",
+        "{% include \"block.html\" %}",
+        "{% extends \"../../etc/base.html\" %}",
+        "{% import \"macros.html\" as m %}",
+        "{{ get_env(name=\"HOME\") }}",
+        "{{ read_file(path=\"/etc/passwd\") }}",
+        "{{ now() }}",
+        "{% for x in %}",
+    ] {
+        match run(source) {
+            Err(TemplateError::Syntax { .. } | TemplateError::Render { .. }) => {}
+            other => panic!("{source}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn output_loops_and_ranges_are_bounded() {
+    let big = "{% for i in range(end=1000) %}{% for j in range(end=1000) %}xxxxxxxxxxxxxxxxxxxx{% endfor %}{% endfor %}";
+    assert!(
+        matches!(run(big), Err(TemplateError::TooLarge(_))),
+        "{:?}",
+        run(big).err()
+    );
+    let deep = "{% for a in rows %}{% for b in rows %}{% for c in rows %}{%- for d in rows %}{% endfor %}{% endfor %}{% endfor %}{% endfor %}";
+    assert!(matches!(run(deep), Err(TemplateError::TooDeep(_))));
+    let ok_deep = "{% for a in rows %}{% for b in rows %}{% for c in rows %}.{% endfor %}{% endfor %}{% endfor %}";
+    assert_eq!(body(&run(ok_deep).unwrap()), ".".repeat(27));
+    let range = run("{% for i in range(end=1001) %}{% endfor %}").unwrap_err();
+    assert!(range.to_string().contains("at most 1000"), "{range}");
+}
+
+#[test]
+fn a_template_that_runs_too_long_is_abandoned() {
+    // 10⁹ empty iterations: nothing is printed, so only the clock stops it.
+    let slow = "{% for i in range(end=1000) %}{% for j in range(end=1000) %}{% for k in range(end=1000) %}{% endfor %}{% endfor %}{% endfor %}";
+    let started = Instant::now();
+    assert!(matches!(run(slow), Err(TemplateError::TooSlow(_))));
+    assert!(started.elapsed() < RENDER_TIME_LIMIT + Duration::from_secs(1));
+}
+
+#[test]
+fn loop_depth_reads_tags() {
+    assert_eq!(
+        loop_depth("{% for a in b %}{%- for c in d -%}{% endfor %}{% endfor %}"),
+        2
+    );
+    assert_eq!(loop_depth("{% if x %}{% endif %}{{ for }}"), 0);
+    assert_eq!(
+        loop_depth("{% for a in b %}{% endfor %}{% for a in b %}{% endfor %}"),
+        1
+    );
+}

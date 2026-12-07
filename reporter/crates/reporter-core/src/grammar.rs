@@ -397,48 +397,12 @@ impl ArgsPath {
     /// [`ArgsError`] for a home, drive or network path, one that leaves the
     /// root, one that isn't `*.args`, or one with control characters.
     pub fn resolve(raw: &str, report_dir: &str) -> Result<Self, ArgsError> {
-        let bad = |why| ArgsError::BadPath {
-            path: raw.escape_debug().to_string(),
-            why,
-        };
-        if raw.is_empty() {
-            return Err(bad("it is empty"));
-        }
-        if has_control(raw) {
-            return Err(bad("it contains a control character"));
-        }
-        let bytes = raw.as_bytes();
-        let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
-        if raw.ends_with(['/', '\\']) {
-            return Err(bad("args files must end in `.args`"));
-        }
-        // `/x.args` is from the root; `//x`, `\\x`, `~`, `C:` are never ours.
-        let network = raw.starts_with("//") || raw.starts_with('\\');
-        if network || raw.starts_with('~') || drive {
-            return Err(bad("it must be inside the report folder"));
-        }
-        let (base, rest) = match raw.strip_prefix('/') {
-            Some(rest) => ("", rest),
-            None => (report_dir, raw),
-        };
-        let mut parts: Vec<&str> = Vec::new();
-        for part in base.split('/').chain(rest.split(['/', '\\'])) {
-            match part {
-                "" | "." => {}
-                ".." => {
-                    if parts.pop().is_none() {
-                        return Err(bad("it leaves the report folder"));
-                    }
-                }
-                part => parts.push(part),
-            }
-        }
-        let path = parts.join("/");
-        let file = parts.last().copied().unwrap_or("");
-        if !file.ends_with(".args") || file == ".args" {
-            return Err(bad("args files must end in `.args`"));
-        }
-        Ok(Self(path))
+        confined_path(raw, report_dir, ".args", "args files must end in `.args`")
+            .map(Self)
+            .map_err(|why| ArgsError::BadPath {
+                path: raw.escape_debug().to_string(),
+                why,
+            })
     }
 
     /// The normalised path, `/`-separated.
@@ -446,6 +410,60 @@ impl ArgsPath {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+/// A file named in a report (`@x.args`, `file=blocks/x.html`), resolved
+/// as plan 57 §2 resolves args files: relative to the report's folder
+/// (`report_dir`, root-relative, `/`-separated), or to the root with a
+/// leading `/`; never a home, drive or network path, never out of the root
+/// (`..` is folded lexically and may not climb past it; `\` counts as a
+/// separator so a Windows spelling can't hide one), no control characters,
+/// and the last part must end in `extension` (`wrong_extension` says so).
+/// Returns the root-relative path. The vault still refuses symlinks when
+/// the file is read.
+pub(crate) fn confined_path(
+    raw: &str,
+    report_dir: &str,
+    extension: &str,
+    wrong_extension: &'static str,
+) -> Result<String, &'static str> {
+    if raw.is_empty() {
+        return Err("it is empty");
+    }
+    if has_control(raw) {
+        return Err("it contains a control character");
+    }
+    let bytes = raw.as_bytes();
+    let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    if raw.ends_with(['/', '\\']) {
+        return Err(wrong_extension);
+    }
+    // `/x` is from the root; `//x`, `\\x`, `~`, `C:` are never ours.
+    let network = raw.starts_with("//") || raw.starts_with('\\');
+    if network || raw.starts_with('~') || drive {
+        return Err("it must be inside the report folder");
+    }
+    let (base, rest) = match raw.strip_prefix('/') {
+        Some(rest) => ("", rest),
+        None => (report_dir, raw),
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in base.split('/').chain(rest.split(['/', '\\'])) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    return Err("it leaves the report folder");
+                }
+            }
+            part => parts.push(part),
+        }
+    }
+    let file = parts.last().copied().unwrap_or("");
+    if !file.ends_with(extension) || file == extension {
+        return Err(wrong_extension);
+    }
+    Ok(parts.join("/"))
 }
 
 impl std::fmt::Display for ArgsPath {

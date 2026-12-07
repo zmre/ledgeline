@@ -11,7 +11,7 @@ file orders the work and keeps the build log.
 | ----- | --------------------------------------------------------------------------------------------- | ----------- |
 | 0     | Plan, docs, spikes S1–S4                                                                      | done        |
 | 1     | R1 hledger runner into core (env scrub everywhere); reporter-core model, grammar, `DataSpec`, `DataTable`, `HledgerEngine`; CLI `query`, `check` | built (1a–1c) |
-| 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | 2a built (renderer, CLI `render`) |
+| 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | built (2a renderer, CLI `render`; 2b snapshots, template blocks, CLI `embed`) |
 | 3     | MBR changes → MBR release → pin bump                                                          | —           |
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | —           |
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
@@ -272,3 +272,34 @@ desktop does (#157, PR #164), replacing phase 1c's stricter rule.
     missed (hledger ends a report at the last posting); today's period is
     "not yet" unless done.
   - Shown percentages round half away from zero (0.25 % → 0.3 %).
+
+### 2026-12-07 — phase 2b: snapshots, template blocks, CLI `embed`
+
+- `reporter_core::snapshot` and `reporter_core::template` (see ARCHITECTURE
+  "As built (phase 2b)"); CLI `embed FILE.md… [--check] [--prune] [--images
+  inline|files] [--today D]`; `check` lists orphan `.snapshots/` folders as
+  notes.
+- Dependencies: tera 2 (`preserve_order`), ammonia 4 and base64 0.22 in
+  `reporter-core`. All three were already in Cargo.lock and in Invoicer's iOS
+  build (tera and ammonia through mbr-core, base64 through axum), so the lock
+  gains edges only. Tera's other deps (ahash, indexmap, itoa,
+  pulldown-cmark-escape) are tiny; ammonia brings html5ever, cssparser, url.
+- Core: `Vault::remove_dir` (empty folders; default refuses).
+- Fixed on the way: with CRLF line ends, pulldown-cmark gives the `\n` of a
+  marker line's `\r\n` its own HTML event, and the scanner read the marker
+  twice (a begin looked unterminated). Each line is now read once.
+- Decisions taken while building (for review):
+  - A region goes directly under the closing fence, no blank line, so
+    stripping is exact and a second run is byte-identical.
+  - A blank line before `<!-- /ledgeline-report:data -->`: GFM continues a
+    table into the next non-blank line.
+  - Malformed markers stop the whole report's update (a problem, exit 1)
+    rather than embedding around them.
+  - A failed block becomes a caution and the run still exits 0; `--check`
+    exits 1 only for stale files.
+  - A `style` attribute with any forbidden token is dropped whole, not per
+    declaration. No `id` on template output.
+  - Template `group_by` returns `[{key, items}]` in first-seen order (Tera's
+    own returns a map); `percent` rounds half away from zero.
+  - `--images` on the CLI beats frontmatter and `ledgeline.toml`.
+  - Non-report markdown (`type:` not `report`) is refused by `embed`.

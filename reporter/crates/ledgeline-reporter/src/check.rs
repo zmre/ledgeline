@@ -8,7 +8,8 @@
 //! problems. With `--run` every valid block also runs, and a failure is a
 //! problem. A report whose journals read files from outside the folder gets
 //! a `note` naming them (plan 57 §1: read as Ledgeline reads them, never
-//! silently); a note is not a problem. Lines read
+//! silently); a note is not a problem. So is an orphan `<name>.snapshots/`
+//! folder (no `<name>.md` beside it; `embed --prune` removes it). Lines read
 //! `path:line: error|warning|note: message`, then a summary.
 
 use std::process::ExitCode;
@@ -70,7 +71,14 @@ pub fn run(args: &CheckArgs) -> ExitCode {
             Err(error) => tally.problem(path, None, &error.to_string()),
         }
     }
-    let note = if truncated {
+    let (orphans, orphans_truncated) = reporter_core::snapshot::orphan_folders(session.root());
+    for folder in &orphans {
+        tally.note(
+            folder,
+            "a snapshots folder with no report beside it (renamed or deleted?); `embed --prune` removes its snapshot files",
+        );
+    }
+    let note = if truncated || orphans_truncated {
         " (the folder is larger than the scan's budget; some reports were not checked)"
     } else {
         ""

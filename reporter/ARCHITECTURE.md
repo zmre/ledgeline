@@ -24,8 +24,8 @@ the build log are in [PLAN.md](PLAN.md).
 
 | Path                                   | Role                                                              |
 | -------------------------------------- | ----------------------------------------------------------------- |
-| `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature), the SVG/HTML renderer for every built-in display. Planned: template blocks, snapshots, trackers |
-| `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`. Planned: app server, MBR embedding, GUI shell |
+| `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature), the SVG/HTML renderer for every built-in display, template blocks, snapshots. Planned: trackers |
+| `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`, `embed`. Planned: app server, MBR embedding, GUI shell |
 | `reporter/web`                         | SvelteKit SPA                                                     |
 | `reporter/web/widget`                  | script injected into MBR report pages                             |
 | `reporter/spikes/`                     | Phase 0 spike inputs (S3 capture script)                          |
@@ -127,3 +127,93 @@ render_block(body, table, ctx)        → each display, and their charts stacked
   byte (`REPORTER_BLESS=1` rewrites them). `ledgeline-reporter`'s
   `tests/gallery.rs` writes `target/reporter-gallery/` (every kind, live in
   both default themes and as a snapshot image) when `LEDGELINE_HLEDGER` is set.
+
+### As built (phase 2b): snapshots and template blocks
+
+**Template blocks** (`reporter_core::template`, plan §11). A `Template
+file=blocks/x.html` display renders a Tera 2 template over its table.
+
+```
+file= ──TemplatePath::resolve──▶ ReportRoot::template_source ──▶ RenderContext.templates
+DataTable + options + theme ──template::context──▶ Tera (sandboxed) ──▶ sanitize_html ──▶ <div class="lr-template">…</div>
+```
+
+- Paths resolve as `@x.args` do (one shared `grammar::confined_path`):
+  relative to the report, `/` = root, never out, `*.html`, read through the
+  vault, 64 KiB cap. Rendering stays pure: the caller loads sources into
+  `RenderContext.templates` (by `file=` as written); a missing or broken one
+  shows the table with a warning.
+- Context: `table` (kind, title, row_header, commodity, columns, rows,
+  sections, totals, show), `rows`/`columns`/`totals` shortcuts, `options`,
+  `theme` (`render::theme::token_value`: `var(--chart-1,#…)` live, plain
+  colours in a snapshot) and `block.id`. A cell is `{value (float, the
+  table's commodity), text (journal style), amounts (exact strings), goal,
+  goal_text}`; a row adds `series` and a `total` (hledger's, else the sum).
+- Helpers are filters: `format_amount sum avg sort_by group_by top percent
+  sparkline_svg`; `range()` is capped at 1 000 items.
+- Sandbox: Tera without `glob_fs` (no file or environment functions); the
+  template is registered alone, so `include`/`import`/`extends` fail to
+  compile; `for` nesting ≤ 3; output ≤ 256 KB (the writer refuses more);
+  2 s on a worker thread (the writer refuses writes after the deadline; a
+  loop that never prints is abandoned to finish on its own thread);
+  `preserve_order` so the bytes are stable.
+- Sanitiser: ammonia (MBR's, already in Invoicer's iOS build) with
+  `Builder::empty()` and Reporter's allowlist: text, structure, tables and
+  SVG basics; `class`, `style`, `title`, `role`, some `aria-*`; no `id`, no
+  `href`/`src`, no URL scheme; `style` filtered to a property allowlist and
+  re-serialised by cssparser; any attribute whose squeezed, lower-cased
+  value holds `url(`, `expression`, `@import`, `javascript:`, `vbscript:`,
+  `data:` or `\` is dropped whole; comments, `script` and `style` removed
+  with their content.
+
+**Snapshots** (`reporter_core::snapshot`, plan §5).
+
+```
+embed(report, {id → Outcome}, Request{images, report_stem, now}) → Embedded{text, changed, files, referenced, warnings}
+store::write(root, path, revision, &embedded, dry)           → Changes{report, written, removed, folder_removed}
+store::orphan_folders(root) / store::prune_folder(root, folder, dry)
+```
+
+- `embed` is pure text. A region goes directly after the block's closing
+  fence line (no blank line), so `strip_snapshots` returns exactly the text
+  it went into. Chart: `![alt][id]`, blank, `<!-- ledgeline-report:data -->`,
+  table, blank, `<!-- /ledgeline-report:data -->`. Template: its HTML block,
+  blank, the table as data. Table only: the table and a blank line. Error:
+  `> [!CAUTION]` with the message (markdown escaped, backticks kept). One
+  `ledgeline-report:images` region of definitions, rebuilt in place or
+  appended at the end: `data:image/svg+xml;base64,…` or
+  `<stem>.snapshots/<id>.svg` (percent-encoded). SVGs over 200 KB: table
+  only, with a warning. Regions are replaced in place by id, dead and
+  repeated ones removed; a block with no outcome keeps its region and its
+  definition. Nested blocks and unterminated fences get no snapshot (a
+  warning). Malformed markers (`SnapshotScan::malformed`) stop the whole
+  edit. CRLF files get CRLF regions. `modified:` is replaced or inserted
+  before the closing `---` only when the body changed; the clock is the
+  caller's (`Request::now`).
+- `store::write`: `may_write` before every write and delete; SVGs written
+  only when their bytes differ (new ones with ordinary permissions via
+  `create_new_shared`, existing ones keep theirs); then the report through
+  `Vault::replace` with the read's `Revision` (`StoreError::Changed`: "changed
+  on disk … try again", nothing after it runs); then cleanup of the report's
+  own `<stem>.snapshots/`: regular files named `lr-<id>.svg` not in
+  `Embedded::referenced` are deleted, links and other names are left, the
+  folder goes once empty. A link where the folder or a file would be is
+  refused, never followed. `dry` computes the same `Changes` and touches
+  nothing.
+- Image mode: `--images` (CLI) → frontmatter `snapshot-images:` →
+  `ledgeline.toml [reporter] snapshot-images` (read only) → `inline`.
+- Orphans: `<stem>.snapshots/` holding `lr-*.svg` with no `<stem>.md`
+  beside it, found by the report scan's walk (no links). Listed by `check`
+  as notes, removed only by `embed --prune` (the same `lr-*.svg`-only rule).
+- `Report::parse` ignores fences and rules inside snapshot regions, so
+  `query` and `check` read only the source.
+- Core: `Vault::remove_dir` (empty folders only; default "unsupported", so
+  wrappers that don't forward it leave an empty folder), implemented for
+  `LocalVault` (refuses a link) and `MemVault`.
+
+**CLI** `embed FILE.md… [--check] [--prune] [--images inline|files]
+[--today D] [--root DIR]`: runs every block (hledger), renders snapshot
+colours, writes. Exit 0; 1 for problems, or anything stale under
+`--check`; 2 for usage or no hledger. A failed block is embedded as a
+caution and printed as an error, but still exits 0 (the callout is the
+result).

@@ -678,7 +678,61 @@ fn table_html_escapes_and_transposes() {
         "{flipped}"
     );
     let r = render_text("Template file=blocks/kpi.html", &t);
-    assert!(r.warnings[0].message.contains("not supported yet"));
+    assert!(
+        r.warnings[0].message.contains("wasn't loaded"),
+        "{:?}",
+        r.warnings
+    );
+    assert!(r.html.unwrap().contains("lr-table"));
+}
+
+#[test]
+fn template_blocks_render_their_sanitised_html() {
+    let t = money(&[
+        ("expenses:food", &[100, 250]),
+        ("expenses:<rent>", &[900, 900]),
+    ]);
+    let body = display("Template file=blocks/kpi.html accent=c2");
+    let mut c = ctx();
+    c.templates.insert(
+        "blocks/kpi.html".to_string(),
+        Ok("<p onclick=\"x()\" style=\"color:{{ theme.chart[1] }}\">{% for r in rows %}<b>{{ r.label }}</b> {{ r.total.value | format_amount }}{% endfor %}</p><script>bad()</script>".to_string()),
+    );
+    let r = render(body.displays.first(), &t, &c);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    assert_eq!(r.kind, KindId::Template);
+    let html = r.html.unwrap();
+    assert!(html.starts_with("<div class=\"lr-template\">"), "{html}");
+    assert!(html.contains("<b>expenses:&lt;rent&gt;</b>"), "{html}");
+    assert!(
+        html.contains("style=\"color:var(--chart-2, #16a773)\"")
+            || html.contains("color:var(--chart-2,#16a773)"),
+        "{html}"
+    );
+    assert!(
+        !html.contains("onclick") && !html.contains("script") && !html.contains("bad()"),
+        "{html}"
+    );
+    // A broken template shows the table and says why.
+    c.templates.insert(
+        "blocks/kpi.html".to_string(),
+        Ok("{% include \"../../etc/passwd\" %}".to_string()),
+    );
+    let r = render(body.displays.first(), &t, &c);
+    assert!(r.html.unwrap().contains("lr-table"));
+    assert!(
+        r.warnings[0].message.contains("doesn't compile"),
+        "{:?}",
+        r.warnings
+    );
+    c.templates
+        .insert("blocks/kpi.html".to_string(), Err("not found".to_string()));
+    let r = render(body.displays.first(), &t, &c);
+    assert!(
+        r.warnings[0].message.starts_with("not found"),
+        "{:?}",
+        r.warnings
+    );
 }
 
 #[test]

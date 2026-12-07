@@ -3,8 +3,12 @@
 //!
 //! ```text
 //! <!-- ledgeline-report:begin lr-3f2a91c0 -->
+//! ![Expenses by color][lr-3f2a91c0]
+//!
+//! <!-- ledgeline-report:data -->
 //! | Color | Amount |
 //! …
+//! <!-- /ledgeline-report:data -->
 //! <!-- ledgeline-report:end lr-3f2a91c0 -->
 //! …
 //! <!-- ledgeline-report:images -->
@@ -15,7 +19,8 @@
 //! A marker counts only as a top-level HTML comment block on a line of its
 //! own, found by the same CommonMark parse as everything else: a marker
 //! inside a code fence (a report documenting Reporter), a list or a quote is
-//! text. Malformed markers never cost the user text: an unterminated begin,
+//! text. The `ledgeline-report:data` markers inside a region are not region
+//! markers (MBR folds that part, MD3b). Malformed markers never cost the user text: an unterminated begin,
 //! a stray end or a mismatched pair is left in place with a warning, and
 //! only a well-formed pair is a region.
 
@@ -70,6 +75,9 @@ pub struct SnapshotScan {
     pub regions: Vec<Region>,
     /// Unterminated, stray, mismatched or duplicate markers.
     pub warnings: Vec<Warning>,
+    /// Whether any marker is unterminated, stray or mismatched (a duplicate
+    /// id is not malformed). The snapshot writer touches nothing then.
+    pub malformed: bool,
 }
 
 impl SnapshotScan {
@@ -80,6 +88,9 @@ impl SnapshotScan {
         let mut open: Option<Open> = None;
         let mut depth = 0usize;
         let mut top_level_html = false;
+        // pulldown-cmark can split one line into several HTML events (with
+        // CRLF, the `\n` after the `\r` is its own event): read a line once.
+        let mut last_line = None;
         for (event, range) in body_events(text) {
             match event {
                 Event::Start(tag) => {
@@ -91,6 +102,9 @@ impl SnapshotScan {
                 Event::End(_) => depth = depth.saturating_sub(1),
                 Event::Html(_) if depth == 1 && top_level_html => {
                     let line = line_span(text, range.start);
+                    if last_line.replace(line.start) == Some(line.start) {
+                        continue;
+                    }
                     if let Some(marker) = Marker::parse(&text[line.clone()]) {
                         scan.marker(text, marker, line, &mut open);
                     }
@@ -147,6 +161,7 @@ impl SnapshotScan {
                     });
                 }
                 Some(begin) => {
+                    self.malformed = true;
                     self.warnings.push(Warning::new(
                         Some(line_no),
                         format!(
@@ -155,15 +170,19 @@ impl SnapshotScan {
                         ),
                     ));
                 }
-                None => self.warnings.push(Warning::new(
-                    Some(line_no),
-                    "an end marker with no begin marker; left as it is",
-                )),
+                None => {
+                    self.malformed = true;
+                    self.warnings.push(Warning::new(
+                        Some(line_no),
+                        "an end marker with no begin marker; left as it is",
+                    ));
+                }
             },
         }
     }
 
     fn unterminated(&mut self, open: &Open) {
+        self.malformed = true;
         self.warnings.push(Warning::new(
             Some(open.line_no),
             "a snapshot begin marker with no end marker; the text after it is left as it is",
@@ -296,6 +315,12 @@ Closing prose.
     fn crlf_regions() {
         let doc = "a\r\n\r\n<!-- ledgeline-report:begin lr-1 -->\r\nx\r\n<!-- ledgeline-report:end lr-1 -->\r\nb\r\n";
         assert_eq!(strip_snapshots(doc), "a\r\n\r\nb\r\n");
+        let scan = SnapshotScan::scan(doc);
+        assert!(
+            scan.warnings.is_empty() && !scan.malformed,
+            "{:?}",
+            scan.warnings
+        );
     }
 
     #[test]
@@ -304,6 +329,7 @@ Closing prose.
         let scan = SnapshotScan::scan(doc);
         assert!(scan.regions.is_empty());
         assert_eq!(scan.warnings.len(), 1);
+        assert!(scan.malformed);
         assert_eq!(strip_snapshots(doc), doc);
     }
 
@@ -346,6 +372,7 @@ Closing prose.
         let scan = SnapshotScan::scan(doc);
         assert_eq!(scan.regions.len(), 2);
         assert_eq!(scan.warnings.len(), 1);
+        assert!(!scan.malformed);
         assert_eq!(&doc[scan.region("lr-1").unwrap().inner.clone()], "a\n");
     }
 

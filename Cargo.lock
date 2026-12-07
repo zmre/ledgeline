@@ -3343,6 +3343,8 @@ dependencies = [
 name = "ledgeline-reporter-core"
 version = "0.5.0"
 dependencies = [
+ "ammonia",
+ "base64 0.22.1",
  "chrono",
  "dunce",
  "ledgeline-core",
@@ -3353,6 +3355,7 @@ dependencies = [
  "sha2 0.11.3",
  "shlex",
  "tempfile",
+ "tera",
  "thiserror 2.0.21",
  "yaml-rust2",
 ]

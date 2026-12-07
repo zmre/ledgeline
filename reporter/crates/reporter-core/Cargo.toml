@@ -1,7 +1,7 @@
 [package]
 # `ledgeline-` on crates.io like the invoicer's crates; `reporter_core` in code.
 name = "ledgeline-reporter-core"
-description = "Ledgeline Reporter core: report files, the ledgeline-report block grammar, the hledger allowlist and the SVG renderer."
+description = "Ledgeline Reporter core: report files, the ledgeline-report block grammar, the hledger allowlist, the SVG renderer, template blocks and snapshots."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -51,6 +51,20 @@ serde_json = { workspace = true }
 # `-b "this month"` move at midnight). The features ledgeline-server and the
 # invoicer already build it with.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"], optional = true }
+
+# Template blocks (plan 57 §11): `blocks/*.html` are Tera templates, the
+# engine MBR renders pages with (tera 2, already in Cargo.lock through
+# mbr-core and so already in Invoicer's iOS build). No `glob_fs`: Tera never
+# touches the filesystem; Reporter hands it one template's text.
+# `preserve_order` keeps maps in insertion order, so the same input renders
+# the same bytes (a snapshot must be idempotent).
+tera = { version = "2", default-features = false, features = ["preserve_order"] }
+# A template's output is sanitised with MBR's allowlist sanitiser (ammonia 4,
+# in Cargo.lock and Invoicer's iOS build through mbr-core).
+ammonia = "4"
+# Inline snapshot images are `data:image/svg+xml;base64,…` (the version axum
+# already brings).
+base64 = "0.22"
 
 [dev-dependencies]
 proptest = { workspace = true }
