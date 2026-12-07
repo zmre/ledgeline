@@ -626,8 +626,8 @@ mod tests {
     #[test]
     fn aregister_answers_decode() {
         for golden in [
-            include_str!("../../../ledgeline-core/tests/fixtures/hledger-json/v2/areg.json"),
-            include_str!("../../../ledgeline-core/tests/fixtures/hledger-json/v1/areg.json"),
+            include_str!("../../ledgeline-core/tests/fixtures/hledger-json/v2/areg.json"),
+            include_str!("../../ledgeline-core/tests/fixtures/hledger-json/v1/areg.json"),
         ] {
             let json: Json = serde_json::from_str(golden).expect("golden is JSON");
             let (cols, rows) = from_hledger_json("aregister", &json).expect("aregister decodes");

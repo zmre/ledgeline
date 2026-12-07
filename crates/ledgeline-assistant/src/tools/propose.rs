@@ -7,9 +7,9 @@ use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
 use super::{Tool, ToolContext, ToolError, ToolOutput};
-use crate::ai::config::Tier;
-use crate::ai::proposal::{self, ProposalInput, StageError, Staged};
-use crate::ai::session::{EventBody, ProposalState};
+use crate::config::Tier;
+use crate::proposal::{self, ProposalInput, StageError, Staged};
+use crate::session::{EventBody, ProposalState};
 
 /// A string property with a description.
 pub(super) fn text(description: &str) -> Json {
@@ -584,9 +584,10 @@ impl Tool for ShowTransaction {
         let ShowArgs { index } = super::args(arguments)?;
         let state = ctx.state.clone();
         let text = super::books::blocking(move || {
-            let mut guard = crate::edit_api::lock_editor(&state)
+            let mut guard = state
+                .lock_editor()
                 .map_err(|_| ToolError("the books can't be read right now".to_string()))?;
-            let editor = crate::edit_api::bound(&mut guard)
+            let editor = crate::host::bound(&*state, &mut guard)
                 .map_err(|_| ToolError("these books can't be edited here".to_string()))?;
             show_transaction(editor, index).ok_or_else(|| {
                 ToolError(format!(
@@ -595,7 +596,7 @@ impl Tool for ShowTransaction {
             })
         })
         .await?;
-        let text = crate::redact::Redactor::for_journal(&ctx.state).apply(&text);
+        let text = ctx.state.redact(&text);
         Ok(ToolOutput {
             content: super::clip(&text, ctx.budget.max_bytes).0,
             summary: format!("transaction #{index}"),
@@ -660,7 +661,7 @@ mod tests {
 
     #[test]
     fn the_schema_takes_every_example_shape_and_has_no_others() {
-        use crate::ai::proposal::input::{BULK_OPS, INVARIANTS, KINDS, OPS};
+        use crate::proposal::input::{BULK_OPS, INVARIANTS, KINDS, OPS};
         let schema = input_schema();
         let parse = |shape: &str| serde_json::from_str::<Json>(shape).expect("an example");
         let proposal = |edit: Json, invariant: Option<Json>| json!({"title": "t", "rationale": "r", "edits": [edit], "invariants": invariant.into_iter().collect::<Vec<_>>()});

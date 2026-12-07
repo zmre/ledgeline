@@ -28,8 +28,7 @@ use serde_json::{Map, Value as Json, json};
 
 use super::books::{internal_get, query_escape};
 use super::{Tool, ToolContext, ToolError, ToolOutput, args, clip};
-use crate::ai::config::Tier;
-use crate::redact::Redactor;
+use crate::config::Tier;
 
 /// What a param's value must be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -692,6 +691,36 @@ pub(crate) const REPORTS: &[Report] = &[
     },
 ];
 
+/// Every catalog entry's route with only its required params, filled with
+/// their examples: `(name, uri)`. A host offering `ledgeline_report` checks
+/// that each answers on its own fixtures, so the catalog can't name a route
+/// that's gone.
+///
+/// # Panics
+/// If an entry's examples fail its own checks (a bug in the catalog).
+#[must_use]
+pub fn example_uris() -> Vec<(&'static str, String)> {
+    REPORTS
+        .iter()
+        .map(|report| {
+            let required: Map<String, Json> = report
+                .params
+                .iter()
+                .filter_map(|param| {
+                    Some((
+                        param.name.to_string(),
+                        Json::String(param.example?.to_string()),
+                    ))
+                })
+                .collect();
+            let uri = report
+                .uri(&required)
+                .expect("examples pass their own checks");
+            (report.name, uri)
+        })
+        .collect()
+}
+
 /// The catalog entry named `name`.
 pub(crate) fn find(name: &str) -> Option<&'static Report> {
     REPORTS.iter().find(|report| report.name == name.trim())
@@ -897,7 +926,7 @@ impl Tool for LedgelineReport {
         }
         let uri = report.uri(&params.unwrap_or_default())?;
         let body = decimals(internal_get(&ctx.state, &uri).await?);
-        let text = Redactor::for_journal(&ctx.state).apply(&body.to_string());
+        let text = ctx.state.redact(&body.to_string());
         let room = ctx.budget.max_bytes.saturating_sub(80);
         Ok(ToolOutput {
             content: format!(
@@ -989,67 +1018,6 @@ mod tests {
             find("payees").expect("entry").uri(&Map::new()).expect("ok"),
             "/api/payees"
         );
-    }
-
-    /// Scratch copies of committed fixture files (the first is the main
-    /// journal), with their own app dirs: nothing here can touch
-    /// `fixtures/` or the developer's config.
-    fn fixture_state(files: &[&str]) -> (tempfile::TempDir, crate::AppState) {
-        let dir = tempfile::TempDir::new().expect("temp dir");
-        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
-        let books = dir.path().join("books");
-        std::fs::create_dir_all(&books).expect("books");
-        for file in files {
-            let name = std::path::Path::new(file).file_name().expect("name");
-            std::fs::copy(fixtures.join(file), books.join(name)).expect("copy");
-        }
-        let main = std::path::Path::new(files[0]).file_name().expect("name");
-        let dirs = crate::AppDirs::under(dir.path().join("app"));
-        dirs.create_all().expect("app dirs");
-        let state = crate::AppState::from_journal_path(books.join(main))
-            .expect("opens")
-            .with_app_dirs(dirs);
-        (dir, state)
-    }
-
-    /// Every catalog entry answers 200 on the fixtures with only its
-    /// required params, so the catalog can't name a route that's gone.
-    #[tokio::test]
-    async fn every_report_answers_on_the_fixtures() {
-        let trees = [
-            fixture_state(&["sample.journal"]),
-            fixture_state(&[
-                "accrual/books.journal",
-                "accrual/books-2025.journal",
-                "accrual/recognition.journal",
-                "accrual/ledgeline.toml",
-            ]),
-        ];
-        for (index, (_dir, state)) in trees.iter().enumerate() {
-            for report in REPORTS {
-                let required: Map<String, Json> = report
-                    .params
-                    .iter()
-                    .filter_map(|param| {
-                        Some((
-                            param.name.to_string(),
-                            Json::String(param.example?.to_string()),
-                        ))
-                    })
-                    .collect();
-                let uri = report
-                    .uri(&required)
-                    .expect("examples pass their own checks");
-                let body = internal_get(state, &uri).await.unwrap_or_else(|error| {
-                    panic!("tree {index}: {} ({uri}) failed: {error}", report.name)
-                });
-                assert!(
-                    body.is_object(),
-                    "tree {index}: {} answered {body}",
-                    report.name
-                );
-            }
-        }
     }
 
     #[test]

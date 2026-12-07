@@ -17,19 +17,20 @@ use serde_json::Value as Json;
 use super::config::Tier;
 use super::provider::ToolSpec;
 use super::session::ChatSession;
-use crate::AppState;
+use crate::Host;
 
 /// How much one tool result may send to the model, from the model's context
 /// window (§5: "a 16k-context local model gets 50 rows, not 5,000").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Budget {
-    pub(crate) max_bytes: usize,
-    pub(crate) max_rows: usize,
+pub struct Budget {
+    pub max_bytes: usize,
+    pub max_rows: usize,
 }
 
 impl Budget {
     /// A quarter of the window per result, in bytes (≈ 3.5 bytes a token).
-    pub(crate) fn for_window(tokens: u32) -> Self {
+    #[must_use]
+    pub fn for_window(tokens: u32) -> Self {
         let tokens = usize::try_from(tokens).unwrap_or(usize::MAX);
         Self {
             max_bytes: (tokens.saturating_mul(7) / 8).clamp(4 * 1024, 64 * 1024),
@@ -39,29 +40,29 @@ impl Budget {
 }
 
 /// What a tool gets to work with.
-pub(crate) struct ToolContext {
-    pub(crate) state: AppState,
-    pub(crate) session: Arc<ChatSession>,
-    pub(crate) budget: Budget,
+pub struct ToolContext {
+    pub state: Host,
+    pub session: Arc<ChatSession>,
+    pub budget: Budget,
 }
 
 /// A tool's answer: `content` goes to the model; `summary` is the one line
 /// the chat shows ("214 rows from hledger register …").
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ToolOutput {
-    pub(crate) content: String,
-    pub(crate) summary: String,
+pub struct ToolOutput {
+    pub content: String,
+    pub summary: String,
 }
 
 /// A tool refused or failed. The message goes back to the model so it can
 /// correct itself, and is shown in the chat. Never a path or a secret.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
-pub(crate) struct ToolError(pub(crate) String);
+pub struct ToolError(pub String);
 
 /// One tool.
 #[async_trait]
-pub(crate) trait Tool: Send + Sync {
+pub trait Tool: Send + Sync {
     fn name(&self) -> &'static str;
     fn tier(&self) -> Tier;
     fn description(&self) -> &'static str;
@@ -78,19 +79,20 @@ pub(crate) trait Tool: Send + Sync {
     }
 }
 
-pub(crate) mod books;
+pub mod books;
 pub(crate) mod data;
 pub(crate) mod help;
 pub(crate) mod invoice;
 pub(crate) mod propose;
-pub(crate) mod reports;
+pub mod reports;
 pub(crate) mod results;
 pub(crate) mod shortcuts;
 
 /// Every tool this build has. A build that can't run hledger (the iOS app,
 /// no `external-tools`) doesn't offer the two tools that only spawn it: a
 /// small model would spend rounds on a tool that always refuses.
-pub(crate) fn catalog() -> Vec<Arc<dyn Tool>> {
+#[must_use]
+pub fn catalog() -> Vec<Arc<dyn Tool>> {
     let all: Vec<Arc<dyn Tool>> = vec![
         Arc::new(help::SearchDocs),
         Arc::new(help::ReadDoc),
@@ -123,7 +125,8 @@ pub(crate) fn catalog() -> Vec<Arc<dyn Tool>> {
 const SPAWNS_HLEDGER: &[&str] = &["hledger", "hledger_usage"];
 
 /// The tools a session at `tier` may use.
-pub(crate) fn for_tier(tools: &[Arc<dyn Tool>], tier: Tier) -> Vec<Arc<dyn Tool>> {
+#[must_use]
+pub fn for_tier(tools: &[Arc<dyn Tool>], tier: Tier) -> Vec<Arc<dyn Tool>> {
     tools
         .iter()
         .filter(|tool| tool.tier() <= tier)
@@ -134,7 +137,7 @@ pub(crate) fn for_tier(tools: &[Arc<dyn Tool>], tier: Tier) -> Vec<Arc<dyn Tool>
 /// Parse a tool's arguments into `T`, with a message the model can act on.
 /// Local models sometimes send the arguments as a JSON string; that is
 /// accepted.
-pub(crate) fn args<T: DeserializeOwned>(arguments: Json) -> Result<T, ToolError> {
+pub fn args<T: DeserializeOwned>(arguments: Json) -> Result<T, ToolError> {
     let arguments = match arguments {
         Json::String(text) => serde_json::from_str(&text)
             .map_err(|_| ToolError("the arguments were not a JSON object".to_string()))?,
@@ -160,7 +163,8 @@ pub(crate) async fn dispatch(
 }
 
 /// Cut `text` to `max` bytes on a line boundary, saying so.
-pub(crate) fn clip(text: &str, max: usize) -> (String, bool) {
+#[must_use]
+pub fn clip(text: &str, max: usize) -> (String, bool) {
     if text.len() <= max {
         return (text.to_string(), false);
     }

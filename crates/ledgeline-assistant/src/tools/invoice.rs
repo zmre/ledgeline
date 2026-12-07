@@ -11,8 +11,8 @@ use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
 use super::{Tool, ToolContext, ToolError, ToolOutput, args};
-use crate::ai::config::Tier;
-use crate::ai::datasets::plain;
+use crate::config::Tier;
+use crate::datasets::plain;
 
 pub(crate) struct CheckInvoice;
 

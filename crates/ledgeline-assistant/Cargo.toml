@@ -1,0 +1,57 @@
+[package]
+# Plan 57 R2: the assistant (plan 49) as shared code. Ledgeline hosts it today
+# and Reporter will. A host implements `AssistantHost` (its prompt text, its
+# docs, its books, its settings and keychain) and merges `routes()` into its
+# router. Published with `ledgeline`, which depends on it.
+name = "ledgeline-assistant"
+description = "The assistant shared by Ledgeline's apps: model providers, the agent loop, tools over hledger books, proposals and the /api/ai routes."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["hledger", "accounting", "assistant", "llm"]
+categories = ["finance"]
+
+[features]
+# The two tools that only spawn `hledger` (`hledger`, `hledger_usage`), the
+# hledger-backed `totals` and the proposal checks that run hledger. Off in
+# the iOS build, which answers from the parsed journal instead.
+external-tools = ["ledgeline-core/process"]
+# The scripted model (`provider::ScriptedProvider`) for tests, e2e and the
+# eval harness. Never in a release build.
+test-fakes = []
+
+[dependencies]
+ledgeline-core = { workspace = true }
+# `AppDirs`, `security::no_store_json` and the outbound HTTP client builder.
+ledgeline-shell = { workspace = true, features = ["http-client"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "query"] }
+async-trait = "0.1"
+futures = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+getrandom = { version = "0.4", features = ["std"] }
+base64 = "0.23"
+toml_edit = "0.25"
+# The LLM wire protocols. An exact pin, upgraded deliberately (plan 49 §2.4).
+# Only `provider.rs` sees its types. It switches on
+# `serde_json/preserve_order` and tokio `test-util` for the whole build.
+genai = { version = "=0.7.6", default-features = false, features = ["rustls-tls"] }
+# The read tools call the host's own routes in-process (`Router::oneshot`).
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+# The `grep` tool: linear-time matching.
+regex = { workspace = true }
+# Per-file unified diffs of a staged change (plan 49 §7.2).
+similar = "3"
+# A staged change is checked on a scratch copy of the include tree.
+tempfile = "3"
+# Attachments (plan 49 §8): PDF text, email, HTML to text.
+pdf-extract = "0.12.1"
+mail-parser = "1.0.2"
+html2text = "0.17.4"

@@ -215,7 +215,7 @@ type Group = (
 /// The proposal format as searchable doc sections, one per edit kind, op
 /// and invariant, built from the same example shapes the errors show: a
 /// model searching "move_amount_into_price" finds its real shape.
-pub(crate) fn reference() -> Vec<crate::ai::docs::Section> {
+pub(crate) fn reference() -> Vec<crate::docs::Section> {
     let meaning = |key: &str| {
         MEANINGS
             .iter()
@@ -243,9 +243,9 @@ pub(crate) fn reference() -> Vec<crate::ai::docs::Section> {
         .flat_map(|(group, prefix, shapes, place)| {
             shapes
                 .iter()
-                .map(move |(name, example)| crate::ai::docs::Section {
+                .map(move |(name, example)| crate::docs::Section {
                     id: format!("ledgeline:proposals#{group}-{name}"),
-                    source: crate::ai::docs::Source::Ledgeline,
+                    source: crate::docs::Source::Ledgeline,
                     title: format!(
                         "Proposal format > {group} {name} ({})",
                         name.replace('_', " ")
@@ -668,7 +668,7 @@ mod tests {
         let meant: Vec<String> = MEANINGS.iter().map(|(k, _)| (*k).to_string()).collect();
         assert_eq!(keys, meant, "one meaning per shape, in order");
         // The search inkling2 made five times in a real eval run, finding nothing.
-        let index = crate::ai::docs::DocIndex::new(reference());
+        let index = crate::docs::DocIndex::new(reference());
         let wanted = "ledgeline:proposals#bulk-move_amount_into_price";
         for query in ["move_amount_into_price", "move amount into price"] {
             let hits = index.search(query, None, 3);

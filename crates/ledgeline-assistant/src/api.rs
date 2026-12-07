@@ -34,14 +34,21 @@ use super::provider::Capabilities;
 use super::session::{self, ChatSession, SessionId};
 use super::session::{EventBody, Proposal, ProposalState};
 use super::{agent, changeset, datasets, prompt, proposal, recipes, tools};
-use crate::AppState;
-use crate::edit_api::json_body;
+use crate::Host;
 use crate::error::AppError;
-use crate::reports_api::compute;
-use crate::security::no_store_json;
+use crate::error::compute;
+use crate::error::json_body;
+use ledgeline_shell::security::no_store_json;
 use std::sync::Arc;
 
-pub(crate) fn routes() -> axum::Router<AppState> {
+/// The `/api/ai/*` routes, for any app state `S` the host can be read from
+/// (`Host: FromRef<S>`). Merge them into the app's router, behind its own
+/// token guard.
+pub fn routes<S>() -> axum::Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Host: axum::extract::FromRef<S>,
+{
     use axum::routing::{get, post, put};
     axum::Router::new()
         .route("/api/ai/status", get(status_route))
@@ -124,7 +131,7 @@ struct WireProfile {
     capabilities: Option<Capabilities>,
 }
 
-fn wire_profile(state: &AppState, profile: &Profile, has_key: bool) -> WireProfile {
+fn wire_profile(state: &Host, profile: &Profile, has_key: bool) -> WireProfile {
     WireProfile {
         id: profile.id.clone(),
         name: profile.name.clone(),
@@ -165,9 +172,8 @@ struct WireStatus {
     profiles: Vec<WireProfile>,
 }
 
-fn has_key(state: &AppState, id: &ProfileId) -> bool {
+fn has_key(state: &Host, id: &ProfileId) -> bool {
     state
-        .sync()
         .secrets()
         .get(&id.secret_item())
         .ok()
@@ -175,8 +181,8 @@ fn has_key(state: &AppState, id: &ProfileId) -> bool {
         .is_some()
 }
 
-async fn status_route(State(state): State<AppState>) -> Result<Response, AppError> {
-    let Json(body) = compute(move || {
+async fn status_route(State(state): State<Host>) -> Result<Response, AppError> {
+    let Json(body) = compute(state.blocking_slots(), move || {
         let config = super::load_config(&state)?;
         let ledger = super::load_ledger(&state);
         let active = config::active(&config, &ledger);
@@ -223,7 +229,7 @@ struct WireConfig {
     keychain: bool,
 }
 
-fn config_body(state: &AppState) -> Result<WireConfig, AppError> {
+fn config_body(state: &Host) -> Result<WireConfig, AppError> {
     let config = super::load_config(state)?;
     let ledger = super::load_ledger(state);
     let active = config::active(&config, &ledger).map(|profile| profile.id.clone());
@@ -238,12 +244,12 @@ fn config_body(state: &AppState) -> Result<WireConfig, AppError> {
         ledger_profile: ledger.profile,
         disabled_for_ledger: ledger.disabled,
         issues: config.issues,
-        keychain: state.sync().secrets().check().is_ok(),
+        keychain: state.secrets().check().is_ok(),
     })
 }
 
-async fn config_route(State(state): State<AppState>) -> Result<Response, AppError> {
-    let Json(body) = compute(move || config_body(&state)).await?;
+async fn config_route(State(state): State<Host>) -> Result<Response, AppError> {
+    let Json(body) = compute(state.blocking_slots(), move || config_body(&state)).await?;
     Ok(no_store_json(body))
 }
 
@@ -267,7 +273,7 @@ struct PutProfile {
 }
 
 async fn put_profile_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
     payload: Result<Json<PutProfile>, JsonRejection>,
 ) -> Result<Response, AppError> {
@@ -284,7 +290,7 @@ async fn put_profile_route(
             profile.access.as_str()
         )));
     }
-    let Json(answer) = compute(move || {
+    let Json(answer) = compute(state.blocking_slots(), move || {
         let current = super::load_config(&state)?;
         let first = current.profiles.is_empty();
         super::edit_global(&state, |text| {
@@ -307,16 +313,15 @@ async fn put_profile_route(
 }
 
 async fn delete_profile_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
     let id = profile_id(&id)?;
-    let Json(answer) = compute(move || {
+    let Json(answer) = compute(state.blocking_slots(), move || {
         super::edit_global(&state, |text| {
             config::remove_profile(text, &id).map_err(bad)
         })?;
         state
-            .sync()
             .secrets()
             .delete(&id.secret_item())
             .map_err(|error| AppError::Conflict(error.to_string()))?;
@@ -336,7 +341,7 @@ struct PutDefault {
 }
 
 async fn default_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     payload: Result<Json<PutDefault>, JsonRejection>,
 ) -> Result<Response, AppError> {
     let id = json_body(payload)?
@@ -344,7 +349,7 @@ async fn default_route(
         .as_deref()
         .map(profile_id)
         .transpose()?;
-    let Json(answer) = compute(move || {
+    let Json(answer) = compute(state.blocking_slots(), move || {
         if let Some(id) = &id
             && !super::load_config(&state)?.profiles.contains_key(id)
         {
@@ -393,13 +398,13 @@ impl std::fmt::Debug for PutKey {
 }
 
 async fn put_key_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
     payload: Result<Json<PutKey>, JsonRejection>,
 ) -> Result<Response, AppError> {
     let id = profile_id(&id)?;
     let key = checked_key(&json_body(payload)?.key)?;
-    let Json(answer) = compute(move || {
+    let Json(answer) = compute(state.blocking_slots(), move || {
         if !super::load_config(&state)?.profiles.contains_key(&id) {
             return Err(AppError::NotFound(format!(
                 "no profile \"{}\"",
@@ -407,7 +412,6 @@ async fn put_key_route(
             )));
         }
         state
-            .sync()
             .secrets()
             .set(&id.secret_item(), &key)
             .map_err(|error| AppError::Conflict(error.to_string()))?;
@@ -418,13 +422,12 @@ async fn put_key_route(
 }
 
 async fn delete_key_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
     let id = profile_id(&id)?;
-    let Json(answer) = compute(move || {
+    let Json(answer) = compute(state.blocking_slots(), move || {
         state
-            .sync()
             .secrets()
             .delete(&id.secret_item())
             .map_err(|error| AppError::Conflict(error.to_string()))?;
@@ -438,25 +441,20 @@ async fn delete_key_route(
 /// serves. Only local and OpenAI-compatible/Ollama servers are asked; a
 /// hosted service is not contacted.
 async fn check_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
     let id = profile_id(&id)?;
     let reader = state.clone();
     let lookup = id.clone();
-    let Json((profile, key)) = compute(move || {
+    let Json((profile, key)) = compute(state.blocking_slots(), move || {
         let config = super::load_config(&reader)?;
         let profile = config
             .profiles
             .get(&lookup)
             .cloned()
             .ok_or_else(|| AppError::NotFound(format!("no profile \"{}\"", lookup.as_str())))?;
-        let key = reader
-            .sync()
-            .secrets()
-            .get(&lookup.secret_item())
-            .ok()
-            .flatten();
+        let key = reader.secrets().get(&lookup.secret_item()).ok().flatten();
         Ok((profile, key))
     })
     .await?;
@@ -512,7 +510,7 @@ fn same_server(saved: &Profile, endpoint: &Endpoint) -> bool {
 /// exactly as saving the profile would check it. Writes nothing, remembers
 /// nothing; a hosted service is not contacted.
 async fn discover_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     payload: Result<Json<DiscoverBody>, JsonRejection>,
 ) -> Result<Response, AppError> {
     let body = json_body(payload)?;
@@ -537,18 +535,13 @@ async fn discover_route(
             let id = profile_id(id)?;
             let reader = state.clone();
             let target = endpoint.clone();
-            let Json(found) = compute(move || {
+            let Json(found) = compute(state.blocking_slots(), move || {
                 let config = super::load_config(&reader)?;
                 let saved = config
                     .profiles
                     .get(&id)
                     .ok_or_else(|| AppError::NotFound(format!("no profile \"{}\"", id.as_str())))?;
-                let key = reader
-                    .sync()
-                    .secrets()
-                    .get(&id.secret_item())
-                    .ok()
-                    .flatten();
+                let key = reader.secrets().get(&id.secret_item()).ok().flatten();
                 Ok(match key {
                     Some(key) if same_server(saved, &target) => (Some(key), false),
                     Some(_) => (None, true),
@@ -605,7 +598,7 @@ struct OpenSession {
 /// `ledgeline.toml` is untrusted and only ever chooses among the user's own
 /// profiles; `enabled = false` is how books keep the assistant away).
 fn session_profile(
-    state: &AppState,
+    state: &Host,
     chosen: Option<&ProfileId>,
 ) -> Result<(Profile, Option<String>), AppError> {
     let config = super::load_config(state)?;
@@ -626,7 +619,6 @@ fn session_profile(
     }
     .clone();
     let key = state
-        .sync()
         .secrets()
         .get(&profile.id.secret_item())
         .ok()
@@ -635,7 +627,7 @@ fn session_profile(
 }
 
 async fn open_session_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     body: axum::body::Bytes,
 ) -> Result<Response, AppError> {
     // No body (or an empty one) is the active profile, as before `profile` existed.
@@ -650,7 +642,10 @@ async fn open_session_route(
     .map(profile_id)
     .transpose()?;
     let reader = state.clone();
-    let Json((profile, key)) = compute(move || session_profile(&reader, chosen.as_ref())).await?;
+    let Json((profile, key)) = compute(state.blocking_slots(), move || {
+        session_profile(&reader, chosen.as_ref())
+    })
+    .await?;
     let capabilities = match state.ai().discovered(&profile.id) {
         Some(found) if found.reachable || !found.checked => found.capabilities,
         _ => {
@@ -679,25 +674,25 @@ async fn open_session_route(
         id: session.id.clone(),
         profile: wire_profile(&state, &session.profile, has_key),
         capabilities,
-        prompt_version: prompt::PROMPT_VERSION,
+        prompt_version: state.prompt().version,
     }))
 }
 
-async fn has_key_blocking(state: &AppState, id: &ProfileId) -> bool {
+async fn has_key_blocking(state: &Host, id: &ProfileId) -> bool {
     let (state, id) = (state.clone(), id.clone());
     tokio::task::spawn_blocking(move || has_key(&state, &id))
         .await
         .unwrap_or(false)
 }
 
-fn session_of(state: &AppState, id: &str) -> Result<Arc<ChatSession>, AppError> {
+fn session_of(state: &Host, id: &str) -> Result<Arc<ChatSession>, AppError> {
     SessionId::parse(id)
         .and_then(|id| state.ai().sessions().get(&id))
         .ok_or_else(|| AppError::NotFound("no such conversation; start a new one".to_string()))
 }
 
 /// A conversation, or a saved report's run: whatever holds datasets.
-fn dataset_holder(state: &AppState, id: &str) -> Result<Arc<ChatSession>, AppError> {
+fn dataset_holder(state: &Host, id: &str) -> Result<Arc<ChatSession>, AppError> {
     session_of(state, id).or_else(|error| {
         SessionId::parse(id)
             .and_then(|id| state.ai().reports().get(&id))
@@ -706,7 +701,7 @@ fn dataset_holder(state: &AppState, id: &str) -> Result<Arc<ChatSession>, AppErr
 }
 
 async fn close_session_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
     let closed = SessionId::parse(&id).is_some_and(|id| state.ai().sessions().remove(&id));
@@ -728,7 +723,7 @@ struct PostMessage {
 }
 
 async fn message_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
     payload: Result<Json<PostMessage>, JsonRejection>,
 ) -> Result<Response, AppError> {
@@ -744,7 +739,11 @@ async fn message_route(
     // profile must still be there, unchanged, and the assistant still on.
     let reader = state.clone();
     let id = session.profile.id.clone();
-    let current = match compute(move || session_profile(&reader, Some(&id))).await {
+    let current = match compute(state.blocking_slots(), move || {
+        session_profile(&reader, Some(&id))
+    })
+    .await
+    {
         Ok(Json((current, _key))) => Some(current),
         Err(AppError::NotFound(_)) => None,
         Err(error) => return Err(error),
@@ -802,7 +801,7 @@ struct EventsQuery {
 const MAX_WAIT_MS: u64 = 25_000;
 
 async fn events_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
     query: Result<axum::extract::Query<EventsQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Result<Response, AppError> {
@@ -820,7 +819,7 @@ async fn events_route(
 }
 
 async fn cancel_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
     let session = session_of(&state, &id)?;
@@ -859,7 +858,7 @@ fn wire_cell(styles: &datasets::Styles, cell: &datasets::Cell) -> serde_json::Va
 }
 
 async fn dataset_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path((id, dataset)): Path<(String, String)>,
     query: Result<axum::extract::Query<DatasetQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Result<Response, AppError> {
@@ -893,13 +892,13 @@ async fn dataset_route(
 }
 
 /// Begin a turn answering `text` in the background; its number.
-fn start_turn(state: &AppState, session: &Arc<ChatSession>, text: String) -> Result<u32, AppError> {
+fn start_turn(state: &Host, session: &Arc<ChatSession>, text: String) -> Result<u32, AppError> {
     start_turn_with(state, session, text, Vec::new())
 }
 
 /// [`start_turn`] with images for a model that reads them.
 fn start_turn_with(
-    state: &AppState,
+    state: &Host,
     session: &Arc<ChatSession>,
     text: String,
     images: Vec<super::provider::Image>,
@@ -907,7 +906,7 @@ fn start_turn_with(
     let (turn, cancel) = session
         .begin_turn()
         .ok_or_else(|| AppError::Conflict("the assistant is still answering".to_string()))?;
-    let catalog = tools::catalog();
+    let catalog = state.tools();
     let rounds = session.profile.max_tool_rounds;
     let offered = if rounds == 0 {
         Vec::new()
@@ -925,7 +924,7 @@ fn start_turn_with(
     } else {
         String::new()
     };
-    let system = prompt::system(session.tier(), &offered, &facts, rounds);
+    let system = prompt::system(state.prompt(), session.tier(), &offered, &facts, rounds);
     let running = tokio::spawn(agent::run_turn(
         state.clone(),
         session.clone(),
@@ -1037,7 +1036,7 @@ fn proposal_of(session: &ChatSession, id: &str) -> Result<Proposal, AppError> {
 }
 
 async fn proposal_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path((id, proposal)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
     let session = session_of(&state, &id)?;
@@ -1055,7 +1054,7 @@ struct ApproveBody {
 }
 
 async fn approve_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path((id, pid)): Path<(String, String)>,
     payload: Result<Json<ApproveBody>, JsonRejection>,
 ) -> Result<Response, AppError> {
@@ -1073,7 +1072,7 @@ async fn approve_route(
         ));
     }
     let worker = state.clone();
-    let Json(outcome) = compute(move || {
+    let Json(outcome) = compute(state.blocking_slots(), move || {
         // A different subset is staged and checked on its own (A10 applies to
         // exactly what is written).
         let staged = match picked {
@@ -1136,7 +1135,7 @@ async fn approve_route(
 }
 
 async fn discard_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path((id, pid)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
     let session = session_of(&state, &id)?;
@@ -1166,7 +1165,7 @@ struct SendBackBody {
 }
 
 async fn send_back_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path((id, pid)): Path<(String, String)>,
     payload: Result<Json<SendBackBody>, JsonRejection>,
 ) -> Result<Response, AppError> {
@@ -1212,7 +1211,7 @@ async fn send_back_route(
 // reaches no model.
 // ---------------------------------------------------------------------------
 
-fn recipes_body(state: &AppState) -> Result<serde_json::Value, AppError> {
+fn recipes_body(state: &Host) -> Result<serde_json::Value, AppError> {
     recipes::require_assistant(state)?;
     Ok(serde_json::json!({
         "recipes": recipes::list(state)?,
@@ -1220,8 +1219,8 @@ fn recipes_body(state: &AppState) -> Result<serde_json::Value, AppError> {
     }))
 }
 
-async fn recipes_route(State(state): State<AppState>) -> Result<Response, AppError> {
-    let Json(body) = compute(move || recipes_body(&state)).await?;
+async fn recipes_route(State(state): State<Host>) -> Result<Response, AppError> {
+    let Json(body) = compute(state.blocking_slots(), move || recipes_body(&state)).await?;
     Ok(no_store_json(body))
 }
 
@@ -1238,7 +1237,7 @@ struct SaveRecipe {
 }
 
 async fn save_recipe_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     payload: Result<Json<SaveRecipe>, JsonRejection>,
 ) -> Result<Response, AppError> {
     let SaveRecipe {
@@ -1252,7 +1251,7 @@ async fn save_recipe_route(
         .datasets
         .get(&dataset)
         .ok_or_else(|| AppError::NotFound("no such result in this conversation".to_string()))?;
-    let Json(saved) = compute(move || {
+    let Json(saved) = compute(state.blocking_slots(), move || {
         recipes::require_assistant(&state)?;
         recipes::save(&state, &dataset, &name, title.as_deref(), view)
     })
@@ -1267,12 +1266,12 @@ struct RenameRecipe {
 }
 
 async fn rename_recipe_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
     payload: Result<Json<RenameRecipe>, JsonRejection>,
 ) -> Result<Response, AppError> {
     let RenameRecipe { name } = json_body(payload)?;
-    let Json(body) = compute(move || {
+    let Json(body) = compute(state.blocking_slots(), move || {
         recipes::require_assistant(&state)?;
         recipes::rename(&state, &id, &name)?;
         recipes_body(&state)
@@ -1282,10 +1281,10 @@ async fn rename_recipe_route(
 }
 
 async fn delete_recipe_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
-    let Json(body) = compute(move || {
+    let Json(body) = compute(state.blocking_slots(), move || {
         recipes::require_assistant(&state)?;
         recipes::delete(&state, &id)?;
         recipes_body(&state)
@@ -1295,11 +1294,11 @@ async fn delete_recipe_route(
 }
 
 async fn run_recipe_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
     let reader = state.clone();
-    let Json(recipe) = compute(move || recipes::find(&reader, &id)).await?;
+    let Json(recipe) = compute(state.blocking_slots(), move || recipes::find(&reader, &id)).await?;
     let ran = recipes::run(&state, &recipe).await?;
     Ok(no_store_json(serde_json::json!({
         "id": recipe.id,
@@ -1310,8 +1309,8 @@ async fn run_recipe_route(
     })))
 }
 
-async fn changesets_route(State(state): State<AppState>) -> Result<Response, AppError> {
-    let Json(history) = compute(move || changeset::history(&state)).await?;
+async fn changesets_route(State(state): State<Host>) -> Result<Response, AppError> {
+    let Json(history) = compute(state.blocking_slots(), move || changeset::history(&state)).await?;
     let list: Vec<serde_json::Value> = history
         .iter()
         .map(|record| {
@@ -1330,10 +1329,11 @@ async fn changesets_route(State(state): State<AppState>) -> Result<Response, App
 }
 
 async fn undo_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
-    let Json(record) = compute(move || changeset::undo(&state, &id)).await?;
+    let Json(record) =
+        compute(state.blocking_slots(), move || changeset::undo(&state, &id)).await?;
     Ok(no_store_json(serde_json::json!({
         "id": record.id,
         "title": record.title,
@@ -1351,7 +1351,7 @@ struct AttachQuery {
 }
 
 async fn attach_route(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     Path(id): Path<String>,
     query: Result<axum::extract::Query<AttachQuery>, axum::extract::rejection::QueryRejection>,
     body: axum::body::Bytes,
@@ -1360,7 +1360,7 @@ async fn attach_route(
     let axum::extract::Query(AttachQuery { name }) =
         query.map_err(|rejection| AppError::BadRequest(rejection.to_string()))?;
     let worker = session.clone();
-    let Json(made) = compute(move || {
+    let Json(made) = compute(state.blocking_slots(), move || {
         worker
             .add_attachment(|id| super::attach::extract(id, &name, &body))
             .map_err(AppError::BadRequest)

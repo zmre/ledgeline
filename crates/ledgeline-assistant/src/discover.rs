@@ -45,7 +45,7 @@ pub(crate) struct Discovery {
 /// The discovery client: [`super::provider::http_client`]'s rules (and its
 /// certificate fallback) plus a short total timeout.
 pub(crate) fn client() -> Http {
-    crate::http_client::build(|| {
+    ledgeline_shell::http_client::build(|| {
         reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))

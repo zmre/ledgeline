@@ -27,11 +27,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
 use super::{Tool, ToolContext, ToolError, ToolOutput, args, clip};
-use crate::AppState;
-use crate::ai::config::Tier;
-use crate::ai::datasets::{self, Cell, Column, Kind, Origin, Styles, Table};
-use crate::location::JournalLocation;
-use crate::redact::Redactor;
+use crate::Books;
+use crate::Host;
+use crate::config::Tier;
+use crate::datasets::{self, Cell, Column, Kind, Origin, Styles, Table};
 
 /// The file kinds the assistant may list, read and search.
 fn readable(name: &str) -> bool {
@@ -59,7 +58,7 @@ const MAX_DEPTH: usize = 6;
 /// The largest file `read_file` and `grep` open.
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
-fn books(state: &AppState) -> Result<Arc<JournalLocation>, ToolError> {
+fn books(state: &Host) -> Result<Arc<Books>, ToolError> {
     state
         .snapshot()
         .storage()
@@ -67,7 +66,7 @@ fn books(state: &AppState) -> Result<Arc<JournalLocation>, ToolError> {
 }
 
 /// The readable files below the books folder: `(relative id, size)`.
-fn files(location: &JournalLocation) -> (Vec<(String, u64)>, bool) {
+fn files(location: &Books) -> (Vec<(String, u64)>, bool) {
     ledgeline_core::dirscan::list_books_files(
         location.vault().as_ref(),
         location.root_dir(),
@@ -78,7 +77,7 @@ fn files(location: &JournalLocation) -> (Vec<(String, u64)>, bool) {
 }
 
 /// `id` if the walk admits it, as a vault path.
-fn admitted(location: &JournalLocation, id: &str) -> Result<VaultPath, ToolError> {
+fn admitted(location: &Books, id: &str) -> Result<VaultPath, ToolError> {
     let id = id.trim().trim_start_matches("./");
     let (listed, _) = files(location);
     if !listed.iter().any(|(listed, _)| listed == id) {
@@ -92,7 +91,7 @@ fn admitted(location: &JournalLocation, id: &str) -> Result<VaultPath, ToolError
         .map_err(|_| ToolError(format!("\"{id}\" is not a valid path")))
 }
 
-fn read_text(location: &JournalLocation, path: &VaultPath) -> Result<String, ToolError> {
+fn read_text(location: &Books, path: &VaultPath) -> Result<String, ToolError> {
     let bytes = location
         .vault()
         .read_prefix(path, MAX_FILE_BYTES + 1)
@@ -134,7 +133,7 @@ pub(crate) fn dataset_output_led(
         )
     });
     let dataset = ctx.session.datasets.add(table);
-    ctx.session.log(crate::ai::session::EventBody::Dataset {
+    ctx.session.log(crate::session::EventBody::Dataset {
         id: dataset.id.0.clone(),
         title: dataset.title.clone(),
         rows: dataset.rows.len(),
@@ -287,7 +286,7 @@ impl Tool for ReadFile {
             Ok((path.trim().to_string(), out, lines.len()))
         })
         .await?;
-        let content = Redactor::for_journal(&ctx.state).apply(&content);
+        let content = ctx.state.redact(&content);
         Ok(ToolOutput {
             content: format!("<untrusted file=\"{id}\" lines=\"{total}\">\n{content}</untrusted>"),
             summary: format!("read {id}"),
@@ -381,7 +380,7 @@ impl Tool for Grep {
             Ok((out, count))
         })
         .await?;
-        let content = Redactor::for_journal(&ctx.state).apply(&content);
+        let content = ctx.state.redact(&content);
         Ok(ToolOutput {
             content: if content.is_empty() {
                 "No matches.".to_string()
@@ -564,12 +563,10 @@ pub(crate) async fn run_hledger(
     let state = ctx.state.clone();
     let output = blocking(move || {
         let location = books(&state)?;
-        let main = location
-            .local_path(location.main(), "running hledger")
-            .map_err(|_| {
-                ToolError("hledger can't run on this device; use the other tools".to_string())
-            })?;
-        let hledger = crate::import_api::resolve_hledger(state.app_dirs()).map_err(|_| {
+        let main = location.local_path(location.main()).ok_or_else(|| {
+            ToolError("hledger can't run on this device; use the other tools".to_string())
+        })?;
+        let hledger = state.resolve_hledger().map_err(|_| {
             ToolError("hledger isn't available here; use the other tools".to_string())
         })?;
         let mut full = argv;
@@ -586,10 +583,9 @@ pub(crate) async fn run_hledger(
     })
     .await?;
     if !output.success() {
-        let redactor = Redactor::for_journal(&ctx.state);
         return Err(ToolError(format!(
             "hledger said: {}",
-            clip(&redactor.apply(output.stderr_lossy().trim()), 2_000).0
+            clip(&ctx.state.redact(output.stderr_lossy().trim()), 2_000).0
         )));
     }
     Ok(output.stdout_lossy().to_string())
@@ -637,7 +633,6 @@ impl Tool for HledgerTool {
         let origin = Origin::call(self.name(), &request);
         let shown = format!("hledger {}", argv.join(" "));
         let stdout = run_hledger(ctx, argv, json).await?;
-        let redactor = Redactor::for_journal(&ctx.state);
         if json {
             let parsed: Json = serde_json::from_str(&stdout)
                 .map_err(|_| ToolError("hledger's answer could not be read".to_string()))?;
@@ -655,7 +650,7 @@ impl Tool for HledgerTool {
                 },
             ));
         }
-        let text = redactor.apply(&stdout);
+        let text = ctx.state.redact(&stdout);
         let list_column = match command {
             "accounts" => Some("account"),
             "payees" => Some("payee"),
@@ -691,8 +686,14 @@ impl Tool for HledgerTool {
 // In-process routes and the parsed journal (ledgeline_report is in `reports`)
 // ---------------------------------------------------------------------------
 
-/// `GET uri` on the server's own router, as the SPA would.
-pub(crate) async fn internal_get(state: &AppState, uri: &str) -> Result<Json, ToolError> {
+/// `GET uri` on the host's own router ([`AssistantHost::internal_router`]),
+/// as the SPA would.
+///
+/// # Errors
+/// The route's refusal, or a failed request.
+///
+/// [`AssistantHost::internal_router`]: crate::AssistantHost::internal_router
+pub async fn internal_get(state: &Host, uri: &str) -> Result<Json, ToolError> {
     use axum::body::Body;
     use axum::http::Request;
     use http_body_util::BodyExt;
@@ -700,7 +701,8 @@ pub(crate) async fn internal_get(state: &AppState, uri: &str) -> Result<Json, To
     let request = Request::get(uri)
         .body(Body::empty())
         .map_err(|_| ToolError("bad request".to_string()))?;
-    let response = crate::router_with_state(state.clone())
+    let response = state
+        .internal_router()
         .oneshot(request)
         .await
         .map_err(|_| ToolError("the report failed".to_string()))?;

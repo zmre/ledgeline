@@ -34,8 +34,7 @@ use serde_json::Value as Json;
 
 use super::datasets::{self, Cell, Styles};
 use super::tools::books::query_terms;
-use crate::AppState;
-use crate::redact::Redactor;
+use crate::Host;
 
 pub(crate) mod input;
 mod native;
@@ -1568,10 +1567,11 @@ pub(crate) fn base_token(editor: &JournalEditor) -> String {
 }
 
 /// The server's editor, cloned under its lock.
-pub(crate) fn current_editor(state: &AppState) -> Result<JournalEditor, StageError> {
-    let mut guard =
-        crate::edit_api::lock_editor(state).map_err(|e| StageError::Unavailable(e.to_string()))?;
-    crate::edit_api::bound(&mut guard)
+pub(crate) fn current_editor(state: &Host) -> Result<JournalEditor, StageError> {
+    let mut guard = state
+        .lock_editor()
+        .map_err(|e| StageError::Unavailable(e.to_string()))?;
+    crate::host::bound(&**state, &mut guard)
         .map(|editor| editor.clone())
         .map_err(|_| StageError::Unavailable("these books can't be edited here".to_string()))
 }
@@ -1705,7 +1705,7 @@ fn include_outside(text: &str) -> Option<&str> {
 /// hledger, a scratch copy of the books before and after, and a way to run
 /// one command on either.
 struct Trees {
-    hledger: crate::hledger::Hledger,
+    hledger: ledgeline_core::hledger::Hledger,
     _scratch: tempfile::TempDir,
     old: PathBuf,
     new: PathBuf,
@@ -1713,8 +1713,9 @@ struct Trees {
 }
 
 impl Trees {
-    fn new(state: &AppState, base: &JournalEditor, staged: &JournalEditor) -> Result<Self, String> {
-        let hledger = crate::import_api::resolve_hledger(state.app_dirs())
+    fn new(state: &Host, base: &JournalEditor, staged: &JournalEditor) -> Result<Self, String> {
+        let hledger = state
+            .resolve_hledger()
             .map_err(|_| "hledger isn't available".to_string())?;
         let scratch = tempfile::Builder::new()
             .prefix("ledgeline-proposal-")
@@ -1736,7 +1737,13 @@ impl Trees {
     fn run(
         &self,
         args: &[String],
-    ) -> Result<(crate::hledger::Output, crate::hledger::Output), String> {
+    ) -> Result<
+        (
+            ledgeline_core::hledger::Output,
+            ledgeline_core::hledger::Output,
+        ),
+        String,
+    > {
         let run = |main: &Path| {
             let mut argv: Vec<String> = args.to_vec();
             argv.push("-f".to_string());
@@ -1845,7 +1852,7 @@ fn compare_report(
             after.stderr_lossy()
         )));
     }
-    let parse = |output: &crate::hledger::Output| {
+    let parse = |output: &ledgeline_core::hledger::Output| {
         serde_json::from_str::<Json>(&output.stdout_lossy())
             .ok()
             .and_then(|json| datasets::from_hledger_json(command, &json))
@@ -2065,7 +2072,7 @@ fn invariant_check(
 /// Stage `input` (only `selection` of its edits, or all) and check it.
 /// Blocking: clones the editor, may run hledger several times.
 pub(crate) fn stage(
-    state: &AppState,
+    state: &Host,
     input: &ProposalInput,
     selection: Option<&[usize]>,
 ) -> Result<Staged, StageError> {
@@ -2091,16 +2098,11 @@ pub(crate) fn stage(
     let edits: Vec<&EditInput> = selection.iter().map(|&i| &input.edits[i]).collect();
     let mut base = current_editor(state)?;
     let mut staged = base.clone();
-    let plan = apply_and_sort(
-        &mut staged,
-        &edits,
-        crate::ui_prefs::auto_sort_journal(state),
-    )
-    .map_err(StageError::Edits)?;
+    let plan = apply_and_sort(&mut staged, &edits, state.auto_sort_journal())
+        .map_err(StageError::Edits)?;
 
     let location = state.snapshot().storage();
     let root = location.as_ref().map(|l| l.root_dir());
-    let redactor = Redactor::for_journal(state);
     // The text each changed file has now. Never a default: undo writes it
     // back, so a file the base editor hadn't buffered (one holding only
     // declarations) is read, as the staged editor read it.
@@ -2137,7 +2139,7 @@ pub(crate) fn stage(
                 path,
                 before,
                 after,
-                diff: redactor.apply(&diff),
+                diff: state.redact(&diff),
             }
         })
         .collect();

@@ -7,10 +7,10 @@ use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
 use super::{Tool, ToolContext, ToolError, ToolOutput, args};
-use crate::ai::config::Tier;
-use crate::ai::datasets::{self, Dataset, Kind, Styles};
-use crate::ai::session::EventBody;
-use crate::ai::transform::{self, Step};
+use crate::config::Tier;
+use crate::datasets::{self, Dataset, Kind, Styles};
+use crate::session::EventBody;
+use crate::transform::{self, Step};
 
 fn dataset(ctx: &ToolContext, id: &str) -> Result<std::sync::Arc<Dataset>, ToolError> {
     ctx.session

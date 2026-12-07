@@ -38,7 +38,7 @@
 //! # API keys
 //!
 //! Never in the file. They live in the OS keychain through bank sync's
-//! [`SecretStore`](crate::sync::SecretStore), item `ai-<profile id>`.
+//! [`Secrets`](crate::Secrets), item `ai-<profile id>`.
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -167,7 +167,7 @@ impl ProviderKind {
 /// tier includes the one before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum Tier {
+pub enum Tier {
     /// Docs, the question, attachments the user adds. No journal tools.
     Help,
     /// Plus the journal read tools.

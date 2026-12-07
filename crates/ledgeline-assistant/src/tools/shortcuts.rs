@@ -12,8 +12,8 @@ use serde_json::{Value as Json, json};
 
 use super::propose::{posting, record, stage, text};
 use super::{Tool, ToolContext, ToolError, ToolOutput};
-use crate::ai::config::Tier;
-use crate::ai::proposal::{
+use crate::config::Tier;
+use crate::proposal::{
     self, EditInput, InvariantInput, OpInput, PostingInput, ProposalInput, StageError,
 };
 

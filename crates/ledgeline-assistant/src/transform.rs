@@ -720,7 +720,7 @@ pub(crate) fn run(source: &Dataset, steps: &[Step]) -> Result<Table, TransformEr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::datasets::{DatasetId, DatasetStore};
+    use crate::datasets::{DatasetId, DatasetStore};
     use serde_json::{Value as Json, json};
 
     fn usd(cents: i128) -> Cell {
@@ -766,7 +766,7 @@ mod tests {
             ],
             provenance: vec!["hledger register expenses".into()],
             command: Some("hledger register expenses".into()),
-            origin: crate::ai::datasets::Origin::call(
+            origin: crate::datasets::Origin::call(
                 "hledger",
                 &json!({"command": "register", "query": ["expenses"], "period": null}),
             ),

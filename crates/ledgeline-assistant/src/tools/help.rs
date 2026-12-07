@@ -8,14 +8,14 @@ use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
 use super::{Tool, ToolContext, ToolError, ToolOutput, args, clip};
-use crate::ai::config::Tier;
-use crate::ai::docs::{DocIndex, Source};
+use crate::config::Tier;
+use crate::docs::{DocIndex, Source};
 
 /// The docs index for `ctx`'s session, built on first use. Blocking work
 /// (running `hledger help`, indexing) goes to the blocking pool.
 async fn index(ctx: &ToolContext) -> Result<Arc<DocIndex>, ToolError> {
     let state = ctx.state.clone();
-    tokio::task::spawn_blocking(move || state.ai().docs(state.app_dirs()))
+    tokio::task::spawn_blocking(move || state.ai().docs(&*state))
         .await
         .map_err(|_| ToolError("the docs index could not be built".to_string()))
 }
@@ -228,9 +228,9 @@ impl Tool for HledgerUsage {
             .copied()
             .find(|known| *known == command.trim())
             .ok_or_else(|| ToolError(format!("\"{command}\" is not an hledger command")))?;
-        let dirs = ctx.state.app_dirs().clone();
+        let state = ctx.state.clone();
         let output = tokio::task::spawn_blocking(move || {
-            let hledger = crate::import_api::resolve_hledger(&dirs).map_err(|_| {
+            let hledger = state.resolve_hledger().map_err(|_| {
                 ToolError("hledger isn't available here; use search_docs instead".to_string())
             })?;
             hledger

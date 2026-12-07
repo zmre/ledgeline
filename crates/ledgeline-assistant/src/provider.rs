@@ -48,18 +48,18 @@ pub(crate) struct Image {
 
 /// A tool the model may call. The schema is JSON Schema for its arguments.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ToolSpec {
-    pub(crate) name: String,
-    pub(crate) description: String,
-    pub(crate) schema: Json,
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub schema: Json,
 }
 
 /// A tool call the model made.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct ToolCall {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) arguments: Json,
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: Json,
 }
 
 /// One message of a conversation.
@@ -146,11 +146,11 @@ pub(crate) trait ProviderFactory: Send + Sync {
 ///   no total timeout, because a streamed answer legitimately runs long.
 ///
 /// Trusts the OS certificate store, else the bundled roots
-/// ([`crate::http_client::build`]); when neither builds, the client is
+/// ([`ledgeline_shell::http_client::build`]); when neither builds, the client is
 /// [`NO_TLS`] and every model request fails with that sentence instead of the
 /// server panicking at startup.
 pub(crate) fn http_client() -> Http {
-    crate::http_client::build(|| {
+    ledgeline_shell::http_client::build(|| {
         reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
@@ -380,7 +380,7 @@ impl ChatProvider for GenaiProvider {
 /// One scripted model turn: what the fake answers to the next request.
 #[cfg(any(test, feature = "test-fakes"))]
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum ScriptedTurn {
+pub enum ScriptedTurn {
     /// Stream this text (in a few chunks) and end.
     Text(String),
     /// Ask for these tool calls and end.
@@ -394,7 +394,8 @@ impl ScriptedTurn {
     /// A turn from JSON, for the e2e bridge and the integration tests:
     /// `{"text": "…"}`, `{"calls": [{"name": "…", "arguments": {…}}]}` or
     /// `{"fail": "…"}`.
-    pub(crate) fn from_json(turn: &Json) -> Option<Self> {
+    #[must_use]
+    pub fn from_json(turn: &Json) -> Option<Self> {
         if let Some(text) = turn.get("text").and_then(Json::as_str) {
             return Some(Self::Text(text.to_string()));
         }
@@ -449,7 +450,7 @@ impl ScriptedTurn {
 /// the server's tests and the e2e bridge; it reaches no network.
 #[cfg(any(test, feature = "test-fakes"))]
 #[derive(Default)]
-pub(crate) struct ScriptedProvider {
+pub struct ScriptedProvider {
     /// Answered in order, one per request, across every session.
     turns: Mutex<std::collections::VecDeque<ScriptedTurn>>,
     /// Or, when not empty: conversations picked by the user's message.
@@ -469,7 +470,7 @@ pub(crate) struct Conversation {
 
 #[cfg(any(test, feature = "test-fakes"))]
 impl ScriptedProvider {
-    pub(crate) fn new(turns: impl IntoIterator<Item = ScriptedTurn>) -> Self {
+    pub fn new(turns: impl IntoIterator<Item = ScriptedTurn>) -> Self {
         Self {
             turns: Mutex::new(turns.into_iter().collect()),
             ..Self::default()
@@ -481,7 +482,7 @@ impl ScriptedProvider {
     /// # Format
     ///
     /// Either a JSON array of turns, answered in order across every
-    /// conversation (as [`crate::AppState::with_scripted_ai`] takes them):
+    /// conversation (as [`crate::Host::with_scripted_ai`] takes them):
     ///
     /// ```json
     /// [{"text": "Hello."}]
@@ -512,7 +513,9 @@ impl ScriptedProvider {
     ///
     /// # Errors
     /// A sentence naming what's wrong with the script.
-    pub(crate) fn from_script(script: &Json) -> Result<Self, String> {
+    /// # Errors
+    /// A script that isn't one, with why.
+    pub fn from_script(script: &Json) -> Result<Self, String> {
         let turns = |list: &Json, at: &str| -> Result<Vec<ScriptedTurn>, String> {
             list.as_array()
                 .ok_or_else(|| format!("{at}: turns must be an array"))?

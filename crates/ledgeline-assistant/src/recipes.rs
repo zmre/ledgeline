@@ -63,7 +63,7 @@ use super::provider::{Capabilities, ChatProvider, ChatRequest, EventStream, Prov
 use super::session::{ChatSession, SessionId};
 use super::tools::{self, Budget, ToolContext, results};
 use super::transform::Step;
-use crate::AppState;
+use crate::Host;
 use crate::error::AppError;
 
 /// The file, in the config folder.
@@ -419,15 +419,15 @@ fn edited(
     Ok(document.to_string())
 }
 
-fn path(state: &AppState) -> Result<PathBuf, AppError> {
+fn path(state: &Host) -> Result<PathBuf, AppError> {
     state.app_dirs().config_file(FILE).ok_or_else(|| {
         AppError::Unavailable("there is no config folder to keep saved reports in".to_string())
     })
 }
 
 /// The file's text, empty when there is none. Blocking.
-pub(crate) fn read_text(state: &AppState) -> Result<String, AppError> {
-    if state.ui_prefs().is_browser() {
+pub(crate) fn read_text(state: &Host) -> Result<String, AppError> {
+    if state.is_browser() {
         return Ok(state.ai().recipes_memory().clone());
     }
     match std::fs::read_to_string(path(state)?) {
@@ -440,10 +440,10 @@ pub(crate) fn read_text(state: &AppState) -> Result<String, AppError> {
 /// Rewrite the file with `edit`, under the assistant's lock. Owner-only:
 /// account names and queries say something about the books. Blocking.
 fn edit_text(
-    state: &AppState,
+    state: &Host,
     edit: impl FnOnce(&str) -> Result<String, AppError>,
 ) -> Result<(), AppError> {
-    if state.ui_prefs().is_browser() {
+    if state.is_browser() {
         let mut memory = state.ai().recipes_memory();
         *memory = edit(&memory)?;
         return Ok(());
@@ -471,7 +471,7 @@ fn edit_text(
 
 /// The profile the open books use: recipes are there only when the
 /// assistant is (A1). No key is read; no model is reached. Blocking.
-pub(crate) fn require_assistant(state: &AppState) -> Result<Profile, AppError> {
+pub(crate) fn require_assistant(state: &Host) -> Result<Profile, AppError> {
     let config = super::load_config(state)?;
     let ledger = super::load_ledger(state);
     config::active(&config, &ledger).cloned().ok_or_else(|| {
@@ -517,7 +517,7 @@ fn wire(recipe: &Recipe, ledger: Option<&str>) -> WireRecipe {
 
 /// Every saved report: the open books' first, then others, newest first
 /// within each. Blocking.
-pub(crate) fn list(state: &AppState) -> Result<Vec<WireRecipe>, AppError> {
+pub(crate) fn list(state: &Host) -> Result<Vec<WireRecipe>, AppError> {
     let ledger = super::changeset::ledger_key(state).ok();
     let mut listed: Vec<WireRecipe> = entries(&read_text(state)?)?
         .iter()
@@ -545,7 +545,7 @@ pub(crate) fn list(state: &AppState) -> Result<Vec<WireRecipe>, AppError> {
 }
 
 /// Recipe `id`, or why it can't be run. Blocking.
-pub(crate) fn find(state: &AppState, id: &str) -> Result<Recipe, AppError> {
+pub(crate) fn find(state: &Host, id: &str) -> Result<Recipe, AppError> {
     entries(&read_text(state)?)?
         .into_iter()
         .find_map(|entry| match entry {
@@ -563,7 +563,7 @@ pub(crate) fn find(state: &AppState, id: &str) -> Result<Recipe, AppError> {
 
 /// Keep `dataset` shown as `view` under `name`. Blocking.
 pub(crate) fn save(
-    state: &AppState,
+    state: &Host,
     dataset: &Dataset,
     name: &str,
     title: Option<&str>,
@@ -601,7 +601,7 @@ pub(crate) fn save(
 }
 
 /// Rename recipe `id`. Blocking.
-pub(crate) fn rename(state: &AppState, id: &str, name: &str) -> Result<(), AppError> {
+pub(crate) fn rename(state: &Host, id: &str, name: &str) -> Result<(), AppError> {
     let name = clean_name(name)
         .ok_or_else(|| AppError::BadRequest("give the report a name".to_string()))?;
     edit_text(state, |text| {
@@ -613,7 +613,7 @@ pub(crate) fn rename(state: &AppState, id: &str, name: &str) -> Result<(), AppEr
 }
 
 /// Delete recipe `id`. Blocking.
-pub(crate) fn delete(state: &AppState, id: &str) -> Result<(), AppError> {
+pub(crate) fn delete(state: &Host, id: &str) -> Result<(), AppError> {
     edit_text(state, |text| edited(text, id, |_| false))
 }
 
@@ -797,7 +797,7 @@ fn ran_failed(error: tools::ToolError) -> AppError {
 /// Run `recipe` against the open books, without a model. Its tables live in
 /// a report session (kept apart from chats, so runs never push a
 /// conversation out), read by the same dataset route.
-pub(crate) async fn run(state: &AppState, recipe: &Recipe) -> Result<Ran, AppError> {
+pub(crate) async fn run(state: &Host, recipe: &Recipe) -> Result<Ran, AppError> {
     if let Some(problem) = recipe.problem() {
         return Err(AppError::BadRequest(format!(
             "this saved report can't be run: {problem}"
@@ -805,7 +805,7 @@ pub(crate) async fn run(state: &AppState, recipe: &Recipe) -> Result<Ran, AppErr
     }
     let reader = state.clone();
     let checked = recipe.clone();
-    let axum::Json(profile) = crate::reports_api::compute(move || {
+    let axum::Json(profile) = crate::error::compute(state.blocking_slots(), move || {
         let profile = require_assistant(&reader)?;
         let missing = missing_accounts(&checked, &reader.snapshot().raw);
         if !missing.is_empty() {
@@ -839,7 +839,7 @@ pub(crate) async fn run(state: &AppState, recipe: &Recipe) -> Result<Ran, AppErr
         Capabilities::default(),
         Arc::new(NoModel),
     ));
-    let catalog: Vec<_> = tools::for_tier(&tools::catalog(), Tier::Read)
+    let catalog: Vec<_> = tools::for_tier(&state.tools(), Tier::Read)
         .into_iter()
         .filter(|tool| REPLAY_TOOLS.contains(&tool.name()))
         .collect();

@@ -15,7 +15,7 @@ use super::config::Network;
 use super::provider::{ChatEvent, ChatRequest, Image, Message, ToolCall};
 use super::session::{ChatSession, EventBody, TurnEnd};
 use super::tools::{self, Budget, Tool, ToolContext};
-use crate::AppState;
+use crate::Host;
 
 /// How long one tool may run.
 const TOOL_TIMEOUT: Duration = Duration::from_secs(60);
@@ -184,7 +184,7 @@ pub(crate) struct Turn {
 /// One user message, start to finish. Logs everything it does on the
 /// session; ends the turn on every path.
 pub(crate) async fn run_turn(
-    state: AppState,
+    state: Host,
     session: Arc<ChatSession>,
     tools: Vec<Arc<dyn Tool>>,
     system: String,
@@ -428,9 +428,9 @@ pub(crate) async fn run_turn(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::config::{Profile, ProfileId, ProfileInput, Tier};
-    use crate::ai::provider::{Capabilities, ScriptedProvider, ScriptedTurn};
-    use crate::ai::tools::{ToolError, ToolOutput};
+    use crate::config::{Profile, ProfileId, ProfileInput, Tier};
+    use crate::provider::{Capabilities, ScriptedProvider, ScriptedTurn};
+    use crate::tools::{ToolError, ToolOutput};
     use async_trait::async_trait;
     use serde_json::{Value as Json, json};
 
@@ -492,8 +492,8 @@ mod tests {
         Arc::new(ChatSession::new(profile, capabilities, provider))
     }
 
-    fn state() -> AppState {
-        AppState::from_journal(&ledgeline_core::parse_journal("", "").expect("empty journal"))
+    fn state() -> Host {
+        crate::testing::host()
     }
 
     fn call(name: &str) -> ToolCall {
@@ -645,7 +645,7 @@ mod tests {
             .iter()
             .filter(|event| matches!(event, EventBody::ToolResult { .. }))
             .count();
-        assert_eq!(ran, crate::ai::config::DEFAULT_TOOL_ROUNDS as usize);
+        assert_eq!(ran, crate::config::DEFAULT_TOOL_ROUNDS as usize);
         assert_eq!(
             provider.seen().len(),
             ran + 1,

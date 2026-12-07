@@ -22,7 +22,7 @@ use ledgeline_core::vault::{Revision, VaultPath};
 use serde::{Deserialize, Serialize};
 
 use super::proposal::{self, EditInput, ProposalInput, StageError, Staged};
-use crate::AppState;
+use crate::Host;
 use crate::error::AppError;
 
 /// Changesets kept for undo (A3).
@@ -60,7 +60,7 @@ fn content_token(bytes: &[u8]) -> String {
     Revision::of_bytes(bytes).fingerprint.token()
 }
 
-fn store_dir(state: &AppState) -> Result<PathBuf, AppError> {
+fn store_dir(state: &Host) -> Result<PathBuf, AppError> {
     state.app_dirs().config_file(DIR).ok_or_else(|| {
         AppError::Unavailable("there is no config folder to keep undo history in".to_string())
     })
@@ -68,7 +68,7 @@ fn store_dir(state: &AppState) -> Result<PathBuf, AppError> {
 
 /// The open books' key (the main journal's): what changesets and saved
 /// reports are tagged with.
-pub(crate) fn ledger_key(state: &AppState) -> Result<String, AppError> {
+pub(crate) fn ledger_key(state: &Host) -> Result<String, AppError> {
     let location = state
         .snapshot()
         .storage()
@@ -132,7 +132,7 @@ fn new_id() -> String {
 }
 
 /// The changesets kept for the open books, newest first.
-pub(crate) fn history(state: &AppState) -> Result<Vec<Record>, AppError> {
+pub(crate) fn history(state: &Host) -> Result<Vec<Record>, AppError> {
     let dir = store_dir(state)?;
     let ledger = ledger_key(state)?;
     let mut names = record_names(&dir);
@@ -158,7 +158,7 @@ pub(crate) enum Approved {
 /// Apply `staged` (the edits it selected from `input`) to the books.
 /// Blocking.
 pub(crate) fn approve(
-    state: &AppState,
+    state: &Host,
     input: &ProposalInput,
     staged: &Staged,
 ) -> Result<Approved, AppError> {
@@ -171,8 +171,8 @@ pub(crate) fn approve(
     let edits: Vec<&EditInput> = staged.selection.iter().map(|&i| &input.edits[i]).collect();
     let ledger = ledger_key(state)?;
     let dir = store_dir(state)?;
-    let mut guard = crate::edit_api::lock_editor(state)?;
-    let editor = crate::edit_api::bound(&mut guard)?;
+    let mut guard = state.lock_editor()?;
+    let editor = crate::host::bound(&**state, &mut guard)?;
     if proposal::base_token(editor) != staged.base {
         drop(guard);
         let again = proposal::stage(state, input, Some(&staged.selection)).map_err(|error| {
@@ -185,13 +185,13 @@ pub(crate) fn approve(
         })?;
         return Ok(Approved::Restaged(again));
     }
-    let keep_sorted = crate::ui_prefs::auto_sort_journal(state);
+    let keep_sorted = state.auto_sort_journal();
     if let Err(message) = proposal::apply_and_sort(editor, &edits, keep_sorted) {
-        crate::edit_api::resync_from_disk(state, &mut guard)?;
+        state.resync_from_disk(&mut guard)?;
         return Err(AppError::Conflict(message));
     }
     // Belt and braces: the real edit must be exactly what was reviewed.
-    let editor = crate::edit_api::bound(&mut guard)?;
+    let editor = crate::host::bound(&**state, &mut guard)?;
     let mut dirty: Vec<String> = editor
         .dirty_sources()
         .iter()
@@ -210,12 +210,12 @@ pub(crate) fn approve(
             .iter()
             .all(|file| editor.file_text(&file.path).as_deref() == Some(file.after.as_str()));
     if !identical {
-        crate::edit_api::resync_from_disk(state, &mut guard)?;
+        state.resync_from_disk(&mut guard)?;
         return Err(AppError::Internal(
             "the change came out differently from what was reviewed; nothing was saved".to_string(),
         ));
     }
-    crate::edit_api::save_and_publish(state, &mut guard)?;
+    state.save_and_publish(&mut guard)?;
     drop(guard);
     let record = Record {
         id: new_id(),
@@ -246,7 +246,7 @@ pub(crate) fn approve(
 
 /// Undo changeset `id`: restore every file it wrote, if each still holds
 /// exactly what it wrote. Blocking.
-pub(crate) fn undo(state: &AppState, id: &str) -> Result<Record, AppError> {
+pub(crate) fn undo(state: &Host, id: &str) -> Result<Record, AppError> {
     if !valid_id(id) {
         return Err(AppError::NotFound("no such change".to_string()));
     }
@@ -270,7 +270,7 @@ pub(crate) fn undo(state: &AppState, id: &str) -> Result<Record, AppError> {
         .storage()
         .ok_or_else(|| AppError::Conflict("no books are open".to_string()))?;
     let vault = location.vault().clone();
-    let mut guard = crate::edit_api::lock_editor(state)?;
+    let mut guard = state.lock_editor()?;
     // Read every file first; refuse the whole undo if any changed since.
     let mut current = Vec::new();
     let mut changed = Vec::new();
@@ -308,7 +308,7 @@ pub(crate) fn undo(state: &AppState, id: &str) -> Result<Record, AppError> {
                     .filter(|(path, now, after)| vault.replace(path, after, now).is_err())
                     .map(|(path, _, _)| path.as_str())
                     .collect();
-                crate::edit_api::resync_from_disk(state, &mut guard)?;
+                state.resync_from_disk(&mut guard)?;
                 return Err(AppError::Conflict(if stuck.is_empty() {
                     format!(
                         "{} changed while undoing, so nothing was undone; reload and check it",
@@ -325,7 +325,7 @@ pub(crate) fn undo(state: &AppState, id: &str) -> Result<Record, AppError> {
             }
         }
     }
-    crate::edit_api::resync_from_disk(state, &mut guard)?;
+    state.resync_from_disk(&mut guard)?;
     drop(guard);
     record.undone = true;
     save_record(&dir, &record)?;

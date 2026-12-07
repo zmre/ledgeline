@@ -40,8 +40,8 @@ use super::books::{HledgerArgs, blocking, dataset_output_led, hledger_argv, run_
 use super::{Tool, ToolContext, ToolError, ToolOutput, args};
 
 mod native_totals;
-use crate::ai::config::Tier;
-use crate::ai::datasets::{self, Cell, Column, Kind, Mixed, Origin, Styles, Table};
+use crate::config::Tier;
+use crate::datasets::{self, Cell, Column, Kind, Mixed, Origin, Styles, Table};
 
 /// Today, for relative periods (`lastmonth`), in the user's time zone.
 pub(crate) fn today() -> NaiveDate {

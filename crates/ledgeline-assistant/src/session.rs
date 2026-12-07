@@ -206,7 +206,7 @@ pub(crate) struct Event {
 }
 
 /// A conversation.
-pub(crate) struct ChatSession {
+pub struct ChatSession {
     pub(crate) id: SessionId,
     pub(crate) profile: Profile,
     pub(crate) capabilities: Capabilities,
@@ -537,8 +537,8 @@ impl Sessions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::config::{ProfileId, ProfileInput};
-    use crate::ai::provider::ScriptedProvider;
+    use crate::config::{ProfileId, ProfileInput};
+    use crate::provider::ScriptedProvider;
 
     pub(crate) fn session() -> ChatSession {
         let profile = Profile::check(

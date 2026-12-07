@@ -15,8 +15,8 @@ use chrono::{Datelike, NaiveDate};
 use ledgeline_core::model::{Journal, Posting, Transaction};
 
 use super::{Selection, Span, TotalsPlan, account_tags, tagged};
-use crate::ai::datasets::{Cell, Column, Kind, Mixed};
-use crate::ai::tools::ToolError;
+use crate::datasets::{Cell, Column, Kind, Mixed};
+use crate::tools::ToolError;
 
 /// The period a date falls in, labelled as the hledger path labels it
 /// (`2026-03`, `2026Q1`, `2026`), or one bucket with no interval.
