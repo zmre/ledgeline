@@ -911,8 +911,8 @@ jobs:
         run: ./scripts/release.sh check "$GITHUB_REF_NAME"
 
       # scripts/publish-crates.sh stages both real SPAs into their crates,
-      # asserts neither is build.rs's placeholder, and publishes all five
-      # crates (Ledgeline's three, then ledgeline-invoicer-core and ledgeline-invoicer)
+      # asserts neither is build.rs's placeholder, and publishes all six
+      # crates (Ledgeline's four, then ledgeline-invoicer-core and ledgeline-invoicer)
       # in ONE `cargo publish`, which verify-builds every one before uploading
       # any. `crates-dry-run` already ran the same script with --dry-run on
       # this commit.

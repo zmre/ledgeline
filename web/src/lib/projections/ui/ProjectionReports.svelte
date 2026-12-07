@@ -33,7 +33,7 @@
 <script lang="ts">
     import HScroll from "#ui/components/HScroll.svelte";
     import PeriodLineChart from "#lib/components/PeriodLineChart.svelte";
-    import ExportButton from "#lib/reports/ui/ExportButton.svelte";
+    import ExportButton from "#ui/components/ExportButton.svelte";
     import {projectionExport} from "../export";
     import type {AmountStyle} from "#lib/domain/types.js";
     import {commodityName, styleOf} from "#lib/format/amounts.js";

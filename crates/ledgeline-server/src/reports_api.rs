@@ -3660,7 +3660,7 @@ impl HoldingsSeriesQuery {
 /// each one wants a core and hundreds of megabytes. The tokio *worker* threads
 /// are protected by `spawn_blocking` alone; this is what keeps the machine
 /// responsive as well.
-fn report_slots() -> &'static tokio::sync::Semaphore {
+pub(crate) fn report_slots() -> &'static tokio::sync::Semaphore {
     static SLOTS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
     SLOTS.get_or_init(|| {
         let cores = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);

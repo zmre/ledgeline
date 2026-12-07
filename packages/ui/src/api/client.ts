@@ -312,3 +312,34 @@ export class NativeApiUnavailableError extends Error {
         this.name = "NativeApiUnavailableError";
     }
 }
+
+// ---------------------------------------------------------------------------
+// Write-path (edit) error taxonomy. The write endpoints answer with PLAIN-TEXT
+// error bodies (unlike the JSON reports), so each of these carries the server's
+// human message verbatim for the UI to surface. Shared so the assistant
+// (`#ui/assistant`) and each app's client agree on one class per condition.
+// ---------------------------------------------------------------------------
+
+/** 409 — the journal file changed on disk under us; the client must refetch and retry. */
+export class ConflictError extends Error {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "ConflictError";
+    }
+}
+
+/** 400 — the edit was rejected (unbalanced, unparseable, round-trip mismatch); message is the server's. */
+export class ValidationError extends Error {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "ValidationError";
+    }
+}
+
+/** 404 — the target transaction no longer exists (its index moved or it was deleted). */
+export class NotFoundError extends Error {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "NotFoundError";
+    }
+}

@@ -29,7 +29,8 @@
     import SyncSettingsPanel from "#lib/sync/ui/SyncSettingsPanel.svelte";
     import JournalSettingsPanel from "#lib/settings/ui/JournalSettingsPanel.svelte";
     import GeneralSettingsPanel from "#lib/settings/ui/GeneralSettingsPanel.svelte";
-    import AssistantSettingsPanel from "#lib/assistant/ui/AssistantSettingsPanel.svelte";
+    import {assistantStatus} from "#lib/assistant/app.svelte.js";
+    import AssistantSettingsPanel from "#ui/assistant/ui/AssistantSettingsPanel.svelte";
     import {isNative} from "#ui/native/detect.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {loadJournalWhenReady} from "#lib/stores/serverWatch.svelte.js";
@@ -95,7 +96,7 @@
         <SyncSettingsPanel />
     {:else if params.tab === "assistant"}
         <!-- Plan 49: always here; says when the assistant is off and how to turn it on (A1). -->
-        <AssistantSettingsPanel />
+        <AssistantSettingsPanel status={assistantStatus} />
     {:else if params.tab === "journal"}
         <JournalSettingsPanel />
     {:else if params.tab === "general"}

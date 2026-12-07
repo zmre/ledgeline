@@ -50,7 +50,7 @@ import {periodTable} from "#lib/reports/ui/periodTable.js";
 import {accountDisplaySections, DELTA, summaryHeading} from "#lib/reports/ui/accountReportRows.js";
 import {compareCells, type WindowReading} from "#lib/reports/ui/compareColumns.js";
 import type {Bridge, PeriodMetrics, RunwayBasis, SaasMonth, SaasReport} from "#lib/reports/saasTypes.js";
-import type {WireDataset} from "#lib/assistant/types.js";
+import type {WireDataset} from "#ui/assistant/types.js";
 import type {Workbook, Worksheet} from "exceljs"; // type-only: erased at build time
 
 const HEADER_ARGB = "FF1E293B";

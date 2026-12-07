@@ -5,9 +5,8 @@
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import {accrual} from "#lib/accrual/store.svelte.js";
-    import {assistantChat} from "#lib/assistant/chatStore.svelte.js";
-    import {assistantStatus} from "#lib/assistant/statusStore.svelte.js";
-    import AssistantPanel from "#lib/assistant/ui/AssistantPanel.svelte";
+    import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
+    import AssistantPanel from "#ui/assistant/ui/AssistantPanel.svelte";
     import ProblemsBadge from "#lib/checks/ProblemsBadge.svelte";
     import ProblemsDrawer from "#lib/checks/ProblemsDrawer.svelte";
     import LotsNotice from "#lib/holdings/ui/LotsNotice.svelte";
@@ -504,7 +503,13 @@
 </div>
 
 {#if assistantPanelShown}
-    <AssistantPanel chat={assistantChat} profile={assistantStatus.profile} profiles={assistantStatus.profiles} top={headerHeight} />
+    <AssistantPanel
+        chat={assistantChat}
+        profile={assistantStatus.profile}
+        profiles={assistantStatus.profiles}
+        top={headerHeight}
+        onOpenFullView={() => void goto(resolve("/assistant"))}
+    />
 {/if}
 
 <KeyHelp />

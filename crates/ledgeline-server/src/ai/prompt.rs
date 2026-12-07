@@ -1,15 +1,20 @@
-//! The system prompt (plan 49 §9): short, assembled per session, versioned
-//! here in the repo. It says where the assistant is, what it may do at this
-//! tier, and the rules. It never preloads the manuals (a local model's
-//! context can't hold them); the docs tools fetch what's needed.
+//! Ledgeline's system prompt text (plan 49 §9). The assistant assembles it
+//! per session ([`ledgeline_assistant::prompt::system`]) with the tier, the
+//! tools offered and the books' facts.
 
-use super::config::Tier;
-use super::tools::Tool;
-use std::sync::Arc;
+use ledgeline_assistant::PromptText;
+use ledgeline_assistant::config::Tier;
 
-/// Bumped when the prompt's meaning changes, so eval results can be tied to
-/// the prompt they were measured with.
-pub(crate) const PROMPT_VERSION: u32 = 7;
+/// Ledgeline's prompt. `version` is bumped when the prompt's meaning
+/// changes, so eval results can be tied to the prompt they were measured
+/// with.
+pub(crate) static LEDGELINE_PROMPT: PromptText = PromptText {
+    version: 7,
+    base: BASE,
+    tier: tier_text,
+    guidance,
+    no_hledger: NO_HLEDGER,
+};
 
 const BASE: &str = "\
 You are the assistant built into Ledgeline, a local-first desktop app for \
@@ -107,114 +112,6 @@ fn guidance(tier: Tier) -> &'static str {
     }
 }
 
-/// What the prompt says about the open books, for the read tier and above:
-/// the file name, how many transactions over which dates, the commodities and
-/// the top-level accounts. No amounts, no payees, no paths. The help tier
-/// gets nothing (a hosted help profile must not see the books at all).
-pub(crate) fn facts(journal: &ledgeline_core::Journal, main_file: Option<&str>) -> String {
-    let mut lines = Vec::new();
-    if let Some(name) = main_file {
-        lines.push(format!("- Main journal file: {name}"));
-    }
-    let first = journal.transactions.iter().map(|t| t.date.as_str()).min();
-    let last = journal.transactions.iter().map(|t| t.date.as_str()).max();
-    lines.push(match (first, last) {
-        (Some(first), Some(last)) => format!(
-            "- {} transactions, {first} to {last}",
-            journal.transactions.len()
-        ),
-        _ => "- No transactions yet".to_string(),
-    });
-    if let Some(default) = &journal.default_commodity {
-        lines.push(format!("- Default commodity: {}", default.0));
-    }
-    let commodities: Vec<&str> = journal
-        .commodity_styles
-        .iter()
-        .map(|(c, _)| c.0.as_str())
-        .filter(|c| !c.is_empty())
-        .take(20)
-        .collect();
-    if !commodities.is_empty() {
-        lines.push(format!("- Commodities: {}", commodities.join(", ")));
-    }
-    let mut tops: Vec<&str> = journal
-        .transactions
-        .iter()
-        .flat_map(|t| t.postings.iter())
-        .map(|p| p.account.0.split(':').next().unwrap_or(""))
-        .chain(
-            journal
-                .accounts
-                .iter()
-                .map(|a| a.name.0.split(':').next().unwrap_or("")),
-        )
-        .filter(|name| !name.is_empty())
-        .collect();
-    tops.sort_unstable();
-    tops.dedup();
-    if !tops.is_empty() {
-        lines.push(format!("- Top-level accounts: {}", tops.join(", ")));
-    }
-    lines.push(format!("- Today: {}", today()));
-    lines.join("\n")
-}
-
-fn today() -> String {
-    chrono::Local::now().format("%Y-%m-%d").to_string()
-}
-
-/// The system prompt for a session at `tier` with `tools`, plus `facts`
-/// about the open books (no amounts). `rounds` is the profile's tool-round
-/// limit: at 0 no tools are offered and the prompt says so.
-pub(crate) fn system(tier: Tier, tools: &[Arc<dyn Tool>], facts: &str, rounds: u32) -> String {
-    if rounds == 0 {
-        let facts = if facts.trim().is_empty() {
-            String::new()
-        } else {
-            format!("\n\nAbout these books:\n{}", facts.trim())
-        };
-        return format!(
-            "{BASE}\n\nTools are unavailable: this assistant profile allows no \
-             tool calls, so you can't search the manuals or read the books. \
-             Answer from your own knowledge and what the user tells you, say \
-             when you aren't sure, and never state the user's balances or \
-             amounts unless they gave them to you.{facts}"
-        );
-    }
-    let tools_line = if tools.is_empty() {
-        "\n\nYou have no tools in this conversation; answer from what the user tells you."
-            .to_string()
-    } else {
-        format!(
-            "\n\nTools: {}.",
-            tools
-                .iter()
-                .map(|tool| tool.name())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    };
-    let facts = if facts.trim().is_empty() {
-        String::new()
-    } else {
-        format!("\n\nAbout these books:\n{}", facts.trim())
-    };
-    let guidance = if tools.is_empty() { "" } else { guidance(tier) };
-    // A build that can't run hledger (the iOS app) offers neither hledger
-    // tool; the guidance above still names the manual and the tool.
-    let no_hledger = if tools.is_empty() || tools.iter().any(|tool| tool.name() == "hledger_usage")
-    {
-        ""
-    } else {
-        NO_HLEDGER
-    };
-    format!(
-        "{BASE}{}{tools_line}{guidance}{no_hledger}{facts}",
-        tier_text(tier)
-    )
-}
-
 /// What changes on a device with no hledger (the iOS app).
 const NO_HLEDGER: &str = "\n\nThis device can't run hledger: there is no hledger tool and \
      search_docs has only Ledgeline's docs and the accounting guide, not the hledger manual. \
@@ -224,6 +121,12 @@ const NO_HLEDGER: &str = "\n\nThis device can't run hledger: there is no hledger
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ledgeline_assistant::tools::{self, Tool};
+    use std::sync::Arc;
+
+    fn system(tier: Tier, tools: &[Arc<dyn Tool>], facts: &str, rounds: u32) -> String {
+        ledgeline_assistant::prompt::system(&LEDGELINE_PROMPT, tier, tools, facts, rounds)
+    }
 
     #[test]
     fn the_prompt_names_the_tier_and_the_rules() {
@@ -238,7 +141,7 @@ mod tests {
 
     #[test]
     fn reports_are_preferred_when_there_are_tools() {
-        let tools = crate::ai::tools::for_tier(&crate::ai::tools::catalog(), Tier::Read);
+        let tools = tools::for_tier(&tools::catalog(), Tier::Read);
         let prompt = system(Tier::Read, &tools, "", 10);
         assert!(prompt.contains("1. ledgeline_report"), "{prompt}");
         assert!(prompt.contains("2. totals") && prompt.contains("3. transactions"));
@@ -247,13 +150,13 @@ mod tests {
             !prompt.contains("grep") && !prompt.contains("read_file"),
             "raw files are for the propose tier: {prompt}"
         );
-        let help = crate::ai::tools::for_tier(&crate::ai::tools::catalog(), Tier::Help);
+        let help = tools::for_tier(&tools::catalog(), Tier::Help);
         assert!(!system(Tier::Help, &help, "", 10).contains("ledgeline_report"));
     }
 
     #[test]
     fn without_hledger_the_prompt_says_so() {
-        let tools = crate::ai::tools::for_tier(&crate::ai::tools::catalog(), Tier::Read);
+        let tools = tools::for_tier(&tools::catalog(), Tier::Read);
         let without: Vec<_> = tools
             .iter()
             .filter(|tool| !["hledger", "hledger_usage"].contains(&tool.name()))
@@ -280,7 +183,7 @@ mod tests {
 
     #[test]
     fn proposing_says_to_find_positions_and_retry() {
-        let tools = crate::ai::tools::for_tier(&crate::ai::tools::catalog(), Tier::Propose);
+        let tools = tools::for_tier(&tools::catalog(), Tier::Propose);
         let prompt = system(Tier::Propose, &tools, "", 10);
         assert!(prompt.contains("call show_transaction"), "{prompt}");
         assert!(prompt.contains("fix only what it names, and try again"));

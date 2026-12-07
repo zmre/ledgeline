@@ -54,7 +54,7 @@ path = "src/main.rs"
 # `--no-default-features --features watcher,external-tools,ai`.
 default = ["gui", "watcher", "external-tools", "keychain", "ai", "update-check"]
 watcher = ["dep:notify"]
-external-tools = ["ledgeline-core/process"]
+external-tools = ["ledgeline-core/process", "ledgeline-assistant?/external-tools"]
 # Bank sync (plan 43) keeps each connection's SimpleFIN access URL in the OS
 # keychain — macOS Keychain, Linux Secret Service, Windows Credential Manager —
 # through `keyring-core` and one native store crate per platform. Without it
@@ -66,10 +66,11 @@ keychain = [
   "dep:zbus-secret-service-keyring-store",
   "dep:windows-native-keyring-store",
 ]
-# The optional assistant (plan 49): chat with a local or hosted model through
-# `genai`, behind our own `ai::provider::ChatProvider`. Nothing shows in the UI
-# until a provider profile is configured. Off in the iOS build for now.
-ai = ["dep:genai", "dep:tower", "dep:http-body-util", "dep:regex", "dep:similar", "dep:tempfile", "dep:pdf-extract", "dep:mail-parser", "dep:html2text"]
+# The optional assistant (plan 49): chat with a local or hosted model. The
+# assistant is the shared `ledgeline-assistant` crate (plan 57 R2); `src/ai/`
+# is Ledgeline's host for it. Nothing shows in the UI until a provider profile
+# is configured. On in the iOS build (`ledgeline-ffi/mobile`).
+ai = ["dep:ledgeline-assistant"]
 # The opt-in check for a newer release (plan 53), shared with the invoicer
 # through `ledgeline-shell`. Off in the iOS build (`--no-default-features`),
 # which reports the check as unavailable; the App Store handles its updates.
@@ -80,7 +81,7 @@ update-check = ["ledgeline-shell/update-check"]
 # fake server over plain http on 127.0.0.1. For e2e, docs screenshots and the
 # server's own tests (enabled for those by the dev-dependency on this crate
 # below); never in a release build.
-test-fakes = []
+test-fakes = ["ledgeline-assistant?/test-fakes"]
 gui = [
     "watcher",
     "ledgeline-shell/gui",
@@ -153,35 +154,9 @@ notify = { version = "9", optional = true }
 # key order and keys this build does not know all survive an automatic save.
 # Already in the graph (0.25, via other crates' build deps), so cargo unifies it.
 toml_edit = "0.25"
-# Plan 49's assistant: the LLM wire protocols (OpenAI-compatible servers such as
-# llama.cpp, Ollama and LM Studio; OpenAI, Anthropic, Gemini, OpenRouter). An
-# exact pin, upgraded deliberately: one main developer, a breaking minor every
-# few months. Only `ai/provider.rs` sees its types. reqwest 0.13 + rustls, the
-# same as ours, so no second HTTP or TLS stack. It switches on
-# `serde_json/preserve_order` and tokio `test-util` for the whole build (plan 49
-# §2.4); both are harmless here and every suite passes with them.
-genai = { version = "=0.7.6", default-features = false, features = ["rustls-tls"], optional = true }
-# The assistant's read tools call the server's own routes in-process
-# (`Router::oneshot`), so every validation and redaction they apply is the
-# one the SPA gets. Already in the tree through axum.
-tower = { version = "0.5", features = ["util"], optional = true }
-http-body-util = { version = "0.1", optional = true }
-# The assistant's `grep` tool: linear-time matching, no backtracking blow-ups.
-regex = { workspace = true, optional = true }
-# The assistant's proposal diffs (plan 49 §7.2): per-file unified diffs of a
-# staged change. Popular, maintained, no dependencies of its own.
-similar = { version = "3", optional = true }
-# The assistant checks a staged change with `hledger check` and its
-# invariants on a scratch copy of the include tree. Already in the tree.
-tempfile = { version = "3", optional = true }
-# Assistant attachments (plan 49 §8, WP9 spike): PDF text that keeps invoice
-# rows together (pure Rust; panics on some malformed files, so it runs under
-# catch_unwind), email parsing (Stalwart's, no deps), and HTML to text that
-# draws <table> as a table. pdf-extract pins an older lopdf than the one
-# already in the tree.
-pdf-extract = { version = "0.12.1", optional = true }
-mail-parser = { version = "1.0.2", optional = true }
-html2text = { version = "0.17.4", optional = true }
+# Plan 49's assistant, shared with Reporter (plan 57 R2). It holds the model
+# providers (`genai`), the agent loop, the tools and the `/api/ai/*` routes.
+ledgeline-assistant = { workspace = true, optional = true }
 # Locate the per-user config directory for the "recently opened journals" store
 # (used in both the GUI and headless builds).
 dirs = "7"
