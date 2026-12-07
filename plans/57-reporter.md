@@ -206,6 +206,14 @@ Refined while building (phase 7, 2026-12-07; details in `reporter/PLAN.md`):
 - `trial-balance` is at cost, Debit/Credit; with `-b`, earlier profit is one retained-earnings row.
 - Query terms and `--pivot` apply to aging, balances, ledger and trial-balance; an interval only to `statement cashflow`; anything else a command doesn't take is refused with the reason.
 
+**Accounting defaults (Patrick, 2026-12-07)**
+- Overpaying a named invoice leaves the extra as the customer's credit (not applied to the next invoice).
+- Unapplied credits show as negatives in Current; payables show as positive amounts owed (QuickBooks style).
+- What the open-item engine can't itemise (multi-commodity, costed or virtual postings) is one "(not itemised)" row, so aging always equals the account balance.
+- Query terms choose which items show; matching always sees the whole book.
+- Payables read a payment's `bill:` tag, then `invoice:`; both stay supported.
+- Trial balance with `-b` and at cost: pending Patrick's answer (explained 2026-12-07).
+
 Plain hledger already covers the rest of QuickBooks' list, so those become **gallery reports** (§12):
 
 | QuickBooks report                     | hledger source                                   |
