@@ -218,17 +218,31 @@ fn followed_out_to_a_file(vault: &dyn Vault, path: &VaultPath) -> bool {
 /// followed every one of them to read it.
 #[must_use]
 pub fn outside_files(vault: &dyn Vault, journal: &Journal) -> Vec<String> {
-    let root = include_root(vault, journal);
-    let folder = vault.key(&root);
+    files_outside(
+        vault,
+        &include_root(vault, journal),
+        journal.source_files.iter().skip(1),
+    )
+}
+
+/// [`outside_files`] for any set of source files (as [`Vault::key`]s) and any
+/// `root` folder in `vault`: the ones read from outside `root`, named as the
+/// user would find them from it, in order, each once. Ledgeline Reporter asks
+/// it about every file a report's journals read, measured from the folder the
+/// user opened (plan 57 §3), which a journal itself may be outside of.
+#[must_use]
+pub fn files_outside<'a>(
+    vault: &dyn Vault,
+    root: &VaultPath,
+    keys: impl IntoIterator<Item = &'a PathBuf>,
+) -> Vec<String> {
+    let folder = vault.key(root);
     let mut seen = HashSet::new();
-    journal
-        .source_files
-        .iter()
-        .skip(1)
+    keys.into_iter()
         .filter(|key| {
             vault.vault_path(key).is_ok_and(|path| {
                 path.is_outside()
-                    || !path.starts_with(&root)
+                    || !path.starts_with(root)
                     || matches!(vault.follow_link_out(&path), Ok(Some(_)))
             })
         })

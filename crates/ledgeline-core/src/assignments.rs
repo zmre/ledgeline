@@ -304,6 +304,7 @@ fn refused(
             ),
         ),
         message: message.to_string(),
+        refusal: None,
     }
 }
 

@@ -40,7 +40,7 @@ pub use grammar::{
     ArgsError, ArgsPath, ArgsResolver, BlockBody, Display, NoArgsFiles, SourceError,
 };
 pub use report::{Block, Report, Section, strip_snapshots};
-pub use root::{Inputs, InputsError, JournalSource, Journals, ReportRoot};
+pub use root::{Inputs, InputsError, JournalSource, Journals, ReportRoot, WriteRefused};
 pub use spec::{DataSpec, HledgerCommand, HledgerSpec, NativeCommand, NativeSpec, SpecError};
 pub use table::{DataTable, TableKind};
 

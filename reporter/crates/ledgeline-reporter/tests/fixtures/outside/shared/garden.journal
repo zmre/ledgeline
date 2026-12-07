@@ -1,0 +1,11 @@
+; A journal kept outside the report folder. Its own relative include is placed
+; beside it, as hledger places it. Invented data.
+include prices.journal
+
+2026-11-02 Seed shop
+    expenses:garden     $12.00
+    assets:cash
+
+2026-11-09 Seed shop
+    expenses:garden      $8.50
+    assets:cash

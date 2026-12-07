@@ -1,4 +1,4 @@
-use ledgeline_core::vault::MemVault;
+use ledgeline_core::vault::{LocalVault, MemVault};
 
 use super::*;
 
@@ -46,10 +46,11 @@ fn bad_frontmatter_entries_say_why() {
         Err(InputsError::BadEntry { why, .. }) => why,
         other => panic!("{entry}: {other:?}"),
     };
-    assert!(why("../../etc/passwd.journal").contains("inside the report folder"));
-    assert!(why("~/books.journal").contains("inside the report folder"));
-    assert!(why("//server/share/x.journal").contains("inside the report folder"));
-    assert!(why("C:/x.journal").contains("inside the report folder"));
+    // An in-memory vault, like a phone's, follows nothing out of the folder.
+    assert!(why("../../etc/passwd.journal").contains("outside the report folder"));
+    assert!(why("~/books.journal").contains("outside the report folder"));
+    assert!(why("//server/share/x.journal").contains("network or device path"));
+    assert!(why("/.git/x.journal").contains("hidden location"));
     assert!(why("../shared/x.args").contains("must end in"));
     assert!(why("../missing.journal").contains("was not found"));
     assert!(why("").contains("empty"));
@@ -147,63 +148,326 @@ fn preflight_records_every_source_with_its_fingerprint() {
     );
 }
 
-#[test]
-fn preflight_refuses_an_include_out_of_the_root_and_hides_the_path() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let books = dir.path().join("books");
-    std::fs::create_dir_all(&books).expect("mkdir");
-    std::fs::write(dir.path().join("secret.journal"), TXN).expect("write");
-    for (name, include) in [
-        ("up.journal", "include ../secret.journal"),
-        ("etc.journal", "include ../../../../../../etc/hosts"),
-        ("absolute.journal", "include /etc/hosts"),
-        ("home.journal", "include ~/secret.journal"),
-    ] {
-        std::fs::write(books.join(name), format!("{include}\n{TXN}")).expect("write");
-        let root = ReportRoot::local(&books);
-        match root.preflight(&[vp(name)]) {
-            Err(error @ InputsError::Refused { .. }) => {
-                let text = error.to_string();
-                let canonical = std::fs::canonicalize(&books).expect("canonical");
-                assert!(
-                    !text.contains(&*canonical.to_string_lossy()),
-                    "{name}: the root is redacted: {text}"
-                );
-                assert!(text.contains("did not run"), "{text}");
-            }
-            other => panic!("{name}: {other:?}"),
+/// A temp folder with `books/` (the root) beside `shared/`, `home/` (the
+/// `~` the vault expands, never the real one) and `.hidden/`.
+struct Outside {
+    dir: tempfile::TempDir,
+}
+
+impl Outside {
+    fn new() -> Self {
+        // Not tempfile's default `.tmp…` name: a hidden folder above both
+        // the root and its neighbours is allowed, but needn't be in play.
+        let dir = tempfile::Builder::new()
+            .prefix("reporter-outside")
+            .tempdir()
+            .expect("tempdir");
+        for sub in ["books", "shared", "home", ".hidden"] {
+            std::fs::create_dir_all(dir.path().join(sub)).expect("mkdir");
         }
+        Self { dir }
+    }
+
+    fn path(&self, rel: &str) -> PathBuf {
+        self.dir.path().join(rel)
+    }
+
+    fn write(&self, rel: &str, text: &str) {
+        std::fs::write(self.path(rel), text).expect("write");
+    }
+
+    #[cfg(unix)]
+    fn link(&self, rel: &str, target: impl AsRef<Path>) {
+        std::os::unix::fs::symlink(target, self.path(rel)).expect("symlink");
+    }
+
+    /// The root as [`ReportRoot::local`] builds it, with `~` pinned (to its
+    /// canonical spelling, as a real home is: macOS' temp folder is `/var`,
+    /// a link to `/private/var`).
+    fn root(&self) -> ReportRoot {
+        ReportRoot::new(Box::new(
+            LocalVault::new(self.path("books"))
+                .following_links_out()
+                .with_home_dir(self.canonical("home")),
+        ))
+    }
+
+    fn canonical(&self, rel: &str) -> PathBuf {
+        std::fs::canonicalize(self.path(rel)).expect("canonical")
+    }
+}
+
+const SECRET: &str = "SECRET-LINE-NOT-A-JOURNAL";
+
+fn refusal(result: Result<Inputs, InputsError>) -> (Option<IncludeRefusal>, String) {
+    match result {
+        Err(error @ InputsError::Refused { .. }) => {
+            let text = error.to_string();
+            assert!(text.contains("did not run"), "{text}");
+            match error {
+                InputsError::Refused { refusal, .. } => (refusal, text),
+                _ => unreachable!(),
+            }
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn includes_out_of_the_root_are_followed_as_ledgeline_follows_them() {
+    let books = Outside::new();
+    books.write("shared/rates.journal", TXN);
+    books.write("home/notes.journal", TXN);
+    books.write(
+        "books/main.journal",
+        &format!("include ../shared/rates.journal\ninclude ~/notes.journal\n{TXN}"),
+    );
+    let root = books.root();
+    let inputs = root.preflight(&[vp("main.journal")]).expect("passes");
+    assert_eq!(inputs.sources().len(), 3);
+    assert_eq!(
+        inputs.outside_files(),
+        ["../shared/rates.journal", "../home/notes.journal"]
+    );
+    // hledger's stderr names them as the notice does.
+    let shared = books.canonical("shared/rates.journal");
+    assert_eq!(
+        inputs
+            .redactor()
+            .apply(&format!("{}:1: x", shared.display())),
+        "../shared/rates.journal:1: x"
+    );
+}
+
+#[test]
+fn includes_into_hidden_system_or_network_places_are_refused_and_say_why() {
+    let books = Outside::new();
+    books.write(".hidden/x.journal", &format!("{SECRET}\n"));
+    for (name, include, expected, words) in [
+        (
+            "hidden.journal",
+            "include ../.hidden/x.journal",
+            IncludeRefusal::Hidden,
+            "hidden location",
+        ),
+        (
+            "etc.journal",
+            &*format!("include {}etc/hosts", "../".repeat(40)),
+            IncludeRefusal::System,
+            "system location",
+        ),
+        (
+            "absolute.journal",
+            "include /etc/hosts",
+            IncludeRefusal::System,
+            "system location",
+        ),
+        (
+            "network.journal",
+            "include //server/share/x.journal",
+            IncludeRefusal::Network,
+            "network or device path",
+        ),
+    ] {
+        books.write(&format!("books/{name}"), &format!("{include}\n{TXN}"));
+        let (refusal, text) = refusal(books.root().preflight(&[vp(name)]));
+        assert_eq!(refusal, Some(expected), "{name}: {text}");
+        assert!(text.contains(words), "{name}: {text}");
+        assert!(!text.contains("on this device"), "desktop wording: {text}");
+        assert!(!text.contains(SECRET), "{text}");
+        let root = books.canonical("books");
+        assert!(!text.contains(&*root.to_string_lossy()), "{text}");
+    }
+}
+
+#[test]
+fn a_journal_entry_may_name_a_journal_outside_the_root() {
+    let books = Outside::new();
+    std::fs::create_dir_all(books.path("books/reports")).expect("mkdir");
+    books.write("shared/x.journal", &format!("include y.journal\n{TXN}"));
+    books.write("shared/y.journal", TXN);
+    books.write("home/z.journal", TXN);
+    let root = books.root();
+    let report = vp("reports/r.md");
+    let resolved = root
+        .resolve_journals(
+            &report,
+            &frontmatter(&["../../shared/x.journal", "~/z.journal"]),
+        )
+        .expect("resolved");
+    let inputs = root.preflight(&resolved.paths).expect("passes");
+    assert_eq!(
+        inputs.outside_files(),
+        [
+            "../shared/x.journal",
+            "../shared/y.journal",
+            "../home/z.journal"
+        ]
+    );
+    // hledger gets them by absolute path.
+    assert_eq!(
+        inputs.local_files(),
+        Some(
+            &[
+                books.canonical("shared/x.journal"),
+                books.canonical("home/z.journal")
+            ][..]
+        )
+    );
+    // Root-relative (`/`) still means the root; `../` from there leaves it.
+    assert!(
+        root.resolve_journals(&report, &frontmatter(&["/../shared/x.journal"]))
+            .is_ok()
+    );
+
+    let why = |entry: &str| match root.resolve_journals(&report, &frontmatter(&[entry])) {
+        Err(InputsError::BadEntry { why, refusal, .. }) => (why, refusal),
+        other => panic!("{entry}: {other:?}"),
+    };
+    assert_eq!(
+        why("../../.hidden/x.journal").1,
+        Some(IncludeRefusal::Hidden)
+    );
+    let (text, refused) = why(&format!("{}etc/hosts.journal", "../".repeat(40)));
+    assert_eq!(refused, Some(IncludeRefusal::System), "{text}");
+    assert!(text.contains("system folder"), "{text}");
+    assert_eq!(
+        why("//server/share/x.journal").1,
+        Some(IncludeRefusal::Network)
+    );
+    assert!(
+        why("../../shared/missing.journal")
+            .0
+            .contains("was not found")
+    );
+    assert!(why("../../shared").0.contains("must end in"));
+}
+
+#[test]
+fn an_outside_journal_keeps_its_text_out_of_errors() {
+    let books = Outside::new();
+    books.write("shared/bad.journal", &format!("{SECRET}\n"));
+    let root = books.root();
+    let resolved = root
+        .resolve_journals(&vp("r.md"), &frontmatter(&["../shared/bad.journal"]))
+        .expect("resolved");
+    let (_, text) = refusal(root.preflight(&resolved.paths));
+    assert!(text.contains("its text is not shown"), "{text}");
+    assert!(!text.contains(SECRET), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_journal_out_of_the_root_is_read_by_the_links_name() {
+    let books = Outside::new();
+    books.write("shared/x.journal", TXN);
+    books.link("books/link.journal", books.path("shared/x.journal"));
+    books.write(
+        "books/main.journal",
+        &format!("include link.journal\n{TXN}"),
+    );
+    let root = books.root();
+    let inputs = root.preflight(&[vp("main.journal")]).expect("passes");
+    assert_eq!(inputs.outside_files(), ["link.journal"]);
+    let resolved = root
+        .resolve_journals(&vp("r.md"), &frontmatter(&["link.journal"]))
+        .expect("a link out as the journal itself");
+    assert_eq!(resolved.paths, [vp("link.journal")]);
+    let inputs = root.preflight(&resolved.paths).expect("passes");
+    assert_eq!(inputs.outside_files(), ["link.journal"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_into_hidden_or_system_places_are_refused() {
+    let books = Outside::new();
+    books.write(".hidden/x.journal", TXN);
+    books.link("books/hidden.journal", books.path(".hidden/x.journal"));
+    books.link("books/hosts.journal", "/etc/hosts");
+    // A chain whose middle hop is a system folder.
+    books.link("shared/hop.journal", "/etc/hosts");
+    books.link("books/hop.journal", books.path("shared/hop.journal"));
+    let root = books.root();
+    for (entry, expected) in [
+        ("hidden.journal", IncludeRefusal::Hidden),
+        ("hosts.journal", IncludeRefusal::System),
+        ("hop.journal", IncludeRefusal::System),
+    ] {
+        match root.resolve_journals(&vp("r.md"), &frontmatter(&[entry])) {
+            Err(InputsError::BadEntry { refusal, .. }) => {
+                assert_eq!(refusal, Some(expected), "{entry}");
+            }
+            other => panic!("{entry}: {other:?}"),
+        }
+        books.write("books/main.journal", &format!("include {entry}\n"));
+        let (refusal, text) = refusal(root.preflight(&[vp("main.journal")]));
+        assert_eq!(refusal, Some(expected), "{entry}: {text}");
     }
 }
 
 #[cfg(unix)]
 #[test]
-fn a_symlinked_journal_out_of_the_root_is_refused() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let books = dir.path().join("books");
-    std::fs::create_dir_all(&books).expect("mkdir");
-    std::fs::write(dir.path().join("secret.journal"), TXN).expect("write");
-    std::os::unix::fs::symlink(
-        dir.path().join("secret.journal"),
-        books.join("link.journal"),
-    )
-    .expect("symlink");
-    std::fs::write(
-        books.join("main.journal"),
-        format!("include link.journal\n{TXN}"),
-    )
-    .expect("write");
-    let root = ReportRoot::local(&books);
-    assert!(matches!(
-        root.preflight(&[vp("main.journal")]),
-        Err(InputsError::Refused { .. })
-    ));
-    let error = root
+fn an_include_inside_a_symlinked_file_that_lands_outside_stays_refused() {
+    // hledger reads `include y.journal` in the linked file from beside its
+    // target (shared/), which the folder has no name for: refused, and the
+    // linked file's text is not shown.
+    let books = Outside::new();
+    books.write(
+        "shared/x.journal",
+        &format!("include y.journal\n{SECRET}\n"),
+    );
+    books.write("shared/y.journal", TXN);
+    books.link("books/linked.journal", books.path("shared/x.journal"));
+    books.write("books/main.journal", "include linked.journal\n");
+    let root = books.root();
+    for journal in ["main.journal", "linked.journal"] {
+        if journal == "linked.journal" {
+            root.resolve_journals(&vp("r.md"), &frontmatter(&[journal]))
+                .expect("the link itself is fine");
+        }
+        let (refusal, text) = refusal(root.preflight(&[vp(journal)]));
+        assert_eq!(
+            refusal,
+            Some(IncludeRefusal::BeyondLinkedFolder),
+            "{journal}: {text}"
+        );
+        assert!(text.contains("beyond a linked folder"), "{text}");
+        assert!(!text.contains(SECRET), "{text}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn writes_stay_inside_the_root_and_never_go_through_a_link_out() {
+    let books = Outside::new();
+    std::fs::create_dir_all(books.path("books/snapshots")).expect("mkdir");
+    books.write("books/main.journal", TXN);
+    books.write("shared/x.journal", TXN);
+    books.link("books/link.journal", books.path("shared/x.journal"));
+    books.link("books/out", books.path("shared"));
+    books.link("books/in", books.path("books/snapshots"));
+    let root = books.root();
+    assert_eq!(root.may_write(&vp("main.journal")), Ok(()));
+    assert_eq!(root.may_write(&vp("snapshots/new.png")), Ok(()));
+    assert_eq!(root.may_write(&vp("new/deeper/x.png")), Ok(()));
+    assert_eq!(root.may_write(&vp("in/x.png")), Ok(()), "a link inside");
+    for path in ["link.journal", "out/x.png", "out/new/x.png"] {
+        assert_eq!(
+            root.may_write(&vp(path)),
+            Err(WriteRefused::LinkedOut(path.to_string())),
+            "{path}"
+        );
+    }
+    // Even once a read has followed the link out.
+    let resolved = root
         .resolve_journals(&vp("r.md"), &frontmatter(&["link.journal"]))
-        .expect_err("a link out as the journal itself");
-    assert!(
-        error.to_string().contains("outside the report folder"),
-        "{error}"
+        .expect("resolved");
+    root.preflight(&resolved.paths).expect("reads");
+    assert!(root.may_write(&vp("link.journal")).is_err());
+    let outside = VaultPath::from_spelling("../shared/x.journal").expect("outside");
+    assert_eq!(
+        root.may_write(&outside),
+        Err(WriteRefused::Outside("../shared/x.journal".to_string()))
     );
 }
 

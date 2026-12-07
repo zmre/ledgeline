@@ -197,9 +197,9 @@ does with it:
   is the last balance).
 - `reporter_core::root`: journal resolution and pre-flight as plan §1/§3.
   The vault does **not** follow symlinks out of the folder (stricter than
-  Ledgeline's desktop open). Any parse error blocks the report, not only a
-  refused include: a parse that stopped early has not checked the includes
-  after the error.
+  Ledgeline's desktop open; superseded the same day, below). Any parse
+  error blocks the report, not only a refused include: a parse that stopped
+  early has not checked the includes after the error.
 - `reporter_core::engine`: `Engine`, `HledgerEngine` (feature `hledger`),
   `ResultCache`, `Limiter`. `DataSpec::hledger_argv` already ends in
   `--no-conf --pager=n --color=n -O json -f …`; the engine drops its
@@ -212,3 +212,36 @@ does with it:
   folder above the report with `ledgeline.toml`, `.mbr/` or `.git` (below
   `$HOME`), or `--root`. Report discovery uses core's `list_books_files`,
   not MBR's ignore rules yet (no MBR dependency until phase 4).
+
+### 2026-12-07 — files outside the folder, as Ledgeline reads them
+
+Patrick: Reporter treats files outside the opened folder the way Ledgeline
+desktop does (#157, PR #164), replacing phase 1c's stricter rule.
+
+- `ReportRoot::local` builds `LocalVault::new(root).following_links_out()`.
+  `journal:` and `[reporter] journal` entries are judged by core's new
+  `parse::admit_named_journal`, the include admission path itself
+  (`~` expansion, network check, placement, `follow_link_out` guards, hidden
+  entries), then must have a journal extension and be a regular file
+  (through the link too). A leading `/` still means the root, so a Unix
+  absolute path is not expressible except as `~/…` or `../…`.
+- Core: `ParseError::IncludeRefused { refusal: IncludeRefusal, .. }` (same
+  text as `Include`) and `Located.refusal`, so the guard that refused is a
+  kind (`ParseError::include_refusal`) that survives locating and
+  concealment. A concealed refusal inside an outside file now says which
+  guard (the old catch-all mentioned "this device" on the desktop). A main
+  file outside the folder (or a link out) conceals its own text too.
+  `journals::files_outside` generalises `outside_files` to any folder.
+- `Inputs::outside_files` (by spelling from the root); the redactor renames
+  those files' absolute paths to that spelling. `check` prints
+  `note: reads … from outside the folder: …` (not a problem); `query` prints
+  it to stderr.
+- `ReportRoot::may_write` (+ `WriteRefused`) for Phase 2's snapshot writer:
+  refuses outside paths and any path a link leads out of, even one a read
+  has followed.
+- Fixtures: `hostile/reports/outside.md` (now allowed) became `hidden.md`
+  (a hidden target, still refused; count unchanged at 11);
+  `hostile/escape.journal` climbs 40 levels so it reaches `/etc` from any
+  checkout depth; new `outside/` root (`books/` reading `shared/`). Symlink
+  cases live in temp-dir tests (`reporter-core` root tests, core
+  `tests/include_refusals.rs`).

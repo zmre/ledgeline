@@ -1,2 +1,4 @@
 # Marks this folder as a report root for the CLI tests. Hostile reports
 # and journals: every one of them must be refused before hledger runs.
+# (A journal outside the folder is not hostile in itself — see ../outside/ —
+# but one in a hidden or system location, or that includes one, is.)

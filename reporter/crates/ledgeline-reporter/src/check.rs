@@ -6,14 +6,17 @@
 //! frontmatter and block warnings are listed; a block source that doesn't
 //! validate, journals that can't be resolved and a pre-flight refusal are
 //! problems. With `--run` every valid block also runs, and a failure is a
-//! problem. Lines read `path:line: error|warning: message`, then a summary.
+//! problem. A report whose journals read files from outside the folder gets
+//! a `note` naming them (plan 57 §1: read as Ledgeline reads them, never
+//! silently); a note is not a problem. Lines read
+//! `path:line: error|warning|note: message`, then a summary.
 
 use std::process::ExitCode;
 
 use ledgeline_core::vault::VaultPath;
 use reporter_core::{DataSpec, Inputs, Report};
 
-use crate::session::{Session, source_line};
+use crate::session::{Session, outside_notice, source_line};
 use crate::{CheckArgs, PROBLEMS, out, usage};
 
 #[derive(Default)]
@@ -34,6 +37,10 @@ impl Tally {
     fn warning(&mut self, path: &VaultPath, line: Option<usize>, message: &str) {
         self.warnings += 1;
         self.say(path, line, "warning", message);
+    }
+
+    fn note(&mut self, path: &VaultPath, message: &str) {
+        self.say(path, None, "note", message);
     }
 
     fn say(&mut self, path: &VaultPath, line: Option<usize>, level: &str, message: &str) {
@@ -129,6 +136,9 @@ fn check_report(
         Ok(inputs) => inputs,
         Err(error) => return tally.problem(path, None, &error.to_string()),
     };
+    if let Some(notice) = outside_notice(&inputs) {
+        tally.note(path, &notice);
+    }
     if !run {
         return;
     }
