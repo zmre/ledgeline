@@ -228,7 +228,8 @@ fn failures_become_cautions_and_non_reports_are_refused() {
     )
     .unwrap();
     let (code, _, stderr) = embed(&root, "reports/money.md", &[], &hledger);
-    assert_eq!(code, 0, "the callout is the result: {stderr}");
+    // The callout is written, and the run still fails so CI notices.
+    assert_eq!(code, 1, "{stderr}");
     assert!(
         stderr.contains("`-o` is not supported in reports"),
         "{stderr}"
@@ -245,6 +246,24 @@ fn failures_become_cautions_and_non_reports_are_refused() {
         fs::read_to_string(root.join("notes.md")).unwrap(),
         "# Not a report\n"
     );
+}
+
+#[test]
+fn a_report_whose_journal_cannot_be_resolved_is_left_alone() {
+    let Some(hledger) = hledger() else { return };
+    let (_dir, root) = books();
+    let money = root.join("reports/money.md");
+    let before = fs::read_to_string(&money).unwrap().replacen(
+        "journal: ../all.journal",
+        "journal: ../missing.journal",
+        1,
+    );
+    assert!(before.contains("missing.journal"));
+    fs::write(&money, &before).unwrap();
+    let (code, _, stderr) = embed(&root, "reports/money.md", &[], &hledger);
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains("nothing written"), "{stderr}");
+    assert_eq!(fs::read_to_string(&money).unwrap(), before);
 }
 
 #[test]

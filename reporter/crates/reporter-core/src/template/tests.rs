@@ -306,7 +306,8 @@ fn a_loop_that_prints_nothing_cannot_run_away() {
     // worst two-deep loop (10⁶ empty iterations) ends well inside the limit.
     let three = "{% for i in range(end=1000) %}{% for j in range(end=1000) %}{% for k in range(end=1000) %}{% endfor %}{% endfor %}{% endfor %}";
     assert!(matches!(run(three), Err(TemplateError::TooDeep(_))));
-    let two = "{% for i in range(end=1000) %}{% for j in range(end=1000) %}{% endfor %}{% endfor %}";
+    let two =
+        "{% for i in range(end=1000) %}{% for j in range(end=1000) %}{% endfor %}{% endfor %}";
     let started = Instant::now();
     assert!(run(two).is_ok());
     assert!(started.elapsed() < RENDER_TIME_LIMIT);

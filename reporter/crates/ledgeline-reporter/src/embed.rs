@@ -7,7 +7,9 @@
 //! region; a block that fails gets a `[!CAUTION]` callout. The report is
 //! written only if it changed, and only if nobody changed it meanwhile.
 //! `files` mode writes `<stem>.snapshots/<id>.svg` and removes the SVGs no
-//! longer linked. `--check` writes nothing and exits 1 when anything would
+//! longer linked. A report whose journal can't be resolved or passes no
+//! pre-flight is left as it is; any failed block makes the run exit 1.
+//! `--check` writes nothing and exits 1 when anything would
 //! change (CI). `--prune` also removes orphan `.snapshots/` folders (no
 //! report beside them) under each root, `lr-*.svg` files only.
 //!
@@ -74,7 +76,15 @@ pub fn run(args: &EmbedArgs) -> ExitCode {
         let Some(path) = session.vault_path(file) else {
             return usage(&format!("{} is not inside --root", file.display()));
         };
-        match embed_one(session, &path, args, &today) {
+        let result = embed_one(session, &path, args, &today).map(|(done, failed)| {
+            // A failed block makes the run fail (exit 1), even when its
+            // caution was written: CI should notice (Patrick's review).
+            if failed {
+                problems += 1;
+            }
+            done
+        });
+        match result {
             Ok(Done::Unchanged) => lines.push_str(&format!("{path}: unchanged\n")),
             Ok(Done::Changed(changes)) => {
                 let verb = if args.check {
@@ -140,7 +150,7 @@ fn embed_one(
     path: &VaultPath,
     args: &EmbedArgs,
     today: &str,
-) -> Result<Done, Failure> {
+) -> Result<(Done, bool), Failure> {
     let root = session.root();
     let (bytes, revision) = root
         .vault()
@@ -154,16 +164,19 @@ fn embed_one(
             "not a report (no `type: report` in its frontmatter); nothing written".to_string(),
         ));
     }
+    // No journal, or one the pre-flight refuses: every block would fail the
+    // same way, so keep the snapshots already there rather than overwrite
+    // them all with one error (Patrick's review, 2026-12-07).
     let inputs = root
         .resolve_journals(path, &report.frontmatter)
-        .and_then(|journals| root.preflight(&journals.paths));
+        .and_then(|journals| root.preflight(&journals.paths))
+        .map_err(|error| Failure::Problem(format!("{error}; nothing written")))?;
     let specs: Vec<_> = report
         .blocks
         .iter()
         .map(|b| session.spec(path, b))
         .collect();
-    if inputs.is_ok()
-        && specs.iter().any(|s| matches!(s, Ok(DataSpec::Hledger(_))))
+    if specs.iter().any(|s| matches!(s, Ok(DataSpec::Hledger(_))))
         && let Err(error) = session.engine()
     {
         return Err(Failure::Usage(error.to_string()));
@@ -171,10 +184,9 @@ fn embed_one(
     let mut failed = false;
     let mut outcomes = BTreeMap::new();
     for (block, spec) in report.blocks.iter().zip(specs) {
-        let outcome = match (&inputs, spec) {
-            (Err(error), _) => Outcome::Failed(error.to_string()),
-            (Ok(_), Err(error)) => Outcome::Failed(error.to_string()),
-            (Ok(inputs), Ok(spec)) => run_block(session, path, block, &spec, inputs, today),
+        let outcome = match spec {
+            Err(error) => Outcome::Failed(error.to_string()),
+            Ok(spec) => run_block(session, path, block, &spec, &inputs, today),
         };
         if let Outcome::Failed(message) = &outcome {
             failed = true;
@@ -215,14 +227,15 @@ fn embed_one(
     let changes = snapshot::write(root, path, &revision, &embedded, args.check)
         .map_err(|e: StoreError| Failure::Problem(e.to_string()))?;
     if failed && !args.check {
-        // The callouts are written; the run still reports the failure.
+        // The callouts are written; the run still fails, so CI notices.
         eprintln!("note: {path}: failed blocks were embedded as cautions");
     }
-    Ok(if changes.is_empty() {
+    let done = if changes.is_empty() {
         Done::Unchanged
     } else {
         Done::Changed(changes)
-    })
+    };
+    Ok((done, failed))
 }
 
 /// One block run and rendered for a snapshot.
