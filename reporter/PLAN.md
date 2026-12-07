@@ -12,7 +12,7 @@ file orders the work and keeps the build log.
 | 0     | Plan, docs, spikes S1–S4                                                                      | done        |
 | 1     | R1 hledger runner into core (env scrub everywhere); reporter-core model, grammar, `DataSpec`, `DataTable`, `HledgerEngine`; CLI `query`, `check` | built (1a–1c) |
 | 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | built (2a renderer, CLI `render`; 2b snapshots, template blocks, CLI `embed`) |
-| 3     | MBR changes → MBR release → pin bump                                                          | —           |
+| 3     | MBR changes → MBR release → pin bump                                                          | MBR PR #414 open; release after Patrick's security work |
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | —           |
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
 | 6a    | Design pause: accounts editor with Patrick                                                    | —           |
