@@ -15,6 +15,10 @@ result-*
 # scratch — see docs/development/perf-baseline.md — so neither belongs in git.
 /target/
 
+# Plan 56's crate. A global `*-journal` ignore (SQLite's rollback files) would
+# otherwise hide the whole directory, and `git add` would skip it silently.
+!/crates/ledgeline-repo-journal/
+
 # The embedded SPA, mirrored out of `web/build` by
 # `crates/ledgeline-server/build.rs`. A build artifact, so it is not committed —
 # it would churn on every UI change. `cargo publish` still ships it, because

@@ -317,6 +317,35 @@
           };
         });
 
+      # `ledgeline-repo-journal` (plan 56): a CLI that writes an hledger
+      # journal of a git + GitHub repository's activity. No SPA and no
+      # hledger: it reads the journal with ledgeline-core. It shells out to
+      # `git` and `gh`, so the wrapper SUFFIXES both onto PATH: a user's own
+      # git and gh (and gh's login, which lives in their config dir, not
+      # here) win, and a machine with neither still works once `gh auth
+      # login` has run. The default installs (`macDist`, `linuxDist`) carry
+      # it, so it is on PATH beside `ledgeline`; `.#ledgeline-repo-journal`
+      # installs it alone.
+      repoJournal = craneLib.buildPackage (commonArgs
+        // {
+          inherit cargoArtifacts;
+          pname = "ledgeline-repo-journal";
+          cargoExtraArgs = "--locked -p ledgeline-repo-journal";
+          doCheck = false;
+          nativeBuildInputs = (commonArgs.nativeBuildInputs or []) ++ [pkgs.makeBinaryWrapper];
+          postInstall = ''
+            wrapProgram "$out/bin/ledgeline-repo-journal" \
+              --suffix PATH : ${lib.makeBinPath [pkgs.git pkgs.gh]}
+          '';
+          meta = {
+            description = "Writes an hledger journal of a git + GitHub repository's activity, appending only what's new";
+            homepage = "https://github.com/zmre/ledgeline";
+            license = lib.licenses.agpl3Plus;
+            mainProgram = "ledgeline-repo-journal";
+            platforms = lib.platforms.unix;
+          };
+        });
+
       # `ledgeline-ffi/mobile` so the iOS crate's in-process app (the server
       # router behind `LedgelineApp::handle`) is linted and tested on every
       # host too; without it only the crate's storage half compiles. It adds
@@ -1110,7 +1139,7 @@
       #    `nix profile install` gives both apps.
       macDist = pkgs.symlinkJoin {
         name = "ledgeline-${version}";
-        paths = [macApp invoicerMacApp];
+        paths = [macApp invoicerMacApp repoJournal];
         postBuild = ''
           mkdir -p "$out/bin"
           ln -s ../Applications/Ledgeline.app/Contents/MacOS/ledgeline "$out/bin/ledgeline"
@@ -1258,6 +1287,7 @@
           mkdir -p "$out/bin"
           ${wrapWithMesa "${ledgelineWithSpa}/bin/ledgeline" "$out/bin/ledgeline"}
           ${wrapWithMesa "${invoicerWithSpa}/bin/ledgeline-invoicer" "$out/bin/ledgeline-invoicer"}
+          ln -s ${repoJournal}/bin/ledgeline-repo-journal "$out/bin/ledgeline-repo-journal"
 
           ${hicolorIcons ledgelineIcon "ledgeline"}
           ${hicolorIcons invoicerIcon "ledgeline-invoicer"}
@@ -1384,6 +1414,8 @@
           # hledger 2 built from source (plan 55 WP7a): the one the baked
           # path, the nix tests and the dev shell use. CI pushes it to cachix.
           inherit hledger2;
+          # The repo-activity CLI alone (plan 56); the default installs carry it too.
+          ledgeline-repo-journal = repoJournal;
           default = ledgeline;
         }
         # Linux-only: the wrapped desktop install, plus the SPA-in-Nix pieces it
@@ -1451,6 +1483,12 @@
       # With no pinned SPA hash (aarch64-linux) this falls back to the bare,
       # placeholder-SPA `ledgeline`, as `packages.default` does: a working
       # `nix run -- --server …` and an evaluable flake, rather than an error.
+      # `nix run .#ledgeline-repo-journal -- sync --file git.journal`.
+      apps.ledgeline-repo-journal = flake-utils.lib.mkApp {
+        drv = repoJournal;
+        name = "ledgeline-repo-journal";
+      };
+
       apps.default = flake-utils.lib.mkApp {
         drv =
           if !hasRealSpa

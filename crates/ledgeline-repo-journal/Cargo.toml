@@ -1,0 +1,31 @@
+[package]
+name = "ledgeline-repo-journal"
+description = "Writes an hledger journal of a git + GitHub repository's activity (commits, lines by file type, issues, PRs, stars, forks, watchers, traffic), appending only what's new on each run. See plans/56-repo-journal.md."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+# A side tool for tracking Ledgeline's own repo (plan 56 D1), never published.
+publish = false
+
+[[bin]]
+name = "ledgeline-repo-journal"
+path = "src/main.rs"
+bench = false
+
+[dependencies]
+# Reads the existing journal: the journal is the state (plan 56 D2).
+ledgeline-core = { workspace = true }
+# All three are already in Cargo.lock through ledgeline-server and the
+# invoicer, with the same features, so this crate adds none to the graph.
+clap = { version = "4", features = ["derive"] }
+serde_json = { workspace = true }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Canonical paths without Windows' \\?\ prefix, to tell whether the journal
+# lives inside the repository it records. Already a workspace dependency.
+dunce = { workspace = true }
+
+[dev-dependencies]
+# Temp repos and journals for the end-to-end test. Already in the lock.
+tempfile = "3"

@@ -49,3 +49,5 @@ Leave out: CI, tests, e2e, fixtures, goldens, benchmarks, refactors, formatting,
 ## When the maintainer is done
 
 They replace `(unreleased)` with nothing and add a `Released YYYY-MM-DD.` line under the heading, as the earlier entries have. `scripts/release.sh check vX.Y.Z` then passes, and the release workflow checks it again before it builds anything.
+
+Also remind them to refresh the repo-activity journal before tagging: `just git-journal` appends the latest commits, issues, PRs and stars to `git.journal` at the repo root (plan 56), and the result is committed with the release.
