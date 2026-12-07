@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accounts editor mockups</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<main class="index">
+  <h1>Accounts editor mockups</h1>
+  <p class="muted">Plan 57 phase 6a. One editor for Ledgeline and Ledgeline Reporter. Invented book, no real data. Open a case in either layout; the dark bar at the top of each page switches case, layout, app, theme and width. Press <kbd>?</kbd> on any mockup for the keymap, <kbd>1</kbd>–<kbd>4</kbd> to open a section, <kbd>[</kbd> <kbd>]</kbd> to step through the cases.</p>
+  <p><b>Layout A</b>: account tree on the left, editor panel on the right, sections stacked and collapsible. <b>Layout B</b>: a full-width table of accounts; the open account expands in place into a sheet with section tabs.</p>
+  <table>
+    <thead><tr><th>Case</th><th>Shows</th><th>Open in</th></tr></thead>
+    <tbody>
+      <tr><td>Money account, type missing</td><td><code>expenses:software</code>: type guessed from the name, two suggestions with reasons.</td><td><a href="layout-a.html#s=software&app=reporter&t=system&w=wide">A</a><a href="layout-b.html#s=software&app=reporter&t=system&w=wide">B</a></td></tr>
+      <tr><td>Customer receivable</td><td><code>assets:receivable:alder-co</code>: Money open, inherited tags, a suggestion that writes to the parent.</td><td><a href="layout-a.html#s=receivable&app=ledgeline&t=system&w=wide">A</a><a href="layout-b.html#s=receivable&app=ledgeline&t=system&w=wide">B</a></td></tr>
+      <tr><td>Bank account (cash)</td><td><code>assets:bank:checking</code>: Cash subtype, balance sheet and cash flow, bank-sync link.</td><td><a href="layout-a.html#s=checking&app=ledgeline&t=system&w=wide">A</a><a href="layout-b.html#s=checking&app=ledgeline&t=system&w=wide">B</a></td></tr>
+      <tr><td>Tracker</td><td><code>fitness:run</code>: sum in mi, better up, chips, goal as an hledger budget, Track card preview.</td><td><a href="layout-a.html#s=run&app=reporter&t=system&w=wide">A</a><a href="layout-b.html#s=run&app=reporter&t=system&w=wide">B</a></td></tr>
+      <tr><td>Inferred tracker</td><td><code>habits:meditate</code>: undeclared, inferred check, one-key Save as tracker.</td><td><a href="layout-a.html#s=meditate&app=reporter&t=system&w=wide">A</a><a href="layout-b.html#s=meditate&app=reporter&t=system&w=wide">B</a></td></tr>
+      <tr><td>Advanced</td><td><code>assets:broker:vti</code>: raw tag table (with an unrecognised value), directive text, remove.</td><td><a href="layout-a.html#s=advanced&app=ledgeline&t=system&w=wide">A</a><a href="layout-b.html#s=advanced&app=ledgeline&t=system&w=wide">B</a></td></tr>
+      <tr><td>Bulk</td><td>Four expense accounts selected, <code>issection: opex</code> set on all, per-line preview.</td><td><a href="layout-a.html#s=bulk&app=ledgeline&t=system&w=wide">A</a><a href="layout-b.html#s=bulk&app=ledgeline&t=system&w=wide">B</a></td></tr>
+      <tr><td>Narrow</td><td>The same cases at 400px: A stacks list over editor; B turns rows into cards.</td><td><a href="layout-a.html#s=software&app=reporter&t=system&w=narrow">A</a><a href="layout-b.html#s=run&app=reporter&t=system&w=narrow">B</a></td></tr>
+      <tr><td>Dark</td><td>Any case with Theme → Dark (default-dark tokens).</td><td><a href="layout-a.html#s=run&app=reporter&t=dark&w=wide">A</a><a href="layout-b.html#s=receivable&app=ledgeline&t=dark&w=wide">B</a></td></tr>
+    </tbody>
+  </table>
+  <p class="muted small">Notes, field inventory, suggestion rules, keymap and open questions: README.md in this folder.</p>
+</main>
+</body>
+</html>

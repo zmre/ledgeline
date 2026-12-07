@@ -15,7 +15,7 @@ file orders the work and keeps the build log.
 | 3     | MBR changes → MBR release → pin bump                                                          | MBR PR #414 open; release after Patrick's security work |
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | —           |
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
-| 6a    | Design pause: accounts editor with Patrick                                                    | —           |
+| 6a    | Design pause: accounts editor with Patrick (mockups: `reporter/design/accounts-editor/`)       | mockups ready for the session |
 | 6b    | Shared accounts editor; Track area                                                            | —           |
 | 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (trial-balance defaults confirmed by Patrick 2026-12-07) |
 | 8     | Assistant extraction (R2) and Reporter's assistant                                           | —           |
