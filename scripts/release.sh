@@ -272,6 +272,12 @@ cmd_set() {
         die "unknown argument '$commit' (did you mean --commit?)"
     fi
 
+    # Plan 56: git.journal (repo activity, kept at the root) is refreshed at
+    # release time, not on every push. A reminder only: it needs the network
+    # and `gh`, and a release must not depend on either.
+    echo "Reminder: refresh git.journal first (just git-journal) and commit it,"
+    echo "          so the release tag records the activity up to it."
+
     # Only enforced for --commit: rewriting files in a dirty tree is a normal
     # thing to do while preparing a release, but committing one is not.
     if [ "$commit" = "--commit" ] && [ -n "$(git status --porcelain)" ]; then

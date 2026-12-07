@@ -70,6 +70,11 @@ are also tickers. `BND` is both the Brunei dollar and Vanguard's bond fund.
 Bought and held in a brokerage account, never spent or banked, `BND` is the
 fund, so it lands on Stocks.
 
+A counter is not a holding. If a unit only ever appears in unbalanced virtual
+postings, such as `(fitness:runs)  5 km` or `(github:stars)  1 star`, nothing
+was bought or moved, so it shows on neither tab and is never priced. Post the
+unit in a normal posting even once and it is treated as a security again.
+
 To override this rule, use the [`holdings:` tag](tags.md#the-holdings-tag).
 
 ## What the columns mean

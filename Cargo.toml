@@ -7,6 +7,8 @@ members = [
     "crates/ledgeline-shell",
     "crates/ledgeline-server",
     "crates/ledgeline-ffi",
+    # Plan 56: a git + GitHub activity journal of this repo. Never published.
+    "crates/ledgeline-repo-journal",
     "invoicer/crates/invoicer-core",
     "invoicer/crates/ledgeline-invoicer",
     "invoicer/crates/invoicer-ffi",

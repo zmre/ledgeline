@@ -339,6 +339,13 @@ home-manager link them (through `Applications/`). Each CLI is a link to its app'
 real-SPA binary. On Linux the default is `linuxDist`: both binaries, wrapped
 for Mesa, with their desktop entries and icons.
 
+Both defaults also carry `bin/ledgeline-repo-journal`, the command-line tool
+that writes a git and GitHub activity journal
+([crates/ledgeline-repo-journal](../../crates/ledgeline-repo-journal/README.md)).
+`.#ledgeline-repo-journal` builds it alone, and `nix run
+.#ledgeline-repo-journal -- sync --file PATH` runs it. It isn't in the DMG
+or MSI.
+
 `just package-mac` wraps `.#macApp` and copies a writable copy to `dist/Ledgeline.app`.
 `just package-dmg` goes one step further and builds an **unsigned**
 `dist/Ledgeline-<version>-arm64.dmg` for inspecting the packaging locally. The

@@ -415,7 +415,7 @@ fn stock_order<'a>(txns: &'a [Transaction], currencies: &Currencies) -> Vec<&'a 
             posting
                 .amounts
                 .iter()
-                .any(|amount| !currencies.is_currency(&amount.commodity.0))
+                .any(|amount| currencies.is_security(&amount.commodity.0))
         })
         .map(|posting| posting.account.0.as_str())
         .collect();
@@ -894,7 +894,7 @@ fn sole_symbols_by_account(
                 continue;
             }
             for amount in &posting.amounts {
-                if currencies.is_currency(&amount.commodity.0) {
+                if !currencies.is_security(&amount.commodity.0) {
                     continue;
                 }
                 let slot = sole
@@ -962,6 +962,9 @@ fn sole_symbol_facts(
                 continue;
             }
             for amount in &posting.amounts {
+                if currencies.is_counting_unit(&amount.commodity.0) {
+                    continue;
+                }
                 if currencies.is_currency(&amount.commodity.0) {
                     if amount.quantity.mantissa < 0 {
                         asked_about.insert(posting.account.0.as_str());
@@ -1290,6 +1293,11 @@ fn replay_pools(
                 continue;
             }
             for amount in &posting.amounts {
+                // A tally, not a holding: neither a share leg nor cash
+                // (`Currencies::is_counting_unit`).
+                if currencies.is_counting_unit(&amount.commodity.0) {
+                    continue;
+                }
                 if currencies.is_currency(&amount.commodity.0) {
                     // Return of capital: cash paid OUT of an account that holds
                     // exactly one security, in a transaction that moves none of
@@ -1721,7 +1729,7 @@ fn fold_cost_prices(
             let Some(cost) = amount.effective_cost() else {
                 continue;
             };
-            if currencies.is_currency(&amount.commodity.0) || amount.quantity.is_zero() {
+            if !currencies.is_security(&amount.commodity.0) || amount.quantity.is_zero() {
                 continue;
             }
             let per_unit = if cost.kind == CostKind::Unit {
@@ -1826,7 +1834,7 @@ fn held_symbols(
                 continue;
             }
             for amount in &posting.amounts {
-                if currencies.is_currency(&amount.commodity.0) {
+                if !currencies.is_security(&amount.commodity.0) {
                     continue;
                 }
                 let slot = net
@@ -1880,7 +1888,7 @@ fn stock_accounts(
             if posting
                 .amounts
                 .iter()
-                .any(|amount| !currencies.is_currency(&amount.commodity.0))
+                .any(|amount| currencies.is_security(&amount.commodity.0))
             {
                 out.insert(posting.account.0.clone());
             }
@@ -2116,7 +2124,7 @@ fn other_held_commodities(
     let currencies = Currencies::from_journal(txns, |account| types.resolve(account));
     let in_scope = scope_accounts(scope);
     let totals = account_totals(
-        txns,
+        &currencies.without_counting_units(txns),
         &PostingFilter {
             to: Some(&scope.as_of),
             ..PostingFilter::default()
@@ -2654,7 +2662,7 @@ pub fn first_holding_date(
                 predicate(&posting.account.0)
                     && is_holding_account(&posting.account.0, &declared)
                     && posting.amounts.iter().any(|amount| {
-                        !currencies.is_currency(&amount.commodity.0)
+                        currencies.is_security(&amount.commodity.0)
                             && !amount.quantity.is_zero()
                             && scope.selects(&amount.commodity.0)
                     })
@@ -2705,7 +2713,7 @@ pub fn last_held_dates(
             }
             for amount in &posting.amounts {
                 let symbol = amount.commodity.0.as_str();
-                if currencies.is_currency(symbol) || !scope.selects(symbol) {
+                if !currencies.is_security(symbol) || !scope.selects(symbol) {
                     continue;
                 }
                 let slot = net.entry(symbol).or_insert_with(Dec::zero);

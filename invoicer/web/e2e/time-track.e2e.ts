@@ -35,10 +35,9 @@ const PLACEHOLDER_MARKER = "Ledgeline Invoicer SPA not built";
 const BOOKS = resolve(import.meta.dirname, "..", TIME_COPY);
 const PINS = ["clients:acme:tax-return", "clients:acme:advisory", "clients:globex:audit", "internal:admin"];
 
-/** This month's tracker file in the copy, on the local clock (the server's). */
-function trackFile(): string {
-    const now = new Date();
-    return `time/pat/${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}.timedot`;
+/** The month's tracker file in the copy for `at` (default now), on the local clock (the server's). */
+function trackFile(at: Date = new Date()): string {
+    return `time/pat/${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}.timedot`;
 }
 
 const read = (file: string): string => {
@@ -48,6 +47,21 @@ const read = (file: string): string => {
         return "";
     }
 };
+
+/**
+ * The minutes banked to `account` over the last `lookbackMin` minutes' files.
+ * A session that crosses midnight is banked as two entries, one per day
+ * (and, on the 1st, in two monthly files), so a test that backdates a start
+ * sums them rather than expecting one line. CI once ran at 00:03 and saw
+ * `3m` on the 6th and `2m` on the 7th.
+ */
+function bankedMinutes(account: string, lookbackMin = 15): number {
+    const files = new Set([trackFile(new Date(Date.now() - lookbackMin * 60_000)), trackFile()]);
+    const entry = new RegExp(`^\\s+${account}\\s+(\\d+)m\\s*$`, "gm");
+    let total = 0;
+    for (const file of files) for (const m of read(file).matchAll(entry)) total += Number(m[1]);
+    return total;
+}
 
 /** The app-wide chord for `key` on this browser's platform. */
 async function chord(page: Page, key: string): Promise<string> {
@@ -117,7 +131,8 @@ test("+ moves the running start back a step; . stops and banks it", async ({page
     await expect(page.getByTestId("time-lamp-elapsed")).toHaveText(/^[56]m \d\ds$/);
     await page.keyboard.press(".");
     await expect(page.getByTestId("time-lamp-stopped")).toHaveAttribute("aria-label", "Time tracking stopped, last Globex · audit");
-    await expect.poll(() => read(trackFile())).toMatch(/clients:globex:audit\s+[56]m/);
+    await expect.poll(() => bankedMinutes("clients:globex:audit")).toBeGreaterThanOrEqual(5);
+    expect(bankedMinutes("clients:globex:audit")).toBeLessThanOrEqual(6);
     await expect.poll(() => read(trackFile())).not.toContain("running clients:globex:audit");
 });
 
@@ -134,7 +149,9 @@ test("n writes a note, warning about a word hledger would read as a tag", async 
     await expect(input).toHaveValue("kickoff re scope");
     await input.press("Enter");
     await expect(page.getByTestId("time-note")).toHaveCount(0);
-    await expect.poll(() => read(trackFile())).toMatch(/clients:globex:audit\s+[56]m\s+; kickoff re scope/);
+    // Any minutes: the previous test checks them, and past midnight the note
+    // rides today's part of a split entry.
+    await expect.poll(() => read(trackFile())).toMatch(/clients:globex:audit\s+\d+m\s+; kickoff re scope/);
     await expect(page.getByTestId("time-slot-3")).toContainText("kickoff re scope");
 });
 

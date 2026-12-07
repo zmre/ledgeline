@@ -145,6 +145,15 @@ spa-hash-check:
 repin-spa-hashes:
     ./scripts/repin-spa-hashes.sh
 
+# Plan 56: append this repo's new commits, issue/PR events, stars and traffic
+# to git.journal at the repo root (crates/ledgeline-repo-journal). Run at release time
+# (scripts/release.sh set reminds you) and commit the result with the release.
+# Not part of pre-push: editing a tracked file during a push fails the hook.
+# Needs `gh` logged in. The journal's own lines are left out of `loc:`.
+# Record repo activity in git.journal (run before a release)
+git-journal:
+    cargo run -q -p ledgeline-repo-journal -- sync --fetch --file "{{justfile_directory()}}/git.journal"
+
 # The local twin of what a PR is gated on. Every job in .github/workflows/ci.yml
 # (and the audit jobs it calls from audit.yml) runs on `pull_request` with no
 # `if:` and no `continue-on-error`, so all of them gate, and the recipes below
@@ -176,6 +185,9 @@ repin-spa-hashes:
 #
 # No `build` step: the `e2e` recipe builds the SPA itself (before the binary,
 # so the same-origin CSP spec sees the real shell).
+#
+# `git-journal` is first and gates nothing: it only records, and it always
+# exits 0, so it runs even when a later check is about to fail the push.
 # Everything a PR is gated on that a laptop can run
 pre-push: version-check spa-hash-check audit engine-check lint check test test-integration engine-test e2e
 
@@ -383,13 +395,14 @@ version-set version:
 # `publish = false`, but `cargo package --workspace` packages unpublished
 # members anyway and then rejects their version-less path dependencies.
 # Excluding them beats adding version literals for scripts/release.sh to keep
-# in step. This rehearses exactly what release.yml publishes: ledgeline-core,
+# in step. `ledgeline-repo-journal` (plan 56) is a nix-only CLI, not on crates.io.
+# This rehearses exactly what release.yml publishes: ledgeline-core,
 # ledgeline-shell, ledgeline, ledgeline-invoicer-core, ledgeline-invoicer.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build
     cd invoicer/web && bun run build
-    cargo package --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --allow-dirty
+    cargo package --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --exclude ledgeline-repo-journal --allow-dirty
     @echo "spa files in the packaged ledgeline crate: $(tar tzf target/package/ledgeline-[0-9]*.crate | grep -c '/spa/')"
     @echo "spa files in the packaged invoicer crate: $(tar tzf target/package/ledgeline-invoicer-[0-9]*.crate | grep -c '/spa/')"
 

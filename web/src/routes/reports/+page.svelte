@@ -22,7 +22,10 @@
     } from "#lib/export/xlsx.js";
     import AccountReportControls from "#lib/reports/ui/AccountReportControls.svelte";
     import AccountReportView from "#lib/reports/ui/AccountReportView.svelte";
+    import AccountMetricsChart from "#lib/reports/ui/AccountMetricsChart.svelte";
+    import {restrictAccountReport} from "#lib/reports/ui/accountMetrics.js";
     import {filterAccountReport} from "#lib/reports/ui/accountReportRows.js";
+    import {commodityName} from "#lib/format/amounts.js";
     import InsightsDashboard from "#lib/reports/ui/insights/InsightsDashboard.svelte";
     import BalanceSheetView from "#lib/reports/ui/BalanceSheetView.svelte";
     import CashFlowChart from "#lib/reports/ui/CashFlowChart.svelte";
@@ -50,6 +53,7 @@
         type ReportParams,
         type ReportTab,
     } from "#lib/reports/ui/params.js";
+    import type {AccountReport} from "#lib/reports/types.js";
     import type {FlowsPanel} from "#lib/reports/ui/sankeyModel.js";
     import {reportsEnd} from "#lib/stores/reportsEnd.js";
     import {fetchSaasDetail, saas} from "#lib/stores/saas.svelte.js";
@@ -218,6 +222,15 @@
 
     const report = $derived(reports.report);
 
+    /**
+     * The Accounts report as the table shows it: narrowed to the chosen
+     * accounts, then to the chosen commodity. The chart and the workbook read
+     * this too, so all three agree.
+     */
+    function accountsShown(current: AccountReport): AccountReport {
+        return restrictAccountReport(filterAccountReport(current, accountFilter), params.commodity, params.empty);
+    }
+
     // `bs`/`is` are both SectionedReport and `cf`/`nw` are both PeriodReport, so
     // shape alone cannot say which tab a report belongs to — which is how a
     // balance sheet came to be rendered, and exported, under the P&L's label
@@ -334,7 +347,7 @@
             case "accounts":
                 return {
                     title: "Accounts",
-                    params: `${params.cfFrom} to ${params.cfTo}, ${grain}, depth ${params.depth}${params.empty ? ", empty accounts shown" : ""}${accountFilter.size > 0 ? `, only ${[...accountFilter].sort().join(", ")}` : ""}`,
+                    params: `${params.cfFrom} to ${params.cfTo}, ${grain}, depth ${params.depth}${params.empty ? ", empty accounts shown" : ""}${accountFilter.size > 0 ? `, only ${[...accountFilter].sort().join(", ")}` : ""}${params.commodity !== null ? `, ${commodityName(params.commodity)} only` : ""}`,
                     filename: `accounts-${params.cfFrom}-to-${params.cfTo}-${params.interval}.xlsx`,
                 };
         }
@@ -370,7 +383,7 @@
             case "cashFlow":
                 return exportCashFlowXlsx(current, meta, exportInfo.filename, journal.dominantCommodity);
             case "accounts":
-                return exportAccountReportXlsx(filterAccountReport(current, accountFilter), meta, exportInfo.filename);
+                return exportAccountReportXlsx(accountsShown(current), meta, exportInfo.filename);
         }
     }
 </script>
@@ -423,15 +436,13 @@
                     {#if current.kind === "balanceSheet" || current.kind === "balanceSheetColumns"}
                         <BalanceSheetView report={current} {styles} depthSpec={conf?.effectiveDepth.balancesheet ?? null} />
                     {:else if current.kind === "accounts"}
+                        {@const narrowed = accountsShown(current)}
                         <div class="mb-2">
-                            <AccountReportControls report={current} bind:selected={accountFilter} bind:empty={params.empty} />
+                            <AccountReportControls report={current} bind:selected={accountFilter} bind:empty={params.empty} bind:commodity={params.commodity} />
                         </div>
-                        <AccountReportView
-                            report={filterAccountReport(current, accountFilter)}
-                            {styles}
-                            bind:collapsed={accountsCollapsed}
-                            filtered={accountFilter.size > 0}
-                        />
+                        <!-- The chart sits above the table it draws. -->
+                        <AccountMetricsChart report={narrowed} commodity={params.commodity} interval={params.interval} {styles} collapsed={accountsCollapsed} />
+                        <AccountReportView report={narrowed} {styles} bind:collapsed={accountsCollapsed} filtered={accountFilter.size > 0} />
                     {:else if current.kind === "incomeStatement"}
                         <IncomeStatementView report={current} {styles} flows={flowsPanel} depthSpec={conf?.effectiveDepth.incomestatement ?? null} />
                     {:else}

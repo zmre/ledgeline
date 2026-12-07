@@ -233,7 +233,7 @@ Three checks come from the same engine as the [Holdings](../holdings/index.md) t
 - **Negative share count**: the share count went below zero. An opening position was probably never entered. Add the purchase or an opening balance that brought the shares in.
 - **Stock with no price**: a position has no market price and no usable cost, so Holdings leaves it out of the totals. Add a `P` price directive, or fetch prices from the Holdings tab.
 
-These checks cover the whole journal, including transactions dated in the future.
+These checks cover the whole journal, including transactions dated in the future. They skip counters: a unit that only appears in unbalanced virtual postings like `(github:stars)  1 star` is not a stock (see [Which tab an account lands on](../holdings/index.md#which-tab-an-account-lands-on)).
 
 ### Pending
 
