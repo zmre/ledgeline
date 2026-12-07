@@ -12,6 +12,7 @@ Baseline: MBR 0.8.1. Ledgeline pins `=0.8.0`; bump together with wry and tao.
 | MD1  | yes     | Grid layout from frontmatter |
 | MD2  | yes     | Host-claimed fence languages; hljs skips them |
 | MD3  | yes     | Collapsed fences on `type: report` |
+| MD3b | yes     | Collapsed comment-delimited regions (snapshot data tables) |
 | MD5  | yes     | `.mbr/user.css` can override host theme vars |
 | MD7  | yes     | `LiveServer` keeps host customisations; rebuild on theme change |
 | MD8  | defence in depth | Turn off per-note `template:` by note type |
@@ -49,6 +50,16 @@ Baseline: MBR 0.8.1. Ledgeline pins `=0.8.0`; bump together with wry and tao.
 - Content after the fence (the snapshot table and image) stays visible.
 - Hosts that replace the fence (Reporter's widget) see the same `<pre>` inside
   the `<details>`.
+
+## MD3b — collapsed data regions
+
+- Reporter wraps a snapshot's table in `<!-- ledgeline-report:data -->` …
+  `<!-- /ledgeline-report:data -->` only when the block also has a chart.
+- In configured note types (default `report`), MBR renders the region inside
+  `<details class="mbr-region-collapsed"><summary>Show data</summary>`,
+  closed. Closed regions don't print, so PDF exports show the chart only.
+- Generic config: `collapsed_regions` with `start`, `end`, `summary`,
+  `note_types`. Unmatched, nested or unterminated markers render as today.
 
 ## MD5 — user CSS beats host theme vars
 

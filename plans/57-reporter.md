@@ -66,7 +66,7 @@ hledger can already track *anything* over time (money, workouts, weight, habits,
   - The sidebar is the user's own folder tree.
 - **Journal linking.**
   - Frontmatter `journal:` is a string or a list, relative to the `.md` (or `/`-rooted). Each entry becomes one input file.
-  - Fallbacks, in order: the root's only standalone journal; then a hand-made `ledgeline.toml [reporter] journal`; then a "Choose journal…" prompt that writes `journal:` (an explicit action).
+  - Fallbacks, in order: a hand-made `ledgeline.toml [reporter] journal` (an explicit setting beats a guess, Patrick 2026-12-07); then the root's only standalone journal; then a "Choose journal…" prompt that writes `journal:` (an explicit action).
   - The docs warn that sibling input files don't share directives. The samples use an `all.journal` with includes.
 - **Views.**
   - Frontmatter picks the default view: a `grid-template:` means dashboard, `style: slides` means slides, and anything else is a document.
@@ -307,11 +307,13 @@ Pie
 ```
 
 <!-- ledgeline-report:begin lr-3f2a91c0 -->
+![Expenses by color][lr-3f2a91c0]
+
+<!-- ledgeline-report:data -->
 | Color | Amount |
 | ----- | -----: |
 | blue  | $120   |
-
-![Expenses by color][lr-3f2a91c0]
+<!-- /ledgeline-report:data -->
 <!-- ledgeline-report:end lr-3f2a91c0 -->
 …
 <!-- ledgeline-report:images -->
@@ -319,6 +321,8 @@ Pie
 <!-- /ledgeline-report:images -->
 ````
 
+- **Chart first, table hidden in MBR (Patrick, 2026-12-07).** When a block has a chart, the snapshot puts the image first and wraps its table in `<!-- ledgeline-report:data -->` … `<!-- /ledgeline-report:data -->`. In a `type: report` note, MBR renders that region closed behind a "Show data" toggle (MBR change MD3b), so MBR views and MBR PDF exports show what the author intended. A block with no chart (Table display) writes its table with no markers, so it always shows. Other markdown viewers ignore the comments and show both, which is fine.
+- **Budget cells** read as hledger writes them: `$451.90 [113% of $400.00]` (whole percent; no percent when commodities differ or the goal is zero).
 - **Format.**
   - The MIME type is `image/svg+xml`. MBR passes `data:image/…` markdown images through.
   - Template blocks embed their sanitised HTML inline instead of an image.
@@ -509,6 +513,7 @@ Today's `AccountsPanel.svelte` is a wall of form fields. The new one is used by 
 | MD1  | Frontmatter `grid-template` (+ `grid-gap`) on any note → `<main class="mbr-grid" style="grid-template:…">`, validated grammar (no `;`, `url(`, braces). Sections are grid items; named areas assigned to sections in first-appearance order; `--- {area=x}` overrides. Stacks in source order below a container width. Print/PDF aware. |
 | MD2  | Host-claimed fence languages: `<pre data-mbr-claimed>`, and `mbr-hljs` skips them. Today `(language\|lang)-(\w+)` matches `ledgeline` and tries to load it from a CDN.          |
 | MD3  | **Collapsed fences (N4):** when a note's `type` is `report`, `ledgeline-report` fences render as `<details class="mbr-fence-collapsed"><summary>Show query</summary>…</details>`, open on click. The language list and types are configurable in `.mbr/config.toml`, with `ledgeline-report` on `report` as the default. The snapshot that follows the fence stays visible. |
+| MD3b | **Needed (§5):** in configured note types (default `report`), comment-delimited regions (`<!-- ledgeline-report:data -->`…`<!-- /ledgeline-report:data -->`) render closed behind "Show data"; closed regions don't print. |
 | MD4  | **Dropped** after spike S1: a `StripVault` wrapping MBR's vault (`ServerConfig.embedded`) strips snapshot regions on read. MBR edit/tasks stay off and MBR writes to report files are refused. |
 | MD5  | **Confirmed needed (spike S2):** emit the host theme `<style>` before the user.css link, so `.mbr` custom CSS (with `!important`) overrides host `theme_vars` (N3). |
 | MD6  | (Nice to have.) M12: default page template by `type`.                                                                                                                        |

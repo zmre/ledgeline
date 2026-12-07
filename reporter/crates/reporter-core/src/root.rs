@@ -12,12 +12,13 @@
 //!    must stay inside the root, name an existing file with a journal
 //!    extension ([`JOURNAL_EXTENSIONS`]), and may be a link only to a file
 //!    inside the root.
-//! 2. Otherwise the root's **only standalone journal**: a journal file under
+//! 2. Otherwise a hand-made `ledgeline.toml` at the root with
+//!    `[reporter] journal = "…"` (a string or a list, root-relative). It is
+//!    only read, never created or written. An explicit setting wins over a
+//!    guess (Patrick, 2026-12-07).
+//! 3. Otherwise the root's **only standalone journal**: a journal file under
 //!    the root that no other journal under the root includes (the native
 //!    parse decides, so it is the include graph hledger would follow).
-//! 3. Otherwise a hand-made `ledgeline.toml` at the root with
-//!    `[reporter] journal = "…"` (a string or a list, root-relative). It is
-//!    only read, never created or written.
 //! 4. Otherwise an error asking the author to choose ([`InputsError::NoJournal`]).
 //!
 //! # The pre-flight gate
@@ -306,16 +307,16 @@ impl ReportRoot {
                 source: JournalSource::Frontmatter,
             });
         }
-        if let [only] = self.standalone_journals() {
-            return Ok(Journals {
-                paths: vec![only.clone()],
-                source: JournalSource::OnlyStandalone,
-            });
-        }
         if let Some(entries) = self.settings_journals()? {
             return Ok(Journals {
                 paths: self.resolve_entries(&VaultPath::root(), &entries)?,
                 source: JournalSource::Settings,
+            });
+        }
+        if let [only] = self.standalone_journals() {
+            return Ok(Journals {
+                paths: vec![only.clone()],
+                source: JournalSource::OnlyStandalone,
             });
         }
         Err(InputsError::NoJournal {

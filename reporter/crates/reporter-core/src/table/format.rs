@@ -51,14 +51,45 @@ impl Styles {
             .join(", ")
     }
 
-    /// A cell: its amount, and ` / goal` when it has one.
+    /// A cell: its amount, and the goal in hledger's budget form when it has
+    /// one: `$451.90 [113% of $400.00]` (Patrick, 2026-12-07). The percentage
+    /// appears only when actual and goal are one and the same commodity and
+    /// the goal isn't zero; otherwise `$451.90 [$400.00, 5 mi]`.
     #[must_use]
     pub fn format_cell(&self, cell: &Cell) -> String {
+        let actual = self.format(&cell.value);
         match &cell.goal {
-            Some(goal) => format!("{} / {}", self.format(&cell.value), self.format(goal)),
-            None => self.format(&cell.value),
+            Some(goal) => match budget_percent(&cell.value, goal) {
+                Some(pct) => format!("{actual} [{pct}% of {}]", self.format(goal)),
+                None => format!("{actual} [{}]", self.format(goal)),
+            },
+            None => actual,
         }
     }
+}
+
+/// `actual ÷ goal × 100`, rounded to a whole percent, computed exactly. `None`
+/// unless the goal is one non-zero quantity and the actual is empty or that
+/// same commodity.
+fn budget_percent(actual: &Mixed, goal: &Mixed) -> Option<String> {
+    let [goal] = goal.quantities() else {
+        return None;
+    };
+    if goal.value.is_zero() {
+        return None;
+    }
+    let actual = match actual.quantities() {
+        [] => ledgeline_core::decimal::Dec::zero(),
+        [one] if one.commodity == goal.commodity => one.value,
+        _ => return None,
+    };
+    let (ratio, _) = actual.div(goal.value, 6).ok()?;
+    let pct = ratio
+        .mul(ledgeline_core::decimal::Dec::new(100, 0))
+        .ok()?
+        .rounded(0)
+        .ok()?;
+    Some(plain_decimal(pct))
 }
 
 /// The style for a commodity hledger reported none for: a one-character
@@ -359,5 +390,47 @@ fn csv_field(text: &str) -> String {
         format!("\"{}\"", text.replace('"', "\"\""))
     } else {
         text.to_string()
+    }
+}
+
+#[cfg(test)]
+mod budget_percent_tests {
+    use super::*;
+    use ledgeline_core::Dec;
+
+    fn m(pairs: &[(&str, i128, u32)]) -> Mixed {
+        Mixed::new(pairs.iter().map(|&(c, v, p)| Quantity {
+            commodity: c.to_string(),
+            value: Dec::new(v, p),
+        }))
+    }
+
+    #[test]
+    fn whole_percent_of_one_commodity() {
+        assert_eq!(
+            budget_percent(&m(&[("$", 45_190, 2)]), &m(&[("$", 40_000, 2)])).as_deref(),
+            Some("113")
+        );
+        assert_eq!(
+            budget_percent(&m(&[]), &m(&[("$", 300, 0)])).as_deref(),
+            Some("0")
+        );
+        assert_eq!(
+            budget_percent(&m(&[("mi", -5, 0)]), &m(&[("mi", 20, 0)])).as_deref(),
+            Some("-25")
+        );
+    }
+
+    #[test]
+    fn no_percent_when_it_would_mislead() {
+        assert_eq!(budget_percent(&m(&[("$", 5, 0)]), &m(&[("$", 0, 0)])), None);
+        assert_eq!(
+            budget_percent(&m(&[("mi", 5, 0)]), &m(&[("$", 10, 0)])),
+            None
+        );
+        assert_eq!(
+            budget_percent(&m(&[("$", 5, 0)]), &m(&[("$", 10, 0), ("mi", 2, 0)])),
+            None
+        );
     }
 }

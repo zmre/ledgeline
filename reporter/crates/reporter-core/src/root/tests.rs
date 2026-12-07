@@ -67,6 +67,20 @@ fn the_only_standalone_journal_is_the_fallback() {
 }
 
 #[test]
+fn ledgeline_toml_wins_over_the_only_standalone_journal() {
+    // Patrick, 2026-12-07: an explicit setting beats a guess.
+    let vault = books()
+        .with_file("other.txt", "")
+        .with_file("ledgeline.toml", "[reporter]\njournal = \"all.journal\"\n");
+    let root = ReportRoot::new(Box::new(vault));
+    assert_eq!(root.standalone_journals(), [vp("all.journal")]);
+    let resolved = root
+        .resolve_journals(&vp("reports/r.md"), &Frontmatter::default())
+        .expect("resolved");
+    assert_eq!(resolved.source, JournalSource::Settings);
+}
+
+#[test]
 fn several_standalone_journals_need_a_choice_or_ledgeline_toml() {
     let vault = books().with_file("other.journal", TXN);
     let root = ReportRoot::new(Box::new(vault));

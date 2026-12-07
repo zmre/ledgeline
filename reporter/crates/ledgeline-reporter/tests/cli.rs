@@ -127,7 +127,7 @@ fn query_prints_markdown_tables_in_the_journal_styles() {
     for expected in [
         "| expenses:food | $793.65 |",
         "| color | Amount |",
-        "| expenses:food | $198.55 / $400.00 | $143.20 / $400.00 | $451.90 / $400.00 |",
+        r"| expenses:food | $198.55 \[50% of $400.00\] | $143.20 \[36% of $400.00\] | $451.90 \[113% of $400.00\] |",
         "| **Revenues** |",
         "| **Net** | $1,601.45 | $906.80 | $1,348.10 |",
         "| 2026-11-18 | Corner Market | expenses:food | $-451.90 | $8,856.35 |",

@@ -201,10 +201,9 @@ fn budget_cells_carry_actual_and_goal() {
         assert_eq!(run.goal_series("mi"), [Some(dec(20, 0)); 3]);
         // `<unbudgeted>` has actuals and no goal.
         assert_eq!(row(&t, "<unbudgeted>").goal_series("$"), [None, None, None]);
-        assert!(
-            t.to_markdown()
-                .contains("| expenses:food | 0 / $300.00 | $42.10 / $300.00 | 0 / $300.00 |")
-        );
+        assert!(t.to_markdown().contains(
+            r"| expenses:food | 0 \[0% of $300.00\] | $42.10 \[14% of $300.00\] | 0 \[0% of $300.00\] |"
+        ));
     }
 }
 
