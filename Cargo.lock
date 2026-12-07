@@ -2844,7 +2844,7 @@ dependencies = [
 
 [[package]]
 name = "invoicer-ffi"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "futures",
@@ -3164,7 +3164,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "ledgeline"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "apple-native-keyring-store",
  "arc-swap",
@@ -3214,7 +3214,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-core"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "base64 0.23.1",
  "calamine",
@@ -3242,7 +3242,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-ffi"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "axum",
  "futures",
@@ -3259,7 +3259,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-invoicer"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "arc-swap",
  "axum",
@@ -3297,7 +3297,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-invoicer-core"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "criterion",
  "csv",
@@ -3329,7 +3329,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-shell"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
