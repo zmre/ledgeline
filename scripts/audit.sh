@@ -72,6 +72,17 @@ spa_audit() {
   #     14.0.6; there is no 7.x backport (7.2.3 is the last 7.x) and glob 14
   #     is not API-compatible with archiver-utils.
   #
+  #   unzipper  GHSA-2756-j7rr-9464 (high, published 2026-12-07)
+  #     Zip Slip arbitrary file write in unzipper <= 0.12.3. Our only copy is
+  #     unzipper@0.10.14 under `exceljs > unzipper`, used solely by exceljs's
+  #     Node streaming reader (lib/stream/xlsx/workbook-reader.js), which
+  #     extracts nothing to disk and which we never call: Ledgeline only
+  #     WRITES workbooks, in the browser, from exceljs's browser build. Not in
+  #     the bundle (`unzipper` / `fstream` / `bluebird` / `big-integer` /
+  #     `buffer-indexof` absent from web/build/_app, checked 2026-12-07). The
+  #     fix is 0.12.4; exceljs 4.4.0 (still the latest) wants ^0.10.11 and
+  #     there is no 0.10.x backport.
+  #
   #   (minimatch GHSA-3924-r96c-gp9w, low, 11.0.6–11.0.9 under invoicer's
   #   eslint, was FIXED, not ignored: bun.lock hand-edited to 11.0.10 on
   #   2026-12-04.)
@@ -80,7 +91,8 @@ spa_audit() {
   #   (hand-edit the bun.lock entry as below and drop that --ignore), or
   #   vite-plugin-svelte dropping deepmerge; eslint/typescript-eslint moving
   #   to minimatch 11 AND exceljs/archiver moving off glob 7 (then drop the
-  #   minimatch and glob --ignores, overriding to ^11 if only one side moved).
+  #   minimatch and glob --ignores, overriding to ^11 if only one side moved);
+  #   exceljs moving to unzipper >= 0.12.4 (drop the unzipper --ignore).
   #   Re-check whenever this list is touched, and drop any --ignore whose
   #   package has since been bumped past the advisory (the postcss and nanoid
   #   ignores went that way on 2026-10-14, cookie GHSA-pxg6-pf52-xh8x with
@@ -99,7 +111,8 @@ spa_audit() {
   nix develop -L .#spaAudit -c bash -c 'bun audit \
     --ignore=GHSA-gcqx-w48m-w2h4 \
     --ignore=GHSA-g3hv-75wg-m249 \
-    --ignore=GHSA-c6wh-w8c3-cv3g'
+    --ignore=GHSA-c6wh-w8c3-cv3g \
+    --ignore=GHSA-2756-j7rr-9464'
 }
 
 case "${1:-all}" in
