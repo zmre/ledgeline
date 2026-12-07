@@ -18,7 +18,7 @@ file orders the work and keeps the build log.
 | 6a    | Design pause: accounts editor with Patrick                                                    | —           |
 | 6b    | Shared accounts editor; Track area                                                            | —           |
 | 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (trial-balance defaults confirmed by Patrick 2026-12-07) |
-| 8     | Assistant extraction (R2) and Reporter's assistant                                           | —           |
+| 8     | Assistant extraction (R2) and Reporter's assistant                                           | R2 done 2026-12-07; Reporter's host waits for phase 4 |
 | 9     | Samples, logo, packaging, docs → first release (desktop, hledger)                            | —           |
 | Later | Native engine to parity → native everywhere; iOS; script plugins; importers                  | own plan    |
 
@@ -367,3 +367,39 @@ CLI run them without hledger.
     already parsed journal.
   - **Statement depth 2** and **insights/saas default window 24 months**,
     as Ledgeline's own screens.
+
+### 2026-12-07 — R2: the assistant as shared code
+
+See ARCHITECTURE "As built (R2)". Ledgeline's assistant now lives in
+`crates/ledgeline-assistant` and `packages/ui/src/assistant`. Ledgeline is
+its first host; nothing it does changed.
+
+- **Rust.** `ledgeline-server/src/ai/` moved to the new crate (git renames).
+  The crate takes everything from the app through `AssistantHost`, held as
+  `Host(Arc<dyn AssistantHost>)`. `routes::<S>()` works on any state with
+  `Host: FromRef<S>`. The book tools and `propose_changes` moved with it, so
+  Reporter can offer them.
+- **Stayed in Ledgeline** (`src/ai/`): `LedgelineHost`, the prompt text
+  (`PromptText`, version 7), the embedded docs, and the test that runs the
+  reports catalog on the fixtures.
+- **Errors.** The crate has its own `AiError`, a mirror of Ledgeline's
+  `AppError` that renders the same. Moving `AppError` into the shell would
+  have broken five `From<core error>` impls in the server (orphan rule).
+- **Shared budget.** The assistant's blocking jobs still take Ledgeline's
+  report-scheduler permits (`blocking_slots()`).
+- **Features.** Ledgeline's `ai` is `dep:ledgeline-assistant`; its
+  `external-tools` and `test-fakes` turn on the crate's. iOS keeps `ai`
+  without `external-tools`, as before. `just ios-check ledgeline` passes.
+- **Publishing.** `ledgeline` depends on the crate, so it is published too:
+  release.sh, publish-crates.sh, the justfile and releasing.md list six
+  crates.
+- **Web.** Ledgeline supplies the live client, the store singletons (with
+  its journal reload), the full-view link, the chart (layerchart) and the
+  xlsx export. Error classes, decode primitives, `Dec` and `ExportButton`
+  moved to packages/ui, re-exported from their old modules. No package.json
+  or bun.lock change.
+- **Tests.** `ai_endpoints` (48) and `ai_eval` (13, 1 ignored) pass
+  unmodified. The crate has 160 unit tests, on a bare test host for the
+  agent loop.
+- `just test-integration` can't use port 5061: it is on fetch's blocked
+  list (SIP over TLS), so Node refuses every request. 5063 passes.

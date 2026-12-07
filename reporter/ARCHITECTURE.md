@@ -282,3 +282,81 @@ DataSpec::Native ──Ctx::new (flags, window, query, pivot, styles)──▶ o
   balance, `bal -B -e` at three dates, ledger closings vs `bal -e`; CLI
   without hledger). The five `fixtures/business/reports/*.md` seed the §12
   business gallery groups.
+
+### As built (R2): the shared assistant
+
+The assistant is `crates/ledgeline-assistant` (Rust) and
+`packages/ui/src/assistant` (Svelte). Ledgeline hosts it; Reporter will
+in phase 8. Ledgeline's behaviour is unchanged.
+
+```
+app router ──merge──▶ ledgeline_assistant::routes::<AppState>()   (Host: FromRef<AppState>)
+                                │
+                      Host(Arc<dyn AssistantHost>) ──▶ agent loop, tools, proposals, recipes
+```
+
+**`AssistantHost`** (`ledgeline_assistant::host`) is everything the crate
+takes from the app. Blocking methods run on the blocking pool.
+
+| Group | Methods |
+| --- | --- |
+| App | `ai()` (the `AiSession` the app keeps), `app_dirs()`, `prompt()` (a `PromptText`), `tools()`, `app_docs()`, `blocking_slots()`, `internal_router()` |
+| Settings | `is_browser()`, `global_settings_text()`, `edit_global_settings_text(edit)`, `ledger_settings_text()`, `auto_sort_journal()`, `secrets()` (a `Secrets` keychain) |
+| Books | `snapshot()` (journal, raw journal and `Books` read together), `redact(text)`, `resolve_hledger()`, `lock_editor()`, `editing_disabled()`, `save_and_publish(slot)`, `resync_from_disk(slot)` |
+
+What a second host supplies:
+
+- **An `AiSession`**, made once and shared by every clone of its state.
+  `AiSession::scripted` and `set_no_loopback` are the test and iOS
+  switches.
+- **Its prompt** as a `PromptText`: `version`, `base`, `tier(t)`,
+  `guidance(t)`, `no_hledger`. The crate assembles it with the tools offered
+  and the books' facts (`prompt::system`, `prompt::facts`).
+- **Its tools.** `tools::catalog()` is every built-in tool: docs, books,
+  results and proposals. A host filters it and adds its own `Tool`s.
+  `ledgeline_report` reads Ledgeline's `/api/reports/*` routes in-process
+  through `internal_router()`; a host without those routes leaves it out.
+  `tools::reports::example_uris()` lets a host test that every entry answers.
+- **Its docs** as `docs::Section`s (`docs::split_markdown`). The crate adds
+  the hledger manual when hledger runs, and its own proposal reference.
+- **Its books and editor.** `lock_editor` hands out the app's editor mutex;
+  `save_and_publish` and `resync_from_disk` are the app's own write path, so
+  an approved proposal goes through the same checks as any edit.
+- **Settings and keys.** `[ai]` profiles live in the global settings text;
+  the books' own file may pick one or turn the assistant off. Keys go to
+  `secrets()`.
+
+Errors are the crate's `AiError`. It mirrors Ledgeline's `AppError` variant
+for variant and renders the same way (status, `text/plain`, `Retry-After`
+for a file not yet downloaded). A host converts at the boundary.
+
+Features follow the host: `external-tools` (the `hledger` and
+`hledger_usage` tools, hledger-backed `totals`, proposal checks that run
+hledger) and `test-fakes` (the scripted model). Ledgeline's `external-tools`
+and `test-fakes` turn them on. Its `ai` feature is now just
+`dep:ledgeline-assistant`; the iOS build (`ledgeline-ffi/mobile`) keeps `ai`
+and leaves `external-tools` off, so the phone gets native totals and no
+hledger tools, as before.
+
+What stayed in `ledgeline-server/src/ai/`: `LedgelineHost` over `AppState`,
+Ledgeline's prompt text (`prompt.rs`, version 7), its embedded docs
+(`docs.rs`, `docs-embed/`), and the test that runs the reports catalog on
+the fixtures.
+
+**Web.** The panel, chat, results, proposals, settings panel, stores,
+decoders and types are in `packages/ui/src/assistant`. The host supplies:
+
+- the live client, an `AssistantApi` (Ledgeline's `liveAssistantApi` in
+  `web/src/lib/assistant/live.ts`, on `LedgelineApi`);
+- the store singletons (`web/src/lib/assistant/app.svelte.ts`), with a
+  callback that reloads its books after an approve or undo;
+- `AssistantPanel`'s `onOpenFullView`;
+- `ResultsPane`'s `chart` component (Ledgeline's `DatasetChart`, on
+  layerchart) and optional `exportWorkbook` (Ledgeline's xlsx export, until
+  R6 moves it);
+- `AssistantSettingsPanel`'s `status` store.
+
+The error classes (`ConflictError`, `NotFoundError`, `ValidationError`),
+the decode primitives (`#ui/api/decode`), exact decimals (`#ui/money/dec`)
+and `ExportButton` moved to packages/ui too; Ledgeline's old modules
+re-export them, so there is one class per error.
