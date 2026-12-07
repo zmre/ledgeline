@@ -1,0 +1,842 @@
+[
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-10-01",
+      "tdate2": null,
+      "tdescription": "Opening",
+      "tindex": 3,
+      "tpostings": [
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 100000,
+                "decimalPlaces": 2,
+                "floatingPoint": 1000
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ]
+          ],
+          "ptransaction_": "3"
+        },
+        {
+          "paccount": "equity:opening",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -100000,
+                "decimalPlaces": 2,
+                "floatingPoint": -1000
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "3"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 10,
+          "sourceName": "/books/all.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 13,
+          "sourceName": "/books/all.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-10-01",
+      "tdate2": null,
+      "tdescription": "Opening",
+      "tindex": 3,
+      "tpostings": [
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 100000,
+                "decimalPlaces": 2,
+                "floatingPoint": 1000
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ]
+          ],
+          "ptransaction_": "3"
+        },
+        {
+          "paccount": "equity:opening",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -100000,
+                "decimalPlaces": 2,
+                "floatingPoint": -1000
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "3"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 10,
+          "sourceName": "/books/all.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 13,
+          "sourceName": "/books/all.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    false,
+    [
+      "equity:opening"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 100000,
+          "decimalPlaces": 2,
+          "floatingPoint": 1000
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 100000,
+          "decimalPlaces": 2,
+          "floatingPoint": 1000
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "customer:acme, invoice:101\n",
+      "tdate": "2026-10-05",
+      "tdate2": null,
+      "tdescription": "Acme",
+      "tindex": 4,
+      "tpostings": [
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 50000,
+                "decimalPlaces": 2,
+                "floatingPoint": 500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ]
+          ],
+          "ptransaction_": "4"
+        },
+        {
+          "paccount": "income:sales",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -50000,
+                "decimalPlaces": 2,
+                "floatingPoint": -500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "R"
+            ]
+          ],
+          "ptransaction_": "4"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 14,
+          "sourceName": "/books/all.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 17,
+          "sourceName": "/books/all.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": [
+        [
+          "customer",
+          "acme"
+        ],
+        [
+          "invoice",
+          "101"
+        ]
+      ]
+    },
+    {
+      "tcode": "",
+      "tcomment": "customer:acme, invoice:101\n",
+      "tdate": "2026-10-05",
+      "tdate2": null,
+      "tdescription": "Acme",
+      "tindex": 4,
+      "tpostings": [
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 50000,
+                "decimalPlaces": 2,
+                "floatingPoint": 500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ]
+          ],
+          "ptransaction_": "4"
+        },
+        {
+          "paccount": "income:sales",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -50000,
+                "decimalPlaces": 2,
+                "floatingPoint": -500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "R"
+            ]
+          ],
+          "ptransaction_": "4"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 14,
+          "sourceName": "/books/all.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 17,
+          "sourceName": "/books/all.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": [
+        [
+          "customer",
+          "acme"
+        ],
+        [
+          "invoice",
+          "101"
+        ]
+      ]
+    },
+    false,
+    [
+      "income:sales"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 50000,
+          "decimalPlaces": 2,
+          "floatingPoint": 500
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 150000,
+          "decimalPlaces": 2,
+          "floatingPoint": 1500
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "color:blue\n",
+      "tdate": "2026-11-03",
+      "tdate2": null,
+      "tdescription": "Grocer",
+      "tindex": 5,
+      "tpostings": [
+        {
+          "paccount": "expenses:food",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 4210,
+                "decimalPlaces": 2,
+                "floatingPoint": 42.1
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "5"
+        },
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -4210,
+                "decimalPlaces": 2,
+                "floatingPoint": -42.1
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ]
+          ],
+          "ptransaction_": "5"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 18,
+          "sourceName": "/books/all.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 21,
+          "sourceName": "/books/all.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": [
+        [
+          "color",
+          "blue"
+        ]
+      ]
+    },
+    {
+      "tcode": "",
+      "tcomment": "color:blue\n",
+      "tdate": "2026-11-03",
+      "tdate2": null,
+      "tdescription": "Grocer",
+      "tindex": 5,
+      "tpostings": [
+        {
+          "paccount": "expenses:food",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 4210,
+                "decimalPlaces": 2,
+                "floatingPoint": 42.1
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "5"
+        },
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -4210,
+                "decimalPlaces": 2,
+                "floatingPoint": -42.1
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ]
+          ],
+          "ptransaction_": "5"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 18,
+          "sourceName": "/books/all.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 21,
+          "sourceName": "/books/all.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": [
+        [
+          "color",
+          "blue"
+        ]
+      ]
+    },
+    false,
+    [
+      "expenses:food"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -4210,
+          "decimalPlaces": 2,
+          "floatingPoint": -42.1
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 145790,
+          "decimalPlaces": 2,
+          "floatingPoint": 1457.9
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]
