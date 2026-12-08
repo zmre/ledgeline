@@ -77,6 +77,8 @@ export interface BlockResult {
     generation: string;
     svg: string | null;
     html: string | null;
+    /** The first display is a table or template: its HTML goes above the charts. */
+    htmlFirst?: boolean;
     alt: string;
     table: Record<string, unknown> | null;
     grid: Grid | null;

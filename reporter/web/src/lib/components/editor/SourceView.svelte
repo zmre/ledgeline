@@ -15,7 +15,7 @@
         id: "source-view",
         priority: PRIORITY.overlay,
         modal: true,
-        bindings: [{keys: "mod+s", label: "Save the report source", group: "Report", fields: true, run: () => void editor.saveSourceView()}],
+        bindings: [{keys: "mod+s", label: "Save the report's markdown", group: "Report", fields: true, run: () => void editor.saveSourceView()}],
     });
 </script>
 
@@ -23,7 +23,7 @@
     class="modal-open modal"
     role="dialog"
     aria-modal="true"
-    aria-label="Report source"
+    aria-label="Report markdown"
     data-testid="source-view"
     use:dismissible={{onDismiss: () => editor.requestCloseSource(), trap: true}}
 >
@@ -51,7 +51,7 @@
         {/if}
         {#if view.error !== null}<p class="text-sm text-error" role="alert" data-testid="source-save-error">{view.error}</p>{/if}
         <div class="min-h-0 flex-1">
-            <CodeEditor bind:value={view.text} label="Report source" testid="source-editor" />
+            <CodeEditor bind:value={view.text} label="Report markdown" testid="source-editor" />
         </div>
     </div>
 </div>

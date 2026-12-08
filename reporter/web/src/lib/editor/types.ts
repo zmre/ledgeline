@@ -13,6 +13,8 @@ export interface KindInfo {
     name: string;
     options: OptionInfo[];
     openOptions: boolean;
+    /** The common options it reads; all when null. */
+    common?: string[] | null;
 }
 
 export interface CommandInfo {

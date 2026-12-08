@@ -35,8 +35,8 @@ fn display_types() -> String {
     let mut out = String::from(
         "# Display types\n\nA display block is a type name on its own line, then indented \
          `key=value` options (several per line allowed). Type names are case-insensitive. \
-         Several display blocks stack inside one report block.\n\n## Options every type \
-         takes\n\n",
+         Several display blocks stack inside one report block.\n\n## Options every chart \
+         and tile takes (not Table)\n\n",
     );
     out.push_str(&options(COMMON_OPTIONS));
     out.push_str("\n- `id`: pins the block id (`lr-…`) so edits and snapshots keep it\n");

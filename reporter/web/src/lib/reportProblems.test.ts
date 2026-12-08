@@ -36,7 +36,7 @@ describe("report problems", () => {
 });
 
 describe("choose journals", () => {
-    it("falls back to Edit source until a choose action is registered", async () => {
+    it("falls back to Edit markdown until a choose action is registered", async () => {
         const {chooseJournalsAction} = await import("./reportProblems");
         const {isActionId} = await import("./keys/actions");
         const id = chooseJournalsAction();

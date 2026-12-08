@@ -1,7 +1,7 @@
 <!-- The Reports tab's options bar (plan 58 U3, U5): the breadcrumb, drawn
      here from the report's root-relative path (a folder crumb opens Browse on
      that folder; nothing navigates inside MBR), then Browse, New report, Add
-     block, Edit source, Rename/move, the view and Export. Every button is a
+     block, Edit markdown, Rename/move, the view and Export. Every button is a
      registered action; one whose id isn't registered (yet) is left out. -->
 <script lang="ts">
     import {dismissible} from "#ui/keys/dismissible.js";
@@ -57,7 +57,7 @@
         <ActionButton action="new-report" class="btn btn-ghost btn-xs">New report</ActionButton>
         {#if app.path !== null}
             <ActionButton action="new-block" class="btn btn-ghost btn-xs">Add block</ActionButton>
-            <ActionButton action="edit-source" class="btn btn-ghost btn-xs">Edit source</ActionButton>
+            <ActionButton action="edit-source" class="btn btn-ghost btn-xs">Edit markdown</ActionButton>
             {#if renameAction !== null}
                 <ActionButton action={renameAction} class="btn btn-ghost btn-xs">Rename/move</ActionButton>
             {/if}

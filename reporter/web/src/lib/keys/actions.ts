@@ -104,7 +104,7 @@ export const ACTIONS = [
     {id: "move-block-up", label: "Move the block up", group: "Block", scope: "report", keys: ["alt+ArrowUp"]},
     {id: "move-block-down", label: "Move the block down", group: "Block", scope: "report", keys: ["alt+ArrowDown"]},
     {id: "delete-block", label: "Delete the block", group: "Block", scope: "report", keys: ["mod+Backspace"]},
-    {id: "edit-source", label: "Edit the report source", group: "Report", scope: "report", keys: ["E"]},
+    {id: "edit-source", label: "Edit the report's markdown", group: "Report", scope: "report", keys: ["E"]},
     {id: "refresh-snapshots", label: "Refresh snapshots", group: "Report", scope: "report", keys: ["R"]},
     {id: "duplicate-report", label: "Duplicate the report", group: "Report", scope: "report", keys: []},
     // MERGE SEAM (B): plan 58 B. Section A's Reports bar finds these by id.

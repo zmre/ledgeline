@@ -119,13 +119,17 @@
                 {#if result.error !== null}
                     <p class="text-sm text-error" role="alert">{result.error}</p>
                 {/if}
-                {#if result.svg !== null}
-                    <!-- eslint-disable-next-line svelte/no-at-html-tags -- reporter-core's SVG: no script, handler or url(), journal text escaped -->
-                    <div class="lr-editor-preview [&_svg]:h-auto [&_svg]:max-w-full">{@html result.svg}</div>
-                {:else if result.html !== null}
-                    <!-- eslint-disable-next-line svelte/no-at-html-tags -- reporter-core's sanitised table HTML -->
-                    <div class="overflow-x-auto text-sm">{@html result.html}</div>
-                {/if}
+                <!-- Charts and a table both show, in the order the block lists them. -->
+                <div class="flex gap-3 {result.htmlFirst === true ? 'flex-col-reverse' : 'flex-col'}">
+                    {#if result.svg !== null}
+                        <!-- eslint-disable-next-line svelte/no-at-html-tags -- reporter-core's SVG: no script, handler or url(), journal text escaped -->
+                        <div class="lr-editor-preview [&_svg]:h-auto [&_svg]:max-w-full">{@html result.svg}</div>
+                    {/if}
+                    {#if result.html !== null}
+                        <!-- eslint-disable-next-line svelte/no-at-html-tags -- reporter-core's sanitised table HTML -->
+                        <div class="overflow-x-auto text-sm">{@html result.html}</div>
+                    {/if}
+                </div>
                 {#each result.warnings as warning (warning)}
                     <p class="text-xs text-warning">
                         {warning}

@@ -23,7 +23,7 @@ export function folderProblems(texts: readonly string[]): Problem[] {
 
 /**
  * What "Choose…" a journal runs: section B's action, when it has registered
- * one (MERGE SEAM (A): its id is one of these), else Edit source, where
+ * one (MERGE SEAM (A): its id is one of these), else Edit markdown, where
  * `journal:` is written by hand.
  */
 export function chooseJournalsAction(): ActionId {

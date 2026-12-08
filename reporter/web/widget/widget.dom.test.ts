@@ -81,6 +81,17 @@ describe("blocks", () => {
         expect(views[0].body).not.toBe(body);
     });
 
+    it("shows charts and a table together, in the order the block lists them", () => {
+        document.body.innerHTML = PAGE;
+        const views = mountBlocks(document, findFences(document), () => {});
+        const table = "<table><tr><td>1</td></tr></table>";
+        applyResult(document, views[0], result(0, {html: table}));
+        const content = () => [...(views[0].root.querySelector(".lr-content")?.children ?? [])].map((e) => e.tagName.toLowerCase());
+        expect(content()).toEqual(["svg", "table"]);
+        applyResult(document, views[0], result(0, {html: table, htmlFirst: true, generation: "g2"}));
+        expect(content()).toEqual(["table", "svg"]);
+    });
+
     it("shows an error as an alert and warnings as a list", () => {
         document.body.innerHTML = PAGE;
         const views = mountBlocks(document, findFences(document), () => {});

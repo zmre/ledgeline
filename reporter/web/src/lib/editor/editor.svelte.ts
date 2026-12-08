@@ -222,7 +222,7 @@ export class EditorStore {
             const source = await api.fetchSource(path);
             const block = source.blocks.find((b) => b.id === id);
             if (block === undefined) throw new Error("that block is gone; the report changed");
-            if (block.nested) throw new Error("this block is inside a list or a quote: edit it in the report source (E)");
+            if (block.nested) throw new Error("this block is inside a list or a quote: edit it in the report's markdown (E)");
             const draft = new BlockDraft(path, id, null, source.revision, block.body);
             await draft.load(block.body);
             this.draft = draft;

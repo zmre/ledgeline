@@ -72,7 +72,10 @@ export function applyResult(doc: Document, view: BlockView, result: BlockResult)
         // The server's output: its SVG has no script, handler or url() and
         // escapes all journal text (reporter-core's renderer, proptested);
         // its HTML is sanitised. The page's CSP forbids inline script anyway.
-        content.innerHTML = result.svg ?? result.html ?? "";
+        // A block with charts and a table shows both, in the order written.
+        const parts = [result.svg, result.html];
+        if (result.htmlFirst === true) parts.reverse();
+        content.innerHTML = parts.filter((p) => p !== null).join("");
         body.append(content);
     }
     if (result.warnings.length > 0) {

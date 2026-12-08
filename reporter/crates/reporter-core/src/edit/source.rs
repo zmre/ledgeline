@@ -403,6 +403,8 @@ pub struct KindInfo {
     pub options: Vec<OptionInfo>,
     /// Options outside the schema are fine (Template).
     pub open_options: bool,
+    /// The common options it reads (all when absent).
+    pub common: Option<Vec<&'static str>>,
 }
 
 /// One option.
@@ -547,6 +549,7 @@ pub fn schema() -> Schema {
                     .map(|o| option_info(o.name, o.kind))
                     .collect(),
                 open_options: k.open_options,
+                common: k.common.map(<[&str]>::to_vec),
             })
             .collect(),
         common_options: COMMON_OPTIONS

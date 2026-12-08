@@ -171,6 +171,10 @@ pub struct BlockKind {
     /// Whether options outside the schema are fine. A `Template` block passes
     /// its own options to its template, so they can't be known here.
     pub open_options: bool,
+    /// Which of [`COMMON_OPTIONS`] it reads; `None`: all of them. A table
+    /// has no legend, colours or height, so the editor doesn't offer them
+    /// and the grammar warns about them.
+    pub common: Option<&'static [&'static str]>,
 }
 
 impl BlockKind {
@@ -179,8 +183,14 @@ impl BlockKind {
     pub fn option(&self, name: &str) -> Option<&'static OptionDef> {
         self.options
             .iter()
-            .chain(COMMON_OPTIONS)
+            .chain(COMMON_OPTIONS.iter().filter(|o| self.takes_common(o.name)))
             .find(|o| o.name == name)
+    }
+
+    /// Whether it reads the common option `name` (`id=` always).
+    #[must_use]
+    pub fn takes_common(&self, name: &str) -> bool {
+        name == ID_OPTION || self.common.is_none_or(|names| names.contains(&name))
     }
 }
 
@@ -190,6 +200,7 @@ const fn kind(id: KindId, name: &'static str, options: &'static [OptionDef]) -> 
         name,
         options,
         open_options: false,
+        common: None,
     }
 }
 
@@ -198,15 +209,18 @@ pub const TABLE: &BlockKind = &KINDS[0];
 
 /// Every v1 display type (plan 57 §2).
 pub const KINDS: &[BlockKind] = &[
-    kind(
-        KindId::Table,
-        "Table",
-        &[
+    BlockKind {
+        id: KindId::Table,
+        name: "Table",
+        options: &[
             opt("totals", ValueKind::Bool),
             opt("transpose", ValueKind::Bool),
             opt("group", ValueKind::Text),
         ],
-    ),
+        open_options: false,
+        // The HTML table draws the table as it is: no chart options.
+        common: Some(&[]),
+    },
     kind(
         KindId::Value,
         "Value",
@@ -301,6 +315,7 @@ pub const KINDS: &[BlockKind] = &[
         name: "Template",
         options: &[opt("file", ValueKind::Text)],
         open_options: true,
+        common: None,
     },
 ];
 
@@ -364,7 +379,9 @@ mod tests {
         for bad in ["", "1.", ".5", "1e3", "inf", "NaN", "-", "1.2.3"] {
             assert!(ValueKind::Number.check(bad).is_err(), "{bad}");
         }
-        let legend = lookup("table").unwrap().option("legend").unwrap();
+        assert!(lookup("table").unwrap().option("legend").is_none());
+        assert!(lookup("table").unwrap().option("id").is_some());
+        let legend = lookup("bar").unwrap().option("legend").unwrap();
         assert!(legend.kind.check("Bottom").is_ok());
         assert!(legend.kind.check("no").is_ok());
         assert!(legend.kind.check("top").is_err());

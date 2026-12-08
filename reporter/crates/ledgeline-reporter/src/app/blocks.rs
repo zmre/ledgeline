@@ -396,6 +396,10 @@ pub(crate) struct BlockResult {
     pub generation: String,
     pub svg: Option<String>,
     pub html: Option<String>,
+    /// The block's first display is a table or template, so its HTML goes
+    /// above the charts (both show when a block has both).
+    #[serde(rename = "htmlFirst")]
+    pub html_first: bool,
     pub alt: String,
     /// The table (exact amounts and styles).
     pub table: Option<Value>,
@@ -608,6 +612,11 @@ impl Job<'_> {
             .iter()
             .filter_map(|p| p.html.as_deref())
             .collect::<Vec<_>>();
+        let html_first = render
+            .parts
+            .iter()
+            .find(|p| p.svg.is_some() || p.html.is_some())
+            .is_some_and(|p| p.html.is_some());
         let warnings = block
             .body
             .warnings
@@ -621,6 +630,7 @@ impl Job<'_> {
             generation: String::new(),
             svg: render.svg,
             html: (!html.is_empty()).then(|| html.concat()),
+            html_first,
             alt: render.alt_text,
             table: Some(table.to_json()),
             grid: Some(table.to_grid_json()),
@@ -641,6 +651,7 @@ fn failed(block: &Block, command: Option<String>, native: bool, error: String) -
         generation: String::new(),
         svg: None,
         html: None,
+        html_first: false,
         alt: String::new(),
         table: None,
         grid: None,
@@ -666,6 +677,7 @@ fn finish(mut result: BlockResult) -> BlockResult {
         result.html.as_deref().unwrap_or(""),
         result.error.as_deref().unwrap_or(""),
         result.command.as_deref().unwrap_or(""),
+        if result.html_first { "html-first" } else { "" },
     ] {
         hash.update(part.as_bytes());
         hash.update([0]);

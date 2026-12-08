@@ -83,7 +83,9 @@ test("n adds a tracker's block as its own section; alt+↑ moves it; mod+Backspa
     const dialog = page.getByTestId("add-block");
     await expect(dialog).toBeVisible();
     await expect(page.getByTestId("add-tracker-fitness:run")).toBeVisible();
+    await expect(page.getByTestId("add-filter")).toBeFocused();
     await page.keyboard.press("ArrowDown");
+    await expect(page.locator("#add-block-1")).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Enter");
     await expect(dialog).toBeHidden();
     await expect(page.getByTestId("notice")).toContainText("Added the block");

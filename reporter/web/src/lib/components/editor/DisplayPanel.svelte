@@ -13,7 +13,10 @@
     const current = $derived(draft.displays[draft.selected] ?? null);
     const kind = $derived(schema?.kinds.find((k) => k.name.toLowerCase() === current?.type.toLowerCase()) ?? null);
     const currentType = $derived(current?.type ?? "Table");
-    const options = $derived<OptionInfo[]>([...(kind?.options ?? []), ...(schema?.commonOptions ?? [])]);
+    const options = $derived<OptionInfo[]>([
+        ...(kind?.options ?? []),
+        ...(schema?.commonOptions ?? []).filter((o) => kind?.common == null || kind.common.includes(o.name)),
+    ]);
     const known = $derived(new Set(options.map((o) => o.name)));
     const extra = $derived(current?.options.filter((o) => !known.has(o.key)) ?? []);
 

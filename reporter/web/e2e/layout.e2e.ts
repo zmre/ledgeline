@@ -120,7 +120,10 @@ test("areas are one click, move and resize by mouse or keys, and refuse overlaps
     const areas = canvas.locator(".lr-area");
     const status = page.getByTestId("layout-status");
     // Room below the file's two areas: four columns, three rows.
-    for (const [axis, count] of [["layout-columns", "4"], ["layout-rows", "3"]] as const) {
+    for (const [axis, count] of [
+        ["layout-columns", "4"],
+        ["layout-rows", "3"],
+    ] as const) {
         await page.getByTestId(axis).focus();
         await page.keyboard.press(`${mod}+a`);
         await page.keyboard.type(count);
