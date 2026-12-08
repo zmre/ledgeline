@@ -494,7 +494,7 @@
     {#key `${current.journalId}#${current.goal?.index ?? "new"}#${current.rule?.block ?? "norule"}`}
         <GoalModal
             draft={current}
-            accountNames={journal.accountNames}
+            accountNames={journal.openAccountNames}
             reference={reference.value}
             {referenceView}
             {styles}

@@ -16,7 +16,7 @@ file orders the work and keeps the build log.
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | —           |
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
 | 6a    | Design pause: accounts editor with Patrick (mockups: `reporter/design/accounts-editor/`)       | done (Patrick chose layout B, 2026-12-07) |
-| 6b    | Shared accounts editor; Track area                                                            | —           |
+| 6b    | Shared accounts editor; Track area                                                            | shared accounts editor done (R5, 2026-12-07); Track area — |
 | 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (trial-balance defaults confirmed by Patrick 2026-12-07) |
 | 8     | Assistant extraction (R2) and Reporter's assistant                                           | R2 done 2026-12-07; Reporter's host waits for phase 4 |
 | 9     | Samples, logo, packaging, docs → first release (desktop, hledger)                            | —           |
@@ -430,3 +430,44 @@ its first host; nothing it does changed.
   agent loop.
 - `just test-integration` can't use port 5061: it is on fetch's blocked
   list (SIP over TLS), so Node refuses every request. 5063 passes.
+
+### 2026-12-07 — 6b: shared accounts editor (R5)
+
+Layout B as Patrick chose it, built in `packages/ui/src/accounts` and switched
+on in Ledgeline's Settings → Accounts.
+
+- **Shared code.** `model.ts` (moved from `web/src/lib/accounts`, reshaped: an
+  account's form is one ordered tag list and every field is a view over it),
+  `suggestions.ts` (S0–S9, T1–T4), `decode.ts`, `types.ts`, and `api.ts`, the
+  host seam: `AccountsApi` (save one file, save several, rename, create the
+  accounts file) and `AccountsEditorConfig` (`app`, `keyGroup`, `today`,
+  dismissed suggestions and `onDismiss`, `bankLink`, `openFile`, `goalLink`,
+  `onDirtyChange`, `reload`, `copy`). `ui/AccountsEditor.svelte` is the table;
+  `AccountSheet.svelte` the inline sheet with its four tabs.
+- **Reporter supplies** `app: "reporter"` (Tracking always shown, T rules on,
+  Save as a tracker), its own `keyGroup` ("Accounts"), Track as `goalLink`,
+  no `bankLink`, and an `AccountsApi` over its own client.
+- **Engine.** `GET /api/accounts?today=` adds `accounts` (effective type and
+  source, use, figure, sparkline, tracker evidence, `closed`, recent tags,
+  goal; `ledgeline_core::accounts::overview`). `PUT /api/accounts` saves
+  several files all or nothing. `POST /api/accounts/rename` previews or
+  applies against a `base` token; the rename moved from the assistant into
+  `ledgeline_core::accounts::rename`, which both now use. It rewrites existing
+  lines through to files outside the folder (a user edit); a declaration it
+  adds lands in the main journal. `~` and `=` lines are left and counted.
+- **`closed:`.** `ledgeline_core::accounts::closed` (own or nearest declared
+  ancestor's date). `/api/journal` carries `closedAccounts`; Ledgeline's entry
+  pickers read `journal.openAccountNames`; Problems has `posted-after-closed`;
+  a non-date `closed:` is an `account-tag` warning.
+- **S4.** Aging, receivables, settlement matching, recognition and Insights all
+  resolve `kpi:` through the nearest declaring ancestor, so S4 writes on the
+  parent as designed (pinned by an accrual test).
+- **Dismissals** are the per-ledger `dismissedSuggestions` pref in
+  `ui-prefs.toml` (`Names { max: 500 }`, 256-byte entries).
+- **Keys** register in `packages/ui/src/keys` through the host's group:
+  Ledgeline lists them under a new "Accounts" section. `keys/chord.ts` now
+  spells the space bar as one step (a `" "` binding never matched before,
+  Review's included).
+- **Not done.** `h`/`l` (the table has no tree), `o` in Ledgeline (no
+  file-at-line journal view yet), editing goals (Track only, per Patrick), the
+  Reporter host itself, and renames inside timedot/timeclock files.

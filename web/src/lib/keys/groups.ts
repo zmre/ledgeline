@@ -11,7 +11,8 @@
 // page's only keyboard surface, and once the tab strip added a second one, that
 // would have filed one feature under two headings. "Review" (plan 32 D16) and
 // "Matches" (plan 35) sit right after "Journal", the page their overlays open
-// from.
+// from. "Accounts" (plan 57 R5) follows "Settings", the tab its editor lives
+// under, and is the shared accounts editor's own section.
 
 export const LEDGELINE_KEY_GROUPS = [
     "Global",
@@ -24,6 +25,7 @@ export const LEDGELINE_KEY_GROUPS = [
     "Reports",
     "Imports",
     "Settings",
+    "Accounts",
     "Filters",
 ] as const;
 

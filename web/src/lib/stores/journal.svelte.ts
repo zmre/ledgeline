@@ -17,6 +17,7 @@ import {LedgelineApi} from "#lib/api/native.js";
 import {decodeJournalInfo} from "#lib/api/nativeDecode.js";
 import type {CommodityStyles} from "#lib/api/normalize.js";
 import {NO_ACCOUNT_CLASSES, type AccountClasses} from "#lib/domain/accountClass.js";
+import {localToday} from "#lib/stores/filters.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
 import {pollWhileVisible} from "#lib/stores/visiblePoll.js";
 
@@ -27,6 +28,17 @@ type JournalStatus = "idle" | "loading" | "ready" | "error";
 let accountNames = $state.raw<string[]>([]);
 let reportStyles = $state.raw<CommodityStyles>(new Map());
 let accountClasses = $state.raw<AccountClasses>(NO_ACCOUNT_CLASSES);
+/** Plan 57 R5: account → its effective `closed:` date. */
+let closedAccounts = $state.raw<ReadonlyMap<string, string>>(new Map());
+/** Every known account the entry pickers offer: none closed before today. */
+const openAccountNames = $derived.by(() => {
+    if (closedAccounts.size === 0) return accountNames;
+    const today = localToday();
+    return accountNames.filter((name) => {
+        const closed = closedAccounts.get(name);
+        return closed === undefined || closed >= today;
+    });
+});
 let dominantCommodity = $state<string>("$");
 /** The engine's name for the journal on screen, and its main file — the app bar's label. */
 let title = $state<string | null>(null);
@@ -88,6 +100,7 @@ async function doRefresh(token: number, signal: AbortSignal): Promise<void> {
             // JS object puts integer-like keys (an account named `1000`) first.
             accountNames = [...info.accounts.keys()].sort();
             accountClasses = info.accounts;
+            closedAccounts = info.closedAccounts;
             reportStyles = info.reportStyles;
             dominantCommodity = info.dominantCommodity;
             txnCount = info.txnCount;
@@ -133,6 +146,15 @@ export const journal = {
     /** Every account the journal knows (posted-to, declared, implied ancestors), sorted. */
     get accountNames(): string[] {
         return accountNames;
+    },
+    /**
+     * {@link accountNames} without the accounts closed before today (a
+     * `closed:` tag, plan 57 R5): what a picker that WRITES an account offers.
+     * Filters and reports keep the full list, so a closed account's history
+     * stays reachable.
+     */
+    get openAccountNames(): string[] {
+        return openAccountNames;
     },
     /** Every account the journal knows, as the ENGINE classified it (type + term); empty until the first successful refresh. */
     get accountClasses(): AccountClasses {

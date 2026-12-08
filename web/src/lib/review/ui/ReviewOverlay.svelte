@@ -1197,7 +1197,7 @@
                                     bind:form
                                     {txn}
                                     {classes}
-                                    accountNames={journal.accountNames}
+                                    accountNames={journal.openAccountNames}
                                     payees={reviewLaunch.payees}
                                     tags={reviewLaunch.tags}
                                     {today}
@@ -1256,7 +1256,7 @@
                                             {adding}
                                             {today}
                                             {classes}
-                                            accountNames={journal.accountNames}
+                                            accountNames={journal.openAccountNames}
                                             disabled={current.status === "saving" || finishing}
                                             bind:pending={accrualPending}
                                             bind:blocking={accrualBlocking}

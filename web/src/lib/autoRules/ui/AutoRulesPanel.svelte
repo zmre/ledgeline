@@ -243,7 +243,7 @@
             {#if editing.draft.mode === "form"}
                 <AutoRuleEditor
                     form={editing.draft.form}
-                    accountNames={journal.accountNames}
+                    accountNames={journal.openAccountNames}
                     {name}
                     commodity={journal.dominantCommodity}
                     styles={journal.reportStyles}

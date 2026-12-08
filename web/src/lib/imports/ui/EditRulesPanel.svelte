@@ -430,7 +430,7 @@
                                         {:else if tab === "mapping"}
                                             <RowMappingPanel items={form.items} {preview} pending={previewPending} onChange={updateItems} {disabled} />
                                         {:else}
-                                            <AccountsPanel items={form.items} accountNames={journal.accountNames} onChange={updateItems} {disabled} />
+                                            <AccountsPanel items={form.items} accountNames={journal.openAccountNames} onChange={updateItems} {disabled} />
                                         {/if}
                                     </div>
                                 </div>
@@ -441,7 +441,7 @@
                                      cannot see from its own props. -->
                                 <RulesList
                                     items={form.items}
-                                    accountNames={journal.accountNames}
+                                    accountNames={journal.openAccountNames}
                                     {csvFields}
                                     {fallbackAccount}
                                     {savedAt}
