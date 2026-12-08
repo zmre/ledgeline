@@ -1,0 +1,626 @@
+//! The Track core over an in-memory vault: trackers (declared, inherited,
+//! inferred), every kind's entry as written, the target-file order, goals,
+//! the tag index and "save as tracker". The same entries are checked
+//! against hledger 2.0 in `tests/track_hledger.rs`.
+
+use std::sync::Arc;
+
+use ledgeline_core::Dec;
+use ledgeline_core::model::PeriodExpr;
+use ledgeline_core::parse::parse_journal_in;
+use ledgeline_core::vault::{MemVault, Vault, VaultPath};
+
+use super::goals::goals;
+use super::*;
+
+/// Invented books (`tests/fixtures/track/`, shared with the hledger and CLI
+/// tests): declared trackers, inferred ones, money, a timedot and a
+/// timeclock file, a separate log file and a goals file.
+const MAIN: &str = include_str!("../../tests/fixtures/track/main.journal");
+
+const LOG: &str = include_str!("../../tests/fixtures/track/log.journal");
+
+const TIMEDOT: &str = include_str!("../../tests/fixtures/track/time.timedot");
+
+const TIMECLOCK: &str = include_str!("../../tests/fixtures/track/clock.timeclock");
+
+const GOALS: &str = include_str!("../../tests/fixtures/track/goals.journal");
+
+fn vault() -> Arc<MemVault> {
+    Arc::new(
+        MemVault::with_root("/books")
+            .with_file("main.journal", MAIN)
+            .with_file("log.journal", LOG)
+            .with_file("time.timedot", TIMEDOT)
+            .with_file("clock.timeclock", TIMECLOCK)
+            .with_file("goals.journal", GOALS),
+    )
+}
+
+fn path(name: &str) -> VaultPath {
+    VaultPath::new(name).expect("path")
+}
+
+fn main_path() -> VaultPath {
+    path("main.journal")
+}
+
+fn read(vault: &MemVault, name: &str) -> String {
+    String::from_utf8(vault.read(&path(name)).expect("read")).expect("utf8")
+}
+
+fn parsed(vault: &MemVault) -> ledgeline_core::Journal {
+    parse_journal_in(vault, &main_path(), &Default::default())
+        .expect("parses")
+        .journal
+}
+
+fn trackers(vault: &MemVault) -> Trackers {
+    Trackers::read(&parsed(vault))
+}
+
+fn dec(text: &str) -> Dec {
+    Dec::parse(text, '.').expect("number")
+}
+
+fn request(tracker: &str, value: Value, date: &str) -> LogRequest {
+    LogRequest {
+        tracker: tracker.to_string(),
+        value,
+        date: date.to_string(),
+        tags: Vec::new(),
+        note: String::new(),
+    }
+}
+
+fn log_it(vault: &Arc<MemVault>, request: &LogRequest) -> Result<Logged, TrackError> {
+    let shared: Arc<dyn Vault> = vault.clone();
+    log(shared, &main_path(), request, &LogOptions::default())
+}
+
+// ---------------------------------------------------------------------------
+// Trackers
+// ---------------------------------------------------------------------------
+
+#[test]
+fn declared_inherited_and_inferred_trackers() {
+    let vault = vault();
+    let trackers = trackers(&vault);
+    let kinds: Vec<(&str, Kind, &str)> = trackers
+        .list
+        .iter()
+        .map(|t| (t.account.as_str(), t.kind, t.source.word()))
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            ("body:weight", Kind::Level, "declared"),
+            ("expenses:coffee", Kind::Money, "declared"),
+            ("fitness:run", Kind::Sum, "declared"),
+            ("habits:floss", Kind::Check, "inferred"),
+            ("habits:stretch", Kind::Check, "inferred"),
+            ("log:pages", Kind::Sum, "inferred"),
+            ("mood", Kind::Score, "declared"),
+            ("projects:code", Kind::Duration, "inferred"),
+            ("projects:writing", Kind::Duration, "declared"),
+        ],
+        "money (assets:cash, equity) and unused untagged accounts stay out"
+    );
+    assert!(trackers.warnings.is_empty(), "{:?}", trackers.warnings);
+
+    let run = trackers.get("fitness:run").expect("run");
+    assert_eq!(run.unit.as_deref(), Some("mi"));
+    assert_eq!(
+        run.better,
+        Some(crate::render::Better::Up),
+        "inherited per tag"
+    );
+    assert_eq!(run.chips, ["type", "route"]);
+    assert_eq!(run.usage.postings, 2);
+    assert_eq!(run.usage.first.as_deref(), Some("2026-12-01"));
+    assert_eq!(run.usage.last.as_deref(), Some("2026-12-03"));
+
+    let weight = trackers.get("body:weight").expect("weight");
+    assert_eq!(weight.target, Some(dec("175")));
+    assert_eq!(
+        trackers.get("mood").and_then(|t| t.scale),
+        Some(Scale {
+            min: dec("1"),
+            max: dec("5")
+        })
+    );
+    assert_eq!(
+        trackers
+            .get("projects:code")
+            .and_then(|t| t.unit.as_deref()),
+        Some("h"),
+        "timeclock hours"
+    );
+    assert_eq!(
+        trackers.get("habits:floss").map(|t| &t.source),
+        Some(&Source::Inferred(Evidence::AlwaysOne))
+    );
+    assert_eq!(
+        trackers.get("habits:stretch").map(|t| &t.source),
+        Some(&Source::Inferred(Evidence::TimeFile)),
+        "always a dot"
+    );
+}
+
+#[test]
+fn level_inferred_from_assignments_and_subaccounts_inherit_track() {
+    let journal = ledgeline_core::parse_journal(
+        "account fitness  ; track: sum, unit: mi\n\n\
+         2026-01-01\n    (fitness:bike:road)  4 mi\n\n\
+         2026-01-02\n    (scale)  = 80 kg\n",
+        "x.journal",
+    )
+    .expect("parses");
+    let trackers = Trackers::read(&journal);
+    let bike = trackers.get("fitness:bike:road").expect("inherited");
+    assert_eq!(bike.kind, Kind::Sum);
+    assert_eq!(
+        bike.source,
+        Source::Inherited {
+            from: "fitness".into()
+        }
+    );
+    assert_eq!(bike.unit.as_deref(), Some("mi"));
+    let scale = trackers.get("scale").expect("inferred");
+    assert_eq!(
+        (scale.kind, &scale.source),
+        (Kind::Level, &Source::Inferred(Evidence::Assertions))
+    );
+}
+
+#[test]
+fn unreadable_tags_warn_and_are_ignored() {
+    let journal = ledgeline_core::parse_journal(
+        "account a  ; track: tally\naccount b  ; track: score, scale: five, better: sideways\n",
+        "x.journal",
+    )
+    .expect("parses");
+    let trackers = Trackers::read(&journal);
+    assert!(trackers.get("a").is_none(), "no postings to infer from");
+    let b = trackers.get("b").expect("b");
+    assert_eq!((b.scale, b.better), (None, None));
+    assert_eq!(trackers.warnings.len(), 3, "{:?}", trackers.warnings);
+}
+
+#[test]
+fn find_by_name_alias_and_suffix() {
+    let vault = vault();
+    let trackers = trackers(&vault);
+    assert_eq!(trackers.find("run").expect("leaf").account, "fitness:run");
+    assert_eq!(
+        trackers.find("FITNESS:RUN").expect("any case").account,
+        "fitness:run"
+    );
+    assert_eq!(trackers.find("pages").expect("leaf").account, "log:pages");
+    assert!(matches!(trackers.find("un"), Err(TrackError::Unknown(_))));
+    assert!(matches!(
+        trackers.find("writing").map(|t| t.kind),
+        Ok(Kind::Duration)
+    ));
+}
+
+// ---------------------------------------------------------------------------
+// Entries, kind by kind
+// ---------------------------------------------------------------------------
+
+#[test]
+fn sum_goes_after_its_latest_posting_with_tags_and_note() {
+    let vault = vault();
+    let mut req = request("run", Value::Number(dec("3.1")), "2026-12-02");
+    req.tags = vec![("type".into(), "trail".into())];
+    req.note = "hill loop".into();
+    let logged = log_it(&vault, &req).expect("logged");
+    assert_eq!(logged.target.file, path("log.journal"));
+    assert_eq!(logged.target.why, entry::Why::LatestPosting);
+    assert_eq!(
+        logged.text,
+        "2026-12-02 hill loop\n    (fitness:run)  3.1 mi  ; type:trail\n"
+    );
+    let log = read(&vault, "log.journal");
+    assert!(
+        log.contains(
+            "    (body:weight)  = 181.0 lb\n\n2026-12-02 hill loop\n    (fitness:run)  3.1 mi  ; type:trail\n\n2026-12-03\n"
+        ),
+        "date-ordered in its file:\n{log}"
+    );
+    assert_eq!(read(&vault, "main.journal"), MAIN, "nothing else written");
+}
+
+#[test]
+fn level_is_a_balance_assignment() {
+    let vault = vault();
+    let logged = log_it(
+        &vault,
+        &request("weight", Value::Number(dec("179.5")), "2026-12-06"),
+    )
+    .expect("logged");
+    assert_eq!(logged.text, "2026-12-06\n    (body:weight)  = 179.5 lb\n");
+    assert!(
+        read(&vault, "log.journal")
+            .ends_with("= 180.5 lb\n\n2026-12-06\n    (body:weight)  = 179.5 lb\n")
+    );
+}
+
+#[test]
+fn check_and_score_and_their_limits() {
+    let vault = vault();
+    let floss = log_it(&vault, &request("floss", Value::Check, "2026-12-04")).expect("check");
+    assert_eq!(floss.text, "2026-12-04\n    (habits:floss)  1\n");
+    let error = log_it(
+        &vault,
+        &request("floss", Value::Number(dec("2")), "2026-12-04"),
+    )
+    .expect_err("a check is 1");
+    assert!(matches!(error, TrackError::Invalid(_)), "{error}");
+
+    // mood has no posting and is declared in main: the main journal.
+    let mood = log_it(
+        &vault,
+        &request("mood", Value::Number(dec("4")), "2026-12-04"),
+    )
+    .expect("score");
+    assert_eq!(mood.target.file, main_path());
+    assert_eq!(mood.target.why, entry::Why::Declaration);
+    assert_eq!(mood.text, "2026-12-04\n    (mood)  4 pts\n");
+    let error = log_it(
+        &vault,
+        &request("mood", Value::Number(dec("6")), "2026-12-04"),
+    )
+    .expect_err("out of scale");
+    assert_eq!(error.to_string(), "mood scores from 1 to 5");
+}
+
+#[test]
+fn money_is_balanced_with_its_from_leg() {
+    let vault = vault();
+    let mut req = request("coffee", Value::Number(dec("4.50")), "2026-12-04");
+    req.note = "Corner cafe".into();
+    let logged = log_it(&vault, &req).expect("money");
+    assert_eq!(
+        logged.text,
+        "2026-12-04 Corner cafe\n    expenses:coffee  $4.50\n    assets:cash\n"
+    );
+    let journal = parsed(&vault);
+    let cash: Vec<Dec> = journal
+        .transactions
+        .iter()
+        .flat_map(|t| &t.postings)
+        .filter(|p| p.account.0 == "assets:cash")
+        .flat_map(|p| &p.amounts)
+        .map(|a| a.quantity)
+        .collect();
+    assert_eq!(cash, [dec("100"), dec("-4.50")]);
+}
+
+#[test]
+fn duration_goes_to_its_timedot_file() {
+    let vault = vault();
+    let mut req = request("writing", Value::Number(dec("0.75")), "2026-12-02");
+    req.tags = vec![("project".into(), "novel".into())];
+    let logged = log_it(&vault, &req).expect("timedot");
+    assert_eq!(logged.target.file, path("time.timedot"));
+    assert_eq!(logged.target.why, entry::Why::FileTag);
+    assert_eq!(logged.target.format, Format::Timedot);
+    assert!(logged.text.contains("projects:writing"), "{}", logged.text);
+    assert!(logged.text.contains("45m"), "{}", logged.text);
+    let journal = parsed(&vault);
+    let on_the_2nd: Vec<Dec> = journal
+        .time_transactions
+        .iter()
+        .filter(|t| t.date == "2026-12-02")
+        .flat_map(|t| &t.postings)
+        .filter(|p| p.account.0 == "projects:writing")
+        .flat_map(|p| &p.amounts)
+        .map(|a| a.quantity)
+        .collect();
+    assert_eq!(on_the_2nd, [dec("0.75")]);
+}
+
+#[test]
+fn a_timedot_check_and_a_timeclock_session() {
+    let vault = vault();
+    let stretch =
+        log_it(&vault, &request("stretch", Value::Check, "2026-12-03")).expect("timedot check");
+    assert_eq!(stretch.target.format, Format::Timedot);
+    let timedot = read(&vault, "time.timedot");
+    // Core's timedot writer: a new day after a blank line, the amount's
+    // right edge at column 40.
+    assert!(
+        timedot.ends_with(&format!(
+            "\n\n2026-12-03\n    habits:stretch{}1h\n",
+            " ".repeat(20)
+        )),
+        "{timedot}"
+    );
+
+    let mut req = request(
+        "code",
+        Value::Span {
+            start: 13 * 3600,
+            end: 14 * 3600 + 15 * 60,
+        },
+        "2026-12-03",
+    );
+    req.note = "review".into();
+    let session = log_it(&vault, &req).expect("timeclock");
+    assert_eq!(session.target.format, Format::Timeclock);
+    assert_eq!(
+        session.text,
+        "i 2026-12-03 13:00:00 projects:code  review\no 2026-12-03 14:15:00 projects:code\n"
+    );
+
+    // A plain duration can't be a session: the timeclock file is skipped,
+    // and with no declaration the main journal takes it.
+    let plain = log_it(
+        &vault,
+        &request("code", Value::Number(dec("1.5")), "2026-12-04"),
+    )
+    .expect("journal");
+    assert_eq!(plain.target.why, entry::Why::Main);
+    assert_eq!(plain.text, "2026-12-04\n    (projects:code)  1.5 h\n");
+}
+
+#[test]
+fn bad_requests_write_nothing() {
+    let vault = vault();
+    let before = |name: &str| read(&vault, name);
+    let (main, log) = (before("main.journal"), before("log.journal"));
+    let cases = [
+        request("run", Value::Number(dec("1")), "2026-13-01"),
+        request("run", Value::Check, "2026-12-01"),
+        request("weight", Value::Span { start: 0, end: 60 }, "2026-12-01"),
+        request("run", Value::Number(dec("0")), "2026-12-01"),
+        LogRequest {
+            tags: vec![("type".into(), "a, b".into())],
+            ..request("run", Value::Number(dec("1")), "2026-12-01")
+        },
+        LogRequest {
+            note: "a ; b".into(),
+            ..request("run", Value::Number(dec("1")), "2026-12-01")
+        },
+        request("nothing", Value::Number(dec("1")), "2026-12-01"),
+    ];
+    for case in &cases {
+        assert!(log_it(&vault, case).is_err(), "{case:?}");
+    }
+    assert_eq!(read(&vault, "main.journal"), main);
+    assert_eq!(read(&vault, "log.journal"), log);
+}
+
+#[test]
+fn a_file_tag_that_cannot_hold_the_entry_is_an_error() {
+    let vault = Arc::new(MemVault::with_root("/b").with_file(
+        "main.journal",
+        "account w  ; track: level, file: other.journal\n",
+    ));
+    let shared: Arc<dyn Vault> = vault.clone();
+    let error = log(
+        shared,
+        &main_path(),
+        &request("w", Value::Number(dec("1")), "2026-01-01"),
+        &LogOptions::default(),
+    )
+    .expect_err("not included");
+    assert!(error.to_string().contains("include it first"), "{error}");
+}
+
+#[test]
+fn auto_sort_puts_the_file_back_in_date_order() {
+    let vault = Arc::new(MemVault::with_root("/b").with_file(
+        "main.journal",
+        "2026-01-05\n    (x)  1\n\n2026-01-01\n    (x)  1\n",
+    ));
+    let shared: Arc<dyn Vault> = vault.clone();
+    let logged = log(
+        shared,
+        &main_path(),
+        &request("x", Value::Check, "2026-01-03"),
+        &LogOptions {
+            auto_sort: true,
+            ..LogOptions::default()
+        },
+    )
+    .expect("logged");
+    assert!(logged.moved > 0);
+    assert_eq!(
+        read(&vault, "main.journal"),
+        "2026-01-01\n    (x)  1\n\n2026-01-03\n    (x)  1\n\n2026-01-05\n    (x)  1\n"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Tag index
+// ---------------------------------------------------------------------------
+
+#[test]
+fn tags_rank_by_recency_then_frequency() {
+    let journal = ledgeline_core::parse_journal(
+        "2026-01-01 ; mood:ok\n    (run)  1  ; type:road\n\n\
+         2026-01-02\n    (run)  1  ; type:road, route:park\n\n\
+         2026-01-03\n    (run)  1  ; type:trail\n\n\
+         2026-01-03\n    (run)  1  ; type:road, date:2025-12-31\n",
+        "x.journal",
+    )
+    .expect("parses");
+    let index = TagIndex::build(&journal);
+    let run = index.account("run").expect("run");
+    let names: Vec<(&str, &str, usize)> = run
+        .names
+        .iter()
+        .map(|t| (t.name.as_str(), t.last_used.as_str(), t.count))
+        .collect();
+    // `type` last used on 2026-01-03 (the posting dated 2025-12-31 by its
+    // own `date:` doesn't count as the 3rd); `date` itself is hidden.
+    assert_eq!(
+        names,
+        [
+            ("type", "2026-01-03", 4),
+            ("route", "2026-01-02", 1),
+            ("mood", "2026-01-01", 1),
+        ]
+    );
+    let values: Vec<(&str, usize)> = run
+        .get("type")
+        .expect("type")
+        .values
+        .iter()
+        .map(|v| (v.value.as_str(), v.count))
+        .collect();
+    assert_eq!(values, [("trail", 1), ("road", 3)], "recency first");
+
+    let vault = vault();
+    let trackers = trackers(&vault);
+    let index = TagIndex::build(&parsed(&vault));
+    let chips: Vec<String> = index
+        .chips(trackers.get("fitness:run").expect("run"))
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(chips, ["type", "route"], "the `tags:` order");
+}
+
+// ---------------------------------------------------------------------------
+// Goals
+// ---------------------------------------------------------------------------
+
+fn goal(
+    vault: &Arc<MemVault>,
+    tracker: &str,
+    period: GoalPeriod,
+    quantity: Option<&str>,
+) -> Result<GoalWritten, TrackError> {
+    let shared: Arc<dyn Vault> = vault.clone();
+    set_goal(
+        shared,
+        &main_path(),
+        tracker,
+        period,
+        quantity.map(dec),
+        Outside::WriteThrough,
+    )
+}
+
+#[test]
+fn goals_read_and_a_level_target_is_noted() {
+    let vault = vault();
+    let journal = parsed(&vault);
+    let trackers = Trackers::read(&journal);
+    let run = goals(&journal, trackers.get("fitness:run").expect("run"));
+    assert_eq!(run.budgets.len(), 1);
+    assert_eq!(
+        run.budgets[0].period,
+        Some(GoalPeriod::Every(PeriodExpr::Weekly))
+    );
+    assert_eq!(run.budgets[0].amount, dec("20"));
+    assert_eq!(run.budgets[0].unit.as_deref(), Some("mi"));
+    assert!(run.target.is_none());
+    let weight = goals(&journal, trackers.get("body:weight").expect("weight"));
+    assert_eq!(weight.target.map(|t| t.value), Some(dec("175")));
+}
+
+#[test]
+fn goals_are_set_added_and_removed_through_periodic() {
+    let vault = vault();
+    let weekly = GoalPeriod::Every(PeriodExpr::Weekly);
+    let written = goal(&vault, "run", weekly, Some("25")).expect("set");
+    assert_eq!(written.file, path("goals.journal"));
+    assert_eq!(
+        read(&vault, "goals.journal"),
+        "~ weekly\n    (fitness:run)  25 mi\n"
+    );
+
+    goal(&vault, "pages", weekly, Some("50")).expect("joins the weekly rule");
+    assert_eq!(
+        read(&vault, "goals.journal"),
+        "~ weekly\n    (fitness:run)  25 mi\n    (log:pages)       50\n"
+    );
+    goal(
+        &vault,
+        "run",
+        GoalPeriod::Every(PeriodExpr::Monthly),
+        Some("90"),
+    )
+    .expect("a new monthly rule");
+    assert!(
+        read(&vault, "goals.journal").ends_with("~ monthly\n    (fitness:run)  90 mi\n"),
+        "{}",
+        read(&vault, "goals.journal")
+    );
+    goal(&vault, "run", weekly, None).expect("removed");
+    assert_eq!(
+        read(&vault, "goals.journal"),
+        "~ weekly\n    (log:pages)       50\n\n~ monthly\n    (fitness:run)  90 mi\n"
+    );
+    let unchanged = goal(&vault, "mood", weekly, None).expect("nothing to remove");
+    assert!(!unchanged.changed);
+}
+
+#[test]
+fn weekday_goals_for_rest_days() {
+    let vault = vault();
+    goal(&vault, "floss", GoalPeriod::Weekdays, Some("1")).expect("added");
+    assert!(
+        read(&vault, "goals.journal").ends_with("\n~ every weekday\n    (habits:floss)  1\n"),
+        "{}",
+        read(&vault, "goals.journal")
+    );
+    goal(&vault, "floss", GoalPeriod::Weekdays, Some("2")).expect("set");
+    assert!(read(&vault, "goals.journal").ends_with("(habits:floss)  2\n"));
+    goal(&vault, "floss", GoalPeriod::Weekdays, None).expect("removed");
+    assert_eq!(read(&vault, "goals.journal"), format!("{GOALS}\n"));
+}
+
+// ---------------------------------------------------------------------------
+// Save as tracker
+// ---------------------------------------------------------------------------
+
+#[test]
+fn save_as_tracker_edits_or_adds_the_directive() {
+    let vault = vault();
+    let shared: Arc<dyn Vault> = vault.clone();
+    let saved = save_as_tracker(
+        shared.clone(),
+        &main_path(),
+        "log:steps",
+        Kind::Sum,
+        Some("steps"),
+        Outside::WriteThrough,
+    )
+    .expect("edited");
+    assert!(!saved.added);
+    assert_eq!(
+        saved.line,
+        "account log:steps          ; alias: steps, track:sum, unit:steps"
+    );
+    let added = save_as_tracker(
+        shared.clone(),
+        &main_path(),
+        "habits:floss",
+        Kind::Check,
+        None,
+        Outside::WriteThrough,
+    )
+    .expect("added");
+    assert!(added.added);
+    assert!(read(&vault, "main.journal").ends_with("account habits:floss  ; track:check\n"));
+    let trackers = trackers(&vault);
+    assert_eq!(
+        trackers.get("habits:floss").map(|t| &t.source),
+        Some(&Source::Declared)
+    );
+    let again = save_as_tracker(
+        shared,
+        &main_path(),
+        "habits:floss",
+        Kind::Check,
+        None,
+        Outside::WriteThrough,
+    )
+    .expect("no-op");
+    assert!(!again.changed);
+}
