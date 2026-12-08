@@ -1,0 +1,129 @@
+// The dashboard layout editor (plan 58 E), keyboard only, on the `editor`
+// fixture copy (port 5183): Layout… from the palette, two areas drawn on a
+// fresh 12-column canvas, the sections swapped between them, mod+s; the
+// file gets the compact template and one `area=`, and the dashboard shows
+// the grid. Then a new dashboard preset opens in the editor.
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+import {expect, test, type Locator, type Page} from "@playwright/test";
+import {EDITOR_COPY, EDITOR_SERVER_URL} from "../playwright.config";
+import {blocksRendered, openApp, reportFrame} from "./helpers";
+
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+const file = (path: string): string => readFileSync(join(EDITOR_COPY, path), "utf8");
+
+test.describe.configure({mode: "serial"});
+
+async function press(page: Page, key: string, times = 1): Promise<void> {
+    for (let i = 0; i < times; i++) await page.keyboard.press(key);
+}
+
+async function openLayout(page: Page): Promise<Locator> {
+    await page.keyboard.press(`${mod}+Shift+P`);
+    const palette = page.getByTestId("palette");
+    await expect(palette).toBeVisible();
+    await page.keyboard.type("layout");
+    await page.keyboard.press("Enter");
+    const editor = page.getByTestId("layout-editor");
+    await expect(editor).toBeVisible();
+    return editor;
+}
+
+test("Layout… draws two areas by keyboard, assigns the sections and saves a compact template", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL, "reports/layout.md");
+    await blocksRendered(page);
+    const before = file("reports/layout.md");
+    await openLayout(page);
+
+    // The file's `"a" "b" / 1fr` opens on the canvas, which has the keys.
+    const canvas = page.getByTestId("layout-canvas");
+    await expect(canvas).toBeFocused();
+    await expect(page.getByTestId("layout-area-a")).toBeVisible();
+    await expect(page.getByTestId("layout-area-b")).toBeVisible();
+    // Start over: Delete both areas (the cursor starts on `a`).
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Delete");
+    await expect(page.getByTestId("layout-area-a")).toHaveCount(0);
+    await expect(page.getByTestId("layout-area-b")).toHaveCount(0);
+
+    // Twelve columns.
+    const columns = page.getByTestId("layout-columns");
+    await columns.focus();
+    await page.keyboard.press(`${mod}+a`);
+    await page.keyboard.type("12");
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("layout-column-size-11")).toHaveValue("1fr");
+
+    // Area 1: columns 1–4, both rows. It takes the first section, "Spending".
+    await canvas.focus();
+    await press(page, "ArrowUp");
+    await press(page, "Shift+ArrowRight", 3);
+    await press(page, "Shift+ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("layout-area-spending")).toBeVisible();
+    // Area 2: columns 5–12, both rows: "Running".
+    await press(page, "ArrowRight", 4);
+    await press(page, "Shift+ArrowRight", 7);
+    await press(page, "Shift+ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("layout-area-running")).toBeVisible();
+    // 4 + 8 columns over one row of areas, written compactly.
+    await expect(page.getByTestId("layout-output")).toContainText(`"spending running" / 1fr 2fr`);
+
+    // Swap the sections: Spending on the wide right, Running on the left.
+    await page.getByTestId("layout-section-area-0").focus();
+    await page.getByTestId("layout-section-area-0").selectOption("running");
+    await page.getByTestId("layout-section-area-1").focus();
+    await page.getByTestId("layout-section-area-1").selectOption("spending");
+    await expect(page.getByTestId("preview-section-0")).toContainText("running");
+    await expect(page.getByTestId("preview-section-1")).toContainText("spending");
+
+    await page.keyboard.press(`${mod}+s`);
+    await expect(page.getByTestId("layout-editor")).toBeHidden();
+    await expect(page.getByTestId("notice")).toContainText("Saved the layout");
+
+    // The frontmatter has the compact template; only the second section is
+    // named (first-appearance order already puts the first in `running`).
+    const after = file("reports/layout.md");
+    expect(after).toContain(`grid-template: '"spending running" / 1fr 2fr'\n`);
+    expect(after.match(/\{area=/g)).toHaveLength(1);
+    expect(after).toContain("\n--- {area=spending}\n\n## Running");
+    // Nothing else moved.
+    const blocks = (text: string) => text.match(/```ledgeline-report[\s\S]*?```/g);
+    expect(blocks(after)).toEqual(blocks(before));
+
+    // The dashboard shows the grid: Running on the left, Spending on the right.
+    await blocksRendered(page);
+    const sections = reportFrame(page).locator(".mbr-grid > section");
+    await expect(sections).toHaveCount(2);
+    const spending = await sections.nth(0).boundingBox();
+    const running = await sections.nth(1).boundingBox();
+    expect(spending).not.toBeNull();
+    expect(running).not.toBeNull();
+    if (spending !== null && running !== null) {
+        expect(running.x).toBeLessThan(spending.x);
+        expect(Math.abs(running.y - spending.y)).toBeLessThan(2);
+        // 1fr : 2fr.
+        expect(spending.width).toBeGreaterThan(running.width * 1.5);
+    }
+});
+
+test("a new dashboard preset opens in the layout editor", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL, "reports/edit-me.md");
+    await page.keyboard.press(`${mod}+n`);
+    await expect(page.getByTestId("new-report")).toBeVisible();
+    await page.keyboard.type("Laid out");
+    await expect(page.getByTestId("new-preset-two-columns")).toBeVisible();
+    // Document, one column, two columns.
+    await press(page, "ArrowDown", 2);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("report-title")).toHaveText("Laid out");
+    const editor = page.getByTestId("layout-editor");
+    await expect(editor).toBeVisible();
+    await expect(page.getByTestId("layout-canvas")).toBeFocused();
+    for (const area of ["a", "b", "c", "d"]) await expect(page.getByTestId(`layout-area-${area}`)).toBeVisible();
+    // Nothing changed: Escape closes at once.
+    await page.keyboard.press("Escape");
+    await expect(editor).toBeHidden();
+});
