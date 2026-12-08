@@ -501,3 +501,22 @@ fn messages_escape_and_shorten_words() {
     assert!(!message.contains('\u{1b}'));
     assert!(message.len() < 300, "{message}");
 }
+
+// Plan 58 B: Show entries runs `print` with the block's query and period.
+#[test]
+fn entries_keep_the_query_and_period_and_drop_the_layout() {
+    let spec = |source: &str| {
+        DataSpec::from_words(&shlex::split(source).expect("words")).expect("valid")
+    };
+    let entries = spec("bal expenses -M -b 2026-01 -e 2026-04 --depth=2 -R")
+        .entries()
+        .expect("hledger")
+        .expect("allowed");
+    assert_eq!(
+        entries.to_source_string(),
+        spec("print --begin=2026-01 --end=2026-04 --real expenses").to_source_string()
+    );
+    let is = spec("is -Q").entries().expect("hledger").expect("allowed");
+    assert_eq!(is.query(), ["type:RX"]);
+    assert!(spec("aging receivable").entries().is_none());
+}

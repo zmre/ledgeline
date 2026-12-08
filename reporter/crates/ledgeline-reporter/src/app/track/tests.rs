@@ -347,7 +347,8 @@ async fn save_as_report_writes_a_new_file_and_never_overwrites() {
     assert_eq!(first["path"], "reports/fitness-run.md");
     let text = h.read("reports/fitness-run.md");
     assert!(text.starts_with("---\ntype: report\n"), "{text}");
-    assert!(text.contains("journal: /main.journal"));
+    // Plan 58 B: relative to the report, so it works from any folder opened.
+    assert!(text.contains("journal: ../main.journal"), "{text}");
     let (_, second) = h.call("POST", "/api/track/save-report", Some(save)).await;
     assert_eq!(second["path"], "reports/fitness-run-2.md");
     assert_eq!(h.read("reports/fitness-run.md"), text);

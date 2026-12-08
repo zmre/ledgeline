@@ -136,6 +136,45 @@ impl DataSpec {
     }
 }
 
+/// Flags that only shape a summary (its columns, its depth): a list of
+/// transactions drops them.
+const SUMMARY_ONLY_FLAGS: [&str; 7] =
+    ["daily", "weekly", "monthly", "quarterly", "yearly", "depth", "drop"];
+
+impl DataSpec {
+    /// The `print` that lists the transactions behind this report (plan 58
+    /// B, "Show entries"): the same query terms and every flag `print` takes
+    /// (period, status, valuation…), the rest (intervals, depth, layout)
+    /// dropped. A compound report keeps to its own sections (`type:RX` for
+    /// an income statement, `type:ALE` for a balance sheet, `type:C` for
+    /// cash flow). The words go through [`DataSpec::from_words`] again, so
+    /// the result is exactly as allowed as anything typed in a block (§3).
+    /// `None` for Reporter's own commands, which have no transactions to list.
+    #[must_use]
+    pub fn entries(&self) -> Option<Result<Self, SpecError>> {
+        let Self::Hledger(spec) = self else {
+            return None;
+        };
+        let mut words: Vec<String> = vec![HledgerCommand::Print.name().to_string()];
+        words.extend(
+            spec.flags
+                .iter()
+                .filter(|f| f.flag.applies.contains(Commands::PRINT))
+                .filter(|f| !SUMMARY_ONLY_FLAGS.contains(&f.flag.long))
+                .map(FlagUse::canonical),
+        );
+        let section = match spec.command {
+            HledgerCommand::IncomeStatement => Some("type:RX"),
+            HledgerCommand::BalanceSheet | HledgerCommand::BalanceSheetEquity => Some("type:ALE"),
+            HledgerCommand::Cashflow => Some("type:C"),
+            _ => None,
+        };
+        words.extend(section.map(str::to_string));
+        words.extend(spec.query.iter().cloned());
+        Some(Self::from_words(&words))
+    }
+}
+
 /// The hledger commands reports may run (plan 57 §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HledgerCommand {

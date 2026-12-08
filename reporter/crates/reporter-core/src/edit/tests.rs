@@ -714,3 +714,19 @@ mod rename {
         ));
     }
 }
+
+// Plan 58 B: what the guided builder offers.
+#[test]
+fn the_builder_reads_accounts_with_parents_and_commodities_by_use() {
+    let text = "account expenses  ; type: X\n\n2026-01-01 a\n    expenses:food  $5\n    assets:cash\n\n2026-01-02 b\n    expenses:food  $3\n    expenses:fuel  2 EUR\n    assets:cash\n";
+    let journal = ledgeline_core::parse::parse_journal(text, "books.journal").expect("parses");
+    let books = super::create::Books::read(&journal);
+    let names: Vec<&str> = books.accounts.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["assets", "assets:cash", "expenses", "expenses:food", "expenses:fuel"]
+    );
+    let food = books.accounts.iter().find(|a| a.name == "expenses:food").unwrap();
+    assert_eq!((food.kind, food.postings), (Some("expense"), 2));
+    assert_eq!(books.commodities, ["$", "EUR"]);
+}

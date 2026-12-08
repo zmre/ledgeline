@@ -164,6 +164,82 @@ impl Found {
     }
 }
 
+/// One account for the guided block builder's tree (plan 58 B).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookAccount {
+    /// The full name (`expenses:food`).
+    pub name: String,
+    /// Its type, by declaration (`expense`, `asset`, …), when known.
+    pub kind: Option<&'static str>,
+    /// Postings to it (not to its children).
+    pub postings: usize,
+}
+
+/// What the guided builder offers from the books: every account (declared
+/// or posted to, parents included, sorted), and every commodity used or
+/// declared, most used first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Books {
+    pub accounts: Vec<BookAccount>,
+    pub commodities: Vec<String>,
+}
+
+impl Books {
+    /// Read the books.
+    #[must_use]
+    pub fn read(journal: &Journal) -> Self {
+        let types = AccountTypes::new(&account_decls(journal));
+        let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+        let mut commodities: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        for declared in &journal.accounts {
+            counts.entry(declared.name.0.clone()).or_default();
+        }
+        for (commodity, _) in &journal.commodity_styles {
+            commodities.entry(commodity.0.clone()).or_default();
+        }
+        for posting in journal
+            .transactions
+            .iter()
+            .chain(&journal.time_transactions)
+            .flat_map(|t| &t.postings)
+        {
+            *counts.entry(posting.account.0.clone()).or_default() += 1;
+            for amount in &posting.amounts {
+                *commodities.entry(amount.commodity.0.clone()).or_default() += 1;
+            }
+        }
+        // Parents of every account, so the tree is whole.
+        let names: Vec<String> = counts.keys().cloned().collect();
+        for name in names {
+            let mut parent = name.as_str();
+            while let Some((up, _)) = parent.rsplit_once(':') {
+                counts.entry(up.to_string()).or_default();
+                parent = up;
+            }
+        }
+        let accounts = counts
+            .into_iter()
+            .map(|(name, postings)| BookAccount {
+                kind: types.resolve(&name).map(AccountType::code),
+                name,
+                postings,
+            })
+            .collect();
+        let mut commodities: Vec<(String, usize)> = commodities
+            .into_iter()
+            .filter(|(c, _)| !c.is_empty())
+            .collect();
+        commodities.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        Self {
+            accounts,
+            commodities: commodities.into_iter().map(|(c, _)| c).collect(),
+        }
+    }
+}
+
 /// `github:owner:repo` of a repo-journal account.
 fn repo_prefix(account: &str) -> Option<String> {
     let mut parts = account.splitn(4, ':');
