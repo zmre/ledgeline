@@ -18,6 +18,8 @@ pub(crate) mod api;
 pub(crate) mod blocks;
 #[cfg(feature = "gui")]
 pub(crate) mod desktop;
+// MERGE SEAM (editor): the block editor's routes (plan 57 phase 5).
+pub(crate) mod editor;
 pub(crate) mod folder;
 #[cfg(feature = "gui")]
 mod gui;
