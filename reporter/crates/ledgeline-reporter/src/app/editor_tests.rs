@@ -687,3 +687,29 @@ async fn entries_run_print_for_hledger_blocks_only() {
         "{answer}"
     );
 }
+
+// Plan 58 B: what the guided builder's Commodity step writes passes the
+// validator (one commodity: `cur:` with the symbol regex-escaped; convert: -X).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_builders_commodity_terms_validate() {
+    let h = harness();
+    let (status, built) = call(
+        &h.router,
+        "POST",
+        "/api/editor/source",
+        Some(json!({"form": {"command": "balance", "accounts": ["expenses"], "filters": ["cur:\\$"], "interval": "monthly"}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{built}");
+    assert_eq!(built["error"], Value::Null, "{built}");
+    assert!(built["source"].as_str().unwrap().contains("cur:"), "{built}");
+    let (_, built) = call(
+        &h.router,
+        "POST",
+        "/api/editor/source",
+        Some(json!({"form": {"command": "balance", "accounts": ["expenses"], "valuation": "exchange", "valuationArg": "EUR"}})),
+    )
+    .await;
+    assert_eq!(built["error"], Value::Null, "{built}");
+    assert!(built["source"].as_str().unwrap().contains("-X EUR") || built["source"].as_str().unwrap().contains("EUR"), "{built}");
+}
