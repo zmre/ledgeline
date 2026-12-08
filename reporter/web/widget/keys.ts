@@ -39,7 +39,8 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Dead"
 /**
  * Whether a keydown goes to the SPA. `inChart`: focus is on a chart, whose
  * arrow keys, Home/End, Enter and Escape the widget handles. `revealActive`:
- * slides are playing, and Reveal keeps its keys.
+ * slides are playing, and Reveal keeps its keys, but Escape: the app takes
+ * it to leave the slides (plan 58 U8, `leave-slides`).
  */
 export function forwards(event: KeyEventLike, target: KeyTarget | null, opts: {inChart: boolean; revealActive: boolean}): boolean {
     if (event.isComposing === true || MODIFIERS.has(event.key)) return false;
@@ -49,9 +50,7 @@ export function forwards(event: KeyEventLike, target: KeyTarget | null, opts: {i
     if (
         opts.revealActive &&
         bare &&
-        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "PageUp", "PageDown", "Home", "End", "Escape", "n", "p", "f", "o", "b", "."].includes(
-            event.key
-        )
+        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "PageUp", "PageDown", "Home", "End", "n", "p", "f", "o", "b", "."].includes(event.key)
     ) {
         return false;
     }

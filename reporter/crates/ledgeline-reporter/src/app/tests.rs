@@ -342,6 +342,76 @@ async fn report_pages_carry_the_report_csp_and_the_widget() {
     assert!(html.contains("ledgeline-reporter-theme"));
 }
 
+// MERGE SEAM (A): plan 58 U6, Reporter's own page template.
+#[tokio::test(flavor = "multi_thread")]
+async fn report_pages_have_no_mbr_chrome() {
+    let h = harness("books");
+    for view in ["document", "dashboard", "slides"] {
+        let (status, _) = json_of(
+            &h.router,
+            request(
+                "PUT",
+                "/api/view",
+                Some(json!({"path": "reports/health.md", "view": view})),
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _, body) =
+            send(&h.router, request("GET", "/reports/health/", None, true)).await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).expect("utf-8");
+        // MBR's header (browse, search, info), breadcrumbs, footer (prev/next,
+        // links), keys and fuzzy navigation: an MBR release that moves any of
+        // them into a partial this template still includes fails here.
+        for chrome in [
+            "<mbr-browse",
+            "<mbr-sidebar-trigger",
+            "<mbr-search",
+            "<mbr-info",
+            "<mbr-nav",
+            "<mbr-fuzzy-nav",
+            "<mbr-keys",
+            "<mbr-page-errors",
+            "mbr-title-group",
+            "aria-label=\"Main menu\"",
+            "breadcrumbs",
+            "mbr-footer-links",
+            "mbr-calendar-nav",
+            "<header",
+            "<footer",
+        ] {
+            assert!(!html.contains(chrome), "{view}: {chrome} is on the page");
+        }
+        assert!(
+            html.contains("class=\"container lr-page\""),
+            "{view}: our template"
+        );
+        assert!(html.contains("<mbr-slides>"), "{view}: the slides runtime");
+        assert!(
+            html.contains("/.ledgeline-reporter/widget.js"),
+            "{view}: the widget"
+        );
+        assert!(
+            html.contains("data-mbr-claimed=\"ledgeline-report\""),
+            "{view}: the fences"
+        );
+        assert!(
+            html.contains("components/mbr-components.min.js"),
+            "{view}: MBR's components"
+        );
+        if view == "slides" {
+            let body = html.split("<body").nth(1).unwrap_or_default();
+            let class = body.split('>').next().unwrap_or_default();
+            assert!(
+                class.split(['"', ' ']).any(|c| c == "slides"),
+                "the slides style: {class}"
+            );
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_view_is_picked_in_memory_and_the_page_follows() {
     let h = harness("books");

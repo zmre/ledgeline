@@ -1,0 +1,7 @@
+; Invented: the folder's second standalone journal.
+account assets:wallet  ; type: C
+account expenses:fun   ; type: X
+
+2026-11-20 Cinema
+    expenses:fun           18.00 USD
+    assets:wallet

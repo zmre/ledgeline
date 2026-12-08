@@ -1,11 +1,13 @@
-<!-- The Track area (`g t`, plan 57 §6): Today, or one tracker's detail when
-     the URL names it (`?tracker=&journal=&interval=`, so Back works). -->
+<!-- The Metrics tab (plan 57 §6's Track area; `g m`, plan 58 U1): Today, or
+     one tracker's detail when the URL names it
+     (`?tab=metrics&tracker=&journal=&interval=`, so Back works). The root
+     page shows it under its options bar. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
-    import {goto} from "$app/navigation";
-    import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import {app} from "#lib/app.svelte.js";
+    import MetricsBar from "#lib/components/MetricsBar.svelte";
+    import {goTab} from "#lib/nav.js";
     import TrackerDetail from "#lib/track/components/TrackerDetail.svelte";
     import TrackToday from "#lib/track/components/TrackToday.svelte";
     import {track} from "#lib/track/store.svelte.js";
@@ -20,10 +22,9 @@
         return asked !== null && INTERVALS.includes(asked) ? asked : "W";
     });
 
+    // MERGE SEAM (A): Track lives on the root route's Metrics tab now.
     function show(params: Record<string, string> | null): void {
-        const base = resolve("/track");
-        // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
-        void goto(params === null ? base : `${base}?${new URLSearchParams(params).toString()}`);
+        goTab("metrics", params ?? {});
     }
 
     onMount(() => {
@@ -33,7 +34,10 @@
     });
 </script>
 
-<svelte:head><title>Track — Ledgeline Reporter</title></svelte:head>
+<svelte:head><title>Metrics — Ledgeline Reporter</title></svelte:head>
+
+<!-- MERGE SEAM (A): the Metrics options bar; section C fills its slot. -->
+<MetricsBar tracker={account} />
 
 {#if app.folder !== null && !app.folder.open}
     <p class="p-6 text-base-content/70">Open a folder with your journals to track things.</p>

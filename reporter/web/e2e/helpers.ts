@@ -1,11 +1,25 @@
 import {expect, type Page} from "@playwright/test";
 import {API_TOKEN} from "../playwright.config";
 
-/** Open the embedded SPA on `server` with the token, optionally on a report. */
-export async function openApp(page: Page, server: string, report?: string): Promise<void> {
-    const query = report === undefined ? "" : `?report=${encodeURIComponent(report)}`;
-    await page.goto(`${server}/app/${query}#token=${API_TOKEN}`);
-    await expect(page.getByTestId("report-tree")).toBeVisible();
+/**
+ * Open the embedded SPA on `server` with the token, optionally on a report
+ * (or on any query, `?tab=metrics`), and wait for the folder to load: the top
+ * bar names it (plan 58 U1).
+ */
+export async function openApp(page: Page, server: string, report?: string, query?: string): Promise<void> {
+    const search = query ?? (report === undefined ? "" : `?report=${encodeURIComponent(report)}`);
+    await page.goto(`${server}/app/${search}#token=${API_TOKEN}`);
+    await expect(page.getByTestId("top-bar")).toBeVisible();
+    await expect(page.getByTestId("folder-name")).not.toHaveText("No folder");
+}
+
+/** Open the Browse drawer (`b`) and open the report titled `title` from it. */
+export async function browseTo(page: Page, title: string): Promise<void> {
+    await page.keyboard.press("b");
+    const drawer = page.getByTestId("browse-drawer");
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole("option").filter({hasText: title}).getByRole("button").click();
+    await expect(drawer).toBeHidden();
 }
 
 /** The report frame. */

@@ -1,8 +1,9 @@
 <script lang="ts">
     import "../app.css";
-    import {onMount} from "svelte";
+    import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
+    import {page} from "$app/state";
     import ChordIndicator from "#ui/keys/ChordIndicator.svelte";
     import KeyHelp from "#ui/keys/KeyHelp.svelte";
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -19,8 +20,15 @@
     import Chooser from "#lib/components/Chooser.svelte";
     import ExpandSheet from "#lib/components/ExpandSheet.svelte";
     import Palette from "#lib/components/Palette.svelte";
-    import SettingsDialog from "#lib/components/SettingsDialog.svelte";
-    import Sidebar from "#lib/components/Sidebar.svelte";
+    // MERGE SEAM (A): the shell (plan 58 A): top bar, drawers, tabs, problems.
+    import BrowseDrawer from "#lib/components/BrowseDrawer.svelte";
+    import ProblemsDrawer from "#lib/components/ProblemsDrawer.svelte";
+    import TopBar from "#lib/components/TopBar.svelte";
+    import {goSettings, goTab} from "#lib/nav.js";
+    import {problems} from "#lib/problems.svelte.js";
+    import {chooseJournalsAction, folderProblems, reportProblems} from "#lib/reportProblems.js";
+    import {tabOf} from "#lib/shell.js";
+    import {shell} from "#lib/shell.svelte.js";
     // MERGE SEAM (editor): the block editor's actions and overlays (phase 5).
     import EditorOverlays from "#lib/components/editor/EditorOverlays.svelte";
     // MERGE SEAM (track): Track's keys and overlays, and its live reloads.
@@ -45,21 +53,51 @@
 
     // The palette doesn't count: it lists these actions and closes before it
     // runs one, and while it is open its modal layer holds the keys anyway.
-    const noOverlay = () => !app.chooserOpen && !app.settingsOpen && app.expand === null;
+    const noOverlay = () => !app.chooserOpen && !app.settingsOpen && app.expand === null && !shell.drawerOpen;
+    const folderOpen = (): boolean => app.folder?.open === true;
+    // MERGE SEAM (A): the tab shown, for `g r` (Browse when already there).
+    const onReports = (): boolean =>
+        !page.url.pathname.startsWith(resolve("/settings")) && tabOf(page.url.searchParams, folderOpen() ? app.reports.length : null) === "reports";
     provideActions({
         help: {run: () => keymap.toggleHelp()},
         palette: {run: () => (app.paletteOpen = true), enabled: () => noOverlay() && !app.paletteOpen},
-        chooser: {run: () => (app.chooserOpen = true), enabled: () => noOverlay() && app.folder?.open === true},
+        chooser: {run: () => (app.chooserOpen = true), enabled: () => noOverlay() && folderOpen()},
         "open-folder": {run: () => void app.openFolder(), enabled: () => app.capabilities.dialogs},
-        settings: {run: () => (app.settingsOpen = true), enabled: noOverlay},
-        "open-in-ledgeline": {run: () => void app.openInLedgeline(), enabled: () => app.capabilities.openLedgeline && app.folder?.open === true},
+        // MERGE SEAM (A): Settings is a page; Browse and Problems are drawers; the tabs (plan 58 U1, U2, U4, U14).
+        settings: {run: () => goSettings(), enabled: noOverlay},
+        browse: {run: () => shell.openBrowse(), enabled: () => noOverlay() && folderOpen()},
+        problems: {run: () => (shell.problemsOpen = !shell.problemsOpen), enabled: () => !app.chooserOpen && app.expand === null && shell.browse === null},
         "prev-report": {run: () => app.step(-1), enabled: () => app.reports.length > 0},
         "next-report": {run: () => app.step(1), enabled: () => app.reports.length > 0},
-        "go-reports": {run: () => (app.sidebarFocus += 1), enabled: () => app.reports.length > 0},
+        "go-reports": {
+            run: () => {
+                if (onReports()) {
+                    shell.openBrowse();
+                    return;
+                }
+                const last = app.path ?? app.recents[0];
+                goTab("reports", last === undefined ? {} : {report: last});
+            },
+            enabled: () => noOverlay() && folderOpen(),
+        },
+        "go-metrics": {run: () => goTab("metrics"), enabled: () => noOverlay() && folderOpen()},
+        "go-accounts": {run: () => goSettings("accounts"), enabled: () => noOverlay() && folderOpen()},
     });
 
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
-    app.setNavigator((path) => void goto(path === null ? resolve("/") : `${resolve("/")}?report=${encodeURIComponent(path)}`));
+    app.setNavigator((path) => void goto(`${resolve("/")}?${path === null ? "tab=reports" : `report=${encodeURIComponent(path)}`}`));
+
+    // MERGE SEAM (A): what the Problems drawer lists from the shell's side
+    // (U14, D8): the open report's problems and warnings, and the folder's.
+    // Track sets "trackers" itself (lib/track/store.svelte.ts).
+    $effect(() => {
+        const detail = app.detail;
+        untrack(() => problems.set("reports", reportProblems(detail, {label: "Choose…", run: () => runAction(chooseJournalsAction())})));
+    });
+    $effect(() => {
+        const texts = app.folder?.open === true ? app.folder.problems : [];
+        untrack(() => problems.set("journals", folderProblems(texts)));
+    });
 
     // The frame follows the theme at once (its page picks it up on reload).
     $effect(() => {
@@ -106,8 +144,9 @@
 
 <svelte:window onkeydown={keymap.handle} onblur={keymap.disarm} onmessage={(event) => app.onFrameMessage(event, keymap.handle)} />
 
-<div class="flex h-screen flex-col bg-base-100 text-base-content md:flex-row">
-    <Sidebar />
+<!-- MERGE SEAM (A): the top bar over the page (plan 58 U1); no sidebar. -->
+<div class="flex h-screen flex-col bg-base-100 text-base-content">
+    <TopBar />
     <main class="flex min-h-0 min-w-0 flex-1 flex-col">
         {@render children()}
     </main>
@@ -115,7 +154,8 @@
 
 {#if app.chooserOpen}<Chooser />{/if}
 {#if app.paletteOpen}<Palette />{/if}
-{#if app.settingsOpen}<SettingsDialog />{/if}
+{#if shell.browse !== null}<BrowseDrawer />{/if}
+{#if shell.problemsOpen}<ProblemsDrawer />{/if}
 {#if app.expand !== null}<ExpandSheet />{/if}
 <!-- MERGE SEAM (editor) -->
 <EditorOverlays />

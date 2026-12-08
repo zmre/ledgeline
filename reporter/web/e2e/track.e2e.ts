@@ -15,12 +15,13 @@ function books(file: string): string {
     return readFileSync(join(import.meta.dirname, "..", TRACK_COPY, file), "utf8");
 }
 
+// MERGE SEAM (A): Track is the Metrics tab of the root route (plan 58 U1).
 async function openTrack(page: Page, query = ""): Promise<void> {
     await page.clock.setFixedTime(new Date(TODAY));
-    await page.goto(`${TRACK_SERVER_URL}/app/track${query}#token=${API_TOKEN}`);
+    await page.goto(`${TRACK_SERVER_URL}/app/?tab=metrics${query.replace(/^\?/, "&")}#token=${API_TOKEN}`);
     await expect(page.getByTestId("track-today").or(page.getByTestId("tracker-detail"))).toBeVisible();
-    // Track's keys wait for the folder: the sidebar's area links show once it has loaded.
-    await expect(page.getByTestId("area-nav")).toBeVisible();
+    // Track's keys wait for the folder: the top bar names it once it has loaded.
+    await expect(page.getByTestId("folder-name")).not.toHaveText("No folder");
 }
 
 function card(page: Page, account: string) {
@@ -156,11 +157,14 @@ test("Save as report writes a new report and opens it", async ({page}) => {
     expect(books("reports/fitness-run.md")).toContain("type: report");
 });
 
-test("g a opens the accounts editor, and a tag saves to the journal", async ({page}) => {
+test("g a opens Settings → Accounts, and a tag saves to the journal", async ({page}) => {
     await openTrack(page);
     await page.keyboard.press("g");
     await page.keyboard.press("a");
+    // MERGE SEAM (A): Accounts is a Settings section (plan 58 U2), on the folder's journal.
+    await expect(page.getByTestId("settings")).toBeVisible();
     await expect(page.getByTestId("accounts-area")).toBeVisible();
+    await expect(page.getByTestId("accounts-journal")).toHaveValue("main.journal");
     const editor = page.getByTestId("accounts-editor");
     await expect(editor).toBeVisible();
 

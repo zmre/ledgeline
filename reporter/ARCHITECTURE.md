@@ -26,7 +26,7 @@ the build log are in [PLAN.md](PLAN.md).
 | -------------------------------------- | ----------------------------------------------------------------- |
 | `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature; `NativeEngine` for Reporter's own commands), the SVG/HTML renderer for every built-in display, template blocks, snapshots, the Track core (`track`: trackers, entries, tag index, goals, quick log), the editor's writers (`edit`) |
 | `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`, `embed`, `log`, `trackers`, `export --pdf`; the app (server, MBR embedding, watcher, GUI) |
-| `reporter/web`                         | built: SvelteKit SPA (`/app`): sidebar, report frame, chooser, palette, expand, export, block editor, source view, new report |
+| `reporter/web`                         | built: SvelteKit SPA (`/app`): top bar with the Metrics and Reports tabs, options bars, Browse and Problems drawers, Settings page, report frame, chooser, palette, expand, export, block editor, source view, new report |
 | `reporter/web/widget`                  | built: script injected into MBR report pages                      |
 | `reporter/spikes/`                     | Phase 0 spike inputs (S3 capture script)                          |
 
@@ -741,3 +741,41 @@ Settings → Assistant is the shared profiles panel. e2e:
 `e2e/assistant.e2e.ts` on a third server (5183) whose model is
 `e2e/fixtures/assistant-script.json`.
 
+
+
+### As built: plan 58 A, the shell (MERGE SEAM (A))
+
+```
+TopBar ── tabs: /?tab=metrics (MetricsTab: Today, detail) | /?tab=reports (&report=) ── /settings?section=
+  │         MetricsBar (slot for C)        ReportsBar (breadcrumb, actions) + ReportView (frame)
+  └─ icons: assistant · Problems (g p) ─▶ ProblemsDrawer ◀── problems.set(source, …)
+                                                    reports (layout, reportProblems.ts) · journals (folder) · trackers (track store)
+  b / breadcrumb ─▶ BrowseDrawer (shell.ts browseGroups)
+MBR page = page_templates/index.html (template_folder) ─ no chrome; .mbr-grid-container → full width; slides via #/0
+```
+
+- **Routes.** `/` is both tabs (`shell.ts` `tabOf`: `?tab=`, else a named
+  report or tracker, else Reports when the folder has reports). `/settings`
+  is a page with General, Accounts and Assistant sections. `nav.ts` builds
+  and follows these URLs; `shell.svelte.ts` holds the drawers and the URL
+  Settings returns to.
+- **Actions.** Every top-bar and options-bar button is an `ActionButton`
+  (`settings`, `browse`, `problems`, `assistant`, `open-folder`, the view,
+  export and editor actions); the tabs are links. `go-metrics`, `go-reports`
+  and `go-accounts` live in the layout; `leave-slides` (Escape, report scope)
+  in `ReportView`. Ids section B may add (rename, choose journals) are found
+  by `isActionId` and shown once registered.
+- **Problems.** `problems.svelte.ts` keeps each source's list; the drawer
+  groups them in `PROBLEM_SOURCES` order, with a fix button and "Open the
+  report" where they apply. Nothing else draws a warning wall.
+- **Page template.** `app/page_templates.rs` writes
+  `page_templates/index.html` (compiled in) to
+  `<cache>/reporter-page-templates-<hash>/` (mode 0700) at `AppState::new`
+  and `customize` sets `template_folder`; if it can't be written the pages
+  keep MBR's defaults and the app logs why. MBR fills every other template
+  from its defaults, and still serves `/.mbr/` assets from the folder's
+  `.mbr/`. `report_pages_have_no_mbr_chrome` fails if MBR's chrome comes
+  back through a partial we still include.
+- **Slides.** The frame's `src` ends in `#/0` in the slides view (MBR plays
+  a slide document whose hash names a slide). The widget forwards Escape
+  while Reveal plays; the SPA claims it, so Reveal never sees it.

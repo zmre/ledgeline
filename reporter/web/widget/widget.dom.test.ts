@@ -117,6 +117,7 @@ describe("key forwarding", () => {
         expect(forwards(key("ArrowLeft"), document.body, {inChart: true, revealActive: false})).toBe(false);
         expect(forwards(key("f"), document.body, {inChart: true, revealActive: false})).toBe(true);
         expect(forwards(key("ArrowRight"), document.body, {inChart: false, revealActive: true})).toBe(false);
+        expect(forwards(key("Escape"), document.body, {inChart: false, revealActive: true})).toBe(true);
         expect(forwards(key("Shift"), document.body, {inChart: false, revealActive: false})).toBe(false);
         expect(forwards(key("k", {metaKey: true}), document.body, {inChart: false, revealActive: true})).toBe(true);
     });

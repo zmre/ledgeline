@@ -56,7 +56,10 @@
         <ActionButton action="track-new" class="btn btn-sm" />
     </div>
     {#if track.error !== null}
-        <p class="text-error" role="alert">{track.error}</p>
+        <!-- MERGE SEAM (A): the reason is in the Problems drawer (plan 58 U14). -->
+        <p class="text-base-content/70" role="alert" data-testid="track-error">
+            The trackers couldn't be read. Problems (<kbd class="kbd kbd-xs">g p</kbd>) says why.
+        </p>
     {:else if track.list === null}
         <p class="text-base-content/60">Loading…</p>
     {:else if track.trackers.length === 0}
@@ -67,7 +70,7 @@
             <ActionButton action="track-new" class="btn btn-primary btn-sm" />
         </div>
     {:else}
-        {#each track.list.warnings as warning (warning)}<p class="text-xs text-warning">{warning}</p>{/each}
+        <!-- MERGE SEAM (A): warnings are in the Problems drawer (plan 58 U14). -->
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {#each track.trackers as tracker, index (`${tracker.journal}|${tracker.account}`)}
                 <TrackerCard {tracker} {index} onOpen={() => openDetail(tracker.journal, tracker.account)} />

@@ -10,7 +10,6 @@ import {
     fetchFolder,
     fetchReport,
     openFolder,
-    openInLedgeline,
     renderAll,
     renderBlock,
     setView,
@@ -47,17 +46,17 @@ export class ReporterApp {
     expandError = $state<string | null>(null);
     chooserOpen = $state(false);
     paletteOpen = $state(false);
+    // MERGE SEAM (A): Settings is a page now (plan 58 U2); this stays false
+    // and is kept only for the overlay checks that still read it.
     settingsOpen = $state(false);
     exportMenuOpen = $state(false);
     recents = $state<string[]>([]);
-    /** What the server can do; PDF, the folder dialog and Open in Ledgeline hide without it. */
+    /** What the server can do; PDF and the folder dialog hide without it. */
     capabilities = $state<Capabilities>(NO_CAPABILITIES);
     notice = $state<Notice | null>(null);
     busy = $state<string | null>(null);
     /** The frame's window, once its widget said `ready`. */
     frame: HTMLIFrameElement | null = null;
-    /** A sidebar item to focus (`g r`), bumped to ask again. */
-    sidebarFocus = $state(0);
     // MERGE SEAM (editor): the block editor's hooks (lib/editor). It opens a
     // block's editor for the widget's Edit button; a block to focus once the
     // page reloads after a write; open the first block's editor once a new
@@ -270,7 +269,7 @@ export class ReporterApp {
         }
     }
 
-    // ---- folder, export, companion ----
+    // ---- folder, export ----
 
     async openFolder(): Promise<void> {
         try {
@@ -312,14 +311,6 @@ export class ReporterApp {
             this.say(`The workbook wasn't exported: ${message(error)}`, "error");
         } finally {
             this.busy = null;
-        }
-    }
-
-    async openInLedgeline(): Promise<void> {
-        try {
-            await openInLedgeline(this.path ?? undefined);
-        } catch (error) {
-            this.say(error instanceof UnavailableError ? "Open in Ledgeline needs the desktop app." : message(error), "error");
         }
     }
 }

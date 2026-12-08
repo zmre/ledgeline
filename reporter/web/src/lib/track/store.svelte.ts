@@ -4,6 +4,7 @@
 // it; the actions they provide call it. Any change on disk reloads it.
 
 import {app} from "#lib/app.svelte.js";
+import {problems} from "#lib/problems.svelte.js";
 import {localToday} from "#lib/dates.js";
 import {declareCommodity, fetchTrackers, logEntry, undoEntry, type LogInput} from "./api.js";
 import {chosenTags, shiftDate} from "./format.js";
@@ -74,9 +75,21 @@ export class TrackStore {
         try {
             this.list = await fetchTrackers(this.today());
             this.error = null;
+            // MERGE SEAM (A): Track's warnings go to the Problems drawer (plan 58 U14), not over the cards.
+            problems.set(
+                "trackers",
+                this.list.warnings.map((text, i) => ({
+                    id: `warning-${i}`,
+                    severity: "warning",
+                    title: text.split("\n", 1)[0],
+                    detail: text.includes("\n") ? text : undefined,
+                }))
+            );
             if (this.focused === null || !this.trackers.some((t) => t.account === this.focused)) this.focused = this.trackers[0]?.account ?? null;
         } catch (error) {
             this.error = message(error);
+            // MERGE SEAM (A)
+            problems.set("trackers", [{id: "load", severity: "error", title: "The trackers couldn't be read", detail: this.error}]);
         } finally {
             this.loading = false;
         }

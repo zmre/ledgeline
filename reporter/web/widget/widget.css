@@ -136,3 +136,21 @@ html[data-lr-theme]:root {
         display: none;
     }
 }
+
+/* MERGE SEAM (A): plan 58 U6–U8, Reporter's own page template
+ * (`page_templates/index.html`: `main.lr-page`).
+ *
+ * A dashboard, and any page MBR lays out by `grid-template`, takes the
+ * window's whole width (U7): Pico caps `.container` at up to 1450px. */
+@media screen {
+    main.lr-page:has(.mbr-grid-container) {
+        max-width: none;
+        padding-inline: clamp(0.75rem, 2vw, 2rem);
+    }
+}
+
+/* Slides are left with Escape or the app's view switcher (U8); MBR's own
+ * exit button would leave a stopped deck with no way to play it here. */
+.mbr-slides-exit {
+    display: none;
+}
