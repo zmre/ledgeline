@@ -1,5 +1,7 @@
 //! The HTTP surface for the **account list editor** — `GET /api/accounts`,
-//! `PUT /api/accounts/{*journalId}`, and `POST /api/accounts/file`.
+//! `PUT /api/accounts/{*journalId}`, `PUT /api/accounts` (one save across
+//! several files, all or nothing), `POST /api/accounts/rename` and
+//! `POST /api/accounts/file`.
 //!
 //! An `account` declaration is the chart-of-accounts entry this module
 //! presents and edits: its `type:`/`bsgroup:`/`holdings:`/`valuation:`/any
@@ -43,8 +45,10 @@
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::response::Response;
+use ledgeline_core::accounts::overview::{AccountOverview, overview};
+use ledgeline_core::accounts::rename::{RenameError, RenameSummary, base_token, rename_account};
 use ledgeline_core::accounts::{AccountDoc, AccountEdit, AccountError, AccountLine, AccountPlan};
 use ledgeline_core::edit::Fingerprint;
 use ledgeline_core::journals;
@@ -55,7 +59,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use crate::AppState;
-use crate::edit_api::json_body;
+use crate::accrual_api::server_today;
+use crate::edit_api::{bound, json_body, lock_editor, redacted, save_and_publish};
 use crate::error::{AppError, editing_disabled};
 use crate::location::JournalLocation;
 use crate::reports_api::compute;
@@ -64,6 +69,9 @@ use crate::security::no_store_json as no_store;
 /// How many changes one `PUT` may name. A bound on the request, not on the
 /// user: the same number `alias_api`/`rules_api` use.
 const MAX_EDITS: usize = 200;
+
+/// How many files one bulk `PUT /api/accounts` may name.
+const MAX_FILES: usize = 50;
 
 /// Longest accepted `journalId`, in bytes, and how many components it may
 /// have. The same numbers every other API module in this crate uses.
@@ -100,6 +108,97 @@ pub(crate) struct WireAccounts {
     /// which is always offered, even with none, because it is where a first
     /// declaration goes.
     files: Vec<WireAccountFile>,
+    /// Every account the journal knows — posted to, declared, or an implied
+    /// parent — with what the editor shows before it is opened (plan 57 R5).
+    accounts: Vec<WireAccountInfo>,
+}
+
+/// One account's overview ([`ledgeline_core::accounts::overview`]).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireAccountInfo {
+    name: String,
+    /// The effective type's letter (`A L E R X C V G`), or `null`.
+    #[serde(rename = "type")]
+    account_type: Option<&'static str>,
+    /// `own`, `inherited`, `name`, `children` or `none`.
+    type_source: &'static str,
+    /// The declaring ancestor, when inherited.
+    type_from: Option<String>,
+    postings: usize,
+    first: Option<String>,
+    last: Option<String>,
+    figure: Option<WireFigure>,
+    spark: Option<Vec<f64>>,
+    /// `line` or `bar`.
+    spark_kind: &'static str,
+    virtual_only: bool,
+    all_ones: bool,
+    assertions: bool,
+    time_source: bool,
+    commodities: Vec<String>,
+    invoice_tagged: bool,
+    bill_tagged: bool,
+    net_zero: bool,
+    closed: Option<String>,
+    recent_tags: Vec<WireTagCount>,
+    goal: Option<String>,
+}
+
+/// The summary figure: `Balance`, `This year` or `This month`.
+#[derive(Serialize)]
+pub(crate) struct WireFigure {
+    label: &'static str,
+    value: String,
+}
+
+/// A tag name and how many recent postings carry it.
+#[derive(Serialize)]
+pub(crate) struct WireTagCount {
+    name: String,
+    count: usize,
+}
+
+impl From<AccountOverview> for WireAccountInfo {
+    fn from(account: AccountOverview) -> Self {
+        Self {
+            name: account.name,
+            account_type: account.type_code,
+            type_source: account.type_source.code(),
+            type_from: account.type_from,
+            postings: account.postings,
+            first: account.first,
+            last: account.last,
+            figure: account.figure.map(|figure| WireFigure {
+                label: figure.label,
+                value: figure.value,
+            }),
+            spark: account.spark,
+            spark_kind: account.spark_kind.code(),
+            virtual_only: account.virtual_only,
+            all_ones: account.all_ones,
+            assertions: account.assertions,
+            time_source: account.time_source,
+            commodities: account.commodities,
+            invoice_tagged: account.invoice_tagged,
+            bill_tagged: account.bill_tagged,
+            net_zero: account.net_zero,
+            closed: account.closed,
+            recent_tags: account
+                .recent_tags
+                .into_iter()
+                .map(|(name, count)| WireTagCount { name, count })
+                .collect(),
+            goal: account.goal,
+        }
+    }
+}
+
+/// `GET /api/accounts`'s query: the client's date, for "this year" and "this
+/// month" (the server's own when absent).
+#[derive(Deserialize)]
+pub(crate) struct ListQuery {
+    today: Option<String>,
 }
 
 /// One journal file's `account` declarations.
@@ -194,6 +293,73 @@ pub(crate) enum WireAccountEdit {
     },
 }
 
+/// `PUT /api/accounts` — several files' edits, saved all or nothing.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct WireSaveMany {
+    files: Vec<WireFileEdits>,
+}
+
+/// One file's part of a bulk save.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct WireFileEdits {
+    journal_id: String,
+    revision: String,
+    edits: Vec<WireAccountEdit>,
+}
+
+/// What a bulk save wrote: each named file at its new revision.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireSavedMany {
+    files: Vec<WireAccountFile>,
+}
+
+/// `POST /api/accounts/rename`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct WireRename {
+    from: String,
+    to: String,
+    /// The preview's `base`; required to apply.
+    #[serde(default)]
+    base: Option<String>,
+    /// `false` previews, `true` writes.
+    #[serde(default)]
+    apply: bool,
+}
+
+/// A rename's preview, or what an applied one wrote.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireRenamed {
+    from: String,
+    to: String,
+    transactions: usize,
+    postings: usize,
+    declarations: usize,
+    added: usize,
+    files: Vec<WireRenamedFile>,
+    left_behind: usize,
+    merge: bool,
+    /// Changed files outside the books' folder, by `journalId`: the rename
+    /// writes through to them, as any edit of yours does.
+    outside_files: Vec<String>,
+    /// The books as previewed (or, applied, as written). Echo it to apply.
+    base: String,
+}
+
+/// One file a rename changes.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireRenamedFile {
+    journal_id: String,
+    label: String,
+    /// Transactions and directive lines changed in it.
+    changes: usize,
+}
+
 /// `POST /api/accounts/file` — what was created.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -213,10 +379,83 @@ pub(crate) struct WireCreatedFile {
 // Handlers
 // ===========================================================================
 
-/// `GET /api/accounts` — every account the open journal declares.
-pub(crate) async fn index(State(state): State<AppState>) -> Result<Response, AppError> {
+/// `GET /api/accounts` — every account the open journal declares, and an
+/// overview of every account it knows.
+pub(crate) async fn index(
+    State(state): State<AppState>,
+    Query(query): Query<ListQuery>,
+) -> Result<Response, AppError> {
+    let today = match query.today {
+        Some(today) if ledgeline_core::accrual::is_iso_date(&today) => today,
+        Some(_) => {
+            return Err(AppError::BadRequest(
+                "today must be a date written YYYY-MM-DD".to_string(),
+            ));
+        }
+        None => server_today(),
+    };
     let editable = state.editing_enabled();
-    let Json(body) = compute(move || account_lines(&state, editable)).await?;
+    let Json(body) = compute(move || account_lines(&state, editable, &today)).await?;
+    Ok(no_store(body))
+}
+
+/// `PUT /api/accounts` — several files' account lines, written all or nothing.
+pub(crate) async fn save_many(
+    State(state): State<AppState>,
+    payload: Result<Json<WireSaveMany>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let request = json_body(payload)?;
+    if request.files.is_empty() || request.files.len() > MAX_FILES {
+        return Err(AppError::BadRequest(format!(
+            "a save names 1 to {MAX_FILES} files; this one named {}",
+            request.files.len()
+        )));
+    }
+    for (at, file) in request.files.iter().enumerate() {
+        validate_journal_id(&file.journal_id)?;
+        if file.edits.len() > MAX_EDITS {
+            return Err(AppError::BadRequest(format!(
+                "a save may name at most {MAX_EDITS} changes per file; {} named {}",
+                quoted(&file.journal_id),
+                file.edits.len()
+            )));
+        }
+        if request.files[..at]
+            .iter()
+            .any(|other| other.journal_id == file.journal_id)
+        {
+            return Err(AppError::BadRequest(format!(
+                "{} is named twice; put all of a file's changes in one entry",
+                quoted(&file.journal_id)
+            )));
+        }
+    }
+    if !state.editing_enabled() {
+        return Err(editing_disabled());
+    }
+    let guard = state.clone();
+    let _write = guard.import_writes().lock().await;
+    let Json(body) = compute(move || save_accounts_many(&state, &request)).await?;
+    Ok(no_store(body))
+}
+
+/// `POST /api/accounts/rename` — preview, or apply, renaming an account (and
+/// its subaccounts) in every posting and declaration.
+pub(crate) async fn rename(
+    State(state): State<AppState>,
+    payload: Result<Json<WireRename>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let request = json_body(payload)?;
+    if !state.editing_enabled() {
+        return Err(editing_disabled());
+    }
+    let guard = state.clone();
+    let _write = guard.import_writes().lock().await;
+    let Json(body) = compute(move || {
+        let outcome = rename_locked(&state, &request);
+        redacted(&state, outcome)
+    })
+    .await?;
     Ok(no_store(body))
 }
 
@@ -264,7 +503,7 @@ pub(crate) async fn create_file(State(state): State<AppState>) -> Result<Respons
 // ===========================================================================
 
 /// The whole of `GET`.
-fn account_lines(state: &AppState, editable: bool) -> Result<WireAccounts, AppError> {
+fn account_lines(state: &AppState, editable: bool, today: &str) -> Result<WireAccounts, AppError> {
     let snapshot = state.snapshot();
     let can_create_file = editable
         && snapshot
@@ -275,6 +514,10 @@ fn account_lines(state: &AppState, editable: bool) -> Result<WireAccounts, AppEr
         can_create_file,
         create_file_name: ACCOUNTS_FILE,
         files: account_files(state)?,
+        accounts: overview(&snapshot.journal, today)
+            .into_iter()
+            .map(WireAccountInfo::from)
+            .collect(),
     })
 }
 
@@ -394,15 +637,42 @@ fn wire_account(journal_id: &str, line: &AccountLine) -> WireAccount {
 // Writing
 // ===========================================================================
 
-/// The whole of `PUT`, synchronously. Every `?` is a decision not to write.
-fn save_accounts(
-    state: &AppState,
+/// One file's save, planned and proved against the file, not yet written.
+struct PlannedFile {
+    target: journals::JournalTarget,
+    path: VaultPath,
+    /// The bytes read, and the revision a write must still find.
+    text: String,
+    revision: Revision,
+    /// What the edits make of them.
+    new_text: String,
+}
+
+impl PlannedFile {
+    fn changed(&self) -> bool {
+        self.new_text != self.text
+    }
+
+    /// The listing a save answers with for this file, at the revision of the
+    /// bytes it now holds.
+    fn response(&self) -> WireAccountFile {
+        file_response(
+            &self.target,
+            &AccountDoc::parse(&self.new_text),
+            Fingerprint::of_bytes(self.new_text.as_bytes()).token(),
+        )
+    }
+}
+
+/// Resolve `id`, check it is writable and still at `revision`, and apply and
+/// verify `edits` to its text. Every `?` is a decision not to write.
+fn plan_file(
+    location: &JournalLocation,
+    journal: &Journal,
     id: &str,
-    request: &WireSaveAccounts,
-) -> Result<WireAccountFile, AppError> {
-    let snapshot = state.snapshot();
-    let journal = &snapshot.journal;
-    let location = snapshot.storage().ok_or_else(|| unresolved(id))?;
+    revision: &str,
+    edits: &[WireAccountEdit],
+) -> Result<PlannedFile, AppError> {
     let target = location
         .targets(journal)
         .into_iter()
@@ -415,43 +685,59 @@ fn save_accounts(
             quoted(id)
         )));
     }
-    let path = journal_path(&location, journal, id).ok_or_else(|| unresolved(id))?;
+    let path = journal_path(location, journal, id).ok_or_else(|| unresolved(id))?;
 
-    let (text, revision) = read_journal(&location, &path, id)?;
-    let fingerprint = Fingerprint::of_bytes(text.as_bytes());
+    let (text, read_revision) = read_journal(location, &path, id)?;
     // Checked BEFORE any index is resolved, so a client editing an older parse
     // is told the file moved rather than "there is no account number 3".
-    if fingerprint.token() != request.revision {
+    if Fingerprint::of_bytes(text.as_bytes()).token() != revision {
         return Err(stale(id));
     }
 
     let doc = AccountDoc::parse(&text);
     let plan = AccountPlan {
-        edits: request.edits.iter().map(edit_from_wire).collect(),
+        edits: edits.iter().map(edit_from_wire).collect(),
     };
     let new_text = doc.apply(&plan)?;
     doc.verify(&plan, &new_text)?;
+    Ok(PlannedFile {
+        target,
+        path,
+        text,
+        revision: read_revision,
+        new_text,
+    })
+}
+
+/// The whole of `PUT`, synchronously. Every `?` is a decision not to write.
+fn save_accounts(
+    state: &AppState,
+    id: &str,
+    request: &WireSaveAccounts,
+) -> Result<WireAccountFile, AppError> {
+    let snapshot = state.snapshot();
+    let journal = &snapshot.journal;
+    let location = snapshot.storage().ok_or_else(|| unresolved(id))?;
+    let planned = plan_file(&location, journal, id, &request.revision, &request.edits)?;
+
+    if !planned.changed() {
+        // A no-op writes NOTHING. Writing byte-identical content still bumps
+        // mtime, and a user's own watch loop would see a spurious change.
+        return Ok(planned.response());
+    }
 
     // The engine proved the account lines are what was asked for and that
     // nothing else moved. This proves the result is still a journal — only
     // this crate knows which journal a file belongs to.
-    if new_text != text {
-        let overrides = HashMap::from([(path.clone(), new_text.clone())]);
-        if location.reparse(&overrides).is_err() {
-            // Deliberately no detail: `ParseError::Located` names the file it
-            // was reading, and that name is not the caller's to have.
-            return Err(AppError::BadRequest(format!(
-                "this change would make {} unreadable as part of your journal, so nothing was \
-                 written",
-                quoted(id)
-            )));
-        }
-    }
-
-    if new_text == text {
-        // A no-op writes NOTHING. Writing byte-identical content still bumps
-        // mtime, and a user's own watch loop would see a spurious change.
-        return Ok(file_response(&target, &doc, fingerprint.token()));
+    let overrides = HashMap::from([(planned.path.clone(), planned.new_text.clone())]);
+    if location.reparse(&overrides).is_err() {
+        // Deliberately no detail: `ParseError::Located` names the file it
+        // was reading, and that name is not the caller's to have.
+        return Err(AppError::BadRequest(format!(
+            "this change would make {} unreadable as part of your journal, so nothing was \
+             written",
+            quoted(id)
+        )));
     }
 
     // Pinned to the identity and the bytes read above: `Vault::replace` (on
@@ -460,7 +746,11 @@ fn save_accounts(
     // swapped in since the read is a `409`, not a write to wherever it points.
     location
         .vault()
-        .replace(&path, new_text.as_bytes(), &revision)
+        .replace(
+            &planned.path,
+            planned.new_text.as_bytes(),
+            &planned.revision,
+        )
         .map_err(|error| match error {
             VaultError::Changed { .. } => stale(id),
             // Only the `ErrorKind`: a write error can carry the temp path.
@@ -482,12 +772,191 @@ fn save_accounts(
     // The new revision comes from what we WROTE, never from a re-read — a
     // re-read could pick up somebody else's write and hand this client a
     // token for bytes it has never seen.
-    let revision = Fingerprint::of_bytes(new_text.as_bytes()).token();
-    Ok(file_response(
-        &target,
-        &AccountDoc::parse(&new_text),
-        revision,
-    ))
+    Ok(planned.response())
+}
+
+/// The whole of a bulk `PUT`: every file planned and proved, ONE reparse with
+/// all of them standing in, then every file checked against its revision
+/// before any is written ([`ledgeline_core::edit::write_files_pinned`]). A
+/// stale or refused file writes nothing anywhere.
+fn save_accounts_many(state: &AppState, request: &WireSaveMany) -> Result<WireSavedMany, AppError> {
+    let snapshot = state.snapshot();
+    let journal = &snapshot.journal;
+    let location = snapshot
+        .storage()
+        .ok_or_else(|| AppError::BadRequest("no journal is open".to_string()))?;
+    let planned = request
+        .files
+        .iter()
+        .map(|file| {
+            plan_file(
+                &location,
+                journal,
+                &file.journal_id,
+                &file.revision,
+                &file.edits,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let changed: Vec<&PlannedFile> = planned.iter().filter(|file| file.changed()).collect();
+    if !changed.is_empty() {
+        let overrides: HashMap<VaultPath, String> = changed
+            .iter()
+            .map(|file| (file.path.clone(), file.new_text.clone()))
+            .collect();
+        if location.reparse(&overrides).is_err() {
+            return Err(AppError::BadRequest(
+                "these changes would make your journal unreadable, so nothing was written"
+                    .to_string(),
+            ));
+        }
+        let writes: Vec<(VaultPath, String, Revision)> = changed
+            .iter()
+            .map(|file| {
+                (
+                    file.path.clone(),
+                    file.new_text.clone(),
+                    file.revision.clone(),
+                )
+            })
+            .collect();
+        ledgeline_core::edit::write_files_pinned(&**location.vault(), &writes).map_err(
+            |error| match error {
+                ledgeline_core::EditError::ExternalChange => AppError::Conflict(
+                    "a file changed on disk since you opened it, so nothing was written. Reload \
+                     it and re-apply your edit."
+                        .to_string(),
+                ),
+                // Only the kind: an I/O error can carry a path.
+                ledgeline_core::EditError::Io(io) => {
+                    AppError::Internal(format!("the accounts could not be written: {}", io.kind()))
+                }
+                _ => AppError::Internal("the accounts could not be written".to_string()),
+            },
+        )?;
+        if let Some(Err(error)) = state.reopen_editor() {
+            eprintln!("ledgeline: the journal could not be re-read after an account edit: {error}");
+        }
+    }
+    Ok(WireSavedMany {
+        files: planned.iter().map(PlannedFile::response).collect(),
+    })
+}
+
+// ===========================================================================
+// Renaming
+// ===========================================================================
+
+/// Preview or apply a rename on a clone of the bound editor; an applied one
+/// replaces the editor and saves every file it changed in one pass.
+fn rename_locked(state: &AppState, request: &WireRename) -> Result<WireRenamed, AppError> {
+    let mut guard = lock_editor(state)?;
+    let editor = bound(&mut guard)?;
+    let before = base_token(editor);
+    if request.apply && request.base.as_deref() != Some(before.as_str()) {
+        return Err(AppError::Conflict(
+            "your journal changed since this rename was previewed, so nothing was written. \
+             Look at the preview again."
+                .to_string(),
+        ));
+    }
+    let mut staged = editor.clone();
+    let summary =
+        rename_account(&mut staged, &request.from, &request.to).map_err(|error| match error {
+            RenameError::Invalid(message) => AppError::BadRequest(message),
+            RenameError::Edit(error) => AppError::from(error),
+        })?;
+    if summary.transactions == 0 && summary.declarations == 0 && summary.added == 0 {
+        return Err(AppError::BadRequest(format!(
+            "nothing to rename: only budget or rule lines name {}, and a rename leaves those as \
+             written",
+            request.from
+        )));
+    }
+    let files = renamed_files(state, &staged, &summary);
+    if !request.apply {
+        return Ok(renamed_body(request, &summary, files, before));
+    }
+    *editor = staged;
+    save_and_publish(state, &mut guard)?;
+    let after = base_token(bound(&mut guard)?);
+    Ok(renamed_body(request, &summary, files, after))
+}
+
+/// Each changed file by its `journalId`, with whether it is outside the
+/// books' folder.
+fn renamed_files(
+    state: &AppState,
+    editor: &ledgeline_core::JournalEditor,
+    summary: &RenameSummary,
+) -> Vec<(WireRenamedFile, bool)> {
+    let snapshot = state.snapshot();
+    let journal = &snapshot.journal;
+    let location = snapshot.storage();
+    let targets = location
+        .as_ref()
+        .map(|location| location.targets(journal))
+        .unwrap_or_default();
+    summary
+        .files
+        .iter()
+        .map(|(path, changes)| {
+            let key = editor.vault().key(path);
+            let found = location.as_ref().and_then(|location| {
+                let at = location.path_of(&key)?;
+                targets
+                    .iter()
+                    .find(|target| location.source_path(journal, &target.id).as_ref() == Some(&at))
+            });
+            // A file the targets don't name is shown by its bare name, as
+            // `journals::targets` names a key outside the include root.
+            let bare = path
+                .as_str()
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .to_string();
+            let (journal_id, label) = found.map_or_else(
+                || (bare.clone(), bare.clone()),
+                |target| (target.id.clone(), target.label.clone()),
+            );
+            (
+                WireRenamedFile {
+                    journal_id,
+                    label,
+                    changes: *changes,
+                },
+                summary.outside.contains(path),
+            )
+        })
+        .collect()
+}
+
+fn renamed_body(
+    request: &WireRename,
+    summary: &RenameSummary,
+    files: Vec<(WireRenamedFile, bool)>,
+    base: String,
+) -> WireRenamed {
+    let outside_files = files
+        .iter()
+        .filter(|(_, outside)| *outside)
+        .map(|(file, _)| file.journal_id.clone())
+        .collect();
+    WireRenamed {
+        from: request.from.clone(),
+        to: request.to.clone(),
+        transactions: summary.transactions,
+        postings: summary.postings,
+        declarations: summary.declarations,
+        added: summary.added,
+        files: files.into_iter().map(|(file, _)| file).collect(),
+        left_behind: summary.left_behind,
+        merge: summary.merge,
+        outside_files,
+        base,
+    }
 }
 
 /// The file listing a save answers with. Note what it re-reads: nothing. The

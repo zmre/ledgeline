@@ -521,21 +521,9 @@ enum LineChange {
         old: String,
         new: String,
     },
-    /// Delete the `account` directive for `account` at `line` of the file
-    /// the parse recorded as `key`, and the indented comments under it.
-    Undeclare {
-        key: PathBuf,
-        line: usize,
-        account: String,
-    },
-    /// Rename the `account` directive at `line` of `key` from `from` to `to`
-    /// in place, keeping its comment.
-    Redeclare {
-        key: PathBuf,
-        line: usize,
-        from: String,
-        to: String,
-    },
+    /// Delete or rename an `account` directive, as the core rename does
+    /// ([`DeclarationChange`]).
+    Declaration(DeclarationChange),
 }
 
 impl Plan {
@@ -566,46 +554,12 @@ impl Plan {
     }
 }
 
-/// The written postings of `txn` (generated ones are not in the file), with
-/// their positions as the editor counts them.
-pub(crate) fn written(
-    txn: &Transaction,
-) -> impl Iterator<Item = (usize, &ledgeline_core::model::Posting)> {
-    txn.postings
-        .iter()
-        .filter(|p| p.generated.is_none())
-        .enumerate()
-}
-
-pub(crate) fn under(account: &str, prefix: &str) -> bool {
-    account == prefix || account.starts_with(&format!("{prefix}:"))
-}
-
-/// How many postings name an account `wanted` accepts: in transactions
-/// (leaving out those in `skip`), periodic transactions (budgets, forecasts)
-/// and auto-posting rules.
-fn postings_naming(books: &Journal, wanted: impl Fn(&str) -> bool, skip: &[u32]) -> usize {
-    let transactions = books
-        .transactions
-        .iter()
-        .filter(|t| !skip.contains(&t.index.0))
-        .flat_map(|t| t.postings.iter().filter(|p| p.generated.is_none()))
-        .filter(|p| wanted(&p.account.0))
-        .count();
-    let periodic = books
-        .periodic_transactions
-        .iter()
-        .flat_map(|t| t.postings.iter())
-        .filter(|p| wanted(&p.account.0))
-        .count();
-    let rules = books
-        .auto_rules
-        .iter()
-        .flat_map(|r| r.postings.iter())
-        .filter(|p| wanted(&p.account))
-        .count();
-    transactions + periodic + rules
-}
+// The rename's building blocks are the core's (`ledgeline_core::accounts::
+// rename`), shared with the accounts editor's Rename: one implementation.
+use ledgeline_core::accounts::rename::{
+    DeclarationChange, declaration_line_edits, posting_ops, postings_naming,
+};
+pub(crate) use ledgeline_core::accounts::rename::{under, written};
 
 /// Declared accounts this change leaves with nothing under them: something
 /// posted to the account (or one below it) before, and nothing does after.
@@ -834,13 +788,7 @@ fn expand_bulk(
         BulkOp::RenameAccount { from, to } => {
             let (from, to) = (account(from)?, account(to)?);
             for txn in &matched {
-                let ops: Vec<EditOp> = written(txn)
-                    .filter(|(_, p)| under(&p.account.0, &from))
-                    .map(|(position, p)| EditOp::SetPostingAccount {
-                        posting: position,
-                        account: format!("{to}{}", &p.account.0[from.len()..]),
-                    })
-                    .collect();
+                let ops: Vec<EditOp> = posting_ops(txn, &from, &to);
                 if !ops.is_empty() {
                     plan.claim(txn.index.0, edit)?;
                     plan.batch.insert(txn.index.0, ops);
@@ -913,10 +861,8 @@ fn expand_bulk(
 }
 
 /// The declarations a bulk rename from `from` to `to` changes, after its
-/// postings are planned. A declared account the rename empties is renamed in
-/// place (or, when its new name is declared already, removed); one still used
-/// elsewhere stays, and its new name is declared beside it, typed the same.
-/// When nothing at all is left under `from`, its unused declarations move too.
+/// postings are planned: the core's [`ledgeline_core::accounts::rename::redeclare`]
+/// over the transactions this edit renamed.
 fn redeclare(books: &Journal, ctx: &Ctx, (from, to): (&str, &str), edit: usize, plan: &mut Plan) {
     let renamed: Vec<u32> = plan
         .origin
@@ -924,52 +870,15 @@ fn redeclare(books: &Journal, ctx: &Ctx, (from, to): (&str, &str), edit: usize, 
         .filter(|(_, n)| **n == edit)
         .map(|(index, _)| *index)
         .collect();
-    let vacated = postings_naming(books, |a| under(a, from), &renamed) == 0;
-    let mut seen = std::collections::BTreeSet::new();
-    for decl in books.accounts.iter().filter(|d| under(&d.name.0, from)) {
-        let name = &decl.name.0;
-        let target = format!("{to}{}", &name[from.len()..]);
-        let moved = books
-            .transactions
-            .iter()
-            .filter(|t| renamed.contains(&t.index.0))
-            .any(|t| written(t).any(|(_, p)| p.account.0 == *name));
-        if !moved && !vacated {
-            continue;
-        }
-        let line = decl.position.line as usize;
-        let key = decl.source_file.clone();
-        if postings_naming(books, |a| a == name, &renamed) == 0 {
-            plan.lines.push((
-                edit,
-                if ctx.declared.contains(&target) || !seen.insert(target.clone()) {
-                    LineChange::Undeclare {
-                        key,
-                        line,
-                        account: name.clone(),
-                    }
-                } else {
-                    LineChange::Redeclare {
-                        key,
-                        line,
-                        from: name.clone(),
-                        to: target,
-                    }
-                },
-            ));
-        } else if !ctx.declared.contains(&target) && seen.insert(target.clone()) {
-            let kind = decl
-                .tags
-                .iter()
-                .find(|(key, _)| key == "type")
-                .map(|(_, value)| value.trim())
-                .filter(|value| !value.is_empty());
-            plan.directives.push_str(&match kind {
-                Some(kind) => format!("account {target}  ; type: {kind}\n"),
-                None => format!("account {target}\n"),
-            });
-        }
-    }
+    let redeclared =
+        ledgeline_core::accounts::rename::redeclare(books, &ctx.declared, (from, to), &renamed);
+    plan.lines.extend(
+        redeclared
+            .changes
+            .into_iter()
+            .map(|change| (edit, LineChange::Declaration(change))),
+    );
+    plan.directives.push_str(&redeclared.directives);
 }
 
 /// Expand `edits` against `books` into editor operations, checking each.
@@ -1050,11 +959,11 @@ pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, Stri
                 for decl in found {
                     plan.lines.push((
                         n,
-                        LineChange::Undeclare {
+                        LineChange::Declaration(DeclarationChange::Undeclare {
                             key: decl.source_file.clone(),
                             line: decl.position.line as usize,
                             account: name.clone(),
-                        },
+                        }),
                     ));
                 }
                 plan.retired.push((n, name));
@@ -1272,30 +1181,9 @@ pub(crate) fn apply_edits(
     Ok(plan)
 }
 
-/// The name an `account` directive line declares, and where it sits in the
-/// line: after `account` and its spaces, up to two spaces, a tab or the end.
-fn declared_name(line: &str) -> Option<(usize, &str)> {
-    let rest = line.strip_prefix("account")?;
-    let start = rest.len() - rest.trim_start_matches([' ', '\t']).len();
-    if start == 0 {
-        return None;
-    }
-    let tail = &rest[start..];
-    let end = [tail.find("  "), tail.find('\t')]
-        .into_iter()
-        .flatten()
-        .min()
-        .unwrap_or(tail.len());
-    let name = tail[..end].trim_end();
-    (!name.is_empty()).then_some(("account".len() + start, name))
-}
-
-/// Line `line` (1-based) of `text`, without its line ending.
-fn line_of(text: &str, line: usize) -> Option<&str> {
-    text.split('\n')
-        .nth(line.checked_sub(1)?)
-        .map(|l| l.strip_suffix('\r').unwrap_or(l))
-}
+#[cfg(test)]
+use ledgeline_core::accounts::rename::declared_name;
+use ledgeline_core::accounts::rename::line_of;
 
 /// One file's line edits, each with the edit (0-based) that asked for it.
 type FileLines = (VaultPath, Vec<(usize, ledgeline_core::LineEdit)>);
@@ -1321,8 +1209,12 @@ fn line_edits(editor: &mut JournalEditor, plan: &Plan) -> Result<Vec<FileLines>,
                     })?;
                 (path, *line)
             }
-            LineChange::Undeclare { key, line, .. } | LineChange::Redeclare { key, line, .. } => {
-                let path = editor.source_path(key).ok_or_else(|| {
+            LineChange::Declaration(change) => {
+                let line = match change {
+                    DeclarationChange::Undeclare { line, .. }
+                    | DeclarationChange::Redeclare { line, .. } => line,
+                };
+                let path = editor.source_path(change.key()).ok_or_else(|| {
                     fail("that declaration's file isn't one of the books'".to_string())
                 })?;
                 (path, *line)
@@ -1344,47 +1236,8 @@ fn line_edits(editor: &mut JournalEditor, plan: &Plan) -> Result<Vec<FileLines>,
                 },
                 replacement: (!new.trim().is_empty()).then(|| new.clone()),
             }),
-            LineChange::Undeclare { account, .. } => {
-                if declared_name(&current).map(|(_, name)| name) != Some(account.as_str()) {
-                    return Err(fail(format!(
-                        "line {line} no longer declares {account}; read the file again"
-                    )));
-                }
-                found.push(ledgeline_core::LineEdit {
-                    line,
-                    expected: current.clone(),
-                    replacement: None,
-                });
-                // The indented comments under a directive are its own.
-                let mut next = line + 1;
-                while let Some(under) = line_of(&text, next).filter(|l| {
-                    l.starts_with([' ', '\t']) && l.trim_start().starts_with([';', '#'])
-                }) {
-                    found.push(ledgeline_core::LineEdit {
-                        line: next,
-                        expected: under.to_string(),
-                        replacement: None,
-                    });
-                    next += 1;
-                }
-            }
-            LineChange::Redeclare { from, to, .. } => {
-                let (at, name) = declared_name(&current)
-                    .filter(|(_, name)| name == from)
-                    .ok_or_else(|| {
-                        fail(format!(
-                            "line {line} no longer declares {from}; read the file again"
-                        ))
-                    })?;
-                found.push(ledgeline_core::LineEdit {
-                    line,
-                    expected: current.clone(),
-                    replacement: Some(format!(
-                        "{}{to}{}",
-                        &current[..at],
-                        &current[at + name.len()..]
-                    )),
-                });
+            LineChange::Declaration(change) => {
+                found.extend(declaration_line_edits(&text, change).map_err(fail)?);
             }
         }
         let entry = match by_file.iter().position(|(p, _)| *p == path) {
@@ -1554,17 +1407,7 @@ pub(crate) enum StageError {
     Unavailable(String),
 }
 
-/// A token for "the books as this editor knows them".
-pub(crate) fn base_token(editor: &JournalEditor) -> String {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for (path, fingerprint) in editor.source_fingerprints() {
-        path.as_str().hash(&mut hasher);
-        fingerprint
-            .map(ledgeline_core::edit::Fingerprint::token)
-            .hash(&mut hasher);
-    }
-    format!("{:016x}", hasher.finish())
-}
+pub(crate) use ledgeline_core::accounts::rename::base_token;
 
 /// The server's editor, cloned under its lock.
 pub(crate) fn current_editor(state: &Host) -> Result<JournalEditor, StageError> {

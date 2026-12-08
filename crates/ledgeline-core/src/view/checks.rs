@@ -15,6 +15,7 @@
 //! | `in-transit`          | info     | transaction |
 //! | `broken-match`        | warning  | transaction |
 //! | `unusual-clearing`    | info     | transaction |
+//! | `posted-after-closed` | warning  | transaction |
 //!
 //! Plan 45's six recognition rules are [`recognition_findings`], a separate
 //! pass because they read the recognition file and `closed-through` as well
@@ -359,6 +360,40 @@ fn unusual_clearing(journal: &Journal) -> Vec<Finding> {
         .collect()
 }
 
+/// Plan 57 R5: a posting dated after its account's `closed:` date (own or
+/// inherited, [`crate::accounts::closed`]). One finding per transaction, for
+/// its first such posting.
+fn posted_after_closed<'a>(
+    journal: &'a Journal,
+    closed: &'a std::collections::BTreeMap<String, String>,
+) -> impl Iterator<Item = Finding> + 'a {
+    journal
+        .transactions
+        .iter()
+        .enumerate()
+        .filter(move |(_, txn)| !closed.is_empty() && !is_generated(txn))
+        .filter_map(move |(at, txn)| {
+            txn.postings
+                .iter()
+                .filter(|p| p.generated.is_none())
+                .find_map(|posting| {
+                    let date = posting.date.as_deref().unwrap_or(&txn.date);
+                    let since = crate::accounts::closed::effective_closed(closed, &posting.account.0)?;
+                    (date > since).then(|| {
+                        Finding::txn(
+                            at,
+                            "posted-after-closed",
+                            Severity::Warning,
+                            format!(
+                                "posting to {} is dated {date}, after the account was closed on {since}",
+                                posting.account.0
+                            ),
+                        )
+                    })
+                })
+        })
+}
+
 /// The local rules over `journal`, in rule order (all `pending` findings,
 /// then all `uncategorized`, …), as of the client's `today`.
 ///
@@ -392,6 +427,10 @@ pub fn local_findings(journal: &Journal, classes: &Classes, today: &str) -> Vec<
         .chain(in_transit(journal, today))
         .chain(broken_match(journal))
         .chain(unusual_clearing(journal))
+        .chain(posted_after_closed(
+            journal,
+            &crate::accounts::closed::declared_closed(&journal.accounts),
+        ))
         .collect()
 }
 

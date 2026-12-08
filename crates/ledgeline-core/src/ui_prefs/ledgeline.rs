@@ -214,14 +214,22 @@ const SPECS: &[Spec] = &[
             default: "signed",
         },
     },
+    // Plan 57 R5: the accounts editor's suggestions dismissed with "Not now",
+    // one `RULE ACCOUNT` entry each (`S4 assets:receivable:alder-co`). Per
+    // ledger: an account name means nothing beside another journal.
+    Spec {
+        key: "dismissedSuggestions",
+        kind: Kind::Names { max: 500 },
+    },
 ];
 
 /// The keys [`super::GLOBAL_FILE`] keeps per ledger
 /// ([`Schema::per_ledger`]). `lastProjectionId` is a file id relative to the
 /// journal's folder: kept at top level, the last scenario opened on ANY
 /// ledger — another book, a fixture a development build had open — was
-/// reopened on this one, where it does not exist.
-pub const PER_LEDGER: &[&str] = &["lastProjectionId"];
+/// reopened on this one, where it does not exist. `dismissedSuggestions` names
+/// accounts, which likewise only exist in one ledger.
+pub const PER_LEDGER: &[&str] = &["lastProjectionId", "dismissedSuggestions"];
 
 /// Ledgeline's preferences.
 pub const SCHEMA: Schema = Schema {

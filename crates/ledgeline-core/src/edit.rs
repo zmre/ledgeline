@@ -3509,6 +3509,29 @@ pub(crate) struct PinnedWrite {
     pub(crate) expected: Revision,
 }
 
+/// [`write_pinned`] for a caller that planned its own texts outside an editor
+/// (the accounts editor's bulk save, plan 57 R5): every `(path, text,
+/// revision)` is checked against its revision before any is written, then each
+/// is replaced over it.
+///
+/// # Errors
+/// [`EditError::ExternalChange`] when any file changed since it was read
+/// (nothing is written); [`EditError::Io`] for a failed write.
+pub fn write_files_pinned(
+    vault: &dyn Vault,
+    writes: &[(VaultPath, String, Revision)],
+) -> Result<(), EditError> {
+    let writes: Vec<PinnedWrite> = writes
+        .iter()
+        .map(|(path, text, expected)| PinnedWrite {
+            path: path.clone(),
+            text: text.clone(),
+            expected: expected.clone(),
+        })
+        .collect();
+    write_pinned(vault, &writes, |_, _| {})
+}
+
 /// Write every file in `writes`, each only over the revision it was read at:
 /// [`JournalEditor::save`]'s two passes, shared with the time files' editor
 /// ([`crate::time::files::TimeFiles`]).
