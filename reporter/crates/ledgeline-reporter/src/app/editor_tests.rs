@@ -702,7 +702,10 @@ async fn the_builders_commodity_terms_validate() {
     .await;
     assert_eq!(status, StatusCode::OK, "{built}");
     assert_eq!(built["error"], Value::Null, "{built}");
-    assert!(built["source"].as_str().unwrap().contains("cur:"), "{built}");
+    assert!(
+        built["source"].as_str().unwrap().contains("cur:"),
+        "{built}"
+    );
     let (_, built) = call(
         &h.router,
         "POST",
@@ -711,5 +714,5 @@ async fn the_builders_commodity_terms_validate() {
     )
     .await;
     assert_eq!(built["error"], Value::Null, "{built}");
-    assert!(built["source"].as_str().unwrap().contains("-X EUR") || built["source"].as_str().unwrap().contains("EUR"), "{built}");
+    assert!(built["source"].as_str().unwrap().contains("EUR"), "{built}");
 }
