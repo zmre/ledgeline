@@ -107,6 +107,9 @@ test.describe("keyboard-first over the accrual fixture (:5199)", () => {
 
         // / focuses the search without typing a slash; Escape clears it, a second leaves it.
         const search = page.getByTestId("invoice-search");
+        // The whole list's size: after Escape clears the search, `j` must wait
+        // for the full list, or it cursors a filtered row that then moves down.
+        const all = await rows.count();
         await page.keyboard.press("/");
         await expect(search).toBeFocused();
         await expect(search).toHaveValue("");
@@ -119,6 +122,7 @@ test.describe("keyboard-first over the accrual fixture (:5199)", () => {
         await expect(search).toBeFocused();
         await page.keyboard.press("Escape");
         await expect(search).not.toBeFocused();
+        await expect(rows).toHaveCount(all);
         await page.keyboard.press("j");
         await expect(rows.first()).toHaveAttribute("data-cursor", "");
 
