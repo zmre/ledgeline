@@ -211,8 +211,11 @@
                             />
                         </label>
                         <p class="min-w-0 flex-1 text-xs text-base-content/60">
-                            Arrows move, <kbd class="kbd kbd-xs">shift</kbd>+arrows mark out an area, <kbd class="kbd kbd-xs">Enter</kbd> makes it,
-                            <kbd class="kbd kbd-xs">Delete</kbd> removes one, <kbd class="kbd kbd-xs">Tab</kbd> goes from area to area. Or drag.
+                            Arrows move, <kbd class="kbd kbd-xs">shift</kbd>+arrows mark out an area, <kbd class="kbd kbd-xs">Enter</kbd> makes it (one cell is
+                            fine), <kbd class="kbd kbd-xs">alt</kbd>+arrows move the area,
+                            <kbd class="kbd kbd-xs">alt</kbd>+<kbd class="kbd kbd-xs">shift</kbd>+arrows resize it,
+                            <kbd class="kbd kbd-xs">Delete</kbd> removes it, <kbd class="kbd kbd-xs">Tab</kbd> goes from area to area. With the mouse: drag out an
+                            area or click a cell, drag an area to move it or its edges to resize it, double-click to name it.
                         </p>
                     </div>
                     {#if gapError !== null}<p class="text-xs text-error" role="alert">{gapError}</p>{/if}

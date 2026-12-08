@@ -13,6 +13,7 @@ import {
     pruneAssignment,
     removeArea,
     renameArea,
+    reshapeArea,
     sameLayout,
     sectionIn,
     type Area,
@@ -110,6 +111,18 @@ export class LayoutDraft {
         const title = section === null ? null : this.sections[section]?.title;
         this.status = title == null ? `Added area “${name}”.` : `Added area “${name}” for “${title}”.`;
         return next.areas.find((a) => a.name === name) ?? null;
+    }
+
+    /** Move or resize area `name` to `rect`; false (with the reason in `status`) when it won't fit there. */
+    reshape(name: string, rect: Rect): boolean {
+        const next = reshapeArea(this.layout, name, rect);
+        if ("error" in next) {
+            this.status = next.error;
+            return false;
+        }
+        this.layout = next;
+        this.status = `Area “${name}”: row ${rect.row + 1}, column ${rect.column + 1}, ${rect.rows} by ${rect.columns}.`;
+        return true;
     }
 
     remove(area: string): void {

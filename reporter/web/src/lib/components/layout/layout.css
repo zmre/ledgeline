@@ -42,3 +42,13 @@
 .lr-slot-7 {
     --hue: 125;
 }
+
+/* Resize handles: invisible strips on every edge, drawn on the area the
+   cursor is on, and on any area while the mouse is over its edge. */
+.lr-handle {
+    border-radius: 2px;
+}
+.lr-handle:hover,
+.lr-area-current .lr-handle {
+    background: oklch(0.62 0.13 var(--hue));
+}

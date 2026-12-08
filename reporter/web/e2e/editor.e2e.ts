@@ -13,7 +13,8 @@ const file = (path: string): string => readFileSync(join(EDITOR_COPY, path), "ut
 /** Focus the report frame and move to block `n` (1-based) with `j`. */
 async function focusBlock(page: Page, n: number): Promise<void> {
     await blocksRendered(page);
-    await reportFrame(page).locator("body").click();
+    // Focus the page without a click: a click inside a block selects it.
+    await reportFrame(page).locator("body").press("Escape");
     for (let i = 0; i < n; i++) await page.keyboard.press("j");
     await expect(reportFrame(page).locator(".lr-block.lr-focused")).toHaveCount(1);
 }

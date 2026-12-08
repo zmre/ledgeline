@@ -112,6 +112,67 @@ test("Layout… draws two areas by keyboard, assigns the sections and saves a co
     await blocksRendered(page);
 });
 
+test("areas are one click, move and resize by mouse or keys, and refuse overlaps", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL, "reports/layout.md");
+    await blocksRendered(page);
+    await openLayout(page);
+    const canvas = page.getByTestId("layout-canvas");
+    const areas = canvas.locator(".lr-area");
+    const status = page.getByTestId("layout-status");
+    // Room below the file's two areas: four columns, three rows.
+    for (const [axis, count] of [["layout-columns", "4"], ["layout-rows", "3"]] as const) {
+        await page.getByTestId(axis).focus();
+        await page.keyboard.press(`${mod}+a`);
+        await page.keyboard.type(count);
+        await page.keyboard.press("Tab");
+    }
+    await expect(areas).toHaveCount(2);
+    const centre = async (row: number, column: number) => {
+        const box = await page.locator(`#lr-layout-cell-${row}-${column}`).boundingBox();
+        expect(box).not.toBeNull();
+        return {x: box!.x + box!.width / 2, y: box!.y + box!.height / 2};
+    };
+
+    // A click on an empty cell makes a one-cell area.
+    const start = await centre(2, 0);
+    await page.mouse.click(start.x, start.y);
+    await expect(areas).toHaveCount(3);
+    await expect(canvas).toBeFocused();
+
+    // alt+shift+→ widens it; alt+→ moves it.
+    await page.keyboard.press("Alt+Shift+ArrowRight");
+    await expect(status).toContainText("row 3, column 1, 1 by 2");
+    await page.keyboard.press("Alt+ArrowRight");
+    await expect(status).toContainText("row 3, column 2, 1 by 2");
+
+    // Drag it by its middle two cells right…
+    const from = await centre(2, 1);
+    const to = await centre(2, 3);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, {steps: 4});
+    await page.mouse.up();
+    await expect(status).toContainText("row 3, column 3, 1 by 2");
+
+    // …and its top edge up a row.
+    const handle = page.locator('[data-testid^="layout-handle-"][data-testid$="-n"]').last();
+    const grip = await handle.boundingBox();
+    expect(grip).not.toBeNull();
+    const up = await centre(1, 2);
+    await page.mouse.move(grip!.x + grip!.width / 2, grip!.y + grip!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(up.x, up.y, {steps: 4});
+    await page.mouse.up();
+    await expect(status).toContainText("row 2, column 3, 2 by 2");
+
+    // Narrower, one column left; then up into "running": refused.
+    await page.keyboard.press("Alt+Shift+ArrowLeft");
+    await page.keyboard.press("Alt+ArrowLeft");
+    await expect(status).toContainText("row 2, column 2, 2 by 1");
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect(status).toContainText("overlaps");
+});
+
 test("a new dashboard preset opens in the layout editor", async ({page}) => {
     await openApp(page, EDITOR_SERVER_URL, "reports/edit-me.md");
     await page.keyboard.press(`${mod}+n`);

@@ -3,6 +3,9 @@ import {
     addArea,
     assign,
     canvasKey,
+    moveRect,
+    reshapeArea,
+    resizeTo,
     colourSlot,
     cssTemplate,
     cycleArea,
@@ -156,6 +159,20 @@ describe("keyboard", () => {
         expect(canvasKey(layout, at(1, 1), "x", false)).toBeNull();
     });
 
+    it("moves the area under the cursor with alt+arrows and resizes it with alt+shift+arrows", () => {
+        const a = layout.areas[0];
+        expect(canvasKey(layout, at(1, 1), "ArrowRight", false, true)).toEqual({kind: "reshape", area: a, rect: {row: 0, column: 1, rows: 2, columns: 2}});
+        // Kept inside the grid.
+        expect(canvasKey(layout, at(1, 1), "ArrowUp", false, true)).toEqual({kind: "reshape", area: a, rect: {row: 0, column: 0, rows: 2, columns: 2}});
+        expect(canvasKey(layout, at(1, 1), "ArrowRight", true, true)).toEqual({kind: "reshape", area: a, rect: {row: 0, column: 0, rows: 2, columns: 3}});
+        expect(canvasKey(layout, at(1, 1), "ArrowUp", true, true)).toEqual({kind: "reshape", area: a, rect: {row: 0, column: 0, rows: 1, columns: 2}});
+        // Never below one cell.
+        const b = layout.areas[1];
+        expect(canvasKey(layout, at(0, 4), "ArrowLeft", true, true)).toEqual({kind: "reshape", area: b, rect: {row: 0, column: 4, rows: 1, columns: 1}});
+        // Nothing to move on an empty cell.
+        expect(canvasKey(layout, at(7, 7), "ArrowRight", false, true)).toBeNull();
+    });
+
     it("cycles areas in first-appearance order with Tab, and lets go past either end", () => {
         expect(cycleArea(layout, {row: 0, column: 0}, false)?.name).toBe("b");
         expect(cycleArea(layout, {row: 0, column: 4}, false)?.name).toBe("c");
@@ -192,5 +209,31 @@ describe("preview and odds and ends", () => {
         expect(isDashboardPreset(presets, "kpi-row")).toBe(true);
         expect(isDashboardPreset(presets, "document")).toBe(false);
         expect(isDashboardPreset(presets, "nope")).toBe(false);
+    });
+});
+
+describe("reshaping", () => {
+    const layout = withAreas(["a", 0, 0, 2, 2], ["b", 0, 4, 1, 1]);
+
+    it("moves or resizes an area, refusing overlaps and the grid's edge", () => {
+        const moved = reshapeArea(layout, "a", {row: 3, column: 3, rows: 1, columns: 1});
+        expect("error" in moved).toBe(false);
+        if (!("error" in moved)) expect(moved.areas.find((x) => x.name === "a")).toEqual({name: "a", row: 3, column: 3, rows: 1, columns: 1});
+        // It may cover its own old cells.
+        expect("error" in reshapeArea(layout, "a", {row: 0, column: 0, rows: 3, columns: 3})).toBe(false);
+        expect(reshapeArea(layout, "a", {row: 0, column: 0, rows: 1, columns: 5})).toEqual({error: "That overlaps “b”: areas can't share cells."});
+        expect(reshapeArea(layout, "a", {row: 11, column: 0, rows: 2, columns: 1})).toEqual({error: "That goes outside the grid."});
+    });
+
+    it("drags an edge or corner, keeping the opposite edges, never below one cell", () => {
+        const rect = {row: 2, column: 2, rows: 2, columns: 2};
+        const none = {top: false, bottom: false, left: false, right: false};
+        expect(resizeTo(rect, {...none, right: true}, {row: 0, column: 6})).toEqual({row: 2, column: 2, rows: 2, columns: 5});
+        expect(resizeTo(rect, {...none, top: true, left: true}, {row: 0, column: 0})).toEqual({row: 0, column: 0, rows: 4, columns: 4});
+        expect(resizeTo(rect, {...none, bottom: true}, {row: 0, column: 0})).toEqual({row: 2, column: 2, rows: 1, columns: 2});
+    });
+
+    it("moves a rectangle but keeps it on the grid", () => {
+        expect(moveRect(layout, {row: 0, column: 0, rows: 2, columns: 2}, 20, -3)).toEqual({row: 10, column: 0, rows: 2, columns: 2});
     });
 });

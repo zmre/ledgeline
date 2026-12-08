@@ -121,6 +121,53 @@ export function addArea(layout: Layout, rect: Rect, name: string): Layout | {err
     return {...layout, areas: sortAreas([...layout.areas, {name, ...rect}])};
 }
 
+/** `layout` with area `name` moved or resized to `rect` (inside the grid, overlapping no other area), or why not. */
+export function reshapeArea(layout: Layout, name: string, rect: Rect): Layout | {error: string} {
+    if (
+        rect.row < 0 ||
+        rect.column < 0 ||
+        rect.rows < 1 ||
+        rect.columns < 1 ||
+        rect.row + rect.rows > layout.rows.length ||
+        rect.column + rect.columns > layout.columns.length
+    ) {
+        return {error: "That goes outside the grid."};
+    }
+    const clash = overlapping(layout, rect, name);
+    if (clash !== undefined) return {error: `That overlaps “${clash.name}”: areas can't share cells.`};
+    return {...layout, areas: sortAreas(layout.areas.map((a) => (a.name === name ? {name, ...rect} : a)))};
+}
+
+/** Which edges a resize handle drags (a corner drags two). */
+export interface Edges {
+    top: boolean;
+    bottom: boolean;
+    left: boolean;
+    right: boolean;
+}
+
+/** `rect` with the dragged `edges` moved to take in `cell`; the other edges stay put, and it never shrinks below one cell. */
+export function resizeTo(rect: Rect, edges: Edges, cell: Cell): Rect {
+    let top = rect.row;
+    let left = rect.column;
+    let bottom = rect.row + rect.rows - 1;
+    let right = rect.column + rect.columns - 1;
+    if (edges.top) top = Math.min(cell.row, bottom);
+    if (edges.bottom) bottom = Math.max(cell.row, top);
+    if (edges.left) left = Math.min(cell.column, right);
+    if (edges.right) right = Math.max(cell.column, left);
+    return {row: top, column: left, rows: bottom - top + 1, columns: right - left + 1};
+}
+
+/** `rect` moved by `rows` and `columns`, kept inside the grid. */
+export function moveRect(layout: Layout, rect: Rect, rows: number, columns: number): Rect {
+    return {
+        ...rect,
+        row: Math.max(0, Math.min(layout.rows.length - rect.rows, rect.row + rows)),
+        column: Math.max(0, Math.min(layout.columns.length - rect.columns, rect.column + columns)),
+    };
+}
+
 export function removeArea(layout: Layout, name: string): Layout {
     return {...layout, areas: layout.areas.filter((a) => a.name !== name)};
 }
@@ -257,6 +304,7 @@ export type KeyCommand =
     | {kind: "commit"; rect: Rect}
     | {kind: "edit"; area: Area}
     | {kind: "delete"; area: Area}
+    | {kind: "reshape"; area: Area; rect: Rect}
     | {kind: "collapse"; cursor: Cursor};
 
 const STEPS: Record<string, [number, number]> = {ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1]};
@@ -268,11 +316,20 @@ const clamp = (n: number, max: number): number => Math.max(0, Math.min(max - 1, 
  * selection from where it started), Enter commits the selection as an area
  * (or, on one cell of an existing area, edits that area), Delete or
  * Backspace removes the area under the cursor, Escape collapses a
- * selection. Null: the key isn't the canvas's (Tab cycling is
- * {@link cycleArea}).
+ * selection. On an area, alt+arrows move it a cell and alt+shift+arrows
+ * resize it (right and down grow, left and up shrink). Null: the key
+ * isn't the canvas's (Tab cycling is {@link cycleArea}).
  */
-export function canvasKey(layout: Layout, at: Cursor, key: string, shift: boolean): KeyCommand | null {
+export function canvasKey(layout: Layout, at: Cursor, key: string, shift: boolean, alt = false): KeyCommand | null {
     const step = STEPS[key];
+    if (step !== undefined && alt) {
+        const area = areaAt(layout, at.cursor);
+        if (area === undefined) return null;
+        const rect = shift
+            ? {...area, rows: Math.max(1, area.rows + step[0]), columns: Math.max(1, area.columns + step[1])}
+            : moveRect(layout, area, step[0], step[1]);
+        return {kind: "reshape", area, rect: {row: rect.row, column: rect.column, rows: rect.rows, columns: rect.columns}};
+    }
     if (step !== undefined) {
         const cursor = {row: clamp(at.cursor.row + step[0], layout.rows.length), column: clamp(at.cursor.column + step[1], layout.columns.length)};
         return {kind: "move", cursor: {cursor, anchor: shift ? at.anchor : cursor}};
