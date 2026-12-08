@@ -360,7 +360,13 @@ fn check_tags(tags: &[(String, String)]) -> Result<(), TimeError> {
     Ok(())
 }
 
-pub(crate) fn check_tag_value(value: &str) -> Result<(), TimeError> {
+/// Whether `value` can be written as a tag value and read back as itself: no
+/// `,` or `;` (they end it), no line break or control character. `pub` for
+/// Reporter's tracker entries (plan 57 §6), which write tags the same way.
+///
+/// # Errors
+/// [`TimeError::Invalid`] naming the value.
+pub fn check_tag_value(value: &str) -> Result<(), TimeError> {
     if value.contains([',', ';', '\n', '\r']) || value.chars().any(char::is_control) {
         return Err(TimeError::Invalid(format!(
             "`{value}` can't be a tag value: `,` or `;` would end it"
