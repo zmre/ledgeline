@@ -506,6 +506,7 @@ fn section_title(report: &Report, index: usize, section: &Section) -> (String, T
     };
     let mut heading: Option<String> = None;
     let mut first_text: Option<String> = None;
+    let mut paragraph: Option<String> = None;
     let mut depth_heading = false;
     let mut in_code = false;
     for (event, range) in body_events(text) {
@@ -534,10 +535,22 @@ fn section_title(report: &Report, index: usize, section: &Section) -> (String, T
                     h.push_str(&t);
                 }
             }
-            Event::Text(t) if !in_code && first_text.is_none() => {
-                let line = t.lines().next().unwrap_or_default().trim();
-                if !line.is_empty() {
-                    first_text = Some(line.to_string());
+            Event::Start(Tag::Paragraph) if first_text.is_none() => {
+                paragraph = Some(String::new());
+            }
+            Event::End(TagEnd::Paragraph) => {
+                if let Some(p) = paragraph.take().map(|p| fold(&p)).filter(|p| !p.is_empty()) {
+                    first_text.get_or_insert(p);
+                }
+            }
+            Event::Text(t) | Event::Code(t) if !in_code => {
+                if let Some(p) = paragraph.as_mut() {
+                    p.push_str(&t);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some(p) = paragraph.as_mut() {
+                    p.push(' ');
                 }
             }
             _ => {}

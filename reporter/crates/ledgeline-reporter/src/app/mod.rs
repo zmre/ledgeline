@@ -21,8 +21,10 @@ pub(crate) mod desktop;
 // MERGE SEAM (editor): the block editor's routes (plan 57 phase 5).
 pub(crate) mod editor;
 pub(crate) mod folder;
+// MERGE SEAM (E): the dashboard layout editor's routes (plan 58 E).
 #[cfg(feature = "gui")]
 mod gui;
+pub(crate) mod layout;
 pub(crate) mod mbr;
 pub(crate) mod native;
 #[cfg(feature = "gui")]

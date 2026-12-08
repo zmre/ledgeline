@@ -125,6 +125,8 @@ pub(crate) fn token_routes() -> Router<AppState> {
         .route("/api/companion/ledgeline", post(open_in_ledgeline))
         // MERGE SEAM (editor): the block editor and report creation (phase 5).
         .merge(super::editor::routes())
+        // MERGE SEAM (E): the dashboard layout editor (plan 58 E).
+        .merge(super::layout::routes())
         // MERGE SEAM (track): Track's routes and the accounts editor's.
         .merge(super::track::routes())
 }

@@ -77,8 +77,10 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 // ---- errors and shared steps ------------------------------------------------
+// MERGE SEAM (E): `pub(super)` so the layout editor's routes (layout.rs)
+// share these steps.
 
-fn store_error(error: StoreError) -> ApiError {
+pub(super) fn store_error(error: StoreError) -> ApiError {
     match error {
         StoreError::Changed(_) | StoreError::Exists(_) => {
             ApiError::status(StatusCode::CONFLICT, error.to_string())
@@ -92,13 +94,17 @@ fn store_error(error: StoreError) -> ApiError {
     }
 }
 
-fn edit_error(error: EditError) -> ApiError {
+pub(super) fn edit_error(error: EditError) -> ApiError {
     store_error(StoreError::Edit(error))
 }
 
 /// The report at `path`, read now, if it is still the revision the client
 /// read (`token`); else `409`.
-fn opened(folder: &OpenFolder, path: &VaultPath, token: &str) -> Result<Opened, ApiError> {
+pub(super) fn opened(
+    folder: &OpenFolder,
+    path: &VaultPath,
+    token: &str,
+) -> Result<Opened, ApiError> {
     let opened = store::open(folder.report_root(), path).map_err(store_error)?;
     if opened.revision.token() != token {
         return Err(store_error(StoreError::Changed(path.to_string())));
@@ -107,7 +113,7 @@ fn opened(folder: &OpenFolder, path: &VaultPath, token: &str) -> Result<Opened, 
 }
 
 /// Write an edit and answer what it did.
-fn write(
+pub(super) fn write(
     folder: &OpenFolder,
     path: &VaultPath,
     opened: &Opened,
@@ -123,7 +129,7 @@ fn write(
     .map_err(store_error)
 }
 
-fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<String>) -> Value {
+pub(super) fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<String>) -> Value {
     json!({
         "path": path.to_string(),
         "id": saved.id,
