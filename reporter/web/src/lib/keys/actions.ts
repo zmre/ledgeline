@@ -52,16 +52,20 @@ export const ACTIONS = [
     {id: "palette", label: "Open the command palette", group: "Global", scope: "global", keys: ["mod+P"], palette: false},
     {id: "chooser", label: "Find a report", group: "Global", scope: "global", keys: ["/", "mod+k"]},
     {id: "open-folder", label: "Open folder…", group: "Global", scope: "global", keys: ["mod+o"]},
-    {id: "settings", label: "Appearance settings", group: "Global", scope: "global", keys: ["mod+,"]},
-    {id: "open-in-ledgeline", label: "Open in Ledgeline", group: "Global", scope: "global", keys: ["mod+L"]},
+    // MERGE SEAM (A): the top bar's actions (plan 58 U1, U2, U4, U14). "Open in
+    // Ledgeline" is gone (U12); Settings is a page with Accounts in it.
+    {id: "settings", label: "Settings", group: "Global", scope: "global", keys: ["mod+,"]},
+    {id: "browse", label: "Browse reports", group: "Global", scope: "global", keys: ["b"]},
+    {id: "problems", label: "Show problems", group: "Global", scope: "global", keys: ["g p"]},
     {id: "prev-report", label: "Previous report in the folder", group: "Go to", scope: "global", keys: ["H"]},
     {id: "next-report", label: "Next report in the folder", group: "Go to", scope: "global", keys: ["L"]},
     {id: "go-reports", label: "Go to Reports", group: "Go to", scope: "global", keys: ["g r"]},
+    {id: "go-metrics", label: "Go to Metrics", group: "Go to", scope: "global", keys: ["g m"]},
+    {id: "go-accounts", label: "Go to Settings → Accounts", group: "Go to", scope: "global", keys: ["g a"]},
     // MERGE SEAM (editor): phase 5's actions.
     {id: "new-report", label: "New report…", group: "Global", scope: "global", keys: ["mod+n"]},
-    // MERGE SEAM (track): Track's global actions.
-    {id: "go-track", label: "Go to Track", group: "Go to", scope: "global", keys: ["g t"]},
-    {id: "go-accounts", label: "Go to accounts", group: "Go to", scope: "global", keys: ["g a"]},
+    // MERGE SEAM (track): Track's global actions. MERGE SEAM (A): `g t` / `g a`
+    // became the shell's `go-metrics` / `go-accounts` (above).
     {id: "quick-log", label: "Quick log", group: "Global", scope: "global", keys: ["l", "mod+l"]},
     // MERGE SEAM (assistant): phase 8's action, promoted from PLANNED_ACTIONS.
     {id: "assistant", label: "Open the assistant", group: "Global", scope: "global", keys: ["mod+j"], fields: true},
@@ -79,6 +83,8 @@ export const ACTIONS = [
     {id: "view-dashboard", label: "Show as a dashboard", group: "Report", scope: "report", keys: []},
     {id: "view-slides", label: "Show as slides", group: "Report", scope: "report", keys: []},
     {id: "present", label: "Present as slides", group: "Report", scope: "report", keys: ["p"]},
+    // MERGE SEAM (A): plan 58 U8, slides play at once and Escape leaves them.
+    {id: "leave-slides", label: "Leave the slides", group: "Report", scope: "report", keys: ["Escape"]},
     // Block
     {id: "expand", label: "Expand the block", group: "Block", scope: "report", keys: ["f"]},
     {id: "copy-command", label: "Copy the hledger command", group: "Block", scope: "report", keys: ["y"]},
@@ -120,9 +126,9 @@ export type ActionId = (typeof ACTIONS)[number]["id"];
  * events, `detail` = the id), so a menu, its accelerator, the keys and the
  * palette share one registration. The menu's accelerators are these actions'
  * keys: mod+, settings, mod+e export (the menu exports a PDF; the SPA's key
- * opens the export menu), mod+shift+L open in Ledgeline.
+ * opens the export menu).
  */
-export const MENU_ACTIONS: readonly ActionId[] = ["settings", "export-pdf", "export-xlsx", "open-in-ledgeline"];
+export const MENU_ACTIONS: readonly ActionId[] = ["settings", "export-pdf", "export-xlsx"];
 
 /** The menu event's name. */
 export const MENU_EVENT = "ledgeline-reporter:action";

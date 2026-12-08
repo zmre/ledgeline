@@ -1,13 +1,13 @@
-<!-- One report: its header (title, view switcher, export, notices) and the
-     MBR page in a frame, where the widget renders the blocks. Provides the
-     report-scope actions while it is mounted. -->
+<!-- One report: its notices and the MBR page in a frame, where the widget
+     renders the blocks. Provides the report-scope actions while it is
+     mounted; its buttons are in the Reports bar (plan 58 U3), its problems
+     in the Problems drawer (U14). -->
 <script lang="ts">
     import ActionButton from "./ActionButton.svelte";
     import {app} from "#lib/app.svelte.js";
     import {provideActions} from "#lib/keys/registry.svelte.js";
-    import {VIEW_LABELS} from "#lib/views.js";
-    import {VIEWS} from "#lib/types.js";
-    import type {ActionId} from "#lib/keys/actions.js";
+    import {chooseJournalsAction, hasNoJournal} from "#lib/reportProblems.js";
+    import {shell} from "#lib/shell.svelte.js";
 
     let frame = $state<HTMLIFrameElement | null>(null);
     $effect(() => {
@@ -40,62 +40,45 @@
         "export-menu": {run: () => (app.exportMenuOpen = !app.exportMenuOpen), enabled: shown},
         "export-pdf": {run: () => void app.exportPdf(), enabled: () => shown() && app.capabilities.pdf},
         "export-xlsx": {run: () => void app.exportXlsx(), enabled: shown},
+        // MERGE SEAM (A): plan 58 U8. Back to the report's own view, or the document.
+        "leave-slides": {
+            run: () => {
+                const own = app.detail?.defaultView ?? "document";
+                void app.showView(own === "slides" ? "document" : own);
+            },
+            enabled: () => shown() && app.view === "slides",
+        },
     });
 
-    const viewActions: Record<string, ActionId> = {document: "view-document", dashboard: "view-dashboard", slides: "view-slides"};
+    // The slides view plays at once, from slide 1 (MBR starts a deck whose URL has a `#/` slide hash).
+    const src = $derived.by(() => {
+        const url = app.detail?.url ?? app.current?.url;
+        return url === undefined ? undefined : app.view === "slides" ? `${url}#/0` : url;
+    });
+
+    const chooseJournals = chooseJournalsAction();
 </script>
 
 <section class="flex min-h-0 flex-1 flex-col" aria-label="Report">
-    <header class="flex flex-wrap items-center gap-2 border-b border-base-300 px-3 py-2">
-        <h2 class="mr-auto truncate text-base font-semibold" data-testid="report-title">{app.detail?.title ?? app.current?.title ?? app.path}</h2>
-        <div class="join" role="group" aria-label="View">
-            {#each VIEWS as view (view)}
-                <ActionButton action={viewActions[view]} class="btn join-item btn-xs {app.view === view ? 'btn-active' : ''}" pressed={app.view === view}>
-                    {VIEW_LABELS[view]}
-                </ActionButton>
-            {/each}
-        </div>
-        <!-- MERGE SEAM (editor) -->
-        <ActionButton action="new-block" class="btn btn-xs">Add block</ActionButton>
-        <ActionButton action="edit-source" class="btn btn-xs">Source</ActionButton>
-        <ActionButton action="duplicate-report" class="btn btn-xs">Duplicate</ActionButton>
-        <div class="relative">
-            <ActionButton action="export-menu" class="btn btn-xs" pressed={app.exportMenuOpen}>Export</ActionButton>
-            {#if app.exportMenuOpen}
-                <div
-                    class="absolute right-0 z-20 mt-1 flex w-40 flex-col gap-1 rounded-box border border-base-300 bg-base-100 p-1 shadow"
-                    role="menu"
-                    data-testid="export-menu"
-                >
-                    {#if app.capabilities.pdf}
-                        <ActionButton action="export-pdf" class="btn justify-start btn-ghost btn-xs">PDF…</ActionButton>
-                    {/if}
-                    <ActionButton action="export-xlsx" class="btn justify-start btn-ghost btn-xs">Excel</ActionButton>
-                </div>
-            {/if}
-        </div>
-    </header>
     {#if app.detail !== null && app.detail.outside.length > 0}
         <p class="border-b border-base-300 bg-base-200 px-3 py-1 text-xs" role="note" data-testid="outside-notice">
             Reads {app.detail.outside.length === 1 ? "a file" : `${app.detail.outside.length} files`} from outside the folder: {app.detail.outside.join(", ")}
         </p>
     {/if}
-    {#if app.detail !== null}
-        {#each [...app.detail.problems, ...app.detail.warnings] as problem (problem)}
-            <p class="border-b border-base-300 px-3 py-1 text-xs text-warning">{problem}</p>
-        {/each}
+    <!-- D8: one line, not a wall listing every journal; the rest is in Problems. -->
+    {#if hasNoJournal(app.detail)}
+        <p class="flex flex-wrap items-center gap-2 border-b border-base-300 bg-base-200 px-3 py-1 text-sm" role="note" data-testid="no-journal">
+            <span>This report has no journal —</span>
+            <ActionButton action={chooseJournals} class="btn btn-link px-0 btn-xs">Choose…</ActionButton>
+            <button type="button" class="btn btn-ghost btn-xs" data-control onclick={() => (shell.problemsOpen = true)}>Details</button>
+        </p>
     {/if}
     {#if app.detailError !== null}
         <p class="p-4 text-error" role="alert">{app.detailError}</p>
     {/if}
     {#if app.current !== null || app.detail !== null}
         {#key `${app.path}#${app.frameNonce}`}
-            <iframe
-                bind:this={frame}
-                class="min-h-0 w-full flex-1 border-0 bg-base-100"
-                title={app.detail?.title ?? "Report"}
-                src={app.detail?.url ?? app.current?.url}
-                data-testid="report-frame"
+            <iframe bind:this={frame} class="min-h-0 w-full flex-1 border-0 bg-base-100" title={app.detail?.title ?? "Report"} {src} data-testid="report-frame"
             ></iframe>
         {/key}
     {/if}

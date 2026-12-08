@@ -93,7 +93,6 @@ describe("menu actions", () => {
     it("match the desktop menu's accelerators", () => {
         const keysOf = (id: string) => defs.find((d) => d.id === id)?.keys.map((k) => canonical(k, true)) ?? [];
         expect(keysOf("settings")).toContain(canonical("mod+,", true));
-        expect(keysOf("open-in-ledgeline")).toContain(canonical("mod+L", true));
         expect(keysOf("export-menu")).toContain(canonical("mod+e", true));
     });
 });

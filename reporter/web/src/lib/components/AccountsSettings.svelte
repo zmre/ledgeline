@@ -1,15 +1,16 @@
-<!-- Reporter's Accounts area (`g a`, plan 57 §6.1): the editor Ledgeline
-     shows in Settings → Accounts (`#ui/accounts`), with Tracking always open,
-     the tracker suggestions on, and Track as where goals are edited. -->
+<!-- Settings → Accounts (`g a`; plan 57 §6.1, plan 58 U2): the editor
+     Ledgeline shows in Settings → Accounts (`#ui/accounts`), with Tracking
+     always open, the tracker suggestions on, and Metrics as where goals are
+     edited. A journal chooser sits on top; it starts on the folder's own
+     journal (`[reporter] journal`, else the only standalone journal, else the
+     first: the server's order), never on the last report's (D5). -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
     import {SvelteSet} from "svelte/reactivity";
-    import {goto} from "$app/navigation";
-    import {resolve} from "$app/paths";
     import type {AccountsEditorConfig} from "#ui/accounts/api.js";
     import type {AccountListing} from "#ui/accounts/types.js";
     import AccountsEditor from "#ui/accounts/ui/AccountsEditor.svelte";
-    import {app} from "#lib/app.svelte.js";
+    import {goTab} from "#lib/nav.js";
     import {accountsApi, fetchAccountListing} from "#lib/track/accountsHost.js";
     import {track} from "#lib/track/store.svelte.js";
 
@@ -44,20 +45,25 @@
         },
         onDismiss: (key) => dismissed.add(key),
         goalLink: {
-            label: "Track",
-            run: (account) => {
-                const base = resolve("/track");
-                const query = new URLSearchParams({tracker: account, ...(journal === null ? {} : {journal})}).toString();
-                // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
-                void goto(`${base}?${query}`);
-            },
+            label: "Metrics",
+            run: (account) => goTab("metrics", {tracker: account, ...(journal === null ? {} : {journal})}),
         },
         onDirtyChange: (d) => (dirty = d),
         reload: () => void load(),
     };
 
+    // The chooser lists Track's journals (the folder's, in the server's order).
+    const journals = $derived(track.list?.journals ?? (journal === null ? [] : [journal]));
+
+    function choose(next: string): void {
+        if (next === journal) return;
+        journal = next;
+        listing = null;
+        void load();
+    }
+
     onMount(() => {
-        void app.select(null);
+        if (untrack(() => track.list === null)) void track.load();
         void load();
     });
 
@@ -68,12 +74,20 @@
     });
 </script>
 
-<svelte:head><title>Accounts — Ledgeline Reporter</title></svelte:head>
-
-<section class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4" aria-label="Accounts" data-testid="accounts-area">
-    <div class="flex items-center gap-2">
-        <h2 class="mr-auto text-lg font-semibold">Accounts</h2>
-        {#if journal !== null}<span class="text-sm text-base-content/60">{journal}</span>{/if}
+<section class="flex min-h-0 flex-1 flex-col gap-3" aria-label="Accounts" data-testid="accounts-area">
+    <div class="flex flex-wrap items-center gap-2">
+        <label class="flex min-w-0 items-center gap-2 text-sm" for="accounts-journal">Journal</label>
+        <select
+            id="accounts-journal"
+            class="select max-w-full min-w-0 select-sm"
+            value={journal ?? ""}
+            disabled={journals.length < 2 || dirty}
+            title={dirty ? "Save or discard your changes first" : undefined}
+            onchange={(e) => choose(e.currentTarget.value)}
+            data-testid="accounts-journal"
+        >
+            {#each journals as j (j)}<option value={j}>{j}</option>{/each}
+        </select>
     </div>
     {#if error !== null}
         <p class="text-error" role="alert">{error}</p>

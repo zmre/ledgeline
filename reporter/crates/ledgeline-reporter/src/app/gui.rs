@@ -9,7 +9,7 @@
 //! 4. The event loop: File → Open Folder… / Open Recent swap the folder (MBR
 //!    server and watcher included) without restarting the server; PDF
 //!    exports run on it ([`super::desktop`]). Menu items for app actions
-//!    (Export, Settings, Open in Ledgeline) are dispatched into the SPA as
+//!    (Export, Settings) are dispatched into the SPA as
 //!    a `ledgeline-reporter:action` event, so the keymap's one registration
 //!    of each action is what runs (plan 57 §7.1).
 
@@ -22,7 +22,7 @@ use ledgeline_shell::gui::{
 };
 use ledgeline_shell::recents;
 use ledgeline_shell::security::token_init_script;
-use muda::accelerator::{Accelerator, Code, Modifiers};
+use muda::accelerator::{Accelerator, Code};
 use muda::{IsMenuItem, MenuEvent, MenuItem};
 #[cfg(target_os = "linux")]
 use tao::{
@@ -148,16 +148,12 @@ fn show_open_error(path: &Path, error: &str) {
     );
 }
 
-/// The app's own menu items: each dispatches one SPA action.
-const ACTIONS: [(&str, &str, &str); 4] = [
+/// The app's own menu items: each dispatches one SPA action. (Open in
+/// Ledgeline is gone for now, plan 58 U12.)
+const ACTIONS: [(&str, &str, &str); 3] = [
     ("settings", "&Settings…", "settings"),
     ("export-pdf", "Export as &PDF…", "export-pdf"),
     ("export-xlsx", "Export as &Excel…", "export-xlsx"),
-    (
-        "open-in-ledgeline",
-        "Open in &Ledgeline",
-        "open-in-ledgeline",
-    ),
 ];
 
 /// The script that runs SPA action `action` (one of [`ACTIONS`]' names,
@@ -194,10 +190,6 @@ fn build_menu() -> (AppMenu, Vec<MenuItem>) {
             let accelerator = match *id {
                 "settings" => Some(Accelerator::new(shell::COMMAND_MODIFIER, Code::Comma)),
                 "export-pdf" => Some(Accelerator::new(shell::COMMAND_MODIFIER, Code::KeyE)),
-                "open-in-ledgeline" => Some(Accelerator::new(
-                    shell::COMMAND_MODIFIER | Modifiers::SHIFT,
-                    Code::KeyL,
-                )),
                 _ => None,
             };
             MenuItem::with_id(*id, *label, true, accelerator)
@@ -210,12 +202,12 @@ fn build_menu() -> (AppMenu, Vec<MenuItem>) {
             .map_or(&items[0] as &dyn IsMenuItem, |item| item as &dyn IsMenuItem)
     };
     let file: Vec<&dyn IsMenuItem> = if cfg!(target_os = "macos") {
-        ["export-pdf", "export-xlsx", "open-in-ledgeline"]
+        ["export-pdf", "export-xlsx"]
             .into_iter()
             .map(by_id)
             .collect()
     } else {
-        ["export-pdf", "export-xlsx", "open-in-ledgeline", "settings"]
+        ["export-pdf", "export-xlsx", "settings"]
             .into_iter()
             .map(by_id)
             .collect()
