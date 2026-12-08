@@ -1,0 +1,395 @@
+//! One open folder, as the app holds it: Reporter's [`ReportRoot`] over it,
+//! MBR's server over the same folder (through the [`StripVault`]), the views
+//! picked in the app, a cache of pre-flighted journals, and the change
+//! events the watcher sends. File → Open builds a new one and swaps it in
+//! whole.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+
+use axum::Router;
+use ledgeline_core::vault::VaultPath;
+use ledgeline_shell::events::{self, Changed};
+use mbr_core::Config as MbrConfig;
+use mbr_core::raw_html::RawHtmlPolicy;
+use mbr_server::{EmbeddedStorage, LiveServer, Server, ServerConfig};
+use reporter_core::{Inputs, InputsError, ReportRoot};
+use tokio::sync::broadcast;
+
+use super::APP;
+use super::vault::{StripVault, Views};
+
+/// The fence language Reporter renders itself (MD2).
+pub(crate) const FENCE_LANGUAGE: &str = reporter_core::report::FENCE_LANGUAGE;
+
+/// The note type report pages have.
+const REPORT_TYPE: &str = "report";
+
+/// The least MBR does with raw HTML in a report (plan 57 §4.2): authors
+/// can't run script.
+const RAW_HTML_FLOOR: RawHtmlPolicy = RawHtmlPolicy::Sanitize;
+
+/// The theme the pages are told to use (a `ui-prefs` theme id), shared by
+/// every folder this process opens: the customiser reads it on each rebuild.
+pub(crate) type ThemeName = Arc<RwLock<String>>;
+
+/// An open folder.
+pub(crate) struct OpenFolder {
+    /// The folder, canonical.
+    root: PathBuf,
+    /// The journal the folder was opened by, if it was (Open in Ledgeline).
+    journal: Option<PathBuf>,
+    report_root: ReportRoot,
+    live: Arc<LiveServer>,
+    mbr: Router,
+    views: Arc<Views>,
+    changes: broadcast::Sender<Changed>,
+    /// Pre-flighted journals by the journal list asked for; emptied on every
+    /// change the watcher reports.
+    inputs: Mutex<HashMap<Vec<VaultPath>, Arc<Inputs>>>,
+}
+
+impl std::fmt::Debug for OpenFolder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenFolder")
+            .field("root", &self.root)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the user asked to open, resolved: a folder, or a journal and its
+/// folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Target {
+    pub root: PathBuf,
+    pub journal: Option<PathBuf>,
+}
+
+impl Target {
+    /// `path` (a folder, or a journal) resolved and made canonical.
+    ///
+    /// # Errors
+    /// When it doesn't exist, or is a file that isn't a journal.
+    pub(crate) fn of(path: &Path) -> Result<Self, String> {
+        let canonical = path
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if canonical.is_dir() {
+            return Ok(Self {
+                root: canonical,
+                journal: None,
+            });
+        }
+        let name = canonical
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !reporter_core::root::is_journal_name(&name) {
+            return Err(format!(
+                "{}: open a folder of reports, or a journal (.journal, .hledger, .ledger, .j, \
+                 .timedot, .timeclock)",
+                path.display()
+            ));
+        }
+        let root = canonical
+            .parent()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| format!("{}: no folder", path.display()))?;
+        Ok(Self {
+            root,
+            journal: Some(canonical),
+        })
+    }
+}
+
+impl OpenFolder {
+    /// Open `target`, and MBR over its folder. Must run inside the tokio
+    /// runtime (MBR's server spawns its tasks on it).
+    ///
+    /// # Errors
+    /// Why MBR can't start over the folder (its `.mbr/config.toml`).
+    pub(crate) fn open(target: &Target, gui: bool, theme: ThemeName) -> Result<Self, String> {
+        let root = target.root.clone();
+        let views = Arc::new(Views::default());
+        let config = mbr_config(&root).map_err(|e| format!("MBR configuration: {e}"))?;
+        let read_root = root.clone();
+        let customize_views = Arc::clone(&views);
+        let customize_root = root.clone();
+        let live = LiveServer::init_with(
+            config,
+            gui,
+            Arc::new(move || mbr_config(&read_root)),
+            Arc::new(move |config: ServerConfig| {
+                customize(
+                    config,
+                    &customize_root,
+                    &customize_views,
+                    &theme.read().unwrap_or_else(PoisonError::into_inner),
+                )
+            }),
+        )
+        .map_err(|e| format!("starting MBR: {e}"))?;
+        Ok(Self {
+            report_root: ReportRoot::local(&root),
+            mbr: live.router(),
+            live,
+            journal: target.journal.clone(),
+            root,
+            views,
+            changes: events::channel(),
+            inputs: Mutex::new(HashMap::new()),
+        })
+    }
+
+    /// The folder, canonical.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The folder's name, for the title bar and the sidebar.
+    pub(crate) fn name(&self) -> String {
+        self.root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.root.display().to_string())
+    }
+
+    /// The journal the folder was opened by, if it was.
+    pub(crate) fn journal(&self) -> Option<&Path> {
+        self.journal.as_deref()
+    }
+
+    /// Reporter's view of the folder.
+    pub(crate) fn report_root(&self) -> &ReportRoot {
+        &self.report_root
+    }
+
+    /// MBR's router for this folder.
+    pub(crate) fn mbr(&self) -> &Router {
+        &self.mbr
+    }
+
+    /// MBR's server answering now.
+    pub(crate) fn mbr_server(&self) -> Arc<Server> {
+        self.live.current()
+    }
+
+    /// Rebuild MBR's server (a new theme for the pages): MD7.
+    pub(crate) async fn rebuild_mbr(&self) {
+        if let Err(error) = self.live.rebuild().await {
+            eprintln!("{}: MBR not rebuilt: {error}", APP.log_prefix);
+        }
+    }
+
+    /// The views picked in the app.
+    pub(crate) fn views(&self) -> &Views {
+        &self.views
+    }
+
+    /// Listen for change events.
+    pub(crate) fn subscribe(&self) -> broadcast::Receiver<Changed> {
+        self.changes.subscribe()
+    }
+
+    /// Tell every listener `paths` changed (root-relative).
+    pub(crate) fn announce(&self, paths: Vec<String>) {
+        // No listener is no error.
+        let _ = self.changes.send(Changed { paths });
+    }
+
+    /// `journals` pre-flighted, from the cache when nothing changed since.
+    ///
+    /// # Errors
+    /// The pre-flight's refusal.
+    pub(crate) fn inputs(&self, journals: &[VaultPath]) -> Result<Arc<Inputs>, InputsError> {
+        let key = journals.to_vec();
+        if let Some(inputs) = self
+            .inputs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+        {
+            return Ok(Arc::clone(inputs));
+        }
+        let inputs = Arc::new(self.report_root.preflight(journals)?);
+        self.inputs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, Arc::clone(&inputs));
+        Ok(inputs)
+    }
+
+    /// Pre-flight the journals of every report in the folder, once, at open:
+    /// the first renders are faster, and the watcher learns which folders
+    /// outside this one the journals read from (a file outside that a later
+    /// edit starts including is watched from the next open). Problems are
+    /// left for the renders to report.
+    pub(crate) fn warm(&self) {
+        let root = &self.report_root;
+        let (paths, _) = root.report_paths();
+        let mut seen: Vec<Vec<VaultPath>> = Vec::new();
+        for path in paths {
+            let Ok(report) = root.load(&path) else {
+                continue;
+            };
+            let Ok(journals) = root.resolve_journals(&path, &report.frontmatter) else {
+                continue;
+            };
+            if !seen.contains(&journals.paths) {
+                let _ = self.inputs(&journals.paths);
+                seen.push(journals.paths);
+            }
+        }
+    }
+
+    /// Forget every pre-flight (a file changed on disk).
+    pub(crate) fn forget_inputs(&self) {
+        self.inputs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    /// The local files the journals of every cached pre-flight read, outside
+    /// the folder: the watcher follows their folders too.
+    pub(crate) fn outside_sources(&self) -> Vec<PathBuf> {
+        let inputs = self.inputs.lock().unwrap_or_else(PoisonError::into_inner);
+        inputs
+            .values()
+            .flat_map(|i| i.local_files().unwrap_or_default().to_vec())
+            .filter(|f| !f.starts_with(&self.root))
+            .collect()
+    }
+}
+
+/// MBR's configuration for `root`: its own `.mbr/config.toml` and `MBR_*`
+/// read at that root, then what Reporter decides whatever those say: no
+/// in-browser editing, raw HTML at least sanitized.
+pub(crate) fn mbr_config(root: &Path) -> Result<MbrConfig, mbr_core::errors::MbrError> {
+    let mut config = MbrConfig::read_at_root(root)?;
+    config.edit_enabled = false;
+    config.raw_html = config.raw_html.strictest(RAW_HTML_FLOOR);
+    Ok(config)
+}
+
+/// The host's changes to every MBR server config (MD7's customiser): the
+/// [`StripVault`], the widget and theme in every page's head, the report
+/// fence claimed (MD2) and folded (MD3, MBR's default), MBR's page shortcuts
+/// off (MD9: Reporter owns the keys), per-note page templates off for
+/// reports (MD8), editing and tasks off. The CSP is set per response by
+/// [`super::mbr::fallback`] (it names the origin a request came to).
+pub(crate) fn customize(
+    mut config: ServerConfig,
+    root: &Path,
+    views: &Arc<Views>,
+    theme: &str,
+) -> ServerConfig {
+    config.embedded = Some(EmbeddedStorage {
+        vault: Arc::new(StripVault::new(root, Arc::clone(views))),
+        snapshot: None,
+    });
+    config.extra_head_html = Some(head_html(theme));
+    if !config.claimed_languages.iter().any(|l| l == FENCE_LANGUAGE) {
+        config.claimed_languages.push(FENCE_LANGUAGE.to_string());
+    }
+    config.page_shortcuts = false;
+    if !config
+        .page_templates_disabled_for
+        .iter()
+        .any(|t| t == REPORT_TYPE || t == "*")
+    {
+        config
+            .page_templates_disabled_for
+            .push(REPORT_TYPE.to_string());
+    }
+    config.edit_enabled = false;
+    config.tasks_enabled = false;
+    config.raw_html = config.raw_html.strictest(RAW_HTML_FLOOR);
+    config.content_security_policy = super::mbr::fallback_policies();
+    config
+}
+
+/// What every page's head gets (MBR emits it last, MD5): the theme the
+/// widget applies, its stylesheet and its script. `theme` is a known theme
+/// id ([`ledgeline_core::ui_prefs::THEMES`]); anything else is `default`.
+pub(crate) fn head_html(theme: &str) -> String {
+    let theme = if ledgeline_core::ui_prefs::THEMES.contains(&theme) {
+        theme
+    } else {
+        "default"
+    };
+    format!(
+        "<meta name=\"ledgeline-reporter-theme\" content=\"{theme}\">\
+         <link rel=\"stylesheet\" href=\"{prefix}widget.css\">\
+         <script defer src=\"{prefix}widget.js\"></script>",
+        prefix = super::HOST_PREFIX
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_journal_opens_its_folder() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let journal = dir.path().join("main.journal");
+        std::fs::write(&journal, "").expect("write");
+        let target = Target::of(&journal).expect("a journal");
+        let root = dir.path().canonicalize().expect("canonical");
+        assert_eq!(target.root, root);
+        assert_eq!(target.journal, Some(root.join("main.journal")));
+        let folder = Target::of(dir.path()).expect("a folder");
+        assert_eq!(folder.journal, None);
+        let note = dir.path().join("x.md");
+        std::fs::write(&note, "").expect("write");
+        assert!(Target::of(&note).is_err());
+        assert!(Target::of(&dir.path().join("missing")).is_err());
+    }
+
+    #[test]
+    fn the_head_names_a_known_theme_only() {
+        assert!(head_html("github-dark").contains("content=\"github-dark\""));
+        let hostile = head_html("\"><script>x</script>");
+        assert!(hostile.contains("content=\"default\""), "{hostile}");
+        assert!(!hostile.contains("<script>x"));
+        assert!(hostile.contains("<script defer src=\"/.ledgeline-reporter/widget.js\"></script>"));
+    }
+
+    #[test]
+    fn the_customiser_claims_the_fence_and_turns_mbr_shortcuts_off() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = mbr_config(dir.path()).expect("config");
+        let views = Arc::new(Views::default());
+        let server = customize(ServerConfig::from(&config), dir.path(), &views, "default");
+        assert!(server.claimed_languages.iter().any(|l| l == FENCE_LANGUAGE));
+        assert!(!server.page_shortcuts);
+        assert!(!server.edit_enabled);
+        assert!(!server.tasks_enabled);
+        assert!(server.embedded.is_some());
+        assert!(
+            server
+                .page_templates_disabled_for
+                .iter()
+                .any(|t| t == "report")
+        );
+        assert!(
+            server
+                .collapsed_fences
+                .iter()
+                .any(|f| f.language == FENCE_LANGUAGE),
+            "MBR's default folds the report fence"
+        );
+        // A second pass changes nothing more.
+        let again = customize(server, dir.path(), &views, "default");
+        assert_eq!(
+            again
+                .claimed_languages
+                .iter()
+                .filter(|l| *l == FENCE_LANGUAGE)
+                .count(),
+            1
+        );
+    }
+}

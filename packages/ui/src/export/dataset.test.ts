@@ -1,4 +1,4 @@
-// The assistant's dataset workbook (plan 49 §6.3) through a real exceljs round
+// The assistant's dataset workbook (plan 49 §6.3; shared since plan 57 R6) through a real exceljs round
 // trip: amounts are numbers with the reports' number formats, mixed amounts
 // the reports' text fallback, and a Notes sheet says how the result was made.
 

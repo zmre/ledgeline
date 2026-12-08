@@ -29,6 +29,7 @@ result-*
 /crates/ledgeline-server/docs-embed/
 # The invoicer's, the same way (`invoicer/crates/ledgeline-invoicer/build.rs`).
 /invoicer/crates/ledgeline-invoicer/spa/
+/reporter/crates/ledgeline-reporter/spa/
 
 # JS / SvelteKit (web/)
 node_modules/

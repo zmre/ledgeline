@@ -29,7 +29,7 @@ vi.mock("#lib/api.js", async (original) => ({
     ensureSession: () => Promise.resolve(),
     fetchBooks: () => new Promise(() => {}),
 }));
-vi.mock("#lib/events.js", () => ({listenForChanges: () => () => {}}));
+vi.mock("#ui/events/live.js", () => ({listenForChanges: () => () => {}}));
 
 import {back, currentActions, openOverlays, resetNativeBridge, type NativeApi, type PageMessage} from "#ui/native/bridge.svelte.js";
 import {MESSAGE_HANDLER, NATIVE_CLASS} from "#ui/native/detect.js";

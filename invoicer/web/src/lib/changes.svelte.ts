@@ -1,4 +1,4 @@
-// The last change the server reported (lib/events.ts), as shared state: the
+// The last change the server reported (@ledgeline/ui events/live.ts), as shared state: the
 // layout listens; each page re-fetches what it shows when `seq` moves
 // (`onFilesChanged`).
 import {untrack} from "svelte";

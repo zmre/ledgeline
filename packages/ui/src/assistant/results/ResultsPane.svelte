@@ -4,6 +4,7 @@
      cleared with the chat (A4). -->
 <script lang="ts">
     import type {Component} from "svelte";
+    import {exportDatasetXlsx} from "../../export/xlsx";
     import type {WireDataset} from "../types";
     import type {ChartViewProps} from "./data";
     import ResultView from "./ResultView.svelte";
@@ -14,13 +15,13 @@
         results,
         reports,
         chart,
-        exportWorkbook,
+        exportWorkbook = exportDatasetXlsx,
     }: {
         results: AssistantResults;
         reports?: SavedReports;
         /** The app's chart component (see `ResultView`). */
         chart: Component<ChartViewProps, object, "container">;
-        /** The app's .xlsx exporter (see `ResultView`). */
+        /** The app's .xlsx exporter (see `ResultView`); the shared one (`#ui/export/xlsx`) by default. */
         exportWorkbook?: (dataset: WireDataset, file: string) => Promise<void>;
     } = $props();
 

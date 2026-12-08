@@ -1,0 +1,114 @@
+<script lang="ts">
+    import "../app.css";
+    import {onMount} from "svelte";
+    import {goto} from "$app/navigation";
+    import {resolve} from "$app/paths";
+    import ChordIndicator from "#ui/keys/ChordIndicator.svelte";
+    import KeyHelp from "#ui/keys/KeyHelp.svelte";
+    import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {zoomBindings} from "#ui/keys/zoomBindings.js";
+    import {listenForChanges} from "#ui/events/live.js";
+    import {useAppearance} from "#ui/theme/appearance.svelte.js";
+    import {listenForMenuZoom} from "#ui/theme/zoom.svelte.js";
+    import {APP_NAME, app} from "#lib/app.svelte.js";
+    import {ensureSession} from "#lib/api.js";
+    import {postToFrame} from "#lib/frame.js";
+    import {MENU_EVENT, REPORTER_KEY_GROUPS, menuAction, scopeLayer} from "#lib/keys/actions.js";
+    import {handlerFor, provideActions, runAction} from "#lib/keys/registry.svelte.js";
+    import {uiPrefs} from "#lib/uiPrefs.svelte.js";
+    import Chooser from "#lib/components/Chooser.svelte";
+    import ExpandSheet from "#lib/components/ExpandSheet.svelte";
+    import Palette from "#lib/components/Palette.svelte";
+    import SettingsDialog from "#lib/components/SettingsDialog.svelte";
+    import Sidebar from "#lib/components/Sidebar.svelte";
+
+    let {children} = $props();
+
+    useAppearance(uiPrefs);
+    $effect(() => listenForMenuZoom());
+
+    // The keymap: one layer per scope, built from the action registry, and
+    // the zoom keys. `<svelte:window onkeydown>` below is its listener; keys
+    // typed in a report frame arrive through the widget (onmessage).
+    registerKeys(scopeLayer("global", handlerFor));
+    registerKeys(scopeLayer("report", handlerFor));
+    registerKeys({id: "zoom", bindings: zoomBindings("Global")});
+    keymap.setGroupOrder(REPORTER_KEY_GROUPS);
+
+    const noOverlay = () => !app.chooserOpen && !app.paletteOpen && !app.settingsOpen && app.expand === null;
+    provideActions({
+        help: {run: () => keymap.toggleHelp()},
+        palette: {run: () => (app.paletteOpen = true), enabled: noOverlay},
+        chooser: {run: () => (app.chooserOpen = true), enabled: () => noOverlay() && app.folder?.open === true},
+        "open-folder": {run: () => void app.openFolder(), enabled: () => app.capabilities.dialogs},
+        settings: {run: () => (app.settingsOpen = true), enabled: noOverlay},
+        "open-in-ledgeline": {run: () => void app.openInLedgeline(), enabled: () => app.capabilities.openLedgeline && app.folder?.open === true},
+        "prev-report": {run: () => app.step(-1), enabled: () => app.reports.length > 0},
+        "next-report": {run: () => app.step(1), enabled: () => app.reports.length > 0},
+        "go-reports": {run: () => (app.sidebarFocus += 1), enabled: () => app.reports.length > 0},
+    });
+
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
+    app.setNavigator((path) => void goto(path === null ? resolve("/") : `${resolve("/")}?report=${encodeURIComponent(path)}`));
+
+    // The frame follows the theme at once (its page picks it up on reload).
+    $effect(() => {
+        const theme = uiPrefs.theme;
+        postToFrame(app.frame, {lr: 1, type: "theme", theme});
+    });
+
+    // A notice goes after a few seconds.
+    $effect(() => {
+        if (app.notice === null) return;
+        const timer = setTimeout(() => (app.notice = null), 5000);
+        return () => clearTimeout(timer);
+    });
+
+    // The desktop menus run registered actions by id (one registration for
+    // the menu, its accelerator, the keys and the palette).
+    $effect(() => {
+        const onMenu = (event: Event): void => {
+            const id = menuAction((event as CustomEvent<unknown>).detail);
+            if (id !== null) runAction(id);
+        };
+        window.addEventListener(MENU_EVENT, onMenu);
+        return () => window.removeEventListener(MENU_EVENT, onMenu);
+    });
+
+    onMount(() => {
+        void uiPrefs.load();
+        void app.loadCapabilities();
+        void app.loadFolder();
+        ensureSession().catch((error: unknown) => console.warn("session:", error));
+        const stop = listenForChanges({onChange: (paths) => app.onChange(paths)});
+        return stop;
+    });
+</script>
+
+<svelte:head>
+    <title>{app.detail?.title ? `${app.detail.title} — ${APP_NAME}` : APP_NAME}</title>
+</svelte:head>
+
+<svelte:window onkeydown={keymap.handle} onblur={keymap.disarm} onmessage={(event) => app.onFrameMessage(event, keymap.handle)} />
+
+<div class="flex h-screen flex-col bg-base-100 text-base-content md:flex-row">
+    <Sidebar />
+    <main class="flex min-h-0 min-w-0 flex-1 flex-col">
+        {@render children()}
+    </main>
+</div>
+
+{#if app.chooserOpen}<Chooser />{/if}
+{#if app.paletteOpen}<Palette />{/if}
+{#if app.settingsOpen}<SettingsDialog />{/if}
+{#if app.expand !== null}<ExpandSheet />{/if}
+
+{#if app.notice !== null || app.busy !== null}
+    <div class="toast toast-end" role="status" data-testid="notice">
+        {#if app.busy !== null}<div class="alert">{app.busy}</div>{/if}
+        {#if app.notice !== null}<div class="alert {app.notice.kind === 'error' ? 'alert-error' : 'alert-info'}">{app.notice.text}</div>{/if}
+    </div>
+{/if}
+
+<KeyHelp note="Shortcuts are off while you're typing in a field, except zoom. In a report, the page passes its keys here." />
+<ChordIndicator />

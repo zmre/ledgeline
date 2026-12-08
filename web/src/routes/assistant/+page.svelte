@@ -13,13 +13,6 @@
     import ResultsPane from "#ui/assistant/results/ResultsPane.svelte";
     import SavedReportsList from "#ui/assistant/results/SavedReportsList.svelte";
     import DatasetChart from "#lib/assistant/DatasetChart.svelte";
-    import {buildDatasetWorkbook, downloadWorkbook} from "#lib/export/xlsx.js";
-    import type {WireDataset} from "#ui/assistant/types.js";
-
-    /** A result as .xlsx, through the reports' own exporter. */
-    async function exportWorkbook(dataset: WireDataset, file: string): Promise<void> {
-        await downloadWorkbook(await buildDatasetWorkbook(dataset, {exported: new Date().toLocaleString()}), file);
-    }
 
     $effect(() => {
         if (assistantStatus.status !== null && !assistantStatus.enabled) void goto(resolve("/"), {replace: true});
@@ -103,7 +96,7 @@
                     {/if}
                     {#if hasResults}
                         <div class="min-h-0 grow overflow-hidden rounded-box border border-base-content/10" data-testid="assistant-results">
-                            <ResultsPane results={assistantChat.results} reports={assistantChat.reports} chart={DatasetChart} {exportWorkbook} />
+                            <ResultsPane results={assistantChat.results} reports={assistantChat.reports} chart={DatasetChart} />
                         </div>
                     {/if}
                 </div>

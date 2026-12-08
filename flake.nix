@@ -447,8 +447,8 @@
       # on EVERY system (macDist on darwin, linuxDist on Linux), so a stale hash
       # here breaks `nix build github:zmre/ledgeline` with no attribute at all.
       spaNodeModulesHashes = {
-        aarch64-darwin = "sha256-ZnUZZsIle9xHZYNc2PI5k0m1EF5x72ycFDIAym820Qo=";
-        x86_64-linux = "sha256-3UeXzrAKLYacLsTGffs4gWhbtVPNPSeZHuV2pgUojEY=";
+        aarch64-darwin = "sha256-VsyN9i+gtn4q25GzZoiyYVZ3iHhZ9aYKzcLPXLpwZS8=";
+        x86_64-linux = "sha256-YWJQ/FuXt2gAGpA/u6KznUZSOFPkQj/oDWrLmYN40+g=";
       };
 
       # Whether this system can build anything with a real SPA in it. Every
@@ -460,8 +460,8 @@
       # throwing the moment anything touches `default`.
       hasRealSpa = spaNodeModulesHashes ? ${system};
 
-      # The bun WORKSPACE (root package.json: web/, invoicer/web and
-      # packages/*). `bun install` only needs the manifests and the
+      # The bun WORKSPACE (root package.json: web/, invoicer/web,
+      # reporter/web and packages/*). `bun install` only needs the manifests and the
       # one root bun.lock, so the FOD's source is just those: editing any source
       # file leaves this derivation alone. A new workspace member must add its
       # package.json here, or the frozen install fails on a lockfile that names
@@ -474,6 +474,7 @@
           ./bunfig.toml
           ./web/package.json
           ./invoicer/web/package.json
+          ./reporter/web/package.json
           ./packages/ui/package.json
         ];
       };
@@ -498,7 +499,7 @@
         installPhase = ''
           mkdir -p "$out"
           cp -R node_modules "$out/"
-          for member in web invoicer/web packages/*; do
+          for member in web invoicer/web reporter/web packages/*; do
             if [ -d "$member/node_modules" ]; then
               mkdir -p "$out/$member"
               cp -R "$member/node_modules" "$out/$member/"
@@ -556,7 +557,7 @@
             export HOME="$TMPDIR"
             cp -R ${spaNodeModules}/. ./
             chmod -R u+w node_modules
-            for member in web invoicer/web packages/*; do
+            for member in web invoicer/web reporter/web packages/*; do
               [ ! -d "$member/node_modules" ] || chmod -R u+w "$member/node_modules"
             done
             # The `.bin` shims npm/bun generate carry `#!/usr/bin/env node`, and

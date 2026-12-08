@@ -1,0 +1,235 @@
+//! `--server`: the headless server, for e2e and scripting. The same router
+//! and posture as the window's, on a fixed port ([`DEFAULT_SERVER_PORT`]),
+//! printing the token the way Ledgeline's `--server` does.
+//!
+//! In a desktop build the main thread runs a windowless tao event loop
+//! beside the server, so `POST /api/export/pdf` can print (as the e2e suite
+//! asks). Where the platform can't print (Linux with no display) or in a
+//! server-only build, the server runs alone and that route answers `503`.
+
+use std::sync::Arc;
+
+use ledgeline_shell::AppDirs;
+use ledgeline_shell::security::{self, ProcessToken, SecurityPlan};
+
+use super::folder::Target;
+use super::native::Native;
+use super::{APP, AppState, DEFAULT_SERVER_PORT, SPA_BASE, router};
+use crate::AppCli;
+
+/// Mint the token and decide the bind posture (Ledgeline's SEC-9): a
+/// loopback bind gets the token and a Host guard pinned to the port; any
+/// other bind is refused unless the token was chosen through
+/// `$LEDGELINE_REPORTER_TOKEN`, and then the Host guard is off.
+///
+/// # Errors
+/// A refused bind, a malformed token or `--allow-origin`.
+pub(crate) fn plan_security(args: &AppCli) -> Result<(ProcessToken, SecurityPlan), String> {
+    let process_token =
+        security::token_from_env_or_random(APP.token_env).map_err(|e| e.to_string())?;
+    let plan = SecurityPlan::new(
+        process_token.token.clone(),
+        &args.host,
+        args.allow_origin.clone(),
+    );
+    if !plan.is_loopback() {
+        if !process_token.from_env {
+            return Err(format!(
+                "refusing to bind {}: that is not a loopback address, and this server publishes \
+                 your books for reading. Bind 127.0.0.1 instead, or set ${} to a token you have \
+                 chosen and pass it on every request.",
+                args.host, APP.token_env
+            ));
+        }
+        eprintln!(
+            "{}: WARNING: binding {}, which is not loopback; the Host check is off.",
+            APP.log_prefix, args.host
+        );
+    }
+    plan.build(args.port.unwrap_or(0))
+        .map_err(|e| e.to_string())?;
+    if !args.allow_origin.is_empty() {
+        eprintln!(
+            "{}: allowing cross-origin API access from: {}",
+            APP.log_prefix,
+            args.allow_origin.join(", ")
+        );
+    }
+    Ok((process_token, plan))
+}
+
+/// What the server needs, owned (it runs as a spawned task).
+struct Setup {
+    target: Target,
+    host: String,
+    port: u16,
+    plan: SecurityPlan,
+    process_token: ProcessToken,
+    app_dirs: AppDirs,
+    extra_origins: Vec<String>,
+}
+
+/// Serve until Ctrl-C or SIGTERM.
+pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
+    let (process_token, plan) = plan_security(args)?;
+    let path = args.path.clone().ok_or_else(|| {
+        "no folder: pass one (ledgeline-reporter --server reports/) or a journal".to_string()
+    })?;
+    let target = Target::of(&path)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("building the async runtime: {e}"))?;
+    let setup = Setup {
+        target,
+        host: args.host.clone(),
+        port: args.port.unwrap_or(DEFAULT_SERVER_PORT),
+        plan,
+        process_token,
+        app_dirs,
+        extra_origins: args.allow_origin.clone(),
+    };
+    #[cfg(feature = "gui")]
+    match ::mbr::pdf_export::preflight() {
+        Ok(()) => return export_loop::run(runtime, setup),
+        Err(error) => eprintln!(
+            "{}: PDF export is off: {}",
+            APP.log_prefix,
+            super::desktop::report(&error)
+        ),
+    }
+    runtime.block_on(serve(setup, None))
+}
+
+/// The server itself, until a shutdown signal.
+async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), String> {
+    let Setup {
+        target,
+        host,
+        port,
+        plan,
+        process_token,
+        app_dirs,
+        extra_origins,
+    } = setup;
+    let state = AppState::new(app_dirs, native, false);
+    let opened = {
+        let state = state.clone();
+        tokio::task::spawn_blocking(move || state.open(&target))
+            .await
+            .map_err(|e| e.to_string())??
+    };
+    let addr = format!("{host}:{port}");
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .map_err(|e| format!("binding {addr}: {e}"))?;
+    let bound = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+    let security = plan.build(bound).map_err(|e| e.to_string())?;
+    let token = process_token.token.as_str();
+    println!(
+        "{prefix} listening on http://{host}:{bound}/ (folder: {folder})\n\
+         {prefix}: open http://{host}:{bound}{SPA_BASE}/#token={token} in a browser\n\
+         {prefix}: access token: {token}\n\
+         {prefix}: send it as `Authorization: Bearer <token>` on every /api request{origin}",
+        prefix = APP.log_prefix,
+        folder = opened.root().display(),
+        origin = if process_token.from_env {
+            format!(" (from ${})", APP.token_env)
+        } else {
+            format!(" (set ${} to choose it yourself)", APP.token_env)
+        },
+    );
+    drop(opened);
+    let app = router(
+        state,
+        security,
+        process_token.token.clone(),
+        bound,
+        extra_origins,
+    );
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .map_err(|e| format!("serving HTTP: {e}"))
+}
+
+#[cfg(feature = "gui")]
+mod export_loop {
+    //! `--server`'s windowless event loop (desktop builds): the server on the
+    //! runtime, PDF exports on this thread, out when the server stops.
+
+    use std::sync::Arc;
+
+    use ::mbr::pdf_export;
+    use tao::event::Event;
+    use tao::event_loop::{ControlFlow, EventLoopBuilder};
+    use tao::platform::run_return::EventLoopExtRunReturn as _;
+
+    use super::super::desktop::{self, DesktopHost, LoopNative, NativeEvent};
+    use super::super::native::Native;
+    use super::{Setup, serve};
+
+    enum HostEvent {
+        Native(NativeEvent),
+        Stopped(Result<(), String>),
+    }
+
+    pub(super) fn run(runtime: tokio::runtime::Runtime, setup: Setup) -> Result<(), String> {
+        let mut event_loop = EventLoopBuilder::<HostEvent>::with_user_event().build();
+        pdf_export::configure_cli_event_loop(&mut event_loop);
+        let native: Arc<dyn Native> = Arc::new(LoopNative::new(
+            event_loop.create_proxy(),
+            HostEvent::Native,
+            desktop::capabilities(false),
+        ));
+        let mut host = DesktopHost::new(
+            desktop::export_sink(event_loop.create_proxy(), HostEvent::Native),
+            &setup.app_dirs,
+        );
+        let stopped = event_loop.create_proxy();
+        runtime.spawn(async move {
+            let result = serve(setup, Some(native)).await;
+            let _ = stopped.send_event(HostEvent::Stopped(result));
+        });
+        let mut outcome = Ok(());
+        event_loop.run_return(|event, target, control_flow| {
+            *control_flow = ControlFlow::Wait;
+            match event {
+                Event::UserEvent(HostEvent::Native(event)) => host.handle(target, event),
+                Event::UserEvent(HostEvent::Stopped(result)) => {
+                    outcome = result;
+                    *control_flow = ControlFlow::Exit;
+                }
+                _ => {}
+            }
+        });
+        drop(host);
+        runtime.shutdown_timeout(std::time::Duration::from_secs(2));
+        outcome
+    }
+}
+
+/// Resolve on Ctrl-C or (Unix) SIGTERM.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut stream) => {
+                stream.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+    println!("{}: received shutdown signal, draining", APP.log_prefix);
+}

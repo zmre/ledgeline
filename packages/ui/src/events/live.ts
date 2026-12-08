@@ -1,4 +1,5 @@
-// Live reload (2026-11-23): the server's change events, `GET /api/events`
+// Live reload (2026-11-23; shared by the apps since plan 57 R3): the server's
+// change events, `GET /api/events`
 // (server-sent events), read with `fetch` because the route needs the bearer
 // token and an `EventSource` can't send a header. The server sends `ready`
 // once the stream is live and `changed` ({paths}) after each settled change on
@@ -58,6 +59,8 @@ export function retryDelay(failures: number): number {
 export interface ChangeListener {
     /** Files changed on disk (by the books folder); `[]` means reload everything. */
     onChange: (paths: string[]) => void;
+    /** The events route (default `/api/events`). */
+    path?: string;
 }
 
 /**
@@ -65,18 +68,18 @@ export interface ChangeListener {
  * reconnecting after a failure or the end of the stream (File → Open). A
  * reconnect that comes back `ready` reports `[]`: changes may have been missed.
  */
-export function listenForChanges({onChange}: ChangeListener, fetcher: typeof fetch = fetch): () => void {
+export function listenForChanges({onChange, path = "/api/events"}: ChangeListener, fetcher: typeof fetch = fetch): () => void {
     const abort = new AbortController();
     let failures = 0;
     let connectedBefore = false;
 
     async function once(): Promise<void> {
-        const response = await fetcher("/api/events", {
-            headers: authHeaders({Accept: "text/event-stream"}, "/api/events"),
+        const response = await fetcher(path, {
+            headers: authHeaders({Accept: "text/event-stream"}, path),
             signal: abort.signal,
             cache: "no-store",
         });
-        if (!response.ok || response.body === null) throw new Error(`GET /api/events: HTTP ${response.status}`);
+        if (!response.ok || response.body === null) throw new Error(`GET ${path}: HTTP ${response.status}`);
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = "";
         for (;;) {

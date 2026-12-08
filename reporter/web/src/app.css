@@ -1,0 +1,25 @@
+/*
+ * The shared look (themes, daisyUI, scale-following breakpoints) from
+ * @ledgeline/ui, as Ledgeline and the invoicer use it. Reporter-only rules
+ * go after it.
+ */
+@import "@ledgeline/ui/theme.css";
+
+/* The expanded block's chart fills the sheet's width. */
+.lr-expand-chart svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+/* Keyboard hints follow the pointer (the same rule as the other apps). */
+@media not (any-pointer: fine) {
+    kbd,
+    .key-hint {
+        display: none;
+    }
+
+    [data-key-sheet] kbd {
+        display: revert-layer;
+    }
+}

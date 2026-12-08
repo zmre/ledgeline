@@ -28,7 +28,6 @@ use mbr_core::Config as MbrConfig;
 use mbr_core::raw_html::RawHtmlPolicy;
 use mbr_core::standalone::Renderer;
 use mbr_server::{LiveServer, Server};
-use serde::Serialize;
 use tokio::sync::broadcast;
 
 use super::APP;
@@ -38,19 +37,11 @@ use crate::starters;
 /// The settings file beside the main journal: `[books]` and `[invoicer]`.
 pub(super) const SETTINGS_FILE: &str = "ledgeline.toml";
 
-/// How many change events a slow listener may fall behind by before it is
-/// told only that something changed.
-const CHANGE_BACKLOG: usize = 64;
-
 /// One settled change on disk, after the books were re-read and reconciled:
-/// what `GET /api/events` sends the SPA, so it reloads what it shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct Changed {
-    /// The files that changed, relative to the books folder (a journal
-    /// outside it by its file name): never a full local path. Empty when a
-    /// listener fell behind and missed some.
-    pub paths: Vec<String>,
-}
+/// what `GET /api/events` sends the SPA, so it reloads what it shows. The
+/// paths are relative to the books folder (a journal outside it by its file
+/// name).
+pub(crate) use ledgeline_shell::events::Changed;
 
 /// MBR over the books folder, one of two ways.
 pub(super) enum MbrServer {
@@ -214,7 +205,7 @@ impl OpenBooks {
             #[cfg(any(feature = "mobile", test))]
             refresh: super::refresh::RefreshState::default(),
             renderer: Mutex::new(None),
-            changes: broadcast::channel(CHANGE_BACKLOG).0,
+            changes: ledgeline_shell::events::channel(),
             drafts: DraftPreviews::default(),
             time: Mutex::new(TimeCache::default()),
             time_writes: Mutex::new(()),

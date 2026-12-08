@@ -93,6 +93,10 @@ static MAKE_DEFAULT: shell::file_assoc::DefaultHandler = shell::file_assoc::Defa
 /// The "Settings…" item's id.
 const SETTINGS_ID: &str = "settings";
 
+/// File → Open in Ledgeline Reporter (plan 57 R4): the open journal in
+/// Reporter, which opens its folder.
+const OPEN_REPORTER_ID: &str = "open-in-reporter";
+
 /// What "Settings…" runs in the page: a `ledgeline:settings` event on
 /// `window`, which the SPA (`web/src/lib/keys/settingsKeys.ts`) turns into the
 /// same client-side navigation Cmd/Ctrl+, and `g ,` make. Not a `load_url`,
@@ -444,6 +448,28 @@ fn startup_open_error(path: &Path, error: &AppError) -> String {
     startup_open_message(path, error)
 }
 
+/// File → Open in Ledgeline Reporter: the open journal in Reporter, off the
+/// loop (macOS waits for Launch Services' hand-off), an error in a dialog.
+fn open_in_reporter(journal: PathBuf) {
+    if journal.as_os_str().is_empty() {
+        shell::show_error(
+            "Open in Ledgeline Reporter",
+            "Open a journal first.".to_string(),
+        );
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("open-reporter".to_string())
+        .spawn(move || {
+            if let Err(message) = shell::companion::open(&shell::companion::REPORTER, &journal) {
+                eprintln!("ledgeline: {message}");
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("ledgeline: couldn't open Ledgeline Reporter: {error}");
+    }
+}
+
 /// The dialog text for [`report_startup_open_error`].
 fn startup_open_message(path: &Path, error: &AppError) -> String {
     format!(
@@ -459,6 +485,7 @@ fn startup_open_message(path: &Path, error: &AppError) -> String {
 /// and File, after Export, elsewhere. Returns the Settings item too, for the
 /// loop to match its events against.
 fn build_menu() -> (AppMenu, MenuItem) {
+    let reporter = MenuItem::with_id(OPEN_REPORTER_ID, "Open in Ledgeline &Reporter", true, None);
     let settings = MenuItem::with_id(
         SETTINGS_ID,
         "&Settings…",
@@ -467,9 +494,9 @@ fn build_menu() -> (AppMenu, MenuItem) {
     );
     let export = export::submenu();
     #[cfg(target_os = "macos")]
-    let after_recent: &[&dyn IsMenuItem] = &[&export];
+    let after_recent: &[&dyn IsMenuItem] = &[&export, &reporter];
     #[cfg(not(target_os = "macos"))]
-    let after_recent: &[&dyn IsMenuItem] = &[&export, &settings];
+    let after_recent: &[&dyn IsMenuItem] = &[&export, &reporter, &settings];
     #[cfg(target_os = "macos")]
     let make_default = MAKE_DEFAULT.menu_item();
     #[cfg(target_os = "macos")]
@@ -666,6 +693,10 @@ fn run_event_loop(
                 }
                 if menu_event.id == *settings_item.id() {
                     let _ = webview.evaluate_script(SETTINGS_SCRIPT);
+                    return;
+                }
+                if menu_event.id.as_ref() == OPEN_REPORTER_ID {
+                    open_in_reporter(current.borrow().clone());
                     return;
                 }
                 if let Some(shortcut) = menu.shortcut_for(&menu_event.id) {
