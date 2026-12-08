@@ -158,6 +158,8 @@ export function normalizeToken(token: string, mac: boolean = IS_MAC): string {
 
 /** Split a binding's `keys` into its canonical steps. `"g j"` → two steps; `"gj"` → one. */
 export function steps(keys: string, mac: boolean = IS_MAC): string[] {
+    // The space bar is spelled `" "`, which splitting on spaces would erase.
+    if (keys === " ") return [" "];
     return keys
         .split(" ")
         .filter((s) => s !== "")
