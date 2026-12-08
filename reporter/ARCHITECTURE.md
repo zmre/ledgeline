@@ -24,9 +24,9 @@ the build log are in [PLAN.md](PLAN.md).
 
 | Path                                   | Role                                                              |
 | -------------------------------------- | ----------------------------------------------------------------- |
-| `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature; `NativeEngine` for Reporter's own commands), the SVG/HTML renderer for every built-in display, template blocks, snapshots, the Track core (`track`: trackers, entries, tag index, goals, quick log) |
+| `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature; `NativeEngine` for Reporter's own commands), the SVG/HTML renderer for every built-in display, template blocks, snapshots, the Track core (`track`: trackers, entries, tag index, goals, quick log), the editor's writers (`edit`) |
 | `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`, `embed`, `log`, `trackers`, `export --pdf`; the app (server, MBR embedding, watcher, GUI) |
-| `reporter/web`                         | built: SvelteKit SPA (`/app`): sidebar, report frame, chooser, palette, expand, export |
+| `reporter/web`                         | built: SvelteKit SPA (`/app`): sidebar, report frame, chooser, palette, expand, export, block editor, source view, new report |
 | `reporter/web/widget`                  | built: script injected into MBR report pages                      |
 | `reporter/spikes/`                     | Phase 0 spike inputs (S3 capture script)                          |
 
@@ -528,3 +528,82 @@ MBR page (gate: cookie) ─ StripVault (snapshots out, view in)              │
   and the CLI `export --pdf` host it.
 - **Ports.** `--server` 5180; the SPA's vite dev server 4373 (run the
   server with `--allow-origin http://127.0.0.1:4373`); e2e 5181–5182.
+
+### As built (phase 5): the block editor and new reports
+
+```
+SPA drawer ──inspect / source / preview / thumbnails──▶ /api/editor/* ──▶ reporter_core::edit
+   │                                                         │
+   └──PUT block {revision}──▶ store::save ──▶ Vault::replace (Revision) ──▶ watcher ─▶ SSE changed
+                                   ├─ snapshot files the text stopped linking
+                                   └─ args files nothing else names
+```
+
+**Text writers** (`reporter_core::edit`). Each is a minimal edit that is
+parsed back and checked before it is returned (same blocks, expected order,
+expected bodies; else `EditError::Verify` and nothing changes).
+
+| Writer | Does |
+| --- | --- |
+| `rewrite_block(text, id, body) -> String` | the body between the fences (a fenced body is unwrapped; the fence and indentation kept; CRLF kept); the old snapshot region and image definition go when the id changes |
+| `insert_block(text, after, body, Placement)` | inline after a block and its snapshot, or as a new `---` section (`Auto`: in dashboards and slides, or after a block alone in its section); the fence grows when the body has a fence line |
+| `delete_block(text, id)` | the block, its snapshot, and its section once empty |
+| `move_block(text, id, Up\|Down)` | past a neighbour in its section; across a section edge; or its whole section when alone |
+| `move_section(text, from, to)` | sections reordered, each with its own rule line, so attributed rules travel; the images region stays last |
+| `frontmatter::{set_key, remove_key}` | one key's lines |
+
+Refusals: a nested or unclosed block, a body with a closing fence line, an
+empty body, malformed snapshot markers (inserts and moves), an unusual
+frontmatter layout.
+
+**Builder** (`edit::source`). `read(source, resolver)` turns a source that
+validates into a `SourceForm` (command, accounts, filters, begin, end,
+period, interval, pivot, depth, valuation, budget, count, historical, the
+native commands' `by`/`buckets`/`detail`, other flags, the args files it
+used); `build(form)` writes the source and validates it; `with_source(body,
+source)` swaps the source lines and keeps the displays. `schema()` is
+everything the SPA's forms come from: commands with the flags each takes
+(from the flag table), display kinds with their options (from the
+registry), period and begin presets.
+
+**Creation** (`edit::create`). `Preset` (document, one column, two columns,
+KPI row + charts, hero + 2, slides) with blocks chosen from `Found` (the
+books' expense and revenue roots by declared type, trackers, repo-journal
+prefixes; a plain `bal` when there is nothing); `starters` and
+`starter_text` (money, trackers, repo); `tracker_block` per kind (sum: Bar;
+level: ValueChange + Line; check: Streak + Calendar; duration: Bar in
+hours; score: Line of the register; money: monthly Bar); `GALLERY`, ten
+reports embedded from `reporter-core/gallery/`, and `gallery_copy`;
+`duplicate_text`; `file_name_for`.
+
+**Files** (`edit::store`). `open` (text and `Revision`), `save` (replace over
+the revision read; then delete snapshot files the old text linked and the
+new doesn't, and args files the report stopped using that nothing in the
+folder names), `save_block`, `create` (inside the folder, never through a
+link, `-2`… when taken), `duplicate`.
+
+**Routes** (`app/editor.rs`, merged into the token routes): schema, report
+source and its save, inspect, source build, preview and thumbnails of an
+unsaved body (rendered in the report's context through
+`blocks::render_report`), block save (with its snapshot when the block had
+one or the report keeps them), add, delete, move, new report, duplicate,
+tracker blocks, pivots (hledger's fields and the books' tags from
+`TagIndex`), refresh snapshots. Writes check the client's revision token
+and answer 409 when the file changed.
+
+**SPA** (`reporter/web/src/lib/editor`, `lib/components/editor`). One store
+(`editor.svelte.ts`) and the overlays component the layout mounts, which
+also provides the actions. The drawer composes the body (`body.ts`) and
+asks the server to judge it; the preview is debounced. The widget's Edit
+button arrives through `app.editHook`; after a write the frame reloads and
+the written block is focused (`focus-block` message). The source view is
+CodeMirror 6 (`codeView.ts`, its own chunk). Keys: `e`, `E`, `n`,
+`alt+↑/↓`, `mod+Backspace`, `R`, `mod+n`; in the drawer `mod+1`, `mod+2`,
+`mod+s`, Escape.
+
+**Tests.** Unit tests per writer and proptests (rewrite round-trips and
+touches only the body; insert then delete; moves keep every block; section
+moves reverse) in `edit/tests.rs`, with file tests for revisions, args and
+snapshot cleanup, creation and duplicates; `app/editor_tests.rs` drives the
+routes; `body.test.ts`, `codeView.test.ts`; `e2e/editor.e2e.ts` (port 5183,
+the `editor` fixture).
