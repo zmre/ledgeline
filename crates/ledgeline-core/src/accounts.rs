@@ -60,6 +60,7 @@ use thiserror::Error;
 pub mod closed;
 pub mod overview;
 pub mod rename;
+pub mod service;
 
 /// A byte range into [`AccountDoc::text`]. Byte offsets, like `rules::Span`
 /// and `aliases::Span`, for the same reason: every one lands on a boundary
