@@ -20,6 +20,7 @@
 //! | [`render`] | §4.2, §11 | display blocks → SVG (charts, tiles) or HTML (tables), deterministic, no fonts |
 //! | [`template`] | §11 | template blocks: sandboxed Tera over a block's table, sanitised HTML |
 //! | [`snapshot`] | §5 | snapshots embedded in a report: the text edit, image files, cleanup, orphans |
+//! | [`edit`] | §7 | the editor's writers: rewrite, insert, delete and move blocks and sections, presets, gallery copies, duplicates, the source builder |
 //! | [`track`] | §6 | trackers from account tags (or inferred), the entry each kind writes, the tag index, goals as budgets, quick log |
 //!
 //! Reports travel in repos, so everything that reads one treats it as
@@ -28,6 +29,7 @@
 //! text.
 
 pub mod blocks;
+pub mod edit;
 pub mod engine;
 pub mod grammar;
 pub mod native;
