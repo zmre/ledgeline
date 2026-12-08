@@ -197,7 +197,11 @@ test("propose_report: a new report file, approved, and in the folder's list", as
     expect(written).toContain("bal expenses:food -M");
 
     // The folder's list has it (re-read after the write), and Open report shows it.
-    await expect(page.getByTestId("report-tree")).toContainText("Coffee");
+    // MERGE SEAM (A): the list is the Browse drawer now (plan 58 U4).
+    await page.locator('[data-action="browse"]').click();
+    await expect(page.getByTestId("browse-list")).toContainText("Coffee");
+    await page.getByTestId("browse-drawer").getByRole("button", {name: "Close"}).first().click();
+    await expect(page.getByTestId("browse-drawer")).toBeHidden();
     await card.getByTestId("proposal-open-report").click();
     await expect(page).toHaveURL(/report=reports%2Fcoffee\.md/);
 });
@@ -206,6 +210,8 @@ test("Settings lists the profile the assistant uses", async ({page, request}) =>
     await ensureProfile(request);
     await openApp(page, AI_SERVER_URL);
     await page.keyboard.press("ControlOrMeta+,");
+    // MERGE SEAM (A): Settings is a page; the assistant has its own section (plan 58 U2).
+    await page.getByTestId("settings-tab-assistant").click();
     const settings = page.getByTestId("settings-assistant");
     await expect(settings).toBeVisible();
     await expect(settings.getByTestId("ai-state")).toContainText(`The assistant is on, using ${PROFILE.name}`);

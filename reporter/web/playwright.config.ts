@@ -11,7 +11,9 @@ import {defineConfig} from "@playwright/test";
  *   - 5184: a copy of the `track` fixture, which track.e2e.ts and
  *     accounts.e2e.ts write into (Track's entries, goals, a new tracker);
  *   - 5185: a copy of `books` whose assistant runs a scripted model
- *     (assistant.e2e.ts; needs a `--features test-fakes` build).
+ *     (assistant.e2e.ts; needs a `--features test-fakes` build);
+ *   - 5188: a copy of the `shell` fixture (plan 58 A, shell.e2e.ts): two
+ *     standalone journals, a report with none, a deep folder; only read.
  * Every spec loads the SPA the server EMBEDS (`/app/`): report pages carry a
  * CSP naming the server's own origin, so a vite preview on another port could
  * not frame them. Run it with `just reporter-e2e` (builds the SPA, then the
@@ -48,6 +50,11 @@ export const TRACK_SERVER_URL = "http://127.0.0.1:5184";
 export const TRACK_COPY = "../../target/e2e-reporter-track";
 const TRACK_FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/track";
 
+// MERGE SEAM (A): the shell's server (plan 58 A).
+export const SHELL_SERVER_URL = "http://127.0.0.1:5188";
+export const SHELL_COPY = "../../target/e2e-reporter-shell";
+const SHELL_FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/shell";
+
 const BIN = process.env.LEDGELINE_REPORTER_BIN ?? "../../target/debug/ledgeline-reporter";
 
 const SERVER_ENV: Record<string, string> = {
@@ -68,6 +75,8 @@ export default defineConfig({
         {command: stage(TRACK_COPY, 5184, TRACK_FIXTURE), env: SERVER_ENV, url: `${TRACK_SERVER_URL}/app/`, reuseExistingServer: false},
         // MERGE SEAM (assistant)
         {command: stage(AI_COPY, 5185), env: {...SERVER_ENV, LEDGELINE_AI_FAKE: AI_SCRIPT}, url: `${AI_SERVER_URL}/app/`, reuseExistingServer: false},
+        // MERGE SEAM (A)
+        {command: stage(SHELL_COPY, 5188, SHELL_FIXTURE), env: SERVER_ENV, url: `${SHELL_SERVER_URL}/app/`, reuseExistingServer: false},
     ],
     use: {baseURL: SERVER_URL, timezoneId: "America/Denver", colorScheme: "dark", permissions: ["clipboard-read", "clipboard-write"]},
     testDir: "e2e",
