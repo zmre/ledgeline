@@ -91,6 +91,8 @@ export const ACTIONS = [
     {id: "edit-source", label: "Edit the report source", group: "Report", scope: "report", keys: ["E"]},
     {id: "refresh-snapshots", label: "Refresh snapshots", group: "Report", scope: "report", keys: ["R"]},
     {id: "duplicate-report", label: "Duplicate the report", group: "Report", scope: "report", keys: []},
+    // MERGE SEAM (E): plan 58 E, the dashboard layout editor (the options bar shows it by id).
+    {id: "report.layout", label: "Layout…", group: "Report", scope: "report", keys: []},
     // Export
     {id: "export-menu", label: "Export…", group: "Export", scope: "report", keys: ["mod+e"], palette: false},
     {id: "export-pdf", label: "Export as PDF", group: "Export", scope: "report", keys: []},

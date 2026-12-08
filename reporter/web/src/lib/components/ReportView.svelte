@@ -58,6 +58,7 @@
         <!-- MERGE SEAM (editor) -->
         <ActionButton action="new-block" class="btn btn-xs">Add block</ActionButton>
         <ActionButton action="edit-source" class="btn btn-xs">Source</ActionButton>
+        <ActionButton action="report.layout" class="btn btn-xs" /><!-- MERGE SEAM (E) -->
         <ActionButton action="duplicate-report" class="btn btn-xs">Duplicate</ActionButton>
         <div class="relative">
             <ActionButton action="export-menu" class="btn btn-xs" pressed={app.exportMenuOpen}>Export</ActionButton>

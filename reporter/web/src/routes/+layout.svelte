@@ -23,6 +23,8 @@
     import Sidebar from "#lib/components/Sidebar.svelte";
     // MERGE SEAM (editor): the block editor's actions and overlays (phase 5).
     import EditorOverlays from "#lib/components/editor/EditorOverlays.svelte";
+    // MERGE SEAM (E): the dashboard layout editor ("Layout…", plan 58 E).
+    import LayoutOverlay from "#lib/components/layout/LayoutOverlay.svelte";
     // MERGE SEAM (track): Track's keys and overlays, and its live reloads.
     import TrackGlobal from "#lib/track/TrackGlobal.svelte";
     import {track} from "#lib/track/store.svelte.js";
@@ -119,6 +121,7 @@
 {#if app.expand !== null}<ExpandSheet />{/if}
 <!-- MERGE SEAM (editor) -->
 <EditorOverlays />
+<LayoutOverlay /><!-- MERGE SEAM (E) -->
 <TrackGlobal /><!-- MERGE SEAM (track) -->
 <!-- MERGE SEAM (assistant) -->
 <Assistant />
