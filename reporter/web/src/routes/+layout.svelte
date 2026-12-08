@@ -21,6 +21,8 @@
     import Palette from "#lib/components/Palette.svelte";
     import SettingsDialog from "#lib/components/SettingsDialog.svelte";
     import Sidebar from "#lib/components/Sidebar.svelte";
+    // MERGE SEAM (editor): the block editor's actions and overlays (phase 5).
+    import EditorOverlays from "#lib/components/editor/EditorOverlays.svelte";
 
     let {children} = $props();
 
@@ -104,6 +106,8 @@
 {#if app.paletteOpen}<Palette />{/if}
 {#if app.settingsOpen}<SettingsDialog />{/if}
 {#if app.expand !== null}<ExpandSheet />{/if}
+<!-- MERGE SEAM (editor) -->
+<EditorOverlays />
 
 {#if app.notice !== null || app.busy !== null}
     <div class="toast toast-end" role="status" data-testid="notice">

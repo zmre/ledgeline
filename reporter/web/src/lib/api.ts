@@ -43,6 +43,9 @@ async function json<T>(method: string, path: string, check: (body: unknown) => b
     return parsed as T;
 }
 
+// MERGE SEAM (editor): the block editor's client (editor/api.ts) uses the same request path.
+export const requestJson = json;
+
 const isObject = (body: unknown): body is Record<string, unknown> => typeof body === "object" && body !== null && !Array.isArray(body);
 
 let session: Promise<void> | null = null;

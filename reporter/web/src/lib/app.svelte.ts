@@ -58,6 +58,13 @@ export class ReporterApp {
     frame: HTMLIFrameElement | null = null;
     /** A sidebar item to focus (`g r`), bumped to ask again. */
     sidebarFocus = $state(0);
+    // MERGE SEAM (editor): the block editor's hooks (lib/editor). It opens a
+    // block's editor for the widget's Edit button; a block to focus once the
+    // page reloads after a write; open the first block's editor once a new
+    // report (a gallery copy) has loaded.
+    editHook: ((id: string | null) => void) | null = null;
+    #focusAfterReload: string | null = null;
+    editAfterLoad = false;
     #navigate: (path: string | null) => void = () => {};
 
     get reports(): ReportSummary[] {
@@ -113,6 +120,10 @@ export class ReporterApp {
             await ensureSession();
             const detail = await fetchReport(path);
             if (this.path === path) this.detail = detail;
+            if (this.path === path && this.editAfterLoad) {
+                this.editAfterLoad = false;
+                this.editHook?.(detail.blocks[0]?.id ?? null);
+            }
         } catch (error) {
             if (this.path === path) this.detailError = message(error);
         }
@@ -150,6 +161,10 @@ export class ReporterApp {
         switch (msg.type) {
             case "ready":
                 postToFrame(this.frame, {lr: 1, type: "claim", keys: claimedKeys()});
+                if (this.#focusAfterReload !== null && msg.blocks.some((b) => b.id === this.#focusAfterReload)) {
+                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: this.#focusAfterReload});
+                    this.#focusAfterReload = null;
+                }
                 break;
             case "key":
                 handleKey(keyEventFrom(msg));
@@ -165,7 +180,8 @@ export class ReporterApp {
                 this.focusedBlock = msg.id;
                 break;
             case "edit":
-                // The block editor is phase 5.
+                this.focusedBlock = msg.id;
+                this.editHook?.(msg.id);
                 break;
             case "settled":
                 break;
@@ -179,6 +195,12 @@ export class ReporterApp {
         if (all || (this.path !== null && paths.includes(this.path))) void this.loadDetail();
         postToFrame(this.frame, {lr: 1, type: "changed", paths});
         if (this.expand !== null) void this.openExpand(this.expand.id, this.expand.mark);
+    }
+
+    /** Focus block `id` when the frame next says it is ready (after a write reloads it). */
+    focusAfterReload(id: string): void {
+        this.#focusAfterReload = id;
+        this.focusedBlock = id;
     }
 
     // ---- views ----

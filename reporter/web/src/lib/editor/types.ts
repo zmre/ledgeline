@@ -1,0 +1,170 @@
+// The editor API's shapes (ledgeline-reporter `/api/editor/*`, plan 57 §7).
+// The server's validator is the one judge of a source: these are only its
+// answers, decoded.
+
+export interface OptionInfo {
+    name: string;
+    kind: "bool" | "count" | "number" | "text" | "choice" | "bool-or";
+    choices: string[];
+    describe: string;
+}
+
+export interface KindInfo {
+    name: string;
+    options: OptionInfo[];
+    openOptions: boolean;
+}
+
+export interface CommandInfo {
+    name: string;
+    alias: string | null;
+    native: boolean;
+    flags: string[];
+    label: string;
+}
+
+export interface Schema {
+    commands: CommandInfo[];
+    kinds: KindInfo[];
+    commonOptions: OptionInfo[];
+    periods: string[];
+    begins: string[];
+    intervals: string[];
+}
+
+/** A block source as the builder's fields (reporter_core::edit::source::SourceForm). */
+export interface SourceForm {
+    command: string;
+    accounts: string[];
+    filters: string[];
+    begin: string | null;
+    end: string | null;
+    period: string | null;
+    interval: string | null;
+    pivot: string | null;
+    depth: string | null;
+    valuation: string | null;
+    valuationArg: string | null;
+    budget: boolean;
+    budgetArg: string | null;
+    count: boolean;
+    historical: boolean;
+    by: string | null;
+    buckets: string | null;
+    detail: boolean;
+    other: string[];
+    argsFiles: string[];
+}
+
+export interface DisplayOption {
+    key: string;
+    value: string;
+}
+
+/** One display block: a type and its options, in order. */
+export interface DisplaySpec {
+    type: string;
+    options: DisplayOption[];
+}
+
+export interface Inspected {
+    source: string;
+    displays: (DisplaySpec & {known: boolean; line: number})[];
+    warnings: string[];
+    form: SourceForm | null;
+    error: string | null;
+    id: string;
+}
+
+export interface Built {
+    source: string;
+    error: string | null;
+}
+
+export interface EditorBlock {
+    id: string;
+    ordinal: number;
+    section: number;
+    line: number;
+    body: string;
+    nested: boolean;
+    snapshot: boolean;
+}
+
+export interface ReportSource {
+    path: string;
+    text: string;
+    revision: string;
+    blocks: EditorBlock[];
+    sections: number;
+    gridTemplate: string | null;
+    style: string | null;
+}
+
+export interface Saved {
+    path: string;
+    id: string | null;
+    revision: string | null;
+    snapshotsRemoved: string[];
+    argsRemoved: string[];
+    argsKept: {path: string; why: string}[];
+    snapshot: string | null;
+}
+
+export interface Thumbnail {
+    kind: string;
+    svg: string | null;
+    html: string | null;
+    warnings: string[];
+}
+
+export interface Thumbnails {
+    error: string | null;
+    kinds: Thumbnail[];
+}
+
+export interface TrackerBlock {
+    account: string;
+    kind: string;
+    body: string;
+}
+
+export interface Sample {
+    id: string;
+    group: string;
+    title: string;
+    description: string;
+}
+
+export interface Starter {
+    id: string;
+    title: string;
+    description: string;
+}
+
+export interface NewOptions {
+    presets: {id: string; label: string; grid: string | null}[];
+    gallery: Sample[];
+    starters: Starter[];
+    trackers: TrackerBlock[];
+    journal: string | null;
+}
+
+export interface Pivots {
+    fields: string[];
+    tags: string[];
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isString = (v: unknown): v is string => typeof v === "string";
+
+export const isSchema = (v: unknown): v is Schema => isObject(v) && Array.isArray(v.commands) && Array.isArray(v.kinds);
+export const isInspected = (v: unknown): v is Inspected => isObject(v) && isString(v.source) && Array.isArray(v.displays) && Array.isArray(v.warnings);
+export const isBuilt = (v: unknown): v is Built => isObject(v) && isString(v.source);
+export const isReportSource = (v: unknown): v is ReportSource => isObject(v) && isString(v.text) && isString(v.revision) && Array.isArray(v.blocks);
+export const isSaved = (v: unknown): v is Saved => isObject(v) && isString(v.path) && Array.isArray(v.argsRemoved);
+export const isThumbnails = (v: unknown): v is Thumbnails => isObject(v) && Array.isArray(v.kinds);
+export const isNewOptions = (v: unknown): v is NewOptions => isObject(v) && Array.isArray(v.presets) && Array.isArray(v.gallery);
+export const isCreated = (v: unknown): v is {path: string; revision: string} => isObject(v) && isString(v.path);
+export const isTrackerBlocks = (v: unknown): v is TrackerBlock[] => Array.isArray(v) && v.every((t) => isObject(t) && isString(t.body));
+export const isPivots = (v: unknown): v is Pivots => isObject(v) && Array.isArray(v.fields) && Array.isArray(v.tags);
