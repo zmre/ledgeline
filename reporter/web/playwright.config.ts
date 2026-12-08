@@ -4,7 +4,9 @@ import {defineConfig} from "@playwright/test";
  * Reporter's e2e suite (plan 57 §15), on its own ports so it can run beside
  * Ledgeline's (5092–5099, 4173) and the invoicer's (5192–5199, 4273):
  *   - 5181: the main server, over a scratch copy of the CLI's `books` fixture;
- *   - 5182: a second copy, which live.e2e.ts appends to.
+ *   - 5182: a second copy, which live.e2e.ts appends to;
+ *   - 5183: a copy of the `track` fixture, which track.e2e.ts and
+ *     accounts.e2e.ts write into (Track's entries, goals, a new tracker).
  * Every spec loads the SPA the server EMBEDS (`/app/`): report pages carry a
  * CSP naming the server's own origin, so a vite preview on another port could
  * not frame them. Run it with `just reporter-e2e` (builds the SPA, then the
@@ -24,6 +26,11 @@ export const LIVE_COPY = "../../target/e2e-reporter-live";
 /** The fixture both copies are made from. */
 const FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/books";
 
+// MERGE SEAM (track): Track's own books, on their own server.
+export const TRACK_SERVER_URL = "http://127.0.0.1:5183";
+export const TRACK_COPY = "../../target/e2e-reporter-track";
+const TRACK_FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/track";
+
 const BIN = process.env.LEDGELINE_REPORTER_BIN ?? "../../target/debug/ledgeline-reporter";
 
 const SERVER_ENV: Record<string, string> = {
@@ -33,13 +40,14 @@ const SERVER_ENV: Record<string, string> = {
     ...(process.env.LEDGELINE_HLEDGER ? {LEDGELINE_HLEDGER: process.env.LEDGELINE_HLEDGER} : {}),
 };
 
-const stage = (copy: string, port: number): string =>
-    `rm -rf ${copy} && mkdir -p ../../target && cp -R ${FIXTURE} ${copy} && exec ${BIN} --server ${copy} --port ${port}`;
+const stage = (copy: string, port: number, fixture: string = FIXTURE): string =>
+    `rm -rf ${copy} && mkdir -p ../../target && cp -R ${fixture} ${copy} && exec ${BIN} --server ${copy} --port ${port}`;
 
 export default defineConfig({
     webServer: [
         {command: stage(COPY, 5181), env: SERVER_ENV, url: `${SERVER_URL}/app/`, reuseExistingServer: false},
         {command: stage(LIVE_COPY, 5182), env: SERVER_ENV, url: `${LIVE_SERVER_URL}/app/`, reuseExistingServer: false},
+        {command: stage(TRACK_COPY, 5183, TRACK_FIXTURE), env: SERVER_ENV, url: `${TRACK_SERVER_URL}/app/`, reuseExistingServer: false},
     ],
     use: {baseURL: SERVER_URL, timezoneId: "America/Denver", colorScheme: "dark", permissions: ["clipboard-read", "clipboard-write"]},
     testDir: "e2e",
