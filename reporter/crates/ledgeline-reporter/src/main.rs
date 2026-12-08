@@ -7,7 +7,9 @@
 //!   writing anything, and with `--run` also runs each block;
 //! - `render FILE.md` writes each block's chart as SVG;
 //! - `embed FILE.md… [--check] [--prune]` writes snapshots into reports
-//!   (`--check`: exit 1 if any would change).
+//!   (`--check`: exit 1 if any would change);
+//! - `log TRACKER VALUE` writes one tracker entry and `trackers [ROOT]`
+//!   lists the trackers (plan 57 §6).
 //!
 //! Exit codes: 0 when all is well, 1 when problems were found (a block that
 //! doesn't validate or run, a journal that can't be resolved or fails
@@ -19,6 +21,7 @@ mod embed;
 mod query;
 mod render;
 mod session;
+mod track;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -49,6 +52,10 @@ enum Command {
     /// Run reports' blocks and write their snapshots (charts, tables,
     /// errors) into the reports.
     Embed(EmbedArgs),
+    /// Log one tracker entry (as the Track area writes it).
+    Log(track::LogArgs),
+    /// List the trackers: declared with `track:` tags, or inferred.
+    Trackers(track::TrackersArgs),
 }
 
 #[derive(clap::Args)]
@@ -162,6 +169,8 @@ fn main() -> ExitCode {
         Command::Check(args) => check::run(&args),
         Command::Render(args) => render::run(&args),
         Command::Embed(args) => embed::run(&args),
+        Command::Log(args) => track::log(&args),
+        Command::Trackers(args) => track::trackers(&args),
     }
 }
 
