@@ -19,11 +19,13 @@
 //! | --- | --- |
 //! | [`model`] | [`Tracker`], [`Kind`], [`Trackers::read`] (declared, inherited, inferred) |
 //! | [`entry`] | [`log`]: one entry per kind, in the right file, verified and revision-checked |
+//! | [`commodity`] | [`missing_commodity`], [`declare_commodity`]: a unit's `commodity` directive, never added silently |
 //! | [`declare`] | [`save_as_tracker`]: the `track:` tag on the account directive |
 //! | [`tags`] | [`TagIndex`]: tag names and values per account, by recency then frequency |
 //! | [`goals`] | [`goals`](goals::goals) and [`set_goal`]: `~` budget lines through core's `periodic` |
 //! | [`quick`] | [`quick::parse`]: `3.1 run type:trail yesterday` |
 
+pub mod commodity;
 pub mod declare;
 pub mod entry;
 pub mod goals;
@@ -34,6 +36,9 @@ pub mod tags;
 use ledgeline_core::edit::EditError;
 use ledgeline_core::time::TimeError;
 
+pub use commodity::{
+    CommodityDeclared, declare_commodity, declared_commodities, missing_commodity,
+};
 pub use declare::save_as_tracker;
 pub use entry::{Format, LogOptions, LogRequest, Logged, Outside, Value, log};
 pub use goals::{Goal, GoalPeriod, GoalWritten, Goals, set_goal};

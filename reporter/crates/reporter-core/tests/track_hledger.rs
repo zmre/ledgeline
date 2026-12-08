@@ -18,7 +18,8 @@ use ledgeline_core::Dec;
 use ledgeline_core::model::PeriodExpr;
 use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
 use reporter_core::track::{
-    GoalPeriod, LogOptions, LogRequest, Outside, Trackers, Value, log, set_goal,
+    GoalPeriod, LogOptions, LogRequest, Outside, Trackers, Value, declare_commodity, log,
+    missing_commodity, set_goal,
 };
 
 fn fixtures() -> PathBuf {
@@ -164,6 +165,50 @@ fn every_kind_reads_back_in_hledger() {
     );
     assert!(trail.contains("4.2 mi"), "{trail}");
 
+    // The units no directive declared, declared on request: hledger then
+    // finds none undeclared, and the values hold (shown in the declared
+    // places).
+    let parsed = ledgeline_core::parse::parse_journal_in(&*vault, &main, &Default::default())
+        .expect("parses natively");
+    let mut missing: Vec<String> = Trackers::read(&parsed.journal)
+        .list
+        .iter()
+        .filter_map(|t| missing_commodity(&parsed, t.unit.as_deref()))
+        .collect();
+    missing.sort();
+    missing.dedup();
+    assert_eq!(missing, ["$", "h", "pts"]);
+    // hledger agrees, bare numbers aside: hledger lists the empty commodity
+    // (here, from the timedot hours) and `check commodities` flags it, but
+    // trackers count in plain numbers, so Reporter never asks to declare it.
+    let undeclared = |dir: &Path| -> Vec<String> {
+        let mut list: Vec<String> = run(&hledger, dir, &["commodities", "--undeclared"])
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_string)
+            .collect();
+        list.sort();
+        list
+    };
+    assert_eq!(undeclared(dir.path()), missing);
+    for unit in &missing {
+        declare_commodity(Arc::clone(&vault), &main, unit, None, Outside::Refuse)
+            .unwrap_or_else(|error| panic!("{unit}: {error}"));
+    }
+    assert!(undeclared(dir.path()).is_empty());
+    let got = balances(&hledger, dir.path());
+    for (account, balance) in [
+        ("mood", "4.0 pts"),
+        ("expenses:coffee", "$4.50"),
+        ("assets:cash", "$95.50"),
+        ("fitness:run", "9.3 mi"),
+    ] {
+        assert!(
+            got.iter().any(|(a, b)| a == account && b == balance),
+            "{account} {balance} in {got:?}"
+        );
+    }
+
     // The trackers still read the same after the writes.
     let journal = ledgeline_core::parse::parse_journal_in(&*vault, &main, &Default::default())
         .expect("parses natively")
@@ -190,7 +235,13 @@ fn goals_are_hledger_budgets() {
         .unwrap_or_else(|error| panic!("{tracker}: {error}"))
     };
     goal("run", GoalPeriod::Every(PeriodExpr::Weekly), "25");
-    goal("run", GoalPeriod::Every(PeriodExpr::Monthly), "90");
+    let monthly = goal("run", GoalPeriod::Every(PeriodExpr::Monthly), "90");
+    assert!(
+        monthly
+            .warning
+            .is_some_and(|w| w.contains("weekly 25 mi + monthly 90 mi")),
+        "the stacking is said"
+    );
     goal("floss", GoalPeriod::Weekdays, "1");
     let budget = run(
         &hledger,

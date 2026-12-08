@@ -27,6 +27,9 @@ pub struct Declared {
     pub added: bool,
     /// Whether anything changed (the tags may already say so).
     pub changed: bool,
+    /// The tracker's unit when no `commodity` directive declares it, for the
+    /// caller to offer [`declare_commodity`](super::declare_commodity).
+    pub missing_commodity: Option<String>,
 }
 
 /// Declare `account` a `kind` tracker, in `unit` when given: set `track:`
@@ -85,6 +88,7 @@ pub fn save_as_tracker(
                 line: line_text,
                 added: false,
                 changed,
+                missing_commodity: None,
             }
         }
         None => {
@@ -98,6 +102,7 @@ pub fn save_as_tracker(
                 line,
                 added: true,
                 changed: true,
+                missing_commodity: None,
             }
         }
     };
@@ -113,10 +118,15 @@ pub fn save_as_tracker(
             "{account} would not read back as a {kind} tracker; nothing was written"
         )));
     }
+    let unit = trackers.get(account).and_then(|t| t.unit.clone());
+    let missing_commodity = super::commodity::missing_in_editor(&mut editor, unit.as_deref());
     if declared.changed {
         editor.save()?;
     }
-    Ok(declared)
+    Ok(Declared {
+        missing_commodity,
+        ..declared
+    })
 }
 
 /// The line edits that set each `(name, value)` on the directive at 1-based

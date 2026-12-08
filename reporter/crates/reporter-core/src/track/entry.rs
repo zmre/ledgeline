@@ -157,6 +157,10 @@ pub struct Logged {
     pub text: String,
     /// Transactions the date sort moved (with [`LogOptions::auto_sort`]).
     pub moved: usize,
+    /// The entry's commodity when no `commodity` directive declares it:
+    /// written all the same (hledger takes it), for the caller to offer
+    /// [`declare_commodity`](super::declare_commodity).
+    pub undeclared_commodity: Option<String>,
 }
 
 /// Log `request` into the journal whose main file is `main` in `vault`:
@@ -187,6 +191,8 @@ pub fn log(
     match target.format {
         Format::Journal => {
             let txn = entry_transaction(editor.journal(), &tracker, request)?;
+            let undeclared_commodity =
+                super::commodity::missing_in_editor(&mut editor, tracker.unit.as_deref());
             editor.add_transaction_to(&txn, &target.file)?;
             let moved = if options.auto_sort {
                 editor.sort_sources(std::slice::from_ref(&target.file))?
@@ -199,6 +205,7 @@ pub fn log(
                 target,
                 text: format_transaction(&txn),
                 moved,
+                undeclared_commodity,
             })
         }
         Format::Timedot | Format::Timeclock => {
@@ -223,6 +230,7 @@ pub fn log(
                 text: added_lines(&old, &new),
                 target,
                 moved: 0,
+                undeclared_commodity: None,
             })
         }
     }
