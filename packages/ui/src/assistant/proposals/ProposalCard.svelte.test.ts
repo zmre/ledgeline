@@ -32,6 +32,33 @@ function mount(body: WireProposal, item: ProposalItem = proposalItem(), override
 const card = () => screen.getByTestId("proposal-card");
 
 describe("COMPONENT ProposalCard", () => {
+    it("labels an ordinary change as before, with no kind attribute", async () => {
+        mount(proposalBody());
+        await screen.findByTestId("proposal-approve");
+        expect(card().textContent).toContain("Proposed change");
+        expect(card().hasAttribute("data-kind")).toBe(false);
+    });
+
+    it("labels a host file proposal by its kind (plan 57 phase 8)", async () => {
+        mount(proposalBody({kind: "entries", report: null}));
+        await screen.findByTestId("proposal-approve");
+        expect(card().getAttribute("data-kind")).toBe("entries");
+        expect(card().textContent).toContain("Proposed tracker entries");
+    });
+
+    it("offers Open report on an applied block only when the host opens reports", async () => {
+        const applied = proposalBody({kind: "block", report: "reports/health.md", state: {state: "applied", changeset: "c1"}, approvable: false});
+        const item = proposalItem({state: {state: "applied", changeset: "c1"}, approvable: false});
+        const {chat} = mount(applied, item);
+        await screen.findByTestId("proposal-applied");
+        expect(card().textContent).toContain("Proposed report block");
+        expect(screen.queryByTestId("proposal-open-report")).toBeNull();
+        const open = vi.fn();
+        chat.onOpenReport = open;
+        await fireEvent.click(await screen.findByTestId("proposal-open-report"));
+        expect(open).toHaveBeenCalledWith("reports/health.md");
+    });
+
     it("shows the title, rationale, edits, grouped checks and the diff", async () => {
         mount(proposalBody());
         await screen.findByTestId("proposal-approve");

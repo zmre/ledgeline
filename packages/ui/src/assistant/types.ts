@@ -267,7 +267,20 @@ export interface WireProposal {
      * read from. Empty almost always; the card gates approval on it.
      */
     includeChanges: IncludeChange[];
+    /**
+     * What a host's own file proposal writes (plan 57 phase 8, Reporter): a
+     * report block, a whole report, or tracker entries. Absent on an ordinary
+     * change to the books (Ledgeline's every proposal).
+     */
+    kind?: ProposalKind;
+    /** The report a `block` or `report` proposal writes, relative to the folder. */
+    report?: string | null;
 }
+
+/** A host file proposal's kind (absent: an ordinary change to the books). */
+export type ProposalKind = "block" | "report" | "entries";
+
+export const PROPOSAL_KINDS: readonly ProposalKind[] = ["block", "report", "entries"];
 
 /** `POST …/approve`. */
 export type ApproveOutcome =

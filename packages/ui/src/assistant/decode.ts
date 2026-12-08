@@ -21,6 +21,8 @@ import {
     type WireAttachment,
     type DatasetCell,
     type IncludeChange,
+    PROPOSAL_KINDS,
+    type ProposalKind,
     type ProposalState,
     type WireChangeset,
     type WireChangesets,
@@ -331,7 +333,21 @@ export function decodeProposal(raw: unknown, ctx = "ai proposal"): WireProposal 
             };
         }),
         includeChanges: decodeIncludeChanges(p.includeChanges),
+        ...decodeProposalKind(p, ctx),
     };
+}
+
+/**
+ * A host file proposal's `kind` and `report` (plan 57 phase 8). Both absent on
+ * an ordinary change (Ledgeline's), and then absent from the result too, so
+ * its proposals decode exactly as before. An unknown kind (a later host's) is
+ * dropped rather than thrown: the card then reads as a plain change.
+ */
+function decodeProposalKind(p: Record<string, unknown>, ctx: string): {kind?: ProposalKind; report?: string | null} {
+    const out: {kind?: ProposalKind; report?: string | null} = {};
+    if ((PROPOSAL_KINDS as readonly unknown[]).includes(p.kind)) out.kind = p.kind as ProposalKind;
+    if (p.report !== undefined) out.report = p.report === null ? null : str(p.report, `${ctx} report`);
+    return out;
 }
 
 export function decodeApprove(raw: unknown): ApproveOutcome {

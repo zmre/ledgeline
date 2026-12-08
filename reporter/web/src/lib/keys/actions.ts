@@ -43,6 +43,8 @@ export const ACTIONS = [
     {id: "prev-report", label: "Previous report in the folder", group: "Go to", scope: "global", keys: ["H"]},
     {id: "next-report", label: "Next report in the folder", group: "Go to", scope: "global", keys: ["L"]},
     {id: "go-reports", label: "Go to Reports", group: "Go to", scope: "global", keys: ["g r"]},
+    // MERGE SEAM (assistant): phase 8's action, promoted from PLANNED_ACTIONS.
+    {id: "assistant", label: "Open the assistant", group: "Global", scope: "global", keys: ["mod+j"]},
     // Report
     {id: "next-block", label: "Next block", group: "Report", scope: "report", keys: ["j"]},
     {id: "prev-block", label: "Previous block", group: "Report", scope: "report", keys: ["k"]},
@@ -101,7 +103,7 @@ export const PLANNED_ACTIONS: readonly {id: string; label: string; phase: string
     {id: "go-track", label: "Go to Track", phase: "6b", keys: ["g t"]},
     {id: "go-accounts", label: "Go to accounts", phase: "6b", keys: ["g a"]},
     {id: "quick-log", label: "Quick log", phase: "6b", keys: ["l", "mod+l"]},
-    {id: "assistant", label: "Open the assistant", phase: "8", keys: ["mod+j"]},
+    // MERGE SEAM (assistant): "assistant" (mod+j) is built now (phase 8), in ACTIONS.
 ];
 
 const BY_ID = new Map<string, ActionDef>(ACTIONS.map((a) => [a.id, a]));

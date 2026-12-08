@@ -22,7 +22,7 @@
 <script lang="ts">
     import type {AssistantChat} from "../chatStore.svelte";
     import {proposalAnchor, type ProposalItem} from "../transcript";
-    import type {ProposalCheck} from "../types";
+    import type {ProposalCheck, ProposalKind} from "../types";
     import DiffView from "./DiffView.svelte";
 
     let {item, chat}: {item: ProposalItem; chat: AssistantChat} = $props();
@@ -90,6 +90,14 @@
         target?.focus({preventScroll: true});
     }
 
+    /** A host file proposal's own heading (plan 57 phase 8); an ordinary change keeps "Proposed change". */
+    const KIND_LABEL: Record<ProposalKind, string> = {block: "Proposed report block", report: "Proposed report", entries: "Proposed tracker entries"};
+    const kindLabel = $derived(data?.kind === undefined ? "Proposed change" : KIND_LABEL[data.kind]);
+    /** The report an applied block or report proposal wrote, when the host can open it. */
+    const openable = $derived(
+        data?.kind !== undefined && data.kind !== "entries" && typeof data.report === "string" && chat.onOpenReport !== null ? data.report : null
+    );
+
     const CHECK_LABEL = (check: ProposalCheck): string => (check.ok === true ? "pass" : check.ok === false ? "FAIL" : check.note ? "note" : "not run");
     const CHECK_BADGE = (check: ProposalCheck): string =>
         check.ok === true ? "badge-success" : check.ok === false ? "badge-error" : check.note ? "badge-warning" : "badge-ghost";
@@ -130,9 +138,10 @@
     aria-label="Proposed change: {item.title}"
     data-testid="proposal-card"
     data-state={status.state}
+    data-kind={data?.kind}
 >
     <header class="flex flex-wrap items-center gap-2">
-        <span class="text-xs tracking-wide text-muted uppercase">Proposed change</span>
+        <span class="text-xs tracking-wide text-muted uppercase">{kindLabel}</span>
         <h3 class="font-semibold">{data?.title ?? item.title}</h3>
         <span class="ml-auto text-xs text-muted">{item.proposalId}</span>
     </header>
@@ -291,6 +300,11 @@
                     >
                         Undo
                     </button>
+                    {#if openable !== null}
+                        <button type="button" class="btn btn-ghost btn-sm" onclick={() => chat.onOpenReport?.(openable)} data-testid="proposal-open-report">
+                            Open report
+                        </button>
+                    {/if}
                 {/if}
             </div>
             {#if undoError !== null}

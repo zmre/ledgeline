@@ -108,6 +108,11 @@ export class AssistantChat {
     readonly reports: SavedReports;
     /** Proposal cards' details and actions, and the books' undo history (WP6–7). */
     readonly proposals: AssistantProposals;
+    /**
+     * Opens a report a host file proposal wrote (plan 57 phase 8): set by a host
+     * whose proposals can write reports (Reporter). Null: no "Open report" action.
+     */
+    onOpenReport = $state.raw<((path: string) => void) | null>(null);
 
     readonly #getApi: () => AssistantApi | null;
     readonly #onSettingsChanged: () => void;

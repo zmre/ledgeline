@@ -1,3 +1,4 @@
+import {fileURLToPath} from "node:url";
 import {defineConfig} from "@playwright/test";
 
 /**
@@ -21,6 +22,13 @@ export const COPY = "../../target/e2e-reporter-books";
 export const LIVE_SERVER_URL = "http://127.0.0.1:5182";
 export const LIVE_COPY = "../../target/e2e-reporter-live";
 
+// MERGE SEAM (assistant): a third server for assistant.e2e.ts (plan 57 phase 8),
+// over its own copy, whose model is a script (LEDGELINE_AI_FAKE; honoured only
+// by a build with `--features test-fakes`, which `just reporter-e2e` builds).
+export const AI_SERVER_URL = "http://127.0.0.1:5183";
+export const AI_COPY = "../../target/e2e-reporter-ai";
+const AI_SCRIPT = fileURLToPath(new URL("./e2e/fixtures/assistant-script.json", import.meta.url));
+
 /** The fixture both copies are made from. */
 const FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/books";
 
@@ -40,6 +48,8 @@ export default defineConfig({
     webServer: [
         {command: stage(COPY, 5181), env: SERVER_ENV, url: `${SERVER_URL}/app/`, reuseExistingServer: false},
         {command: stage(LIVE_COPY, 5182), env: SERVER_ENV, url: `${LIVE_SERVER_URL}/app/`, reuseExistingServer: false},
+        // MERGE SEAM (assistant)
+        {command: stage(AI_COPY, 5183), env: {...SERVER_ENV, LEDGELINE_AI_FAKE: AI_SCRIPT}, url: `${AI_SERVER_URL}/app/`, reuseExistingServer: false},
     ],
     use: {baseURL: SERVER_URL, timezoneId: "America/Denver", colorScheme: "dark", permissions: ["clipboard-read", "clipboard-write"]},
     testDir: "e2e",

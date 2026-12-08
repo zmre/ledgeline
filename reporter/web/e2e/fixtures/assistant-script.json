@@ -1,0 +1,117 @@
+{
+    "conversations": [
+        {
+            "when": "spending by month",
+            "turns": [
+                {
+                    "calls": [
+                        {
+                            "name": "run_source",
+                            "arguments": {
+                                "source": "bal expenses -M -b 2026-09 -e 2026-12"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "calls": [
+                        {
+                            "name": "show_table",
+                            "arguments": {
+                                "dataset": "d1",
+                                "title": "Spending by month"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Here is your spending by month, from the books. The table is in the results."
+                }
+            ]
+        },
+        {
+            "when": "add a routine calendar",
+            "turns": [
+                {
+                    "calls": [
+                        {
+                            "name": "list_reports",
+                            "arguments": {}
+                        }
+                    ]
+                },
+                {
+                    "calls": [
+                        {
+                            "name": "propose_block",
+                            "arguments": {
+                                "report": "reports/health.md",
+                                "heading": "Routine calendar",
+                                "body": "bal routine:stretch -D --count -b 2026-06-01 -e 2026-12-01\n\nCalendar\n  weeks=26",
+                                "rationale": "A calendar of the days you stretched."
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "I've proposed a calendar block for the Health report. Nothing changes until you approve it."
+                }
+            ]
+        },
+        {
+            "when": "i stretched today",
+            "turns": [
+                {
+                    "calls": [
+                        {
+                            "name": "list_trackers",
+                            "arguments": {}
+                        }
+                    ]
+                },
+                {
+                    "calls": [
+                        {
+                            "name": "propose_entries",
+                            "arguments": {
+                                "entries": [
+                                    {
+                                        "tracker": "routine:stretch",
+                                        "value": "done",
+                                        "date": "today",
+                                        "note": "morning stretch"
+                                    }
+                                ],
+                                "rationale": "You said you stretched today."
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "I've proposed today's stretch. Approve it to log it."
+                }
+            ]
+        },
+        {
+            "when": "a coffee report",
+            "turns": [
+                {
+                    "calls": [
+                        {
+                            "name": "propose_report",
+                            "arguments": {
+                                "path": "reports/coffee.md",
+                                "title": "Coffee",
+                                "body": "What food costs each month.\n\n## Food by month\n\n```ledgeline-report\nbal expenses:food -M -b 2026-09 -e 2026-12\n\nBar\n```\n",
+                                "rationale": "A one-block report of food spending by month."
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "I've proposed a new report, Coffee. Approve it to create reports/coffee.md."
+                }
+            ]
+        }
+    ]
+}

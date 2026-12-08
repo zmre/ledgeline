@@ -21,6 +21,8 @@
     import Palette from "#lib/components/Palette.svelte";
     import SettingsDialog from "#lib/components/SettingsDialog.svelte";
     import Sidebar from "#lib/components/Sidebar.svelte";
+    // MERGE SEAM (assistant): the assistant's panel, key and results (plan 57 phase 8).
+    import Assistant from "#lib/assistant/Assistant.svelte";
 
     let {children} = $props();
 
@@ -104,6 +106,8 @@
 {#if app.paletteOpen}<Palette />{/if}
 {#if app.settingsOpen}<SettingsDialog />{/if}
 {#if app.expand !== null}<ExpandSheet />{/if}
+<!-- MERGE SEAM (assistant) -->
+<Assistant />
 
 {#if app.notice !== null || app.busy !== null}
     <div class="toast toast-end" role="status" data-testid="notice">
