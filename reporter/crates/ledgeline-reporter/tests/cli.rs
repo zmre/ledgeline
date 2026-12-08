@@ -314,3 +314,26 @@ mod refused {
         assert!(line.contains("--pager=n --color=n -O json -f "), "{line}");
     }
 }
+
+// Plan 58 B: a `/` journal entry depends on the folder Reporter opens.
+#[test]
+fn check_warns_that_a_root_based_journal_depends_on_the_folder_opened() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(dir.path().join("reports")).expect("mkdir");
+    std::fs::write(dir.path().join("main.journal"), "").expect("journal");
+    std::fs::write(
+        dir.path().join("reports/r.md"),
+        "---\ntype: report\njournal: /main.journal\n---\n\n```ledgeline-report\nbal\n```\n",
+    )
+    .expect("report");
+    let (code, stdout, _) = run(reporter().arg("check").arg(dir.path()));
+    assert_eq!(code, 0, "a warning, not a problem: {stdout}");
+    assert!(
+        stdout.contains(
+            "reports/r.md: warning: journal `/main.journal` starts with `/`, so it depends on \
+             which folder Reporter opens"
+        ),
+        "{stdout}"
+    );
+    assert!(stdout.contains("1 warning"), "{stdout}");
+}

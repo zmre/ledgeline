@@ -89,7 +89,9 @@ fn store_error(error: StoreError) -> ApiError {
         }
         StoreError::Refused(_) => ApiError::status(StatusCode::FORBIDDEN, error.to_string()),
         StoreError::Io { .. } => ApiError::internal(error.to_string()),
-        StoreError::Edit(_) | StoreError::BadPath(..) => ApiError::bad_request(error.to_string()),
+        StoreError::Edit(_) | StoreError::BadPath(..) | StoreError::Unmovable(_) => {
+            ApiError::bad_request(error.to_string())
+        }
     }
 }
 
