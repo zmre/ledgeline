@@ -13,7 +13,14 @@
 //! - **tags**: `name:value` (a word with `:` that names no tracker);
 //! - **a date**: `today`, `yesterday`, a weekday (`mon`, `monday`: the most
 //!   recent one, today included), or `YYYY-MM-DD`; today when none;
-//! - **a note**: the words left over, and anything after a `;`.
+//! - **a note**: anything after a `;` (`3.1 run ; hill loop`).
+//!
+//! Any other word is an error, so a typo never slips into the books as
+//! note text. A word right after the number must be the tracker's unit (or
+//! a plain alias of its commodity): `bike 12 mi` on a km tracker is refused
+//! rather than logged as 12 km. hledger itself would take `12 mi` on that
+//! account as a second commodity (its `bal` shows two lines; only `check
+//! commodities` or `-s` flags an undeclared one), so the check is here.
 //!
 //! No clock: the caller passes today's date.
 
@@ -129,7 +136,6 @@ pub fn parse(line: &str, trackers: &Trackers, today: &str) -> Result<QuickLog, T
     let mut value: Option<Value> = None;
     let mut date: Option<String> = None;
     let mut tags = Vec::new();
-    let mut note_words: Vec<&str> = Vec::new();
     let mut skip_unit_at: Option<usize> = None;
     for (at, word) in words.iter().enumerate() {
         if used.contains(&at) || skip_unit_at == Some(at) {
@@ -140,7 +146,10 @@ pub fn parse(line: &str, trackers: &Trackers, today: &str) -> Result<QuickLog, T
             Word::Tag(name, v) => tags.push(((*name).to_string(), (*v).to_string())),
             Word::Number(n, suffix) if value.is_none() => {
                 let unit_next = match words.get(at + 1) {
-                    Some(Word::Text(next)) if suffix.is_empty() && is_unit(tracker, next) => {
+                    Some(Word::Text(next)) if suffix.is_empty() && !used.contains(&(at + 1)) => {
+                        if !is_unit(tracker, next) {
+                            return Err(not_the_unit(tracker, next));
+                        }
                         Some(at + 1)
                     }
                     _ => None,
@@ -175,7 +184,11 @@ pub fn parse(line: &str, trackers: &Trackers, today: &str) -> Result<QuickLog, T
             Word::Number(..) | Word::Range(..) => {
                 return Err(TrackError::Invalid("two values; give one".to_string()));
             }
-            Word::Text(t) => note_words.push(t),
+            Word::Text(t) => {
+                return Err(TrackError::Invalid(format!(
+                    "`{t}` is not a tracker, value, tag or date; put a note after `;`"
+                )));
+            }
         }
     }
     let value = match value {
@@ -188,11 +201,7 @@ pub fn parse(line: &str, trackers: &Trackers, today: &str) -> Result<QuickLog, T
             )));
         }
     };
-    let note = note_words
-        .into_iter()
-        .chain((!note_part.is_empty()).then_some(note_part))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let note = note_part.to_string();
     Ok(QuickLog {
         tracker: tracker.account.clone(),
         value,
@@ -229,10 +238,13 @@ pub fn value(tracker: &Tracker, text: &str) -> Result<Value, TrackError> {
             let (n, suffix) = leading_number(number).ok_or_else(unreadable)?;
             number_value(tracker, n, suffix)
         }
-        [number, unit] if is_unit(tracker, unit) => {
+        [number, unit] => {
             let (n, suffix) = leading_number(number).ok_or_else(unreadable)?;
             if !suffix.is_empty() {
                 return Err(unreadable());
+            }
+            if !is_unit(tracker, unit) {
+                return Err(not_the_unit(tracker, unit));
             }
             number_value(tracker, n, unit)
         }
@@ -329,11 +341,30 @@ fn leading_number(word: &str) -> Option<(Dec, &str)> {
 
 /// Whether `word` is `tracker`'s unit (or a duration's hour/minute word).
 fn is_unit(tracker: &Tracker, word: &str) -> bool {
+    names_unit(tracker, word) || (tracker.kind == Kind::Duration && duration_unit(word).is_some())
+}
+
+/// Whether `word` is the tracker's unit or a plain alias of it.
+fn names_unit(tracker: &Tracker, word: &str) -> bool {
     tracker
         .unit
-        .as_deref()
-        .is_some_and(|unit| unit.eq_ignore_ascii_case(word))
-        || (tracker.kind == Kind::Duration && duration_unit(word).is_some())
+        .iter()
+        .chain(&tracker.unit_aliases)
+        .any(|unit| unit.eq_ignore_ascii_case(word))
+}
+
+/// `word` after a number isn't the tracker's unit.
+fn not_the_unit(tracker: &Tracker, word: &str) -> TrackError {
+    TrackError::Invalid(match tracker.unit.as_deref() {
+        Some(unit) => format!(
+            "`{word}` is not {}'s unit; it is counted in {unit} (put a note after `;`)",
+            tracker.account
+        ),
+        None => format!(
+            "`{word}` is not a unit of {}, which counts plain numbers (put a note after `;`)",
+            tracker.account
+        ),
+    })
 }
 
 /// Minutes per unit for `h`/`m` words.
@@ -347,12 +378,7 @@ fn duration_unit(word: &str) -> Option<i128> {
 
 /// The value of `number` followed by `suffix` for `tracker`.
 fn number_value(tracker: &Tracker, number: Dec, suffix: &str) -> Result<Value, TrackError> {
-    if suffix.is_empty()
-        || tracker
-            .unit
-            .as_deref()
-            .is_some_and(|u| u.eq_ignore_ascii_case(suffix))
-    {
+    if suffix.is_empty() || names_unit(tracker, suffix) {
         return Ok(Value::Number(number));
     }
     if tracker.kind == Kind::Duration
@@ -360,12 +386,7 @@ fn number_value(tracker: &Tracker, number: Dec, suffix: &str) -> Result<Value, T
     {
         return Ok(Value::Number(hours));
     }
-    Err(TrackError::Invalid(format!(
-        "`{}{suffix}`: {} is counted in {}",
-        crate::track::entry::plain(number),
-        tracker.account,
-        tracker.unit.as_deref().unwrap_or("plain numbers")
-    )))
+    Err(not_the_unit(tracker, suffix))
 }
 
 /// `1h30m`, `45m`, `1.5h` (after the leading number) as hours.
@@ -400,6 +421,7 @@ mod tests {
     use ledgeline_core::parse::parse_journal;
 
     const BOOKS: &str = "\
+commodity 1.0 km  ; alias: kms
 account fitness:run        ; track: sum, unit: mi
 account fitness:bike       ; track: sum, unit: km
 account body:weight        ; track: level, unit: lb
@@ -445,16 +467,27 @@ account work:run           ; track: sum
 
     #[test]
     fn units_attached_or_next_and_a_note() {
-        let log = quick("bike 12.5km to the lake").expect("reads");
+        let log = quick("bike 12.5km ; to the lake").expect("reads");
         assert_eq!(log.tracker, "fitness:bike");
         assert_eq!(log.value, Value::Number(Dec::new(125, 1)));
         assert_eq!(log.note, "to the lake");
         let log = quick("weight 181 lb ; after breakfast").expect("reads");
         assert_eq!(log.value, Value::Number(Dec::new(181, 0)));
         assert_eq!(log.note, "after breakfast");
-        // A next word that isn't the unit is just the note.
-        assert_eq!(quick("bike 12 mi").expect("reads").note, "mi");
-        assert!(matches!(quick("bike 12mi"), Err(TrackError::Invalid(_))));
+        // A word after the number that isn't the unit is refused, attached
+        // or not, naming the unit; so is any other stray word.
+        for line in ["bike 12 mi", "bike 12mi"] {
+            let error = quick(line).expect_err(line).to_string();
+            assert!(error.contains("counted in km"), "{error}");
+        }
+        assert!(quick("bike 12 km to the lake").is_err());
+        assert!(quick("mood 4 tired").is_err());
+        assert_eq!(quick("mood 4 ; tired").expect("reads").note, "tired");
+        // A plain alias of the unit's commodity is the unit.
+        assert_eq!(
+            quick("bike 3 kms").expect("alias").value,
+            Value::Number(Dec::new(3, 0))
+        );
     }
 
     #[test]

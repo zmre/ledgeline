@@ -519,6 +519,7 @@ fn goals_read_and_a_level_target_is_noted() {
     assert_eq!(run.budgets[0].amount, dec("20"));
     assert_eq!(run.budgets[0].unit.as_deref(), Some("mi"));
     assert!(run.target.is_none());
+    assert!(run.warning.is_none());
     let weight = goals(&journal, trackers.get("body:weight").expect("weight"));
     assert_eq!(weight.target.map(|t| t.value), Some(dec("175")));
 }
@@ -539,19 +540,36 @@ fn goals_are_set_added_and_removed_through_periodic() {
         read(&vault, "goals.journal"),
         "~ weekly\n    (fitness:run)  25 mi\n    (log:pages)       50\n"
     );
-    goal(
+    let monthly = goal(
         &vault,
         "run",
         GoalPeriod::Every(PeriodExpr::Monthly),
         Some("90"),
     )
-    .expect("a new monthly rule");
+    .expect("a second period is allowed");
+    assert_eq!(
+        monthly.warning.as_deref(),
+        Some(
+            "fitness:run has goals weekly 25 mi + monthly 90 mi; hledger adds them, so a budget \
+             report counts every goal that falls in its period (a month gets a monthly goal plus \
+             each week starting in it)"
+        )
+    );
+    assert!(
+        goals(
+            &parsed(&vault),
+            trackers(&vault).get("fitness:run").expect("run")
+        )
+        .warning
+        .is_some()
+    );
     assert!(
         read(&vault, "goals.journal").ends_with("~ monthly\n    (fitness:run)  90 mi\n"),
         "{}",
         read(&vault, "goals.journal")
     );
-    goal(&vault, "run", weekly, None).expect("removed");
+    let removed = goal(&vault, "run", weekly, None).expect("removed");
+    assert_eq!(removed.warning, None, "one goal left");
     assert_eq!(
         read(&vault, "goals.journal"),
         "~ weekly\n    (log:pages)       50\n\n~ monthly\n    (fitness:run)  90 mi\n"
@@ -623,4 +641,121 @@ fn save_as_tracker_edits_or_adds_the_directive() {
     )
     .expect("no-op");
     assert!(!again.changed);
+}
+
+// ---------------------------------------------------------------------------
+// Commodities
+// ---------------------------------------------------------------------------
+
+#[test]
+fn log_and_save_report_an_undeclared_unit() {
+    let vault = vault();
+    let run = log_it(
+        &vault,
+        &request("run", Value::Number(dec("1")), "2026-12-06"),
+    )
+    .expect("run");
+    assert_eq!(run.undeclared_commodity, None, "commodity 1.0 mi");
+    let mood = log_it(
+        &vault,
+        &request("mood", Value::Number(dec("3")), "2026-12-06"),
+    )
+    .expect("written all the same");
+    assert_eq!(mood.undeclared_commodity.as_deref(), Some("pts"));
+    let writing = log_it(
+        &vault,
+        &request("writing", Value::Number(dec("1")), "2026-12-06"),
+    )
+    .expect("timedot");
+    assert_eq!(writing.undeclared_commodity, None, "hours are bare numbers");
+
+    let shared: Arc<dyn Vault> = vault.clone();
+    let saved = save_as_tracker(
+        shared,
+        &main_path(),
+        "log:steps",
+        Kind::Sum,
+        Some("steps"),
+        Outside::WriteThrough,
+    )
+    .expect("saved");
+    assert_eq!(saved.missing_commodity.as_deref(), Some("steps"));
+}
+
+fn declare(vault: &Arc<MemVault>, unit: &str, near: Option<&str>) -> CommodityDeclared {
+    let shared: Arc<dyn Vault> = vault.clone();
+    declare_commodity(shared, &main_path(), unit, near, Outside::WriteThrough).expect("declared")
+}
+
+#[test]
+fn declare_commodity_goes_with_the_other_directives() {
+    let vault = vault();
+    let pts = declare(&vault, "pts", Some("mood"));
+    assert_eq!(
+        (pts.line.as_str(), pts.changed),
+        ("commodity 1.0 pts", true)
+    );
+    assert!(
+        read(&vault, "main.journal").starts_with(
+            "commodity 1.0 mi\ncommodity 1.0 lb\ncommodity 1.0 pts\n\naccount fitness"
+        ),
+        "{}",
+        read(&vault, "main.journal")
+    );
+    // A currency: two places at least, in its seen style.
+    assert_eq!(declare(&vault, "$", None).line, "commodity $1.00");
+    // Declared already (styled or symbol-only): nothing written.
+    let again = declare(&vault, "mi", None);
+    assert!(!again.changed);
+    let journal = parsed(&vault);
+    let trackers = Trackers::read(&journal);
+    let parsed_books =
+        parse_journal_in(&*vault, &main_path(), &Default::default()).expect("parses");
+    assert_eq!(
+        missing_commodity(
+            &parsed_books,
+            trackers.get("mood").and_then(|t| t.unit.as_deref())
+        ),
+        None
+    );
+    assert!(
+        declared_commodities(&parsed_books)
+            .is_superset(&["$", "lb", "mi", "pts"].map(String::from).into())
+    );
+}
+
+#[test]
+fn declare_commodity_above_the_account_else_at_the_end() {
+    let vault = Arc::new(
+        MemVault::with_root("/b")
+            .with_file(
+                "main.journal",
+                "include accounts.journal\n\n2026-01-01\n    (mood)  3.25 pts\n",
+            )
+            .with_file(
+                "accounts.journal",
+                "; trackers\naccount mood  ; track: score\n",
+            ),
+    );
+    let pts = declare(&vault, "pts", Some("mood"));
+    assert_eq!(pts.file, path("accounts.journal"));
+    assert_eq!(pts.line, "commodity 1.00 pts", "the places already used");
+    assert_eq!(
+        read(&vault, "accounts.journal"),
+        "; trackers\ncommodity 1.00 pts\naccount mood  ; track: score\n"
+    );
+    let symbol_only =
+        Arc::new(MemVault::with_root("/b").with_file("main.journal", "commodity mi\n"));
+    assert!(
+        !declare(&symbol_only, "mi", None).changed,
+        "symbol-only counts"
+    );
+    let bare = Arc::new(
+        MemVault::with_root("/b").with_file("main.journal", "2026-01-01\n    (x)  1 km\n"),
+    );
+    declare(&bare, "km", None);
+    assert_eq!(
+        read(&bare, "main.journal"),
+        "2026-01-01\n    (x)  1 km\n\ncommodity 1.0 km\n"
+    );
 }

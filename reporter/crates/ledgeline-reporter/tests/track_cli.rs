@@ -159,7 +159,10 @@ fn log_refuses_what_it_cannot_write_and_writes_nothing() {
         (&["run", "3", "--tag", "type:a,b"][..], "can't hold `,`"),
         (&["un", "3"][..], "no tracker is called `un`"),
         (&["mood", "9"][..], "mood scores from 1 to 5"),
-        (&["run", "3 km"][..], "is not a value for fitness:run"),
+        (
+            &["run", "3 km"][..],
+            "`km` is not fitness:run's unit; it is counted in mi",
+        ),
         (&["floss", "2"][..], "logged as done"),
     ] {
         let (code, _, stderr) = run(reporter(dir.path()).arg("log").args(args));
@@ -204,5 +207,50 @@ fn journal_and_sort_options() {
     assert_eq!(
         read(dir.path(), "a.journal"),
         "2026-01-01\n    (x)  1\n\n2026-01-03\n    (x)  1\n\n2026-01-05\n    (x)  1\n"
+    );
+}
+
+#[test]
+fn log_hints_at_an_undeclared_unit_and_declares_it_on_request() {
+    let dir = copy_books();
+    let (code, _, stderr) = run(reporter(dir.path()).args(["log", "mood", "4"]));
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stderr.contains("hint: no `commodity` directive declares `pts`"),
+        "{stderr}"
+    );
+    let (code, stdout, stderr) =
+        run(reporter(dir.path()).args(["log", "mood", "3", "--declare-commodity"]));
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.ends_with("commodity 1.0 pts → main.journal\n"),
+        "{stdout}"
+    );
+    assert!(
+        read(dir.path(), "main.journal")
+            .starts_with("commodity 1.0 mi\ncommodity 1.0 lb\ncommodity 1.0 pts\n")
+    );
+    // Declared now: no hint.
+    let (_, _, stderr) = run(reporter(dir.path()).args(["log", "mood", "5"]));
+    assert!(!stderr.contains("hint"), "{stderr}");
+}
+
+#[test]
+fn trackers_warns_when_goals_stack() {
+    let dir = copy_books();
+    let goals = dir.path().join("goals.journal");
+    let text = read(dir.path(), "goals.journal");
+    std::fs::write(
+        &goals,
+        format!("{text}\n~ monthly\n    (fitness:run)  90 mi\n"),
+    )
+    .expect("written");
+    let (code, _, stderr) = run(reporter(dir.path()).arg("trackers"));
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stderr.contains(
+            "warning: fitness:run has goals weekly 20 mi + monthly 90 mi; hledger adds them"
+        ),
+        "{stderr}"
     );
 }

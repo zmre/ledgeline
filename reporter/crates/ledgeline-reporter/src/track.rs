@@ -6,6 +6,11 @@
 //! `journal:` would read: `ledgeline.toml [reporter] journal` (read only),
 //! else the only standalone journal under the folder.
 //!
+//! `log` says on stderr when the entry's unit has no `commodity` directive
+//! (hledger takes it; `check commodities` flags it), and `--declare-commodity`
+//! adds one. `trackers` warns when a tracker has goals of several periods
+//! (hledger adds them).
+//!
 //! `log` is the user's own entry: it writes through a link to a file
 //! outside the folder, as Ledgeline does. It never reads Ledgeline's
 //! settings; `--sort` puts the file written back in date order (what the
@@ -46,6 +51,10 @@ pub struct LogArgs {
     /// Put the file written back in date order afterwards.
     #[arg(long)]
     sort: bool,
+    /// When the entry's unit has no `commodity` directive, add one
+    /// (`commodity 1.0 mi`) instead of only saying so.
+    #[arg(long)]
+    declare_commodity: bool,
     /// Today's date (default: the local date).
     #[arg(long)]
     today: Option<String>,
@@ -131,6 +140,28 @@ pub fn log(args: &LogArgs) -> ExitCode {
     match result {
         Ok(logged) => {
             out(&describe(&logged));
+            match &logged.undeclared_commodity {
+                Some(unit) if args.declare_commodity => {
+                    match reporter_core::track::declare_commodity(
+                        Arc::clone(&opened.vault),
+                        &opened.main,
+                        unit,
+                        Some(&logged.account),
+                        Outside::WriteThrough,
+                    ) {
+                        Ok(declared) => {
+                            out(&format!("{} → {}\n", declared.line, declared.file));
+                        }
+                        Err(error) => return problem(&error),
+                    }
+                }
+                Some(unit) => eprintln!(
+                    "ledgeline-reporter: hint: no `commodity` directive declares `{unit}`; \
+                     hledger takes it, but `hledger check commodities` will flag it. \
+                     Run again with --declare-commodity to add one."
+                ),
+                None => {}
+            }
             ExitCode::SUCCESS
         }
         Err(error) => problem(&error),
@@ -142,9 +173,21 @@ pub fn trackers(args: &TrackersArgs) -> ExitCode {
         Ok(opened) => opened,
         Err(message) => return usage(&message),
     };
-    match parse_books(&opened) {
-        Ok(trackers) => {
-            for warning in &trackers.warnings {
+    let parsed =
+        ledgeline_core::parse::parse_journal_in(&*opened.vault, &opened.main, &Default::default())
+            .map_err(|e| TrackError::Journal(e.to_string()));
+    match parsed.map(|parsed| (Trackers::read(&parsed.journal), parsed.journal)) {
+        Ok((trackers, journal)) => {
+            let stacked = trackers
+                .list
+                .iter()
+                .filter_map(|t| reporter_core::track::goals::goals(&journal, t).warning);
+            for warning in trackers
+                .warnings
+                .iter()
+                .map(ToString::to_string)
+                .chain(stacked)
+            {
                 eprintln!("ledgeline-reporter: warning: {warning}");
             }
             out(&table(&trackers.list));

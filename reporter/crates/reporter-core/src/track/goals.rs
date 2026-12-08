@@ -14,6 +14,11 @@
 //! period, not a level to reach); [`Goals::target`] carries it with a note
 //! saying so.
 //!
+//! A tracker may have goals of several periods, but hledger adds every
+//! rule's goal for an account (`~ weekly 25 mi` and `~ monthly 90 mi` give
+//! December a 190 mi budget), so [`Goals::warning`] and
+//! [`GoalWritten::warning`] say so; nothing is refused.
+//!
 //! A new goal goes into the file holding the tracker's other goals, else
 //! the first file holding any `~` rule, else the main journal.
 
@@ -125,12 +130,15 @@ pub struct Goals {
     pub budgets: Vec<Goal>,
     /// A level's `target:`, which is not a budget.
     pub target: Option<TargetNote>,
+    /// Said when the tracker has more than one budget goal: hledger adds
+    /// every rule's goal for an account ([`stacking_warning`]).
+    pub warning: Option<String>,
 }
 
 /// `tracker`'s goals in `journal`.
 #[must_use]
 pub fn goals(journal: &Journal, tracker: &Tracker) -> Goals {
-    let budgets = journal
+    let budgets: Vec<Goal> = journal
         .periodic_transactions
         .iter()
         .flat_map(|rule| {
@@ -157,7 +165,12 @@ pub fn goals(journal: &Journal, tracker: &Tracker) -> Goals {
             value,
             note: TARGET_NOTE,
         });
-    Goals { budgets, target }
+    let warning = stacking_warning(&tracker.account, &budgets);
+    Goals {
+        budgets,
+        target,
+        warning,
+    }
 }
 
 /// What [`set_goal`] did.
@@ -167,6 +180,9 @@ pub struct GoalWritten {
     pub file: VaultPath,
     /// Whether anything changed.
     pub changed: bool,
+    /// The tracker's [`Goals::warning`] after the edit (a second period's
+    /// goal is written, and said to stack).
+    pub warning: Option<String>,
 }
 
 /// Set `tracker`'s goal for `period` to `quantity` (in the tracker's unit),
@@ -204,6 +220,7 @@ pub fn set_goal(
             return Ok(GoalWritten {
                 file: editor.main().clone(),
                 changed: false,
+                warning: goals(&journal, &tracker).warning,
             });
         }
         (None, Some(_)) => goal_file(&journal, &tracker, &editor),
@@ -271,9 +288,10 @@ pub fn set_goal(
         return Ok(GoalWritten {
             file,
             changed: false,
+            warning: goals(&journal, &tracker).warning,
         });
     }
-    confirm(
+    let after = confirm(
         &*vault, main, &file, &key, &new_text, &tracker, period, quantity,
     )?;
     vault
@@ -288,6 +306,7 @@ pub fn set_goal(
     Ok(GoalWritten {
         file,
         changed: true,
+        warning: goals(&after, &tracker).warning,
     })
 }
 
@@ -353,7 +372,7 @@ fn weekday_edit(
 }
 
 /// Re-parse the journal with `file` as `new_text`: the goal must read back
-/// as asked (or be gone).
+/// as asked (or be gone). Returns the journal as it will read.
 #[allow(clippy::too_many_arguments)]
 fn confirm(
     vault: &dyn Vault,
@@ -364,7 +383,7 @@ fn confirm(
     tracker: &Tracker,
     period: GoalPeriod,
     quantity: Option<Dec>,
-) -> Result<(), TrackError> {
+) -> Result<Journal, TrackError> {
     let overrides = HashMap::from([(file.clone(), new_text.to_string())]);
     let reparsed = parse_journal_in(vault, main, &overrides).map_err(|_| {
         TrackError::Invalid(
@@ -385,12 +404,38 @@ fn confirm(
         None => found.is_empty(),
     };
     if ok {
-        Ok(())
+        Ok(reparsed.journal)
     } else {
         Err(TrackError::Invalid(
             "the goal would not read back as asked; nothing was written".to_string(),
         ))
     }
+}
+
+/// When a tracker has more than one budget goal, what hledger makes of it:
+/// `fitness:run has goals weekly 25 mi + monthly 90 mi; hledger adds them,
+/// so a budget report counts every goal that falls in its period (a month
+/// gets the monthly goal plus each week starting in it)`.
+#[must_use]
+pub fn stacking_warning(account: &str, budgets: &[Goal]) -> Option<String> {
+    if budgets.len() < 2 {
+        return None;
+    }
+    let each = budgets
+        .iter()
+        .map(|goal| {
+            let amount = super::entry::plain(goal.amount);
+            match &goal.unit {
+                Some(unit) => format!("{} {amount} {unit}", goal.period_text),
+                None => format!("{} {amount}", goal.period_text),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" + ");
+    Some(format!(
+        "{account} has goals {each}; hledger adds them, so a budget report counts every goal \
+         that falls in its period (a month gets a monthly goal plus each week starting in it)"
+    ))
 }
 
 fn periodic_error(error: periodic::PeriodicError) -> TrackError {

@@ -199,6 +199,9 @@ pub struct Tracker {
     pub scale: Option<Scale>,
     /// Other names the account answers to (`alias:` tags and subdirectives).
     pub aliases: Vec<String>,
+    /// Other spellings of the unit: plain `alias:` symbols on its `commodity`
+    /// directive (not unit aliases like `alias: 60 min`, which scale).
+    pub unit_aliases: Vec<String>,
     /// How much it is used.
     pub usage: Usage,
 }
@@ -283,6 +286,7 @@ impl Trackers {
                     None => infer(seen?)?,
                 };
                 Some(tracker(
+                    journal,
                     account,
                     kind,
                     source,
@@ -397,7 +401,9 @@ fn infer(seen: &Seen) -> Option<(Kind, Source)> {
     Some((kind, Source::Inferred(evidence)))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn tracker(
+    journal: &Journal,
     account: &str,
     kind: Kind,
     source: Source,
@@ -446,7 +452,19 @@ fn tracker(
             .map(|(commodity, _)| commodity.clone())
             .filter(|c| !c.is_empty())
     });
+    let unit_aliases = unit
+        .as_deref()
+        .map(|unit| {
+            journal
+                .commodity_aliases
+                .iter()
+                .filter(|alias| alias.commodity.0 == unit && alias.quantity.is_none())
+                .map(|alias| alias.symbol.clone())
+                .collect()
+        })
+        .unwrap_or_default();
     Tracker {
+        unit_aliases,
         account: account.to_string(),
         kind,
         source,

@@ -294,9 +294,10 @@ process, and today's date is the caller's.
 ```
 account directives + postings ──Trackers::read──▶ Tracker { kind, unit, source, chips, file, from, scale, usage }
 "3.1 run type:trail yesterday" ──quick::parse──▶ QuickLog ──.request()──▶ LogRequest
-log(vault, main, &LogRequest, &LogOptions) ──▶ Logged { account, target { file, format, why }, text, moved }
+log(vault, main, &LogRequest, &LogOptions) ──▶ Logged { account, target { file, format, why }, text, moved, undeclared_commodity }
 set_goal(vault, main, tracker, GoalPeriod, Option<Dec>, Outside) / goals(&journal, &tracker)
-save_as_tracker(vault, main, account, Kind, unit, Outside)
+save_as_tracker(vault, main, account, Kind, unit, Outside)   → Declared { …, missing_commodity }
+missing_commodity(&parsed, unit) / declare_commodity(vault, main, unit, near_account, Outside)
 TagIndex::build(&journal) ──▶ .account(a) / .chips(&tracker)
 ```
 
@@ -355,7 +356,20 @@ headers only for bare intervals. Either way the journal is re-parsed and
 the goal must read back as asked before `Vault::replace`. A new goal goes
 to the file holding the tracker's other goals, else the first file with a
 `~` rule, else main. A level's `target:` comes back as
-`Goals::target` with a note that hledger can't express it.
+`Goals::target` with a note that hledger can't express it. Goals of
+several periods are allowed, but hledger adds every rule's goal for an
+account, so `Goals::warning` (and `GoalWritten::warning`) names them and
+says so.
+
+**Units as commodities** (`track::commodity`). hledger takes an undeclared
+unit silently, so Reporter reports it and never declares it on its own:
+`missing_commodity` (a `commodity` line, styled or symbol-only, a `D`
+directive or an alias declares it; bare numbers are never asked about),
+`Logged::undeclared_commodity`, `Declared::missing_commodity`.
+`declare_commodity` writes `commodity 1.0 mi` (the books' places, at least
+one, two for a currency symbol) after the first file's last `commodity`
+directive, else above the tracker's `account` directive, else at the end
+of main; re-parsed, revision-checked, `Outside` as elsewhere.
 
 **Save as tracker** (`track::declare`). Sets `track:` and `unit:` through
 core's `upsert_tag`, on the directive line or on the indented `;` line that
@@ -367,14 +381,18 @@ journal (`append_directives`). Must read back as a declared tracker.
 longest run of words naming exactly one), a value (`3.1`, `3.1mi`,
 `3.1 mi`, `45m`, `1h30m`, `9:00-10:30`; none for a check), `name:value`
 tags, a date (`today`, `yesterday`, a weekday: the latest on or before
-today, ISO) and a note (leftover words and anything after `;`).
+today, ISO) and a note (anything after `;`). Any other word is an error;
+a word right after the number must be the unit or a plain alias of its
+commodity.
 `quick::value` and `quick::date` read a lone value and date for the CLI.
 
 **CLI.** `log TRACKER VALUE [--date D] [--tag k:v]… [--note T] [--sort]
 [--journal F] [--root DIR] [--today D]` and `trackers [ROOT] [--journal F]`
 (columns: tracker, kind, unit, source, entries, last). The journal is
 `--journal`, else `[reporter] journal` in a hand-made `ledgeline.toml`,
-else the only standalone journal. `log` never reads Ledgeline's settings;
+else the only standalone journal. `log` hints on stderr at an undeclared
+unit and `--declare-commodity` declares it; `trackers` warns on stacked
+goals. `log` never reads Ledgeline's settings;
 `--sort` stands in for `autoSortJournal`. Exit 1 for a refused entry, 2
 for usage.
 
