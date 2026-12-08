@@ -2302,9 +2302,7 @@ mod tests {
     fn the_defaults_are_the_spas() {
         let (prefs, issues) = effective("", "");
         assert!(issues.is_empty());
-        assert_eq!(
-            prefs,
-            json!({
+        let mut expected = json!({
                 "columns": {"date": true, "status": true, "description": true, "accounts": true, "amount": true},
                 "insightsOpen": true,
                 "insightsTab": "activity",
@@ -2346,8 +2344,10 @@ mod tests {
                 "journalDetail": false,
                 "journalAmounts": "signed",
                 "lotsNoticeSeen": false,
-            })
-        );
+        });
+        // Past `json!`'s recursion limit, so added on its own.
+        expected["dismissedSuggestions"] = json!([]);
+        assert_eq!(prefs, expected);
     }
 
     #[test]
@@ -2770,6 +2770,26 @@ unknownKey = { deep = [1, 2] }
                 "the top-level spelling is never read"
             );
         }
+    }
+
+    #[test]
+    fn dismissed_suggestions_are_kept_per_ledger() {
+        let patch = Patch::from_json(
+            S,
+            &json!({"dismissedSuggestions": ["S4 assets:receivable:alder-co"]}),
+        )
+        .unwrap();
+        let mut document = DocumentMut::new();
+        patch_global(S, &mut document, Some("/books/a/main.journal"), &patch).unwrap();
+        let a = global_values(S, &document, Some("/books/a/main.journal"));
+        assert_eq!(
+            a.values.get("dismissedSuggestions"),
+            Some(&PrefValue::Names(vec![
+                "S4 assets:receivable:alder-co".to_string()
+            ]))
+        );
+        let b = global_values(S, &document, Some("/books/b/main.journal"));
+        assert!(!b.values.contains_key("dismissedSuggestions"));
     }
 
     #[test]

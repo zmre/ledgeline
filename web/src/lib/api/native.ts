@@ -4,6 +4,7 @@
 // Ledgeline engine (no native routes) from one that is unreachable. The SPA
 // requires the native API; there is no plain-hledger-web fallback.
 
+import type {RenameRequest, SaveAccountsBody, SaveManyBody} from "#ui/accounts/types.js";
 import type {DiscoverInput as AiDiscoverInput, ProfileInput as AiProfileInput} from "#ui/assistant/types.js";
 import type {WireAutoRuleFormIn} from "#lib/autoRules/ruleForm.js";
 import type {SaveAutoRuleBody} from "#lib/autoRules/types.js";
@@ -668,34 +669,8 @@ export interface SaveAliasesBody {
     edits: SaveAliasEdit[];
 }
 
-/** One tag, as a save request carries it — `account_api::WireTag`. */
-export interface SaveAccountTag {
-    name: string;
-    value: string;
-}
-
-/**
- * One change to one `account` line, tagged by `kind`.
- *
- * `delete` only removes the chart-of-accounts entry — it cannot and does not
- * touch any posting that still names the account; hledger infers a type from
- * the name, or nothing at all, once the declaration is gone.
- */
-export type SaveAccountEdit =
-    | {kind: "replace"; index: number; tags: SaveAccountTag[]; note: string}
-    | {kind: "declare"; name: string; tags: SaveAccountTag[]; note: string}
-    | {kind: "delete"; index: number};
-
-/**
- * `PUT /api/accounts/{*journalId}`.
- *
- * Like `SaveAliasesBody`: omission is not itself a delete, so naming one line
- * changes one line and an empty `edits` writes nothing at all.
- */
-export interface SaveAccountsBody {
-    revision: string;
-    edits: SaveAccountEdit[];
-}
+// The account editor's save types live with the shared editor (plan 57 R5).
+export type {SaveAccountEdit, SaveAccountsBody, SaveAccountTag, SaveManyBody, RenameRequest} from "#ui/accounts/types.js";
 
 /**
  * One change to one file's budget goals, matching `budget_api::WireChange`.
@@ -1905,9 +1880,31 @@ export class LedgelineApi {
         return this.mutate<unknown>("PUT", "/api/hledger-conf", 200, body);
     }
 
-    /** Every account the journal declares (decode with `decodeAccountListing`). */
-    listAccounts(): Promise<unknown> {
-        return this.getJson("/api/accounts");
+    /**
+     * Every account the journal declares, and what the engine knows of every
+     * account (decode with `decodeAccountListing`). `today` is the client's
+     * date, for "This year" and the sparklines.
+     */
+    listAccounts(today?: string): Promise<unknown> {
+        return this.getJson(`/api/accounts${queryString({today})}`);
+    }
+
+    /**
+     * Rewrite several files' account lines in one save, all or nothing. → 200,
+     * `{files}` at their new revisions (decode with `decodeAccountFilesResponse`);
+     * 409 when any file moved.
+     */
+    saveAccountsMany(body: SaveManyBody): Promise<unknown> {
+        return this.mutate<unknown>("PUT", "/api/accounts", 200, body);
+    }
+
+    /**
+     * Preview (`apply: false`) or apply a rename of an account and everything
+     * under it (decode with `decodeRenamePreview`). 409 when the journal moved
+     * since the preview's `base`.
+     */
+    renameAccount(request: RenameRequest): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/accounts/rename", 200, request);
     }
 
     /**

@@ -354,7 +354,7 @@
                     {#each drafts as draft, i (draft.remoteId)}
                         {@const remote = remoteById.get(draft.remoteId)}
                         {#if remote !== undefined}
-                            <LinkAccountForm {remote} bind:draft={drafts[i]} {journals} accountNames={journal.accountNames} onShare={() => (sharing = i)} />
+                            <LinkAccountForm {remote} bind:draft={drafts[i]} {journals} accountNames={journal.openAccountNames} onShare={() => (sharing = i)} />
                         {/if}
                     {/each}
                 {/if}

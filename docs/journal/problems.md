@@ -54,6 +54,7 @@ The checks run on the whole journal, whatever the filter bar says.
 | [In transit](#in-transit) | info | transaction |
 | [Broken match](#broken-match) | warning | transaction |
 | [Unusual clearing posting](#unusual-clearing-posting) | info | transaction |
+| [Posting to a closed account](#posting-to-a-closed-account) | warning | transaction |
 | [Recognition file included](#recognition-file-included) | warning | transaction |
 | [Duplicate recognition entry](#duplicate-recognition-entry) | warning | transaction |
 | [Schedule total mismatch](#schedule-total-mismatch) | warning | transaction |
@@ -161,6 +162,7 @@ An `account` directive uses one of Ledgeline's account tags with a value it does
 | `holdings:` | `stocks`, `other`, `none` | The account lands on a Holdings tab by whether it holds a non-currency commodity. |
 | `valuation:` | `cost`, `unrealized`, `depreciation`, `adjustment` | The account counts as cost basis, so any unrealized gain on that holding reads as zero. |
 | `kpi:` | `recurring`, `usage`, `deferred-revenue`, `sales-marketing`, `rnd`, `ga`, `receivable`, `payable`, `prepaid` | The account has no role in the [startup metrics](../reports/startup-metrics.md) or in [revenue and expense recognition](accrual-recognition.md), so the figures that need it leave it out or hide. |
+| `closed:` | a date written `YYYY-MM-DD` | The account is not treated as closed. |
 
 The `valuation:` case matters most, because a zero gain looks like a holding that hasn't moved. Fix the spelling in the `account` directive. An empty value (`; bsterm:`) counts as no tag and is not reported.
 
@@ -279,6 +281,16 @@ Click **Unlink** under the finding, then **Unlink** again to confirm. That remov
 ### Unusual clearing posting
 
 A posting on a clearing account has a cost (`@`) or a balance assertion, so Find Matches can never pair it. Move the cost or assertion to the real account's posting.
+
+### Posting to a closed account
+
+A posting is dated after its account's `closed:` date. The date can be on the account itself or on a parent, since subaccounts inherit it:
+
+```journal
+account assets:bank:old  ; closed: 2026-06-30
+```
+
+A posting on the closing date itself is fine. The transaction may be a late entry for the wrong account, or the account isn't really closed yet. Move the posting to the account that replaced it, or change or remove the `closed:` tag in [Settings → Accounts](../settings/accounts.md). A closed account also no longer appears in account pickers and autocomplete after its date.
 
 The next six checks run only when the [revenue and expense recognition](accrual-recognition.md) helpers are on. They compare the journal with the schedules in the recognition file.
 

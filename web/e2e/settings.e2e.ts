@@ -13,7 +13,9 @@
 // BYTES — a stronger check than clicking Save and reading a badge. What this
 // spec is for is the half that only exists in the browser: the tab is
 // reachable, an existing declaration's type/tags/note show correctly, and the
-// old `?tab=aliases` bookmark still works.
+// old `?tab=aliases` bookmark still works. The editor's own flows (keys,
+// suggestions, bulk, rename preview) are in `accounts.e2e.ts`, which writes
+// nothing either.
 import {expect, test} from "@playwright/test";
 import {API_TOKEN} from "../playwright.config";
 
@@ -33,17 +35,18 @@ test("settings: is reachable from the gear icon and lists a declared account", a
     await page.getByRole("link", {name: "Settings"}).click();
     await expect(page).toHaveTitle("Ledgeline — Settings");
 
-    await page.getByTestId("settings-accounts-filter").fill("assets:bank:checking");
-    await page.getByText("assets:bank:checking", {exact: true}).click();
+    // The shared accounts editor (plan 57 R5): a table, a row opens in place.
+    await page.getByTestId("accounts-filter").fill("assets:bank:checking");
+    const row = page.locator('[data-testid="accounts-row"][data-account="assets:bank:checking"]');
+    await row.getByTestId("accounts-row-open").click();
 
-    const editor = page.getByTestId("settings-account-editor");
-    await expect(editor).toBeVisible();
-    await expect(editor).toContainText("assets:bank:checking");
-    // `fixtures/sample.journal` declares this account `; type: C`. `exact`,
-    // for the reason `assets:bank:checking` above needs it: the field's own
-    // help button is labelled "About Type", a substring match away from
-    // colliding with the field itself.
-    await expect(page.getByLabel("Type", {exact: true})).toHaveValue("C");
+    const sheet = page.getByTestId("accounts-sheet");
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveAttribute("data-account", "assets:bank:checking");
+    // `fixtures/sample.journal` declares this account `; type: C`: Asset, with
+    // the Cash subtype ticked.
+    await expect(sheet.getByRole("radio", {name: /Asset/})).toHaveAttribute("aria-checked", "true");
+    await expect(sheet.getByTestId("accounts-subtype")).toBeChecked();
 });
 
 test("settings: a bookmarked /imports?tab=aliases URL is forwarded", async ({page}) => {

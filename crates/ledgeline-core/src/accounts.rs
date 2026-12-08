@@ -57,6 +57,10 @@ use crate::text::has_ascii_control;
 use std::ops::Range;
 use thiserror::Error;
 
+pub mod closed;
+pub mod overview;
+pub mod rename;
+
 /// A byte range into [`AccountDoc::text`]. Byte offsets, like `rules::Span`
 /// and `aliases::Span`, for the same reason: every one lands on a boundary
 /// the scan found in the text, so slicing can never split a code point.

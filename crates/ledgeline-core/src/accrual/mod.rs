@@ -737,6 +737,49 @@ mod tests {
         );
     }
 
+    /// Plan 57 R5, suggestion S4: `kpi: receivable` written on the PARENT
+    /// (`assets:receivable`) covers a customer subaccount whose own name says
+    /// nothing, in the accrual roles (and so in receivables and aging) and in
+    /// Insights' resolver alike.
+    #[test]
+    fn an_inherited_kpi_receivable_covers_a_customer_subaccount() {
+        let journal = parse_journal(
+            "account assets:receivable  ; type: A, kpi: receivable\n\
+             account assets:receivable:alder-co\n\
+             \n\
+             2026-01-05 invoice 7  ; invoice: 7\n    assets:receivable:alder-co  $100.00\n    income:consulting\n",
+            "inline.journal",
+        )
+        .expect("parses");
+        let r = AccrualRoles::of(&journal);
+        assert_eq!(
+            r.get("assets:receivable:alder-co"),
+            Some((AccrualRole::Receivable, RoleSource::Declared))
+        );
+        let open = super::receivables::Receivables::build(
+            &journal,
+            &r,
+            &super::receivables::ReceivablesOptions::default(),
+        );
+        assert_eq!(
+            open.open_by_account(AccrualRole::Receivable)
+                .keys()
+                .copied()
+                .collect::<Vec<_>>(),
+            vec!["assets:receivable:alder-co"]
+        );
+        let declared = crate::reports::declared_kpi_roles(&journal.accounts);
+        let types = crate::reports::AccountTypes::new(&crate::reports::account_decls(&journal));
+        assert_eq!(
+            crate::reports::kpi_resolver(&declared, &types)("assets:receivable:alder-co"),
+            Some(KpiRole::Receivable)
+        );
+        // Without the parent's tag, the customer account has no role at all.
+        let bare =
+            roles("account assets:receivable  ; type: A\naccount assets:receivable:alder-co\n");
+        assert_eq!(bare.role("assets:receivable:alder-co"), None);
+    }
+
     #[test]
     fn names_infer_only_without_kpi_in_the_subtree_and_on_type() {
         let r = roles(

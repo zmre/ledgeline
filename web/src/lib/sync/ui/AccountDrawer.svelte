@@ -134,7 +134,7 @@
                 <form class="flex flex-col gap-2" onsubmit={(e) => void saveMapping(e)}>
                     <label class="flex flex-col gap-1 text-xs">
                         <span>Journal account</span>
-                        <AccountInput bind:value={draftAccount} accountNames={journal.accountNames} label="Journal account" disabled={busy} />
+                        <AccountInput bind:value={draftAccount} accountNames={journal.openAccountNames} label="Journal account" disabled={busy} />
                     </label>
                     <label class="flex flex-col gap-1 text-xs">
                         <span>Write into</span>

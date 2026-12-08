@@ -34,6 +34,11 @@ describe("UNIT steps and canonical", () => {
         expect(steps("gj")).toEqual(["gj"]);
     });
 
+    it("spells the space bar as one step, so a space press matches it", () => {
+        expect(steps(" ")).toEqual([" "]);
+        expect(matchesKeys(" ", chordToken(press(" ")))).toBe(true);
+    });
+
     it("treats G and g as different bindings", () => {
         expect(canonical("G")).not.toBe(canonical("g"));
     });

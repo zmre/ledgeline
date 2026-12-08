@@ -2026,11 +2026,17 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // `POST /api/accounts/file` CREATES a file beside it and appends an
         // `include` to the main journal. Below the `route_layer` both would
         // happen unauthenticated.
+        // `PUT /api/accounts` rewrites lines in SEVERAL journal files at once,
+        // and `POST /api/accounts/rename` rewrites postings across the books.
         // `account_endpoints.rs::every_account_route_requires_the_token` pins
-        // the 401 for all three.
-        .route("/api/accounts", get(account_api::index))
+        // the 401 for all five.
+        .route(
+            "/api/accounts",
+            get(account_api::index).put(account_api::save_many),
+        )
         .route("/api/accounts/{*id}", axum::routing::put(account_api::save))
         .route("/api/accounts/file", post(account_api::create_file))
+        .route("/api/accounts/rename", post(account_api::rename))
         // Budget goals: the `~` periodic rules `/api/budget` reports against,
         // listed and edited in place, plus the two routes the editor needs
         // around them — the per-account history strip, and the one-time

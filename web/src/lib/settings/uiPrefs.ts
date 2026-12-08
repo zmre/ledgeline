@@ -122,6 +122,24 @@ export function isRelDir(value: unknown): value is string {
     return value.split(/[/\\]/).every((step) => step !== "..");
 }
 
+/** The most dismissed suggestions kept, and the longest entry (`Kind::Names { max: 500 }` in ui_prefs/ledgeline.rs). */
+export const DISMISSED_MAX = 500;
+const DISMISSED_ENTRY_BYTES = 256;
+
+/** `dismissedSuggestions` as the engine keeps it: non-blank, short, no control characters, deduplicated, at most {@link DISMISSED_MAX}. */
+export function cleanDismissed(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return [];
+    const kept: string[] = [];
+    for (const item of raw) {
+        if (typeof item !== "string") continue;
+        const entry = item.trim();
+        // eslint-disable-next-line no-control-regex -- the engine refuses control characters
+        if (entry === "" || new TextEncoder().encode(entry).length > DISMISSED_ENTRY_BYTES || /[\u0000-\u001f\u007f]/.test(entry)) continue;
+        if (!kept.includes(entry)) kept.push(entry);
+    }
+    return kept.slice(-DISMISSED_MAX);
+}
+
 /** The keys `POST /api/ui-prefs/pin` can keep for one ledger (`PINNABLE` in ui_prefs.rs). */
 export const PINNABLE_UI_PREF_KEYS = [
     "theme",
@@ -261,6 +279,12 @@ export interface UiPrefs {
     journalAmounts: JournalAmounts;
     /** Plan 55 D1: the one-time "this book uses lots" notice was dismissed (once, for every book). */
     lotsNoticeSeen: boolean;
+    /**
+     * Plan 57 R5: suggestions put aside with "Not now" in Settings → Accounts,
+     * one `RULE account` each. Kept per ledger in ui-prefs.toml (an account
+     * name means nothing beside another journal), never in the journal.
+     */
+    dismissedSuggestions: string[];
 }
 
 export type UiPrefKey = keyof UiPrefs;
@@ -307,6 +331,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "journalDetail",
     "journalAmounts",
     "lotsNoticeSeen",
+    "dismissedSuggestions",
 ];
 
 /** A partial update, as `PATCH /api/ui-prefs` takes it: `columns` may name only some members. */
@@ -439,6 +464,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
     journalDetail: false,
     journalAmounts: JOURNAL_AMOUNTS_DEFAULT,
     lotsNoticeSeen: false,
+    dismissedSuggestions: [],
 });
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
@@ -507,6 +533,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         journalDetail: flag(parsed.journalDetail, base.journalDetail),
         journalAmounts: JOURNAL_AMOUNTS.includes(parsed.journalAmounts as JournalAmounts) ? (parsed.journalAmounts as JournalAmounts) : base.journalAmounts,
         lotsNoticeSeen: flag(parsed.lotsNoticeSeen, base.lotsNoticeSeen),
+        dismissedSuggestions: cleanDismissed(parsed.dismissedSuggestions),
     };
 }
 
