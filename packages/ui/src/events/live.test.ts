@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
-import {changedPaths, listenForChanges, parseEvents, retryDelay} from "./events.js";
+import {changedPaths, listenForChanges, parseEvents, retryDelay} from "./live.js";
 
-describe("UNIT events", () => {
+describe("UNIT live events", () => {
     it("splits server-sent events, keeping the unfinished tail", () => {
         const {events, rest} = parseEvents('event: ready\ndata: {}\n\n: keep-alive\n\nevent: changed\ndata: {"paths":["a.md"]}\n\nevent: chan');
         expect(events).toEqual([
@@ -48,5 +48,13 @@ describe("UNIT events", () => {
         expect(fetcher.mock.calls[0][0]).toBe("/api/events");
         stop();
         vi.useRealTimers();
+    });
+
+    it("listens on another route when asked", async () => {
+        const fetcher = vi.fn<typeof fetch>().mockImplementation(() => new Promise(() => {}));
+        const stop = listenForChanges({onChange: () => {}, path: "/api/other-events"}, fetcher);
+        await vi.waitFor(() => expect(fetcher).toHaveBeenCalled());
+        expect(fetcher.mock.calls[0][0]).toBe("/api/other-events");
+        stop();
     });
 });

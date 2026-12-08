@@ -97,7 +97,7 @@
         noun: "invoice",
     });
 
-    // A change on disk (lib/events.ts): this file, or anything when `paths` is [].
+    // A change on disk (@ledgeline/ui events/live.ts): this file, or anything when `paths` is [].
     onFilesChanged((paths) => {
         void editor.diskChanged(paths);
         sendReload += 1;

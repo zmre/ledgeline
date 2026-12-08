@@ -15,7 +15,7 @@
     import {APP_NAME} from "#lib/app.js";
     import {ensureSession, fetchBooks} from "#lib/api.js";
     import {changes, noteChange} from "#lib/changes.svelte.js";
-    import {listenForChanges} from "#lib/events.js";
+    import {listenForChanges} from "#ui/events/live.js";
     import type {BooksInfo} from "#lib/invoices.js";
     import {appLayer} from "#lib/keys/appKeys.js";
     import {INVOICER_KEY_GROUPS} from "#lib/keys/groups.js";
