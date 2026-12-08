@@ -5,12 +5,12 @@
 import {groupByFolder, type TreeGroup} from "./tree.js";
 import type {ReportSummary} from "./types.js";
 
-/** The top bar's tabs (U1): Metrics is plan 57's Track area. */
+/** The top bar's tabs (U1), Reports first as the usual starting point; Metrics is plan 57's Track area. */
 export type Tab = "metrics" | "reports";
 
 export const TABS: readonly {id: Tab; label: string}[] = [
-    {id: "metrics", label: "Metrics"},
     {id: "reports", label: "Reports"},
+    {id: "metrics", label: "Metrics"},
 ];
 
 /**

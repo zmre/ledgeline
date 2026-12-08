@@ -26,7 +26,7 @@ the build log are in [PLAN.md](PLAN.md).
 | -------------------------------------- | ----------------------------------------------------------------- |
 | `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature; `NativeEngine` for Reporter's own commands), the SVG/HTML renderer for every built-in display, template blocks, snapshots, the Track core (`track`: trackers, entries, tag index, goals, quick log), the editor's writers (`edit`) |
 | `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`, `embed`, `log`, `trackers`, `export --pdf`; the app (server, MBR embedding, watcher, GUI) |
-| `reporter/web`                         | built: SvelteKit SPA (`/app`): top bar with the Metrics and Reports tabs, options bars, Browse and Problems drawers, Settings page, report frame, chooser, palette, expand, export, block editor, source view, new report |
+| `reporter/web`                         | built: SvelteKit SPA (`/app`): top bar with the Reports and Metrics tabs, options bars, Browse and Problems drawers, Settings page, report frame, chooser, palette, expand, export, block editor, source view, new report |
 | `reporter/web/widget`                  | built: script injected into MBR report pages                      |
 | `reporter/spikes/`                     | Phase 0 spike inputs (S3 capture script)                          |
 

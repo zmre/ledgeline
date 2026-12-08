@@ -1,5 +1,5 @@
 <!-- The top bar (plan 58 U1), Ledgeline's layout: the logo and name on the
-     left, the Metrics and Reports tabs in the middle, and on the right the
+     left, the Reports and Metrics tabs in the middle, and on the right the
      assistant (only while it is on), Problems with its count, Settings and
      the open folder. Every control is a registered action or a link, so
      each has a key (`g m`, `g r`, `mod+j`, `g p`, `mod+,`, `mod+o`). -->
