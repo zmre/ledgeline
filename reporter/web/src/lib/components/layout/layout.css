@@ -1,0 +1,44 @@
+/*
+ * The layout editor's area colours (plan 58 E): eight hues by
+ * first-appearance order, as tints of the theme's base so they read in
+ * light and dark. The canvas, the section list and the preview share them.
+ */
+.lr-area {
+    --hue: 250;
+    border-color: oklch(0.62 0.13 var(--hue));
+    background: color-mix(in oklch, oklch(0.7 0.13 var(--hue)) 22%, var(--color-base-100));
+    color: var(--color-base-content);
+}
+
+.lr-area-current {
+    box-shadow:
+        0 0 0 2px var(--color-base-100),
+        0 0 0 4px oklch(0.62 0.13 var(--hue));
+}
+
+.lr-swatch {
+    --hue: 250;
+    background: oklch(0.66 0.13 var(--hue));
+}
+
+.lr-slot-1 {
+    --hue: 160;
+}
+.lr-slot-2 {
+    --hue: 40;
+}
+.lr-slot-3 {
+    --hue: 310;
+}
+.lr-slot-4 {
+    --hue: 95;
+}
+.lr-slot-5 {
+    --hue: 210;
+}
+.lr-slot-6 {
+    --hue: 0;
+}
+.lr-slot-7 {
+    --hue: 125;
+}

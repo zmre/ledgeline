@@ -17,6 +17,8 @@
     import {editor} from "#lib/editor/editor.svelte.js";
     import type {JournalChoices, NewOptions} from "#lib/editor/types.js";
     import JournalChecklist from "./JournalChecklist.svelte";
+    import {isDashboardPreset} from "#lib/layout/model.js"; // MERGE SEAM (E)
+    import {layoutEditor} from "#lib/layout/store.svelte.js"; // MERGE SEAM (E)
 
     registerKeys({id: "new-report", priority: PRIORITY.overlay, modal: true, bindings: []});
 
@@ -82,6 +84,8 @@
     function create(index: number): void {
         const row = rows[index];
         if (row === undefined || creating) return;
+        // MERGE SEAM (E): a dashboard preset opens in the layout editor.
+        if (row.kind === "preset" && isDashboardPreset(options?.presets ?? [], row.id)) layoutEditor.openAfterCreate();
         creating = true;
         void editor
             .create(

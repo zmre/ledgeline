@@ -80,6 +80,8 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 // ---- errors and shared steps ------------------------------------------------
+// MERGE SEAM (E): `pub(super)` so the layout editor's routes (layout.rs)
+// share these steps.
 
 pub(super) fn store_error(error: StoreError) -> ApiError {
     match error {

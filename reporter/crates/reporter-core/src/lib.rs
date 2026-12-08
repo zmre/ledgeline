@@ -32,6 +32,8 @@ pub mod blocks;
 pub mod edit;
 pub mod engine;
 pub mod grammar;
+// MERGE SEAM (E): plan 58 E, the dashboard layout editor's model.
+pub mod layout;
 pub mod native;
 pub mod redact;
 pub mod render;

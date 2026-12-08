@@ -867,3 +867,40 @@ MBR page = page_templates/index.html (template_folder) ─ no chrome; .mbr-grid-
 - **Slides.** The frame's `src` ends in `#/0` in the slides view (MBR plays
   a slide document whose hash names a slide). The widget forwards Escape
   while Reveal plays; the SPA claims it, so Reveal never sees it.
+
+
+<!-- MERGE SEAM (E) -->
+### As built: plan 58 E (the dashboard layout editor)
+
+```
+LayoutEditor.svelte ──POST /api/editor/layout/template {layout}──▶ to_template (compact text, live)
+   │  GET /api/editor/layout?path= ──▶ read_layout (template, gap, layout | undrawable, sections)
+   └─PUT /api/editor/layout {revision, layout, sections | raw} ──▶ apply_layout / apply_raw ──▶ store::save
+```
+
+**Core** (`reporter_core::layout`, pure, iOS-safe):
+
+| Item | Does |
+| --- | --- |
+| `GridLayout::new(columns, rows, areas, gap)` | 1–12 tracks a side (`Track`: `Fr`/`Auto`/`Px`/`Rem`, numbers as exact thousandths), named rectangles that don't overlap, kept in first-appearance order; also the serde `try_from` for the wire form (`{columns: ["1fr"…], rows, areas: [{name,row,column,rows,columns}], gap: "1rem"}`) |
+| `parse(template)` | untrusted text → layout, or `Undrawable(reason)`: MD1 refusals, `repeat()`/`minmax()`/other functions, line names, no area strings, uneven rows, >12 tracks, other units, non-rectangular areas, CSS keywords as names |
+| `to_template(&layout)` | the compact text: drop empty `auto` tracks, merge identical neighbours of one kind, reduce frs by their gcd, omit `auto` row sizes |
+| `check_md1`, `template_areas`, `mbr_area_name` | mirrors of mbr-core 0.9 `grid.rs` (held to it by the server's tests) |
+| `mbr_areas(names, explicit)` | what MBR gives each section |
+| `explicit_areas(names, wanted)` | the fewest `area=` to get `wanted` (`auto` for "after the areas") |
+| `read_layout(text)` / `apply_layout(text, layout, wanted)` / `apply_raw(text, template, gap)` | the editor's read and minimal, read-back-checked writes |
+
+**Server** (`app/layout.rs`): the three routes above over
+`editor.rs`'s shared steps (`opened`, `write`, `store_error`, made
+`pub(super)`). `400` with the core's reason for a layout or template it
+refuses; `409` for a stale revision.
+
+**SPA**: `src/lib/layout/` (`model.ts`: canvas geometry, keyboard
+commands, names, assignment; `api.ts`; `store.svelte.ts`: `LayoutDraft`,
+`layoutEditor`, `openAfterCreate`) and
+`src/lib/components/layout/` (`LayoutOverlay` mounts the editor and
+provides `report.layout`; `LayoutEditor`, `LayoutCanvas` (ARIA grid with
+`aria-activedescendant`), `LayoutPreview`, `layout.css` area colours).
+Seams: `actions.ts` (`report.layout`), `+layout.svelte` (mount),
+`ReportView.svelte` (button), `NewReportDialog.svelte` (dashboard presets
+call `layoutEditor.openAfterCreate()`).

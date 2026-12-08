@@ -68,6 +68,8 @@
                     </ActionButton>
                 {/each}
             </div>
+            <!-- MERGE SEAM (E): the dashboard layout editor (plan 58 E). -->
+            <ActionButton action="report.layout" class="btn btn-ghost btn-xs">Layout…</ActionButton>
             <div class="relative" use:dismissible={{onDismiss: () => (app.exportMenuOpen = false), outside: true, active: app.exportMenuOpen}}>
                 <ActionButton action="export-menu" class="btn btn-xs" pressed={app.exportMenuOpen}>Export</ActionButton>
                 {#if app.exportMenuOpen}

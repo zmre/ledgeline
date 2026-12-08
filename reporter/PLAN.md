@@ -1055,3 +1055,67 @@ Decided while building (for review):
 - **e2e pins are in memory** (the e2e server leaves prefs to the browser,
   and favourites are server-side keys, so the server keeps them for the
   run); each spec unpins what it pinned.
+
+
+<!-- MERGE SEAM (E) -->
+### 2026-12-08 — plan 58 E: the dashboard layout editor
+
+See ARCHITECTURE "As built: plan 58 E". What a user can do now: Layout…
+(palette, the Reports bar's `report.layout` action) opens the report's
+`grid-template` as a 12 × 12 canvas (or the template's own grid). Arrows
+move, shift+arrows mark out a rectangle, Enter makes it an area named after
+the next section without one (slugged) and puts that section in it; Delete
+removes, Tab walks the areas, Enter on an area edits its name. Mouse drag
+does the same and snaps to the cells covered; an overlap is refused. Column
+and row counts (1–12), each track's size (fr, auto, px, rem) and the gap
+are fields. The side list puts sections in areas by select or by dragging
+onto the canvas. A live preview lays out section cards with the template
+(Wide, or Narrow to see the stacked form below 40rem). `mod+s` writes the
+compact template and only the `area=` attributes MBR's order needs. A
+template it can't draw opens as text with the reason. New dashboard presets
+open in it.
+
+Decided while building (for review):
+
+1. **Compaction.** Empty `auto` tracks are dropped first (they size to
+   nothing), then identical neighbours merge (every row/column agrees and
+   the sizes are the same kind: fr, px and rem add up, auto stays auto),
+   then each axis's frs are divided by their gcd when they add up to ≥ 1
+   and the result stays whole numbers ≤ 100. Row sizes of `auto` are left
+   out. A template without `/ columns` gets `auto` columns written out.
+   Merging changes how many gaps a span crosses; "equivalent" means the
+   same areas in the same proportions.
+2. **Unplaced sections.** A section with no area while template names are
+   still unclaimed would take one, so the editor writes `{area=auto}` (CSS
+   `grid-area: auto`, which MBR accepts as a name). The editor therefore
+   refuses `auto`, `span`, `none` and the CSS-wide keywords as area names.
+3. **Fewest attributes.** Sections left without `area=` must want an
+   increasing run of names that comes before every name nobody wants; the
+   longest such run (traded against auto-placed sections after it) stays
+   implicit. A proptest checks it against brute force.
+4. **Minimal frontmatter.** An equivalent template the author wrote stays
+   as written (compared by compact form); an equal gap too; `grid-gap` goes
+   when the layout has none. Other rule attributes (`.wide`, `style=…`)
+   stay; spare `area=` tokens go; an attributed rule gets blank lines
+   around it when it lacks them.
+5. **Titles** come from a section's first heading, else a block's
+   `title=`, else its command line, else its first paragraph.
+6. **The preview is section cards, not the rendered report**: the report
+   is MBR's page in a frame, and re-rendering it per keystroke would mean a
+   new frame message or a render route. The cards use the same template,
+   the same 40rem stacking rule, and the area colours.
+7. **No key for Layout…** (palette and button only) so as not to take a
+   key A, B or C may want; easy to add in `actions.ts`.
+8. **MBR parity.** The core mirrors MD1's grammar (`check_md1`) and
+   `is_area_name` so it stays iOS-safe; the server tests hold every
+   template the editor can write, and a list of hostile ones, to
+   mbr-core 0.9's own check and section order.
+
+Tests: `reporter-core/src/layout/tests.rs` (parse, refusals with reasons,
+compaction, assignment vs brute force, round-trip proptests, writes on
+CRLF/no frontmatter/odd rules, writing any layout puts every section where
+asked and is idempotent); `app/layout_tests.rs` (routes, Revision 409,
+raw fallback, MBR parity); `src/lib/layout/model.test.ts` and
+`LayoutEditor.svelte.test.ts` (drawing by keyboard, overlap, Tab, Enter to
+rename, the raw form). e2e `e2e/layout.e2e.ts` (written, not yet run) on
+the editor fixture's new `reports/layout.md`.
