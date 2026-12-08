@@ -14,11 +14,11 @@ file orders the work and keeps the build log.
 | 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | done (gallery approved by Patrick 2026-12-07) |
 | 3     | MBR changes → MBR release → pin bump                                                          | done (MBR 0.9.0 released; pins bumped 2026-12-07) |
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | done 2026-12-07 (e2e 12/12) |
-| 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | built 2026-12-08 (e2e written, not run) |
+| 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | done 2026-12-08 (e2e green) |
 | 6a    | Design pause: accounts editor with Patrick (mockups: `reporter/design/accounts-editor/`)       | done (Patrick chose layout B, 2026-12-07) |
-| 6b    | Shared accounts editor; Track area                                                            | shared accounts editor (R5), Track core and CLI `log`/`trackers` done 2026-12-07; Track UI and Accounts area built 2026-12-08 (e2e written, not run) |
+| 6b    | Shared accounts editor; Track area                                                            | done 2026-12-08: shared accounts editor (R5), Track core, Track UI, Reporter Accounts area |
 | 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (trial-balance defaults confirmed by Patrick 2026-12-07) |
-| 8     | Assistant extraction (R2) and Reporter's assistant                                           | done 2026-12-08 (e2e written, not yet run) |
+| 8     | Assistant extraction (R2) and Reporter's assistant                                           | done 2026-12-08: R2 + Reporter host, prompt, tools, panel |
 | 9     | Samples, logo, packaging, docs → first release (desktop, hledger)                            | —           |
 | Later | Native engine to parity → native everywhere; iOS; script plugins; importers                  | own plan    |
 
