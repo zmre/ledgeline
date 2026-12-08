@@ -611,6 +611,48 @@ the `editor` fixture).
   server with `--allow-origin http://127.0.0.1:4373`); e2e 5181–5183
   (5183: Track's books, `tests/fixtures/track`).
 
+### As built: plan 58 B (reports authoring) — MERGE SEAM (B)
+
+```
+New report ─┬─ GET /api/editor/folders, /api/editor/journals ─▶ ReportRoot::{standalone_journals, main_journals}
+            └─ POST /api/editor/new {journals, name} ─▶ edit::journal::{entries_for, set_entries}
+Choose…     ── PUT /api/editor/journals ─▶ set_entries (relative), checked by resolve_journals
+Make relative ─ POST /api/editor/journals/relative ─▶ edit::journal::make_relative
+Rename/move ── POST /api/editor/rename ─▶ edit::store::rename (rebase, all or nothing)
+Builder     ── GET /api/editor/books ─▶ edit::create::Books + TagIndex + tracker_blocks
+Expand      ── POST /api/blocks/entries ─▶ DataSpec::entries ─▶ from_words (§3) ─▶ Engine
+every write ── OpenFolder::apply_changes (MBR refresh + SSE changed), not the watcher
+```
+
+- **Core.** `edit::journal`: `entries_for` (relative to the report, also for
+  journals outside the root), `set_entries` (scalar or flow list, read
+  back), `root_based` + `ROOT_BASED_WARNING` (`check` warns), `make_relative`,
+  `rebase` (lexical; only report-relative entries). `ReportRoot::main_journals`.
+  `store::rename` (+ `StoreError::Unmovable`). `create::Books`.
+  `DataSpec::entries`.
+- **Server.** `app/authoring.rs` (routes table in its header), merged into
+  the editor's routes. `ReportInfo.noJournal`/`rootJournals`;
+  `BlockResult.needs`. `OpenFolder::{apply_changes, wrote, export_dir,
+  exported_to}`; the watcher's burst is `collect_burst` (quiet 250 ms, at
+  most 1 s) and it skips `target/`, `node_modules/`, `build/`, `dist/`,
+  `result/`. `/api/export/xlsx?name=` takes the workbook's bytes.
+- **SPA.** `lib/editor/authoring.ts` (file names, checklist logic, folders,
+  tracker filter), `lib/editor/reportProblems.ts` (feeds
+  `problems.set("reports", …)` from `EditorOverlays`), `lib/editor/builder.ts`
+  and `components/editor/builder/` (the steps), `JournalChecklist`,
+  `JournalChooser`, `RenameDialog`, reworked `NewReportDialog`,
+  `AddBlockDialog`, `ExpandSheet`. Actions `report.rename`, `choose-journals`.
+  `app.navigatingByKeys` rides on `focus-block` (`keys`).
+- **Widget.** `stale.ts` (reload a page whose fences don't match, once per
+  text), `navigation.ts` (`html[data-lr-nav]`), the `lr-needs` placeholder.
+- **Tests.** Rust: `edit::journal` tests, rename file tests, `main_journals`,
+  `Books`, `entries`, watcher burst/ignore, editor route tests (announce,
+  journals, make relative, no journal, rename, folders/books/new, entries,
+  commodity terms), `check` CLI warning, export folder. vitest: widget
+  (stale reload, focus ring CSS and modality, needs-journal), `authoring`,
+  `reportProblems`, `builder`, frame (focus-block keys, Excel save). e2e:
+  `authoring.e2e.ts` (written, not run).
+
 ### As built (Track UI, phase 6b)
 
 ```

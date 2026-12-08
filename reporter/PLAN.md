@@ -831,3 +831,77 @@ panel in Reporter, over the folder's main journal and its reports.
     (`src/ai/tools/setup.rs`), all of them in TS
     (`packages/ui/src/accounts/suggestions.ts`).
 
+
+### 2026-12-08 — plan 58 B: reports authoring (MERGE SEAM (B))
+
+See ARCHITECTURE "As built: plan 58 B". New report asks for a title (the
+file name follows it, editable), a folder (the current report's, else
+`reports/`) and the journals (a filterable checklist, the main one ticked),
+then a layout. `choose-journals` and `report.rename` are actions section A's
+Reports bar runs by id. Add block filters its trackers. Expand fills the
+window and Show entries (`s`) lists the `print` behind a block. The Source
+tab is the guided builder (What, Measure, When, Group by, Commodity; Display
+is the second tab). e2e: `reporter/web/e2e/authoring.e2e.ts` (5183, written,
+not run).
+
+Bugs:
+
+- **D1** (a block added, or a source edit, toasts but never shows). Root
+  cause: the editor's writes reached the page only through the watcher
+  (watch → MBR refresh → MBR live reload, plus SSE `changed`), and the
+  watcher acted on a burst only after 250 ms of quiet. In a repo root it
+  never got quiet: build output (`target/`, `node_modules/`) was watched and
+  kept every burst open, so MBR never refreshed and the page never
+  reloaded. Meanwhile the widget's re-render only swaps the fences it
+  mounted at load, so a new block had nowhere to go. Fixed three ways: the
+  editor's write routes now refresh MBR and announce the change themselves
+  (`OpenFolder::apply_changes`); the watcher skips build and dependency
+  folders and flushes a burst after 1 s regardless; the widget reloads a
+  page whose fences no longer match the report on disk (once per text, so a
+  lagging MBR can't loop it).
+- **D2** (only the new block has a primary border). Root cause: after a
+  write the SPA focuses the written block and the widget adds `.lr-focused`,
+  whose ring was unconditional; `:focus-visible` also matches programmatic
+  focus on a freshly loaded page. The rings are now scoped to
+  `html[data-lr-nav="keys"]`: the widget sets it from the reader's own
+  keydown/pointerdown and from the SPA's `j`/`k`, and `focus-block` carries
+  whether the write came from the keyboard.
+- **D6**: Excel goes through the desktop's save dialog (`/api/export/xlsx`)
+  starting where PDF's does: the last export folder (memory, per open
+  folder), else the books folder. `--server` still downloads.
+- **D8**: a report with no journal is a state: `noJournal` on the report,
+  `needs: "journal"` on each block (the widget draws a quiet "Needs a
+  journal"), no list of every candidate journal. The problems drawer gets one
+  entry with Choose…; section A owns the one-line "Choose…" in the report.
+
+Decided while building (for review):
+
+1. **Journal paths.** Every Reporter writer writes `journal:` relative to the
+   report: New report, the chooser, gallery copies, Track's Save as report
+   (was `/main.journal`). One entry is a scalar, several a flow list. `/x`
+   still reads from the folder opened; `check` warns about it and the drawer
+   offers Make relative. The `/main.journal` fixtures are untouched.
+2. **"Main" journals** (ticked in New report): `[reporter] journal` (each
+   entry that resolves), else the shallowest standalone `all.*`/`main.*`
+   (`all` first at equal depth), else the only standalone journal. None
+   ticked writes no `journal:` (the folder's fallbacks apply).
+3. **Rename/move.** New file created first, old removed only if still the
+   revision read (else the new one is removed again). Relative `journal:`
+   entries are rebased; `/x`, `~/x` and absolute ones are left alone. A move
+   to another folder is refused when a block names a report-relative
+   `@x.args` or `Template file=` (the message says to write it from the root
+   first); a rename in place is always fine. File snapshots named after the
+   old report are dropped and remade when the report keeps snapshots. The
+   picked view follows the report.
+4. **Show entries** runs `print` with the block's query terms and every flag
+   `print` takes except intervals and depth; `is`/`bs`/`bse`/`cf` add
+   `type:RX`/`type:ALE`/`type:C`. The words go through `DataSpec::from_words`
+   again (§3); Reporter's own commands have no entries.
+5. **The guided builder** (built by a sub-agent of this section): all five
+   steps stacked under a step bar (so existing e2e controls stay visible);
+   `mod+]`/`mod+[` move between steps; picking a tracker replaces the whole
+   block body; one commodity is `cur:` with the symbol regex-escaped (`cur:\$`,
+   checked against the validator and hledger 2.0); convert is `-X`.
+6. **Export folder** is memory only (not saved in prefs), per open folder.
+7. **Folder pickers** skip hidden folders and build output; long paths show
+   their last segments with the full path as a tooltip.
