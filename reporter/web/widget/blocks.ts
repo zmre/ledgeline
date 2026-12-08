@@ -1,0 +1,105 @@
+// The widget's block containers: one per fence, swapped in place, updated
+// only when a result's `generation` changes (flicker-free live updates).
+import type {BlockResult} from "../src/lib/types";
+import type {FenceSlot} from "./page";
+
+export interface BlockView {
+    ordinal: number;
+    id: string | null;
+    root: HTMLElement;
+    body: HTMLElement;
+    generation: string | null;
+}
+
+/** Replace each fence with an empty block container (a busy placeholder). */
+export function mountBlocks(doc: Document, fences: readonly FenceSlot[], onAction: (kind: "expand" | "edit", ordinal: number) => void): BlockView[] {
+    return fences.map((fence) => {
+        const root = doc.createElement("div");
+        root.className = "lr-block";
+        root.dataset.ordinal = String(fence.ordinal);
+        root.setAttribute("aria-busy", "true");
+        const bar = doc.createElement("div");
+        bar.className = "lr-toolbar";
+        bar.append(button(doc, "Expand", "f", () => onAction("expand", fence.ordinal)));
+        // Edit is phase 5 (the block editor): the button posts `edit`, which
+        // the SPA leaves unhandled until then, so it is not shown yet.
+        const body = doc.createElement("div");
+        body.className = "lr-body";
+        body.textContent = "Loading…";
+        root.append(bar, body);
+        fence.replace.replaceWith(root);
+        return {ordinal: fence.ordinal, id: null, root, body, generation: null};
+    });
+}
+
+function button(doc: Document, label: string, key: string, run: () => void): HTMLButtonElement {
+    const b = doc.createElement("button");
+    b.type = "button";
+    b.className = "lr-tool";
+    b.textContent = label;
+    b.title = `${label} (${key})`;
+    b.addEventListener("click", run);
+    return b;
+}
+
+/**
+ * Show `result` in `view`. Returns false when nothing changed (same
+ * generation), so a live update that changed nothing touches no DOM.
+ */
+export function applyResult(doc: Document, view: BlockView, result: BlockResult): boolean {
+    if (view.generation === result.generation && view.id === result.id) return false;
+    view.id = result.id;
+    view.generation = result.generation;
+    view.root.dataset.block = result.id;
+    view.root.setAttribute("aria-busy", "false");
+    const body = doc.createElement("div");
+    body.className = "lr-body";
+    if (result.error !== null) {
+        const alert = doc.createElement("div");
+        alert.className = "lr-error";
+        alert.setAttribute("role", "alert");
+        alert.textContent = result.error;
+        body.append(alert);
+    } else {
+        const content = doc.createElement("div");
+        content.className = "lr-content";
+        // The server's output: its SVG has no script, handler or url() and
+        // escapes all journal text (reporter-core's renderer, proptested);
+        // its HTML is sanitised. The page's CSP forbids inline script anyway.
+        content.innerHTML = result.svg ?? result.html ?? "";
+        body.append(content);
+    }
+    if (result.warnings.length > 0) {
+        const list = doc.createElement("ul");
+        list.className = "lr-warnings";
+        for (const warning of result.warnings) {
+            const item = doc.createElement("li");
+            item.textContent = warning;
+            list.append(item);
+        }
+        body.append(list);
+    }
+    view.body.replaceWith(body);
+    view.body = body;
+    return true;
+}
+
+/** A failure for every block (the request itself failed). */
+export function showFailure(doc: Document, views: readonly BlockView[], message: string): void {
+    for (const view of views) {
+        applyResult(doc, view, {
+            id: view.id ?? `#${view.ordinal}`,
+            ordinal: view.ordinal,
+            generation: `error:${message}`,
+            svg: null,
+            html: null,
+            alt: "",
+            table: null,
+            grid: null,
+            warnings: [],
+            command: null,
+            native: false,
+            error: message,
+        });
+    }
+}
