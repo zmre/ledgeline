@@ -875,13 +875,14 @@ See ARCHITECTURE "As built: plan 58 C". Branch `2026-12-08-ux-metrics`.
   opens its detail.
 - **Problems.** Track's load error and the list's warnings are published
   together under `problems.set("trackers", …)` by `TrackStore.publishProblems`.
-- **Tests.** Rust: `track::money` (14 parser tests), `track::quick` (month-
+- **Tests.** Rust: `track::money` (15 parser tests), `track::quick` (month-
   day dates, a chosen tracker, the default date), `track::tests` (money
   entry written, date-ordered with auto-sort, a bad note writes nothing),
   `ui_prefs` (favourites round trip and refusals), six route tests (money
   preview/log/undo, ask, date chip, favourites in the global file, picks,
   the immediate announcement). TS: `spatial`, `find`, `quicklog`. e2e
-  (written, not run): eleven new or changed walkthroughs in `track.e2e.ts`.
+  (written, not run) in `track.e2e.ts`: eight new walkthroughs, six
+  existing ones updated, the `y` test removed.
 
 Decided while building (for review):
 
