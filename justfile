@@ -92,14 +92,16 @@ invoicer-e2e:
     cargo build -p ledgeline-invoicer
     cd invoicer/web && bun run test:e2e
 
-# Reporter's suite (reporter/web/e2e, plan 57): servers on 5181 (books) and
-# 5182 (live updates), each over a scratch copy under target/. The specs load
-# the SPA the server embeds, so it is built before the binary. Needs hledger
-# ($LEDGELINE_HLEDGER, else PATH). $LEDGELINE_REPORTER_BIN overrides the binary.
+# Reporter's suite (reporter/web/e2e, plan 57): servers on 5181 (books),
+# 5182 (live updates) and 5183 (the assistant, with a scripted model), each
+# over a scratch copy under target/. The specs load the SPA the server
+# embeds, so it is built before the binary, with the test fakes the
+# assistant spec needs (LEDGELINE_AI_FAKE). Needs hledger ($LEDGELINE_HLEDGER,
+# else PATH). $LEDGELINE_REPORTER_BIN overrides the binary.
 # Run Reporter's e2e tests (playwright)
 reporter-e2e:
     cd reporter/web && bun run build
-    cargo build -p ledgeline-reporter
+    cargo build -p ledgeline-reporter --features test-fakes
     cd reporter/web && bun run test:e2e
 
 # The SPA is built before the binary for the same reason as `e2e`: every docs

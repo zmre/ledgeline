@@ -21,6 +21,9 @@
 //! pre-flight), 2 for usage and I/O errors (a bad argument, an unreadable
 //! file, no hledger).
 
+// MERGE SEAM (assistant): plan 57 §8, the assistant's host.
+#[cfg(feature = "ai")]
+mod ai;
 #[cfg(feature = "server-core")]
 mod app;
 mod check;

@@ -54,8 +54,9 @@ impl Default for Engines {
 }
 
 impl Engines {
-    /// Run one validated block.
-    fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
+    /// Run one validated block. MERGE SEAM (assistant): `pub(crate)` for
+    /// the assistant's `run_source`.
+    pub(crate) fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
         match spec {
             DataSpec::Native(_) => self.native.run(spec, inputs).map_err(|e| e.to_string()),
             DataSpec::Hledger(_) => self
@@ -70,8 +71,9 @@ impl Engines {
 }
 
 /// `$LEDGELINE_HLEDGER`, then the hledger beside this binary (`$PATH` is
-/// added by the resolver).
-fn candidates() -> Vec<PathBuf> {
+/// added by the resolver). MERGE SEAM (assistant): `pub(crate)` for the
+/// assistant's host.
+pub(crate) fn candidates() -> Vec<PathBuf> {
     std::env::var_os(HLEDGER_ENV)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
