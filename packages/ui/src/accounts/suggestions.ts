@@ -1,0 +1,312 @@
+// The accounts editor's suggestions (design README, "Suggestion rules"): pure
+// functions from what the editor knows about an account to at most three
+// cards, each naming the tag and value it writes and why.
+//
+// Money rules (S) run in both apps; tracker rules (T) in Reporter only. A
+// card the user put aside with "Not now" is remembered per ledger by the host
+// (`dismissed`, keys `RULE account`), never in the journal.
+
+import type {AccountsApp} from "./api";
+import {
+    ancestors,
+    effectiveType,
+    getTag,
+    inheritedTag,
+    KPI_BY_MAIN,
+    leafOf,
+    mainOf,
+    parentOf,
+    TYPE_LABELS,
+    trackerKind,
+    type AccountForm,
+    type AccountRow,
+} from "./model";
+import type {AccountEntry, MainType, TypeCode} from "./types";
+
+/** One suggestion card. */
+export interface Suggestion {
+    /** `S1`…`S9`, `T1`…`T4`. */
+    readonly rule: string;
+    /** The tag it writes. */
+    readonly tag: string;
+    /** The value it writes; "" for a marker tag, or for S2 (which only opens Type). */
+    readonly value: string;
+    /** The account it writes to, when not the one open (S4 writes to the parent). */
+    readonly target: string | null;
+    readonly title: string;
+    readonly reason: string;
+    /** The card's button is the primary action (T1: Save as a tracker). */
+    readonly primary: boolean;
+    /** T3 offers two values, no default. */
+    readonly choices: readonly string[];
+}
+
+/** Everything the rules read about one account. */
+export interface SuggestionInput {
+    readonly row: AccountRow;
+    /** The form as edited so far: a value the user already set is not suggested again. */
+    readonly form: AccountForm;
+    /** The rows directly under `parent` (null: the top level). Built once per listing by {@link childrenIndex}. */
+    readonly childrenOf: (parent: string | null) => readonly AccountRow[];
+    readonly declared: ReadonlyMap<string, AccountEntry>;
+    readonly app: AccountsApp;
+    readonly bankLinked: boolean;
+    readonly dismissed: readonly string[];
+}
+
+/** Rows by parent, for {@link SuggestionInput.childrenOf}. */
+export function childrenIndex(rows: readonly AccountRow[]): (parent: string | null) => readonly AccountRow[] {
+    const index = new Map<string | null, AccountRow[]>();
+    for (const row of rows) {
+        const parent = parentOf(row.name);
+        const list = index.get(parent);
+        if (list === undefined) index.set(parent, [row]);
+        else list.push(row);
+    }
+    return (parent) => index.get(parent) ?? [];
+}
+
+/** The most cards a sheet shows. */
+export const MAX_SUGGESTIONS = 3;
+
+/** The key "Not now" stores. */
+export function dismissKey(rule: string, account: string): string {
+    return `${rule} ${account}`;
+}
+
+// Impact order: missing from a report, then wrong role, then consistency, then cosmetic.
+const RANK: Readonly<Record<string, number>> = {S2: 0, S1: 1, S3: 2, S4: 2, S5: 2, S6: 2, T1: 2, S7: 3, S8: 3, T2: 4, T3: 4, S9: 4, T4: 5};
+
+const MAIN_NOUN: Readonly<Record<MainType, [string, string]>> = {
+    A: ["asset", "assets"],
+    L: ["liability", "liabilities"],
+    E: ["equity account", "equity accounts"],
+    R: ["revenue account", "revenue accounts"],
+    X: ["expense", "expenses"],
+};
+
+/** Which statement box a tag puts an account in, for S8's reason. */
+const S8_KEYS: readonly {key: string; why: string}[] = [
+    {key: "issection", why: "so both land in the same box of the income statement"},
+    {key: "bsgroup", why: "so both print on the same balance sheet line"},
+    {key: "bsterm", why: "so both sit in the same half of the balance sheet"},
+    {key: "cfsection", why: "so both land in the same section of the cash flow statement"},
+    {key: "kpi", why: "so both play the same role in Insights"},
+];
+
+function has(form: AccountForm, key: string, declared: ReadonlyMap<string, AccountEntry>): boolean {
+    const own = getTag(form, key);
+    if (own !== null && (own !== "" || key === "clearing")) return true;
+    const inherited = inheritedTag(form.name, key, declared);
+    return inherited !== null && (inherited.value !== "" || key === "clearing");
+}
+
+function effectiveKpi(form: AccountForm, declared: ReadonlyMap<string, AccountEntry>): string | null {
+    const own = getTag(form, "kpi");
+    if (own !== null && own.trim() !== "") return own.trim().toLowerCase();
+    return inheritedTag(form.name, "kpi", declared)?.value.trim().toLowerCase() ?? null;
+}
+
+function segments(name: string): string[] {
+    return name.toLowerCase().split(":");
+}
+
+function nameHas(name: string, words: readonly string[]): boolean {
+    return segments(name).some((segment) => words.some((word) => segment.includes(word)));
+}
+
+function card(rule: string, tag: string, value: string, title: string, reason: string, extra: Partial<Suggestion> = {}): Suggestion {
+    return {rule, tag, value, target: null, title, reason, primary: false, choices: [], ...extra};
+}
+
+/** The nearest ancestor whose last segment contains `word`, or null. */
+function ancestorNamed(name: string, word: string): string | null {
+    return ancestors(name).find((ancestor) => leafOf(ancestor).toLowerCase().includes(word)) ?? null;
+}
+
+function moneyRules(input: SuggestionInput): Suggestion[] {
+    const {row, form, declared} = input;
+    const out: Suggestion[] = [];
+    const info = row.info;
+    const type = effectiveType(form, info, declared);
+    const main: MainType | null = type.code === null ? null : mainOf(type.code);
+    const root = row.name.split(":")[0] ?? row.name;
+
+    // S1: the type is only a guess from the root name.
+    if (type.source === "name" && type.code !== null) {
+        const label = TYPE_LABELS[type.code];
+        out.push(
+            card(
+                "S1",
+                "type",
+                type.code,
+                `Set the type to ${label}`,
+                `Right now reports guess ${label} from the name “${root}”. Nothing declares it, so renaming the root, or a non-English chart (“gastos”), would drop this account from the reports without a word.`
+            )
+        );
+    }
+
+    // S2: no type at all, and real money moves through it.
+    if (type.code === null && info !== null && info.postings > 0 && !info.virtualOnly) {
+        out.push(card("S2", "type", "", "Pick a type", "Without a type this account is left out of the balance sheet, P&L and cash flow. Pick what it is."));
+    }
+
+    // S3: a bank account declared Asset rather than Cash.
+    const declaredType = type.source === "own" || type.source === "inherited" ? type.code : null;
+    if (declaredType === "A" && (input.bankLinked || nameHas(row.name, ["bank", "checking", "chequing", "savings", "cash"]))) {
+        out.push(card("S3", "type", "C", "Count it as cash", "The cash flow statement only counts Cash accounts as cash."));
+    }
+
+    // S4 / S5: a receivable or payable the aging can't see.
+    const kpi = effectiveKpi(form, declared);
+    const settlement = (role: "receivable" | "payable", rule: string, tagged: boolean, expect: MainType, people: string, report: string): void => {
+        if (main !== expect || kpi !== null) return;
+        if (leafOf(row.name).toLowerCase().includes(role)) return; // the name already says it
+        const parent = ancestorNamed(row.name, role);
+        if (parent === null && !tagged) return;
+        const target = parent ?? row.name;
+        const siblings = parent === null ? 0 : input.childrenOf(parent).length;
+        const cover = parent !== null && siblings > 1 ? ` Setting it on the parent covers all ${siblings} ${people} accounts.` : "";
+        out.push(
+            card(
+                rule,
+                "kpi",
+                role,
+                parent === null ? `Mark it as a ${role}` : `Mark ${parent} as a ${role}`,
+                `Aging and ${people} balances look for kpi: ${role}, or a last segment named “${role}”. This account ends in “${leafOf(row.name)}”, so ${report}.${cover}`,
+                {target: target === row.name ? null : target}
+            )
+        );
+    };
+    settlement("receivable", "S4", info?.invoiceTagged ?? false, "A", "customer", "its invoices are missing from Who owes you");
+    settlement("payable", "S5", info?.billTagged ?? false, "L", "vendor", "its bills are missing from what you owe");
+
+    // S6: deferred or unearned revenue with no role.
+    if (main === "L" && kpi === null && nameHas(row.name, ["deferred", "unearned"])) {
+        out.push(card("S6", "kpi", "deferred-revenue", "Mark it as deferred revenue", "Turns on the revenue-recognition helpers for this account."));
+    }
+
+    // S7: a long-term item with no term.
+    if ((main === "A" || main === "L") && !has(form, "bsterm", declared) && nameHas(row.name, ["mortgage", "loan", "property", "vehicle"])) {
+        out.push(card("S7", "bsterm", "noncurrent", "Mark it non-current", "Long-term items sit below current ones on the balance sheet."));
+    }
+
+    // S8: most declared siblings of the same type share a statement tag it lacks.
+    const parent = parentOf(row.name);
+    if (main !== null) {
+        const siblings = input.childrenOf(parent).filter((other) => {
+            if (other.name === row.name || other.entry === null) return false;
+            const theirs = effectiveType({name: other.name, tags: other.entry.tags, note: ""}, other.info, declared).code;
+            return theirs !== null && mainOf(theirs) === main;
+        });
+        for (const {key, why} of S8_KEYS) {
+            if (siblings.length === 0 || has(form, key, declared)) continue;
+            if (key === "kpi" && !KPI_BY_MAIN[main].length) continue;
+            const counts = new Map<string, string[]>();
+            for (const sibling of siblings) {
+                const value = sibling.entry?.tags.find((tag) => tag.name.toLowerCase() === key)?.value.trim();
+                if (value === undefined || value === "") continue;
+                counts.set(value, [...(counts.get(value) ?? []), sibling.name]);
+            }
+            const best = [...counts].sort((a, b) => b[1].length - a[1].length)[0];
+            if (best === undefined || best[1].length * 2 < siblings.length) continue;
+            const [value, sharing] = best;
+            const [one, many] = MAIN_NOUN[main];
+            const who =
+                siblings.length === 1
+                    ? `${sharing[0]}, your other declared ${one}, uses`
+                    : `${sharing.length} of your ${siblings.length} other declared ${many} here use`;
+            out.push(card("S8", key, value, `Match its siblings: ${key}: ${value}`, `${who} ${key}: ${value}. Match it ${why}.`));
+            break;
+        }
+    }
+
+    // S9: a transfers account whose postings pair off.
+    if (!has(form, "clearing", declared) && info?.netZero === true && nameHas(row.name, ["transfer", "clearing"])) {
+        out.push(card("S9", "clearing", "", "Make it a clearing account", "Find Matches pairs the two halves of your transfers on a clearing account."));
+    }
+    return out;
+}
+
+function trackerRules(input: SuggestionInput): Suggestion[] {
+    const {row, form, declared} = input;
+    const info = row.info;
+    const out: Suggestion[] = [];
+    const tracker = trackerKind(form, info, declared);
+    if (tracker === null) return out;
+
+    // T1: inferred, not tagged.
+    if (tracker.source === "inferred") {
+        const one = tracker.kind === "check" ? " one entry of 2 would change the guess to sum." : " a different entry could change the guess.";
+        out.push(
+            card(
+                "T1",
+                "track",
+                tracker.kind,
+                "Save as a tracker",
+                `Writes track: ${tracker.kind}, so Track shows it. Today it's only a guess from ${tracker.evidence};${one}`,
+                {primary: true}
+            )
+        );
+        return out;
+    }
+    const kind = tracker.kind;
+    // T2: one commodity, no unit.
+    if (kind !== "check" && kind !== "duration" && !has(form, "unit", declared) && info !== null && info.commodities.length === 1) {
+        const unit = info.commodities[0] ?? "";
+        out.push(card("T2", "unit", unit, `Set the unit to ${unit}`, `Every entry so far uses ${unit}.`));
+    }
+    // T3: which way is better.
+    if ((kind === "sum" || kind === "level" || kind === "score") && !has(form, "better", declared)) {
+        out.push(card("T3", "better", "", "Say which way is better", "Colours a change green or red in charts and cards.", {choices: ["up", "down"]}));
+    }
+    // T4: a tag most recent entries carry that the chips leave out.
+    if (kind !== "check" && info !== null && info.postings > 0) {
+        const chips = (getTag(form, "tags") ?? inheritedTag(form.name, "tags", declared)?.value ?? "").split(/\s+/).filter(Boolean);
+        const window = Math.min(50, info.postings);
+        const tag = info.recentTags.find((t) => !chips.includes(t.name) && t.count * 4 >= window);
+        if (tag !== undefined) {
+            out.push(
+                card(
+                    "T4",
+                    "tags",
+                    [...chips, tag.name].join(" "),
+                    `Also show “${tag.name}” when logging`,
+                    `${tag.count} of your recent entries carry a ${tag.name}: tag. Adding it to tags: puts it ${chips.length > 0 ? `beside ${chips.join(" and ")} ` : ""}as a chip in quick log.`
+                )
+            );
+        }
+    }
+    return out;
+}
+
+/** Every suggestion for one account, before dismissals and the cap. */
+export function allSuggestions(input: SuggestionInput): Suggestion[] {
+    const money = moneyRules(input);
+    const tracker = input.app === "reporter" ? trackerRules(input) : [];
+    return [...money, ...tracker].sort((a, b) => (RANK[a.rule] ?? 9) - (RANK[b.rule] ?? 9));
+}
+
+/** The cards a sheet shows: not dismissed, best first, at most {@link MAX_SUGGESTIONS}. */
+export function suggestionsFor(input: SuggestionInput): Suggestion[] {
+    const dismissed = new Set(input.dismissed);
+    return allSuggestions(input)
+        .filter((s) => !dismissed.has(dismissKey(s.rule, input.row.name)))
+        .slice(0, MAX_SUGGESTIONS);
+}
+
+/**
+ * How many things an account's row flags for a look: its suggestions, plus
+ * S0 (used in postings, never declared), which only shows here. A parent
+ * known only through its children, or a tracker, is not "undeclared" in a
+ * way anyone needs to fix.
+ */
+export function attentionCount(input: SuggestionInput): number {
+    const s0 = input.row.entry === null && (input.row.info?.postings ?? 0) > 0 && !(input.row.info?.virtualOnly ?? false) ? 1 : 0;
+    return s0 + suggestionsFor(input).length;
+}
+
+/** A type code's label, for a card's button. */
+export function typeLabel(code: TypeCode): string {
+    return TYPE_LABELS[code];
+}

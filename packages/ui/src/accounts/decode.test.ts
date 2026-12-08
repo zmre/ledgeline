@@ -1,0 +1,79 @@
+import {describe, expect, it} from "vitest";
+import {ApiShapeError} from "#ui/api/client.js";
+import {decodeAccountFilesResponse, decodeAccountListing, decodeRenamePreview} from "./decode";
+
+const FILE = {
+    journalId: "accounts.journal",
+    label: "accounts.journal",
+    revision: "r1",
+    writable: true,
+    accounts: [{journalId: "accounts.journal", index: 0, line: 3, name: "assets:cash", tags: [{name: "type", value: "C"}], note: ""}],
+};
+
+describe("decodeAccountListing", () => {
+    it("reads an older engine's listing, with no accounts", () => {
+        const listing = decodeAccountListing({editable: true, canCreateFile: false, createFileName: "accounts.journal", files: [FILE]});
+        expect(listing.accounts).toEqual([]);
+        expect(listing.files[0]?.accounts[0]?.tags).toEqual([{name: "type", value: "C"}]);
+    });
+
+    it("reads every account's facts", () => {
+        const listing = decodeAccountListing({
+            editable: true,
+            canCreateFile: false,
+            createFileName: "accounts.journal",
+            files: [],
+            accounts: [
+                {
+                    name: "assets:cash",
+                    type: "C",
+                    typeSource: "own",
+                    typeFrom: null,
+                    postings: 3,
+                    first: "2026-01-01",
+                    last: "2026-02-01",
+                    figure: {label: "Balance", value: "$10.00"},
+                    spark: [1, 2, 3],
+                    sparkKind: "line",
+                    virtualOnly: false,
+                    allOnes: false,
+                    assertions: false,
+                    timeSource: false,
+                    commodities: ["$"],
+                    invoiceTagged: false,
+                    billTagged: false,
+                    netZero: false,
+                    closed: "2026-06-30",
+                    recentTags: [{name: "payee", count: 2}],
+                    goal: null,
+                },
+            ],
+        });
+        expect(listing.accounts[0]).toMatchObject({type: "C", figure: {value: "$10.00"}, spark: [1, 2, 3], sparkKind: "line", closed: "2026-06-30"});
+    });
+
+    it("refuses an unknown type code", () => {
+        expect(() => decodeAccountListing({files: [], createFileName: "a", accounts: [{name: "x", type: "Q"}]})).toThrow(ApiShapeError);
+    });
+});
+
+describe("the write responses", () => {
+    it("reads a bulk save's files and a rename preview", () => {
+        expect(decodeAccountFilesResponse({files: [FILE]})[0]?.revision).toBe("r1");
+        const preview = decodeRenamePreview({
+            from: "a",
+            to: "b",
+            transactions: 2,
+            postings: 3,
+            declarations: 1,
+            added: 0,
+            files: [{journalId: "main.journal", label: "main.journal", changes: 4}],
+            leftBehind: 1,
+            merge: false,
+            outsideFiles: [],
+            base: "tok",
+        });
+        expect(preview).toMatchObject({postings: 3, leftBehind: 1, base: "tok"});
+        expect(() => decodeRenamePreview({from: "a"})).toThrow(ApiShapeError);
+    });
+});
