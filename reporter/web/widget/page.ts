@@ -10,18 +10,25 @@ export interface PageInfo {
     isReport: boolean;
 }
 
-/** Read MBR's page globals (`<script type="application/json" data-mbr-globals>`). */
+/**
+ * Read MBR's page globals (`<script type="application/json" data-mbr-globals>`).
+ * A page carries several: the site config (`__MBR_CONFIG__`) comes first and
+ * the note's own (`frontmatter`, `extendedMeta`) after it, so every one is
+ * read and merged, later keys winning.
+ */
 export function pageInfo(doc: Document): PageInfo | null {
-    const script = doc.querySelector("script[data-mbr-globals]");
-    if (script === null) return null;
-    let globals: unknown;
-    try {
-        globals = JSON.parse(script.textContent ?? "");
-    } catch {
-        return null;
+    const scripts = Array.from(doc.querySelectorAll("script[data-mbr-globals]"));
+    if (scripts.length === 0) return null;
+    const g: Record<string, unknown> = {};
+    for (const script of scripts) {
+        let globals: unknown;
+        try {
+            globals = JSON.parse(script.textContent ?? "");
+        } catch {
+            continue;
+        }
+        if (typeof globals === "object" && globals !== null) Object.assign(g, globals);
     }
-    if (typeof globals !== "object" || globals === null) return null;
-    const g = globals as Record<string, unknown>;
     // The page template's block nests them in __MBR_CONFIG__ on some pages;
     // markdown pages put `frontmatter` and `extendedMeta` at the top.
     const frontmatter = (g.frontmatter ?? null) as Record<string, unknown> | null;

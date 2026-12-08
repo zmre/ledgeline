@@ -1,5 +1,6 @@
 // The SPA's state: the open folder, the report shown, its frame, and the
 // overlays. Pages and components read it; the actions they provide call it.
+import {tick} from "svelte";
 import {
     ensureSession,
     exportPdf,
@@ -152,6 +153,10 @@ export class ReporterApp {
                 break;
             case "key":
                 handleKey(keyEventFrom(msg));
+                // A dialog the key opened (help, palette, chooser, settings)
+                // takes the keys from here: focus leaves the frame, or Escape
+                // would go to the page and the dialog could not be closed.
+                void tick().then(focusOpenDialog);
                 break;
             case "expand":
                 void this.openExpand(msg.id, msg.mark);
@@ -302,3 +307,13 @@ function message(error: unknown): string {
 }
 
 export const app = new ReporterApp();
+
+/** Focus the open modal dialog in this document (its autofocus field, else its first control), unless focus is already in it. */
+function focusOpenDialog(): void {
+    const dialog = document.querySelector<HTMLElement>('[aria-modal="true"]');
+    if (dialog === null || dialog.contains(document.activeElement)) return;
+    const target = dialog.querySelector<HTMLElement>("[autofocus], input, button, [tabindex]:not([tabindex='-1'])") ?? dialog;
+    // The frame holds the focus: the window takes it back first.
+    window.focus();
+    target.focus();
+}

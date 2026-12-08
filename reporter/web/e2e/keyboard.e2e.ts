@@ -61,6 +61,10 @@ test("v cycles the view and the page re-renders in it", async ({page}) => {
 
 test("? lists the actions and the palette runs one", async ({page}) => {
     await openApp(page, SERVER_URL, "reports/health.md");
+    await blocksRendered(page);
+    // The sheet lists the keys that work now: the Block keys need a block.
+    await page.keyboard.press("j");
+    await expect(reportFrame(page).locator(".lr-block.lr-focused")).toHaveCount(1);
     await page.keyboard.press("?");
     const help = page.getByTestId("key-help");
     await expect(help).toBeVisible();
@@ -68,9 +72,11 @@ test("? lists the actions and the palette runs one", async ({page}) => {
         await expect(help).toContainText(label);
     }
     await page.keyboard.press("Escape");
+    await expect(help).toBeHidden();
     await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+P" : "Control+Shift+P");
     const palette = page.getByTestId("palette");
     await expect(palette).toBeVisible();
+    await expect(palette.getByRole("textbox")).toBeFocused();
     await page.keyboard.type("appearance");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("settings")).toBeVisible();

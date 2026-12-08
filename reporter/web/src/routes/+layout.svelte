@@ -35,10 +35,12 @@
     registerKeys({id: "zoom", bindings: zoomBindings("Global")});
     keymap.setGroupOrder(REPORTER_KEY_GROUPS);
 
-    const noOverlay = () => !app.chooserOpen && !app.paletteOpen && !app.settingsOpen && app.expand === null;
+    // The palette doesn't count: it lists these actions and closes before it
+    // runs one, and while it is open its modal layer holds the keys anyway.
+    const noOverlay = () => !app.chooserOpen && !app.settingsOpen && app.expand === null;
     provideActions({
         help: {run: () => keymap.toggleHelp()},
-        palette: {run: () => (app.paletteOpen = true), enabled: noOverlay},
+        palette: {run: () => (app.paletteOpen = true), enabled: () => noOverlay() && !app.paletteOpen},
         chooser: {run: () => (app.chooserOpen = true), enabled: () => noOverlay() && app.folder?.open === true},
         "open-folder": {run: () => void app.openFolder(), enabled: () => app.capabilities.dialogs},
         settings: {run: () => (app.settingsOpen = true), enabled: noOverlay},

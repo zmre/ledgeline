@@ -14,6 +14,8 @@ Value
   goal=40
 ```
 
+---
+
 ```ledgeline-report
 reg body:weight
 
@@ -26,6 +28,8 @@ bal body:weight -M -H -b 2026-09 -e 2026-12
 ValueChange
   better=down
 ```
+
+---
 
 ```ledgeline-report
 bal habits -D --count -b 2026-11-27 -e 2026-12-01

@@ -49,6 +49,12 @@ describe("widget page reading", () => {
         expect(fences[1].source).toBe("reg habits");
     });
 
+    it("reads the note's globals after MBR's site config, as a real page orders them", () => {
+        const config = `<script type="application/json" data-mbr-globals>{"__MBR_CONFIG__": {"serverMode": true}}</script>`;
+        document.body.innerHTML = config + PAGE;
+        expect(pageInfo(document)).toEqual({path: "reports/health.md", isReport: true});
+    });
+
     it("ignores notes that are not reports", () => {
         document.body.innerHTML = PAGE.replace('"type": "report"', '"type": "note"');
         expect(pageInfo(document)?.isReport).toBe(false);

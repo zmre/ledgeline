@@ -1,12 +1,16 @@
 <script lang="ts">
+    import {untrack} from "svelte";
     import {page} from "$app/state";
     import {app} from "#lib/app.svelte.js";
     import ActionButton from "#lib/components/ActionButton.svelte";
     import ReportView from "#lib/components/ReportView.svelte";
 
-    // The report shown is the URL's `?report=` (so Back works).
+    // The report shown is the URL's `?report=` (so Back works). Only the URL
+    // is tracked: `select` reads and writes the app's own state (path,
+    // detail, recents), which would otherwise re-run this effect forever.
     $effect(() => {
-        void app.select(page.url.searchParams.get("report"));
+        const report = page.url.searchParams.get("report");
+        untrack(() => void app.select(report));
     });
 </script>
 
