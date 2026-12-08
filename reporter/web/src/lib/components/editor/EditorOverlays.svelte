@@ -20,6 +20,23 @@
         };
     });
 
+    // Plan 58 D2: the last input decides whether a block focused after a
+    // write shows its ring (keys typed in the frame arrive as messages).
+    $effect(() => {
+        const keys = (event: KeyboardEvent): void => {
+            if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) app.navigatingByKeys = true;
+        };
+        const pointer = (): void => {
+            app.navigatingByKeys = false;
+        };
+        window.addEventListener("keydown", keys, {capture: true});
+        window.addEventListener("pointerdown", pointer, {capture: true});
+        return () => {
+            window.removeEventListener("keydown", keys, {capture: true});
+            window.removeEventListener("pointerdown", pointer, {capture: true});
+        };
+    });
+
     const free = () => !editor.open && !app.chooserOpen && !app.paletteOpen && !app.settingsOpen && app.expand === null;
     const shown = () => free() && app.detail !== null;
     const focused = () => shown() && app.focusedBlock !== null;

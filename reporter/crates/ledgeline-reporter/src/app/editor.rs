@@ -24,6 +24,7 @@
 //! | `POST /api/editor/snapshots` | `{path}`: run every block and embed its snapshot (`R`) |
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Query, State};
@@ -135,6 +136,14 @@ fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<String>) -> Valu
     })
 }
 
+/// After a write the route made itself: MBR and every listener learn of it
+/// now, not when the watcher settles (plan 58 D1).
+async fn announce((folder, path): &(Arc<OpenFolder>, VaultPath), written: bool) {
+    if written {
+        folder.wrote(&[path]).await;
+    }
+}
+
 // ---- reading ----------------------------------------------------------------
 
 async fn schema() -> ApiResult {
@@ -198,13 +207,16 @@ async fn save_report_source(
     } = body(payload)?;
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let edited = Edited { text, id: None };
         let saved = write(&folder, &path, &opened, &edited)?;
         Ok(no_store_json(saved_json(&path, &saved, None)))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 #[derive(Deserialize)]
@@ -451,7 +463,8 @@ async fn save_block(
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
     let snapshots_pref = snapshots_pref(&state);
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let had_snapshot = Report::parse(&opened.text).snapshot(&id).is_some();
         let edited = edit::rewrite_block_edit(&opened.text, &id, &text).map_err(edit_error)?;
@@ -464,7 +477,9 @@ async fn save_block(
         };
         Ok(no_store_json(saved_json(&path, &saved, note)))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 /// `reporter.snapshots` from the UI prefs (`off`, `on-save`, `auto`).
@@ -571,7 +586,8 @@ async fn refresh_snapshots(
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let mut saved = Saved::default();
         let changed = embed_blocks(&folder, &engines, &path, None, &mut saved)
             .map_err(ApiError::bad_request)?;
@@ -581,7 +597,9 @@ async fn refresh_snapshots(
             "revision": saved.revision.as_ref().map(ledgeline_core::vault::Revision::token),
         })))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 #[derive(Deserialize)]
@@ -616,14 +634,17 @@ async fn add_block(
     };
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let edited = edit::insert_block(&opened.text, after.as_deref(), &text, placement)
             .map_err(edit_error)?;
         let saved = write(&folder, &path, &opened, &edited)?;
         Ok(no_store_json(saved_json(&path, &saved, None)))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 #[derive(Deserialize)]
@@ -646,13 +667,16 @@ async fn delete_block(
     let id = id.ok_or_else(|| ApiError::bad_request("name the block: `id`"))?;
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let edited = edit::delete_block(&opened.text, &id).map_err(edit_error)?;
         let saved = write(&folder, &path, &opened, &edited)?;
         Ok(no_store_json(saved_json(&path, &saved, None)))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 async fn move_block(
@@ -669,7 +693,8 @@ async fn move_block(
     } = body(payload)?;
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let edited = match (id, direction.as_deref(), from, to) {
             (Some(id), Some("up"), _, _) => edit::move_block(&opened.text, &id, Direction::Up),
@@ -685,7 +710,9 @@ async fn move_block(
         let saved = write(&folder, &path, &opened, &edited)?;
         Ok(no_store_json(saved_json(&path, &saved, None)))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 // ---- new reports --------------------------------------------------------------

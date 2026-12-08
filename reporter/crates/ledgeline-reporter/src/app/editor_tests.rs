@@ -37,6 +37,7 @@ struct Harness {
     _dir: tempfile::TempDir,
     root: PathBuf,
     router: Router,
+    state: AppState,
 }
 
 fn harness() -> Harness {
@@ -52,11 +53,12 @@ fn harness() -> Harness {
         .expect("opens");
     let token = AccessToken::parse(TOKEN).expect("token");
     let gate = Arc::new(MbrGate::new(token.clone(), PORT, Vec::new()).expect("gate"));
-    let router = router_with_gate(state, Security::local(token, PORT), gate);
+    let router = router_with_gate(state.clone(), Security::local(token, PORT), gate);
     Harness {
         root: root.canonicalize().expect("canonical"),
         _dir: dir,
         router,
+        state,
     }
 }
 
@@ -361,4 +363,47 @@ async fn refreshing_snapshots_embeds_every_block() {
     assert!(text.contains(&format!("<!-- ledgeline-report:begin {new_id} -->")));
     assert!(!text.contains(&format!("begin {id} -->")));
     assert_eq!(text.matches("<!-- ledgeline-report:begin").count(), 5);
+}
+
+// Plan 58 D1: a write the editor makes reaches the page at once: MBR is
+// brought up to date and `changed` goes out from the route itself, not only
+// when the watcher (not running here) settles a burst.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_editor_write_announces_itself() {
+    let h = harness();
+    let mut changes = h.state.folder().expect("open").subscribe();
+    let report = source_of(&h, "reports/health.md").await;
+    let (status, added) = call(
+        &h.router,
+        "POST",
+        "/api/editor/block",
+        Some(json!({"path": "reports/health.md", "body": "bal fitness -W", "revision": report["revision"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{added}");
+    let changed = changes.try_recv().expect("a change event, sent by the route");
+    assert_eq!(changed.paths, vec!["reports/health.md".to_string()]);
+    // MBR serves the new text already: the page has the new fence.
+    let (status, source) = call(&h.router, "GET", "/api/editor/report?path=reports/health.md", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let fences = source["blocks"].as_array().map_or(0, Vec::len);
+    let page = page_html(&h, "/reports/health/").await;
+    assert_eq!(
+        page.matches("data-mbr-claimed=\"ledgeline-report\"").count(),
+        fences,
+        "MBR's page has every block"
+    );
+}
+
+/// An MBR page, as the frame asks for it (with the token).
+async fn page_html(h: &Harness, uri: &str) -> String {
+    let request = Request::builder()
+        .uri(uri)
+        .header(header::HOST, format!("127.0.0.1:{PORT}"))
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .body(Body::empty())
+        .expect("request");
+    let response = h.router.clone().oneshot(request).await.expect("response");
+    let bytes = response.into_body().collect().await.expect("body").to_bytes();
+    String::from_utf8_lossy(&bytes).into_owned()
 }

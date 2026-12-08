@@ -64,6 +64,9 @@ export class ReporterApp {
     // report (a gallery copy) has loaded.
     editHook: ((id: string | null) => void) | null = null;
     #focusAfterReload: string | null = null;
+    // MERGE SEAM (B): whether the last input was the keyboard (plan 58 D2):
+    // a block the SPA focuses shows its ring only then.
+    navigatingByKeys = false;
     editAfterLoad = false;
     #navigate: (path: string | null) => void = () => {};
 
@@ -162,11 +165,12 @@ export class ReporterApp {
             case "ready":
                 postToFrame(this.frame, {lr: 1, type: "claim", keys: claimedKeys()});
                 if (this.#focusAfterReload !== null && msg.blocks.some((b) => b.id === this.#focusAfterReload)) {
-                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: this.#focusAfterReload});
+                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: this.#focusAfterReload, keys: this.navigatingByKeys});
                     this.#focusAfterReload = null;
                 }
                 break;
             case "key":
+                this.navigatingByKeys = true; // MERGE SEAM (B)
                 handleKey(keyEventFrom(msg));
                 // A dialog the key opened (help, palette, chooser, settings)
                 // takes the keys from here: focus leaves the frame, or Escape

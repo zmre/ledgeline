@@ -7,6 +7,12 @@ import {forwards} from "./keys";
 import {focusMark, marksOf, nextMarkIndex, tooltipText} from "./marks";
 import {findFences, pageInfo} from "./page";
 import {start} from "./main";
+import {setNavigation, trackNavigation} from "./navigation";
+import {readFileSync} from "node:fs";
+import {dirname, join} from "node:path";
+import {fileURLToPath} from "node:url";
+
+const widgetCss = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "widget.css"), "utf8");
 
 const PAGE = `
 <script type="application/json" data-mbr-globals>{"frontmatter": {"type": "report", "title": "Health"}, "extendedMeta": {"filePath": "reports/health.md"}}</script>
@@ -166,5 +172,89 @@ describe("export mode", () => {
             delete (window as unknown as {__MBR_EXPORT__?: unknown}).__MBR_EXPORT__;
             vi.unstubAllGlobals();
         }
+    });
+});
+
+// Plan 58 D1: a block added (or a source edit) while the page was open. The
+// server renders the report on disk; when its blocks no longer match the
+// page's fences the page is out of date and reloads, once per text.
+describe("an out-of-date page", () => {
+    const renderAll = (blocks: BlockResult[]): RenderAll => ({path: "reports/health.md", title: "Health", blocks, notice: null, problems: []});
+
+    async function startWith(body: RenderAll, reload: () => void): Promise<void> {
+        document.body.innerHTML = PAGE;
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => new Response(JSON.stringify(body), {status: 200, headers: {"Content-Type": "application/json"}}))
+        );
+        const global = start(window, {reload, storage: window.sessionStorage});
+        await global.settled;
+    }
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        window.sessionStorage.clear();
+    });
+
+    it("reloads when the report has a block the page doesn't", async () => {
+        const reload = vi.fn();
+        await startWith(renderAll([result(0), result(1), result(2)]), reload);
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't reload twice for the same text (MBR not caught up yet)", async () => {
+        const reload = vi.fn();
+        const body = renderAll([result(0), result(1), result(2)]);
+        await startWith(body, reload);
+        await startWith(body, reload);
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a page that matches alone", async () => {
+        const reload = vi.fn();
+        await startWith(renderAll([result(0), result(1)]), reload);
+        expect(reload).not.toHaveBeenCalled();
+        expect(document.querySelectorAll(".lr-block svg").length).toBe(2);
+    });
+});
+
+// Plan 58 D2: the focus ring is for keyboard navigation only, the same for
+// every block: a block focused after a mouse-driven save shows none.
+describe("the focus ring", () => {
+    afterEach(() => {
+        delete document.documentElement.dataset.lrNav;
+    });
+
+    it("is drawn only while navigating by keyboard", () => {
+        // Every rule that draws a block's or chart's ring is scoped to keyboard navigation.
+        const rules = widgetCss
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .split("}")
+            .map((r) => r.trim())
+            .filter((r) => /lr-focused|focus-visible/.test(r.split("{")[0] ?? ""));
+        expect(rules.length).toBeGreaterThan(0);
+        for (const rule of rules) {
+            const selectors = (rule.split("{")[0] ?? "").split(",").map((s) => s.trim());
+            const draws = /box-shadow|outline:\s*2px/.test(rule.split("{")[1] ?? "");
+            if (!draws) continue;
+            for (const selector of selectors) expect(selector, rule).toMatch(/^html\[data-lr-nav="keys"\]/);
+        }
+    });
+
+    it("follows the last input: keys turn it on, the pointer turns it off", () => {
+        document.body.innerHTML = PAGE;
+        trackNavigation(window);
+        window.dispatchEvent(new KeyboardEvent("keydown", {key: "j"}));
+        expect(document.documentElement.dataset.lrNav).toBe("keys");
+        window.dispatchEvent(new Event("pointerdown"));
+        expect(document.documentElement.dataset.lrNav).toBe("pointer");
+    });
+
+    it("a block focused for a write made with the mouse shows no ring", () => {
+        document.documentElement.dataset.lrNav = "pointer";
+        setNavigation(document, false);
+        expect(document.documentElement.dataset.lrNav).toBe("pointer");
+        setNavigation(document, true);
+        expect(document.documentElement.dataset.lrNav).toBe("keys");
     });
 });
