@@ -11,7 +11,7 @@ import {readdirSync, readFileSync, statSync} from "node:fs";
 import {join} from "node:path";
 import {describe, expect, it} from "vitest";
 import {canonical} from "#ui/keys/chord.js";
-import {ACTIONS, PLANNED_ACTIONS, isActionId, paletteRows, scopeLayer, type ActionDef, type ActionId} from "./actions";
+import {ACTIONS, ACTIVE_TOGETHER, PLANNED_ACTIONS, isActionId, paletteRows, scopeLayer, type ActionDef, type ActionId} from "./actions";
 
 const SRC = join(import.meta.dirname, "..", "..");
 
@@ -34,10 +34,10 @@ describe("keymap contract", () => {
         expect(new Set(defs.map((d) => d.id)).size).toBe(defs.length);
     });
 
-    it("binds no key twice, on either platform", () => {
-        for (const mac of [true, false]) {
+    it("binds no key twice among scopes live together, on either platform", () => {
+        for (const [mac, scopes] of [true, false].flatMap((mac) => ACTIVE_TOGETHER.map((scopes) => [mac, scopes] as const))) {
             const seen = new Map<string, string>();
-            for (const def of defs) {
+            for (const def of defs.filter((d) => scopes.includes(d.scope))) {
                 for (const keys of def.keys) {
                     const key = canonical(keys, mac);
                     expect(seen.get(key), `${def.id} and ${seen.get(key)} both bind ${key}`).toBeUndefined();
@@ -56,7 +56,7 @@ describe("keymap contract", () => {
     it("builds one binding per key, listing only the first", () => {
         const handlers = new Map<ActionId, {run: () => void}>(defs.map((d) => [d.id as ActionId, {run: () => {}}]));
         const lookup = (id: ActionId) => handlers.get(id);
-        const bindings = [...scopeLayer("global", lookup).bindings, ...scopeLayer("report", lookup).bindings];
+        const bindings = (["global", "report", "track"] as const).flatMap((scope) => scopeLayer(scope, lookup).bindings);
         expect(bindings.length).toBe(defs.reduce((n, d) => n + d.keys.length, 0));
         expect(bindings.filter((b) => b.help !== false).length).toBe(defs.filter((d) => d.keys.length > 0).length);
         // Every palette action shows when its handler is mounted.

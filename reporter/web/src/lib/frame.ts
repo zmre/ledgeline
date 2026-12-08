@@ -23,7 +23,8 @@ export function keyEventFrom(message: KeyMessage): KeyboardEvent {
  * the widget stops the page from also acting on these (MBR's own handlers,
  * the browser's find for Ctrl+F).
  */
-export function claimedKeys(actions: readonly ActionDef[] = ACTIONS, mac?: boolean): string[] {
+// MERGE SEAM (track): Track's keys (space, Enter, digits) are never live over a report.
+export function claimedKeys(actions: readonly ActionDef[] = (ACTIONS as readonly ActionDef[]).filter((a) => a.scope !== "track"), mac?: boolean): string[] {
     const tokens = new Set<string>();
     for (const action of actions) for (const keys of action.keys) for (const step of steps(keys, mac)) tokens.add(step);
     return [...tokens].sort();

@@ -23,6 +23,9 @@
     import Sidebar from "#lib/components/Sidebar.svelte";
     // MERGE SEAM (editor): the block editor's actions and overlays (phase 5).
     import EditorOverlays from "#lib/components/editor/EditorOverlays.svelte";
+    // MERGE SEAM (track): Track's keys and overlays, and its live reloads.
+    import TrackGlobal from "#lib/track/TrackGlobal.svelte";
+    import {track} from "#lib/track/store.svelte.js";
 
     let {children} = $props();
 
@@ -34,6 +37,7 @@
     // typed in a report frame arrive through the widget (onmessage).
     registerKeys(scopeLayer("global", handlerFor));
     registerKeys(scopeLayer("report", handlerFor));
+    registerKeys(scopeLayer("track", handlerFor)); // MERGE SEAM (track)
     registerKeys({id: "zoom", bindings: zoomBindings("Global")});
     keymap.setGroupOrder(REPORTER_KEY_GROUPS);
 
@@ -84,7 +88,12 @@
         void app.loadCapabilities();
         void app.loadFolder();
         ensureSession().catch((error: unknown) => console.warn("session:", error));
-        const stop = listenForChanges({onChange: (paths) => app.onChange(paths)});
+        const stop = listenForChanges({
+            onChange: (paths) => {
+                app.onChange(paths);
+                track.onChange(paths); // MERGE SEAM (track)
+            },
+        });
         return stop;
     });
 </script>
@@ -108,6 +117,7 @@
 {#if app.expand !== null}<ExpandSheet />{/if}
 <!-- MERGE SEAM (editor) -->
 <EditorOverlays />
+<TrackGlobal /><!-- MERGE SEAM (track) -->
 
 {#if app.notice !== null || app.busy !== null}
     <div class="toast toast-end" role="status" data-testid="notice">

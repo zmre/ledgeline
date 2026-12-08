@@ -1,0 +1,101 @@
+import {describe, expect, it} from "vitest";
+import {cardSummary, chosenTags, complete, completions, ringFraction, shiftDate, streakText, toggleChip, withUnit} from "./format";
+import type {Card, Tracker} from "./types";
+
+const card = (over: Partial<Card> = {}): Card => ({
+    span: "week",
+    label: "this week",
+    start: "2026-12-07",
+    end: "2026-12-14",
+    value: "7.5",
+    goal: "20",
+    goalPeriod: "weekly",
+    done: false,
+    today: null,
+    last: "2026-12-07",
+    streak: {current: 2, best: 5, span: "week"},
+    days: [],
+    ...over,
+});
+
+const tracker = (over: Partial<Tracker> = {}): Tracker => ({
+    journal: "main.journal",
+    account: "fitness:run",
+    leaf: "run",
+    kind: "sum",
+    unit: "mi",
+    source: "declared",
+    sourceNote: null,
+    better: "up",
+    scale: null,
+    from: null,
+    missingCommodity: null,
+    chips: [],
+    goals: [],
+    goalWarning: null,
+    target: null,
+    card: card(),
+    entries: 3,
+    ...over,
+});
+
+describe("rings", () => {
+    it("fill toward the goal and stop at full", () => {
+        expect(ringFraction(card())).toBeCloseTo(0.375);
+        expect(ringFraction(card({value: "30"}))).toBe(1);
+        expect(ringFraction(card({value: null}))).toBe(0);
+        expect(ringFraction(card({goal: null}))).toBeNull();
+        expect(ringFraction(null)).toBeNull();
+    });
+
+    it("for a level or a down goal, are full at or under it", () => {
+        const level = card({span: null, value: "180", goal: "175"});
+        expect(ringFraction(level)).toBeCloseTo(175 / 180);
+        expect(ringFraction(card({span: null, value: "170", goal: "175"}))).toBe(1);
+        expect(ringFraction(card({value: "1800", goal: "2000"}), "down")).toBe(1);
+    });
+});
+
+describe("card text", () => {
+    it("reads value against goal, or a check's day", () => {
+        expect(cardSummary(tracker())).toBe("7.5 / 20 mi this week");
+        expect(cardSummary(tracker({kind: "check", unit: null, card: card({span: "day", done: true})}))).toBe("done today");
+        expect(cardSummary(tracker({card: card({goal: null, value: null, label: null})}))).toBe("– latest");
+        expect(withUnit("4", null)).toBe("4");
+    });
+
+    it("says the streak, and the best when it is longer", () => {
+        expect(streakText(card())).toBe("2 weeks · best 5 weeks");
+        expect(streakText(card({streak: {current: 1, best: 1, span: "day"}}))).toBe("1 day");
+        expect(streakText(card({streak: null}))).toBeNull();
+    });
+});
+
+describe("dates and chips", () => {
+    it("shift local dates across months", () => {
+        expect(shiftDate("2026-12-01", -1)).toBe("2026-11-30");
+        expect(shiftDate("2026-12-31", 1)).toBe("2027-01-01");
+    });
+
+    it("toggle a chip value on and off", () => {
+        const on = toggleChip({}, "type", "trail");
+        expect(chosenTags(on)).toEqual([{name: "type", value: "trail"}]);
+        expect(toggleChip(on, "type", "road")).toEqual({type: "road"});
+        expect(toggleChip(on, "type", "trail")).toEqual({});
+    });
+});
+
+describe("quick log completion", () => {
+    const names = [
+        {account: "fitness:run", leaf: "run"},
+        {account: "habits:floss", leaf: "floss"},
+    ];
+
+    it("completes the last word to a tracker", () => {
+        expect(completions("3.1 ru", names)).toEqual(["run"]);
+        expect(completions("fit", names)).toEqual(["fitness:run"]);
+        expect(completions("3.1", names)).toEqual([]);
+        expect(completions("", names)).toEqual([]);
+        expect(complete("3.1 ru", "run")).toBe("3.1 run ");
+    });
+});

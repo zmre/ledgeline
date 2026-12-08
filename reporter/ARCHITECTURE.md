@@ -607,3 +607,48 @@ moves reverse) in `edit/tests.rs`, with file tests for revisions, args and
 snapshot cleanup, creation and duplicates; `app/editor_tests.rs` drives the
 routes; `body.test.ts`, `codeView.test.ts`; `e2e/editor.e2e.ts` (port 5183,
 the `editor` fixture).
+
+  server with `--allow-origin http://127.0.0.1:4373`); e2e 5181–5183
+  (5183: Track's books, `tests/fixtures/track`).
+
+### As built (Track UI, phase 6b)
+
+```
+SPA /app/track ──▶ /api/track …          summary::card (period value, goal, streak, 7 days)
+   Today cards, detail, quick log          quick::parse, log, set_goal, save_as_tracker, declare_commodity
+SPA /app/accounts ──▶ /api/accounts …    ledgeline_core::accounts::service (shared with Ledgeline)
+detail ──▶ report::report_text ──Report::parse──▶ blocks::render_report (the same pipeline as a report)
+```
+
+- **Books.** Track and Accounts read the folder's default journals: a
+  hand-made `[reporter] journal`, else the only standalone journal, else
+  every standalone journal. Requests name one with `journal`.
+- **Today** (`reporter_core::track::summary`). A card's period is its first
+  goal's (goals of the same period add, as hledger adds them); with none, a
+  check is daily, a level has no period, the rest are weekly from Monday.
+  Done is reaching the goal (at most it, with an entry, for `better: down`),
+  else any entry. `every weekday` makes weekends rest days. Streaks count
+  back from the current period, which counts only once done. Amounts in a
+  commodity other than the unit are left out. No hledger, no clock.
+- **Writes.** Every entry, goal, directive and commodity is the user's
+  own (`Outside::WriteThrough`); one lock orders the app's own writes.
+  `autoSortJournal` (Ledgeline's, from `ui-prefs.toml`) sorts after an
+  entry.
+- **Undo** keeps the file's bytes before and after an entry, in memory,
+  for the last 20 entries of this run, and only when the write was an
+  insertion (or a date sort). It puts "before" back only while the file
+  still holds "after", over the revision read (else 409: undo by hand).
+- **Detail.** `track::report` builds the blocks (summary, trend, goal,
+  streaks with calendar, recent entries) by D/W/M/Y as `ledgeline-report`
+  fences; the server renders that text in memory through
+  `blocks::render_report`, and **Save as report** writes the same text as
+  a new `type: report` file (`create_new`, `-2`… on a name taken, only
+  where `ReportRoot::may_write` allows). A score is charted by day (hledger
+  sums per period).
+- **Accounts.** The routes and wire shapes moved from ledgeline-server into
+  `ledgeline_core::accounts::service`; both servers wrap the same functions.
+  Reporter's take `?journal=`. Dismissed suggestions last the session.
+- **Keys.** A `track` scope (`1`–`9`, space, Enter, `t`, `y`, `mod+z`, `o`,
+  `N`; in the detail `D W M Y`, `G`, `S`, Escape) beside `global` and
+  `report`, which are never live together (`ACTIVE_TOGETHER`); report
+  frames don't claim Track's keys. `g t`, `g a`, `l`/`mod+l` are global.
