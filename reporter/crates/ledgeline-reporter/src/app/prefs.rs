@@ -56,6 +56,14 @@ pub(crate) const FAVOURITES: Spec = Spec {
     kind: Kind::Favourites { max: PINNED_SLOTS },
 };
 
+/// `reporter.lastReport`: the report viewed last in this folder, reopened
+/// when the folder's `ledgeline.toml` says `remember-last-report = true`.
+/// Per folder; the app checks it is still one of the folder's reports.
+pub(crate) const LAST_REPORT: Spec = Spec {
+    key: "reporter.lastReport",
+    kind: Kind::FileId,
+};
+
 /// How many favourites are pinned (slots 1–5; 6–0 are recents).
 pub(crate) const PINNED_SLOTS: usize = 5;
 
@@ -72,10 +80,13 @@ pub(crate) static SCHEMA: Schema = Schema {
         core::flag(AUTO_SORT_JOURNAL, false),
         // MERGE SEAM (C): the quick logger's favourites, per folder.
         FAVOURITES,
+        LAST_REPORT,
     ],
     pinnable: &[],
-    per_ledger: &[FAVOURITES.key],
-    server_side: &[FAVOURITES.key],
+    per_ledger: &[FAVOURITES.key, LAST_REPORT.key],
+    // The last report is kept by the server too, so the e2e harness's
+    // in-memory session (`IN_BROWSER_ENV`) remembers it like the file would.
+    server_side: &[FAVOURITES.key, LAST_REPORT.key],
 };
 
 /// The session [`IN_BROWSER_ENV`] asks for.

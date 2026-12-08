@@ -199,9 +199,7 @@ test("Slides play at once and Escape leaves them (U8)", async ({page}) => {
     await blocksRendered(page);
     const pressed = page.locator('[data-action^="view-"][aria-pressed="true"]');
     await expect(pressed).toHaveAttribute("data-action", "view-document");
-    // document → dashboard → slides
-    await page.keyboard.press("v");
-    await expect(pressed).toHaveAttribute("data-action", "view-dashboard");
+    // document → slides (dashboard, document, slides)
     await page.keyboard.press("v");
     await expect(pressed).toHaveAttribute("data-action", "view-slides");
     // The deck is playing, on its first slide, with no Play button to press.

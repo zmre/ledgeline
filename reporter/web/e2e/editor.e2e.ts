@@ -176,3 +176,46 @@ test("E opens the report source; mod+s saves it", async ({page}) => {
     await expect(page.getByTestId("source-view")).toBeHidden();
     expect(file("reports/edit-me.md")).toContain("A closing line.");
 });
+
+test("the Blocks menu: Layout, Add block, and Edit for each block by its name", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL, "reports/dashboard.md");
+    await blocksRendered(page);
+    const bar = page.getByTestId("reports-bar");
+    await bar.locator('[data-action="blocks-menu"]').click();
+    const menu = page.getByTestId("blocks-menu");
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('[data-action="report.layout"]')).toHaveText("Layout");
+    await expect(menu.locator('[data-action="new-block"]')).toBeVisible();
+    const edits = menu.getByTestId("blocks-menu-edit");
+    await expect(edits.first()).toHaveText(/^Edit \S/);
+    const count = await edits.count();
+    expect(count).toBeGreaterThan(1);
+    // Named for people, not by id.
+    for (const text of await edits.allTextContents()) expect(text).not.toMatch(/lr-[0-9a-f]{8}/);
+    await edits.nth(1).click();
+    await expect(menu).toBeHidden();
+    await expect(page.getByTestId("block-editor")).toBeVisible();
+});
+
+test("Remember the last viewed report: off by default, saved in ledgeline.toml, reopens the report", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL);
+    const box = page.getByTestId("remember-last-report");
+    await expect(page.getByTestId("no-report")).toBeVisible();
+    await expect(box).not.toBeChecked();
+    await box.check();
+    await expect.poll(() => (existsSync(join(EDITOR_COPY, "ledgeline.toml")) ? file("ledgeline.toml") : "")).toContain("remember-last-report = true");
+
+    await openApp(page, EDITOR_SERVER_URL, "reports/args.md");
+    await expect(page.getByTestId("report-title")).toBeVisible();
+    // Starting again with no report named: the last one opens.
+    await openApp(page, EDITOR_SERVER_URL);
+    await expect(page).toHaveURL(/report=reports%2Fargs\.md/);
+
+    // Off again, from Settings → General.
+    await page.keyboard.press("ControlOrMeta+,");
+    await expect(page.getByTestId("settings")).toBeVisible();
+    await page.getByTestId("remember-last-report").uncheck();
+    await expect.poll(() => file("ledgeline.toml")).toContain("remember-last-report = false");
+    await openApp(page, EDITOR_SERVER_URL);
+    await expect(page.getByTestId("no-report")).toBeVisible();
+});

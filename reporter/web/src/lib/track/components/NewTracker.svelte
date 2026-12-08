@@ -8,7 +8,7 @@
     import {PRIORITY} from "#ui/keys/types.js";
     import {app} from "#lib/app.svelte.js";
     import {newTracker} from "../api.js";
-    import {track} from "../store.svelte.js";
+    import {cardKey, track} from "../store.svelte.js";
     import {GOAL_PERIODS, KIND_HINTS, KINDS, type GoalPeriodWord, type TrackerKind} from "../types.js";
 
     registerKeys({id: "new-tracker", priority: PRIORITY.overlay, modal: true, bindings: []});
@@ -52,7 +52,7 @@
             );
             if (made.missingCommodity !== null) track.commodity = {journal: made.journal, unit: made.missingCommodity, near: made.account};
             await track.load();
-            track.focused = made.account;
+            track.focused = cardKey(made);
         } catch (e) {
             error = e instanceof Error ? e.message : String(e);
         } finally {

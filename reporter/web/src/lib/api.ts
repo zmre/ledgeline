@@ -83,6 +83,9 @@ export async function fetchCapabilities(): Promise<Capabilities> {
 
 export const fetchFolder = (): Promise<Folder> => json<Folder>("GET", "/api/folder", isFolder);
 
+/** `PUT /api/folder/remember-last-report`: the box, saved to the folder's `ledgeline.toml`; the listing after. */
+export const setRememberLastReport = (on: boolean): Promise<Folder> => json<Folder>("PUT", "/api/folder/remember-last-report", isFolder, {on});
+
 export const fetchReport = (path: string): Promise<ReportDetail> => json<ReportDetail>("GET", `/api/report?path=${encodeURIComponent(path)}`, isReportDetail);
 
 export async function setView(path: string, view: View | null): Promise<void> {

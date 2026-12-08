@@ -15,6 +15,9 @@ import {chosenTags} from "./format.js";
 import type {Logged, Slot, Tracker, TrackList} from "./types.js";
 
 /** An entry `mod+z` can take out, newest last. */
+
+/** A card's identity: its journal and account (the same account may be tracked in several journals). */
+export const cardKey = (t: {journal: string; account: string}): string => `${t.journal}|${t.account}`;
 export interface Undoable {
     token: string;
     label: string;
@@ -37,7 +40,7 @@ export class TrackStore {
     list = $state<TrackList | null>(null);
     error = $state<string | null>(null);
     loading = $state(false);
-    /** The focused card's account. */
+    /** The focused card's key ({@link cardKey}): one account can be tracked in several journals. */
     focused = $state<string | null>(null);
     /** Bumped to make the focused card take the keyboard focus (a key moved it). */
     cardFocus = $state(0);
@@ -75,7 +78,7 @@ export class TrackStore {
     }
 
     get focusedTracker(): Tracker | null {
-        return this.trackers.find((t) => t.account === this.focused) ?? null;
+        return this.trackers.find((t) => cardKey(t) === this.focused) ?? null;
     }
 
     /** The cards shown: filtered, in the chosen order. */
@@ -94,7 +97,10 @@ export class TrackStore {
             this.list = await fetchTrackers(this.today());
             this.error = null;
             this.publishProblems();
-            if (this.focused === null || !this.trackers.some((t) => t.account === this.focused)) this.focused = this.trackers[0]?.account ?? null;
+            if (this.focused === null || !this.trackers.some((t) => cardKey(t) === this.focused)) {
+                const first = this.trackers[0];
+                this.focused = first === undefined ? null : cardKey(first);
+            }
         } catch (error) {
             this.error = message(error);
             this.publishProblems();
@@ -121,11 +127,16 @@ export class TrackStore {
         if (this.list !== null) void this.load();
     }
 
-    /** Focus `account`'s card (a key or the filter moved there). */
-    focusAccount(account: string | null): void {
-        if (account === null) return;
-        this.focused = account;
+    /** Focus the card with `key` ({@link cardKey}; a key or the filter moved there). */
+    focusCard(key: string | null): void {
+        if (key === null) return;
+        this.focused = key;
         this.cardFocus += 1;
+    }
+
+    /** How many journals the trackers come from: cards name theirs when it is more than one. */
+    get journalCount(): number {
+        return new Set(this.trackers.map((t) => t.journal)).size;
     }
 
     /**
@@ -136,8 +147,9 @@ export class TrackStore {
     async focusGrid(): Promise<void> {
         await tick();
         const shown = this.shown;
-        const keep = shown.some((t) => t.account === this.focused);
-        this.focusAccount(keep ? this.focused : (shown[0]?.account ?? null));
+        const keep = shown.some((t) => cardKey(t) === this.focused);
+        const first = shown[0];
+        this.focusCard(keep ? this.focused : first === undefined ? null : cardKey(first));
     }
 
     cycleSort(): void {

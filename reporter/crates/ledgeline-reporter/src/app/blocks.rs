@@ -109,6 +109,10 @@ pub(crate) struct FolderListing {
     pub root: String,
     pub reports: Vec<ReportEntry>,
     pub problems: Vec<String>,
+    /// `ledgeline.toml [reporter] remember-last-report`: the app reopens the
+    /// report viewed last (kept per folder in the global UI preferences).
+    #[serde(rename = "rememberLastReport")]
+    pub remember_last_report: bool,
 }
 
 /// The folder's reports, sorted by path.
@@ -128,6 +132,7 @@ pub(crate) fn listing(folder: &OpenFolder) -> FolderListing {
         name: folder.name(),
         root: tilde(&folder.root().display().to_string()),
         reports,
+        remember_last_report: root.remember_last_report_setting(),
         problems: if truncated {
             vec![
                 "the folder has more files than Reporter scans; some reports may be missing"
@@ -262,6 +267,8 @@ pub(crate) struct BlockInfo {
     pub native: bool,
     /// Why its source doesn't validate.
     pub error: Option<String>,
+    /// A name for people: its `title=`, the heading above it, or its command.
+    pub title: String,
 }
 
 /// `GET /api/report`.
@@ -315,12 +322,14 @@ pub(crate) fn info(folder: &OpenFolder, path: &VaultPath) -> Result<ReportInfo, 
         }
     };
     let args = root.args(path);
+    let titles = reporter_core::report::block_titles(&report);
     let blocks = report
         .blocks
         .iter()
         .map(|block| {
             let spec = block.body.data_spec(&args);
             BlockInfo {
+                title: titles.get(block.ordinal).cloned().unwrap_or_default(),
                 id: block.id.clone(),
                 ordinal: block.ordinal,
                 line: block.line,
@@ -400,6 +409,8 @@ pub(crate) struct BlockResult {
     /// above the charts (both show when a block has both).
     #[serde(rename = "htmlFirst")]
     pub html_first: bool,
+    /// A name for people (the Excel sheet's): see [`BlockInfo::title`].
+    pub title: String,
     pub alt: String,
     /// The table (exact amounts and styles).
     pub table: Option<Value>,
@@ -500,7 +511,7 @@ pub(crate) fn render_report(
             return Ok(ReportRender {
                 path: path.to_string(),
                 title: title_of(path, report),
-                blocks,
+                blocks: titled(blocks, report),
                 notice: None,
                 problems: if none { Vec::new() } else { vec![problem] },
             });
@@ -562,10 +573,21 @@ pub(crate) fn render_report(
     Ok(ReportRender {
         path: path.to_string(),
         title: title_of(path, report),
-        blocks: results,
+        blocks: titled(results, report),
         notice,
         problems: hint_warnings.iter().map(ToString::to_string).collect(),
     })
+}
+
+/// `results` with each block's title (by ordinal).
+fn titled(mut results: Vec<BlockResult>, report: &Report) -> Vec<BlockResult> {
+    let titles = reporter_core::report::block_titles(report);
+    for result in &mut results {
+        if let Some(title) = titles.get(result.ordinal) {
+            result.title.clone_from(title);
+        }
+    }
+    results
 }
 
 /// What every block of one render shares.
@@ -631,6 +653,7 @@ impl Job<'_> {
             svg: render.svg,
             html: (!html.is_empty()).then(|| html.concat()),
             html_first,
+            title: String::new(),
             alt: render.alt_text,
             table: Some(table.to_json()),
             grid: Some(table.to_grid_json()),
@@ -652,6 +675,7 @@ fn failed(block: &Block, command: Option<String>, native: bool, error: String) -
         svg: None,
         html: None,
         html_first: false,
+        title: String::new(),
         alt: String::new(),
         table: None,
         grid: None,

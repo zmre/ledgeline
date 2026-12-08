@@ -48,12 +48,13 @@ test("v cycles the view and the page re-renders in it", async ({page}) => {
     const pressed = page.locator('[data-action^="view-"][aria-pressed="true"]');
     // health.md has a grid-template: dashboard by default.
     await expect(pressed).toHaveAttribute("data-action", "view-dashboard");
-    await page.keyboard.press("v");
-    await expect(pressed).toHaveAttribute("data-action", "view-slides");
+    // dashboard → document → slides → dashboard.
     await page.keyboard.press("v");
     await expect(pressed).toHaveAttribute("data-action", "view-document");
     await blocksRendered(page);
     await expect(reportFrame(page).locator(".mbr-grid")).toHaveCount(0);
+    await page.keyboard.press("v");
+    await expect(pressed).toHaveAttribute("data-action", "view-slides");
     // Back to the report's own view.
     await page.keyboard.press("v");
     await expect(pressed).toHaveAttribute("data-action", "view-dashboard");

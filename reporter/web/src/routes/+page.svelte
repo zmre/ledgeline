@@ -8,6 +8,9 @@
     import ActionButton from "#lib/components/ActionButton.svelte";
     import ReportView from "#lib/components/ReportView.svelte";
     import ReportsBar from "#lib/components/ReportsBar.svelte";
+    import RememberLastReport from "#lib/components/RememberLastReport.svelte";
+    import {goto} from "$app/navigation";
+    import {tabHref} from "#lib/nav.js";
     import {tabOf} from "#lib/shell.js";
     import {shell} from "#lib/shell.svelte.js";
     import MetricsTab from "#lib/track/MetricsTab.svelte";
@@ -21,6 +24,19 @@
     $effect(() => {
         const report = tab === "reports" ? page.url.searchParams.get("report") : null;
         untrack(() => void app.select(report));
+    });
+    // A folder that remembers its last report reopens it, once, when the app
+    // starts on it with no report (or tab) named in the URL.
+    $effect(() => {
+        const open = app.folder?.open === true;
+        const bare = !page.url.searchParams.has("report") && !page.url.searchParams.has("tab");
+        if (!open || !bare) return;
+        untrack(() => {
+            void app.lastReportToRestore().then((path) => {
+                // eslint-disable-next-line svelte/no-navigation-without-resolve -- tabHref resolve()s the path; only the query is added
+                if (path !== null && !page.url.searchParams.has("report")) void goto(tabHref("reports", {report: path}), {replaceState: true});
+            });
+        });
     });
     // Settings goes back here.
     $effect(() => {
@@ -60,6 +76,7 @@
                 <!-- MERGE SEAM (B): plan 58 B's New report beside Find. -->
                 <ActionButton action="new-report" class="btn btn-primary">New report</ActionButton>
             </div>
+            <RememberLastReport class="mt-4 text-base-content/70" />
         </div>
     {:else}
         <ReportView />

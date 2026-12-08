@@ -12,10 +12,11 @@ export function cellValue(cell: GridCell): XlsxCell {
     return {value, format: numberFormat(cell.commodity ?? "", cell.precision ?? 0, cell.precision ?? 0)};
 }
 
-/** A block's sheet name: its table's title, else its id. */
+/** A block's sheet name: its name for people (`title=`, the heading above it, its command), else its table's title, else "Block N". */
 export function blockSheetTitle(block: BlockResult): string {
+    if (block.title !== undefined && block.title.trim() !== "") return block.title;
     const title = block.table?.title;
-    return typeof title === "string" && title.trim() !== "" ? title : block.id;
+    return typeof title === "string" && title.trim() !== "" ? title : `Block ${block.ordinal + 1}`;
 }
 
 /** The blocks' tables as sheets; blocks without a grid (errors) are left out. */
@@ -42,7 +43,7 @@ export function coverSheet(rendered: RenderAll, journals: readonly string[], exp
     ];
     if (rendered.notice !== null) rows.push(["Note", rendered.notice]);
     const failed = rendered.blocks.filter((b) => b.error !== null);
-    for (const block of failed) rows.push([`Block ${block.id}`, `not exported: ${block.error}`]);
+    for (const block of failed) rows.push([blockSheetTitle(block), `not exported: ${block.error}`]);
     return {title: rendered.title, rows};
 }
 

@@ -18,6 +18,7 @@
 pub mod edit;
 pub mod frontmatter;
 pub mod snapshots;
+mod titles;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -26,6 +27,7 @@ use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
 pub use frontmatter::{Frontmatter, SnapshotImages, SnapshotMode};
 pub use snapshots::{Region, RegionKind, SnapshotScan, strip_snapshots};
+pub use titles::block_titles;
 
 use crate::Warning;
 use crate::grammar::{BlockBody, hashed_id, normalise};

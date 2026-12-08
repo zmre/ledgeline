@@ -6,7 +6,7 @@
      reading order, shown for 1–9. -->
 <script lang="ts">
     import {untrack} from "svelte";
-    import {track} from "../store.svelte.js";
+    import {cardKey, track} from "../store.svelte.js";
     import {cardSummary, ringFraction, streakText} from "../format.js";
     import type {Tracker} from "../types.js";
     import Dots from "./Dots.svelte";
@@ -17,7 +17,8 @@
 
     let element = $state<HTMLElement | null>(null);
 
-    const focused = $derived(track.focused === tracker.account);
+    const key = $derived(cardKey(tracker));
+    const focused = $derived(track.focused === key);
     const fraction = $derived(ringFraction(tracker.card, tracker.better));
     const summary = $derived(cardSummary(tracker));
     const streak = $derived(streakText(tracker.card));
@@ -46,12 +47,17 @@
     aria-label="{tracker.account}: {summary}"
     data-testid="tracker-card"
     data-account={tracker.account}
+    data-key={key}
     data-number={number ?? ""}
-    onfocusin={() => (track.focused = tracker.account)}
+    onfocusin={() => (track.focused = key)}
 >
     <header class="mb-2 flex items-center gap-2">
         {#if number !== null && number <= 9}<kbd class="kbd kbd-xs" aria-hidden="true" data-testid="card-number">{number}</kbd>{/if}
-        <h3 class="truncate font-semibold" title={tracker.account}>{tracker.leaf}</h3>
+        <h3 class="min-w-0 truncate font-semibold" title={tracker.account}>{tracker.leaf}</h3>
+        {#if track.journalCount > 1}
+            <!-- The same account can be tracked in several journals: say which this is. -->
+            <span class="min-w-0 truncate text-xs text-base-content/60" title={tracker.journal} data-testid="tracker-journal">{tracker.journal}</span>
+        {/if}
         <span class="badge badge-ghost badge-sm">{tracker.kind}</span>
         {#if tracker.source !== "declared"}<span class="badge badge-outline badge-sm" title={tracker.sourceNote ?? ""}>{tracker.source}</span>{/if}
         {#if tracker.goalWarning !== null}<span class="badge badge-sm badge-warning" title={tracker.goalWarning}>goals stack</span>{/if}

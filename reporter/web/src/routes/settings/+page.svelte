@@ -3,6 +3,7 @@
      Accounts (the accounts editor and its journal; `g a`) and Assistant. Done
      or Escape goes back to the tab you came from. -->
 <script lang="ts">
+    import RememberLastReport from "#lib/components/RememberLastReport.svelte";
     import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
@@ -69,6 +70,13 @@
     <div class="flex min-h-0 flex-1 flex-col gap-4 p-4">
         {#if section === "general"}
             <AppearancePanel theme={uiPrefs.theme} uiScale={uiPrefs.uiScale} onTheme={(id) => (uiPrefs.theme = id)} onScale={(s) => (uiPrefs.uiScale = s)} />
+            {#if app.folder?.open === true}
+                <section class="mt-6 flex flex-col gap-1" aria-label="This folder">
+                    <h3 class="font-semibold">This folder</h3>
+                    <RememberLastReport />
+                    <p class="text-xs text-base-content/60">Saved in the folder's <code>ledgeline.toml</code>.</p>
+                </section>
+            {/if}
         {:else if section === "accounts"}
             {#if accountsShown}
                 <AccountsSettings />

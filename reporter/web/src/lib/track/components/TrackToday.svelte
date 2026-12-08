@@ -10,22 +10,22 @@
     import ActionButton from "#lib/components/ActionButton.svelte";
     import {provideActions} from "#lib/keys/registry.svelte.js";
     import {neighbour, readingOrder, type Direction} from "../spatial.js";
-    import {track} from "../store.svelte.js";
+    import {cardKey, track} from "../store.svelte.js";
     import TrackerCard from "./TrackerCard.svelte";
 
     let {openDetail}: {openDetail: (journal: string, account: string) => void} = $props();
 
     let grid = $state<HTMLElement | null>(null);
-    /** The shown cards' accounts in reading order, as last measured. */
+    /** The shown cards' keys in reading order, as last measured. */
     let order = $state<string[]>([]);
     /** Bumped when the grid's size changes (a new width re-flows the cards). */
     let layout = $state(0);
 
-    /** The cards as drawn, with their accounts. */
-    function cards(): {account: string; rect: DOMRect}[] {
+    /** The cards as drawn, with their keys. */
+    function cards(): {key: string; rect: DOMRect}[] {
         if (grid === null) return [];
         return [...grid.querySelectorAll<HTMLElement>('[data-testid="tracker-card"]')].map((el) => ({
-            account: el.dataset.account ?? "",
+            key: el.dataset.key ?? "",
             rect: el.getBoundingClientRect(),
         }));
     }
@@ -36,7 +36,7 @@
         void [track.shown, layout, grid];
         untrack(() => {
             const drawn = cards();
-            order = readingOrder(drawn.map((c) => c.rect)).map((i) => drawn[i].account);
+            order = readingOrder(drawn.map((c) => c.rect)).map((i) => drawn[i].key);
         });
     });
 
@@ -53,13 +53,13 @@
         return active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement || active instanceof HTMLSelectElement;
     };
     const hasCards = (): boolean => track.shown.length > 0;
-    const focusedShown = () => track.shown.find((t) => t.account === track.focused) ?? null;
+    const focusedShown = () => track.shown.find((t) => cardKey(t) === track.focused) ?? null;
 
     function move(direction: Direction): void {
         const drawn = cards();
-        const from = drawn.findIndex((c) => c.account === track.focused);
+        const from = drawn.findIndex((c) => c.key === track.focused);
         if (from < 0) {
-            track.focusAccount(order[0] ?? null);
+            track.focusCard(order[0] ?? null);
             return;
         }
         const to = neighbour(
@@ -67,11 +67,11 @@
             from,
             direction
         );
-        if (to !== null) track.focusAccount(drawn[to].account);
+        if (to !== null) track.focusCard(drawn[to].key);
     }
 
     provideActions({
-        "track-card": {run: (keys) => track.focusAccount(order[Number(keys ?? "1") - 1] ?? null), enabled: hasCards},
+        "track-card": {run: (keys) => track.focusCard(order[Number(keys ?? "1") - 1] ?? null), enabled: hasCards},
         "track-left": {run: () => move("left"), enabled: hasCards},
         "track-down": {run: () => move("down"), enabled: hasCards},
         "track-up": {run: () => move("up"), enabled: hasCards},
@@ -91,8 +91,8 @@
         "track-new": {run: () => (track.newOpen = true)},
     });
 
-    const numberOf = (account: string): number | null => {
-        const at = order.indexOf(account);
+    const numberOf = (key: string): number | null => {
+        const at = order.indexOf(key);
         return at < 0 ? null : at + 1;
     };
 </script>
@@ -118,8 +118,8 @@
         </p>
     {:else}
         <div bind:this={grid} class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="track-grid">
-            {#each track.shown as tracker (`${tracker.journal}|${tracker.account}`)}
-                <TrackerCard {tracker} number={numberOf(tracker.account)} onOpen={() => openDetail(tracker.journal, tracker.account)} />
+            {#each track.shown as tracker (cardKey(tracker))}
+                <TrackerCard {tracker} number={numberOf(cardKey(tracker))} onOpen={() => openDetail(tracker.journal, tracker.account)} />
             {/each}
         </div>
         <p class="text-xs text-base-content/60">

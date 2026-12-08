@@ -65,6 +65,17 @@ use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::dirscan::list_books_files;
 use ledgeline_core::journals::files_outside;
 use ledgeline_core::ledger_file::{self, LEDGER_FILE, LedgerFile};
+
+/// `[reporter] remember-last-report`: reopen the last viewed report.
+pub const REMEMBER_LAST_REPORT: &str = "remember-last-report";
+
+/// The top of a `ledgeline.toml` Reporter creates (only when the user turns
+/// on "Remember the last viewed report").
+const REPORTER_HEADER: &str = concat!(
+    "# Settings for this folder, shared by Ledgeline and Ledgeline Reporter.\n",
+    "# [reporter] keys are Reporter's. Docs: \"Settings files\".\n",
+    "\n",
+);
 use ledgeline_core::parse::{
     IncludeRefusal, ParseError, ParsedJournal, admit_named_journal, parse_journal_in,
 };
@@ -723,6 +734,57 @@ impl ReportRoot {
             }
             LedgerFile::Missing | LedgerFile::Unusable(_) => None,
         }
+    }
+
+    /// `[reporter] remember-last-report` in the root's `ledgeline.toml`:
+    /// open the report viewed last when the folder opens. Off when there is
+    /// no file, no key, or the value isn't `true`.
+    #[must_use]
+    pub fn remember_last_report_setting(&self) -> bool {
+        let Ok(path) = VaultPath::root().child(LEDGER_FILE) else {
+            return false;
+        };
+        match ledger_file::read(self.vault(), &path) {
+            LedgerFile::Present { document, .. } => document
+                .get("reporter")
+                .and_then(|t| t.get(REMEMBER_LAST_REPORT))
+                .and_then(toml_edit::Item::as_bool)
+                .unwrap_or(false),
+            LedgerFile::Missing | LedgerFile::Unusable(_) => false,
+        }
+    }
+
+    /// Set `[reporter] remember-last-report` — the user ticked or cleared the
+    /// box. The one key Reporter writes to `ledgeline.toml` (with toml_edit,
+    /// so the rest comes back byte for byte); turning it on creates the file
+    /// when there is none, turning it off never does.
+    ///
+    /// # Errors
+    /// Why the file couldn't be written (unusable, kept changing, the write).
+    pub fn set_remember_last_report(&self, on: bool) -> Result<(), String> {
+        let path = VaultPath::root()
+            .child(LEDGER_FILE)
+            .map_err(|e| e.to_string())?;
+        if !on && matches!(ledger_file::read(self.vault(), &path), LedgerFile::Missing) {
+            return Ok(());
+        }
+        ledger_file::edit(self.vault(), &path, REPORTER_HEADER, |text| {
+            let mut document = text
+                .parse::<toml_edit::DocumentMut>()
+                .map_err(|e| e.to_string())?;
+            let table = document
+                .entry("reporter")
+                .or_insert_with(toml_edit::table)
+                .as_table_like_mut()
+                .ok_or_else(|| "`reporter` in ledgeline.toml isn't a table".to_string())?;
+            table.insert(REMEMBER_LAST_REPORT, toml_edit::value(on));
+            Ok::<_, String>(document.to_string())
+        })
+        .map(|_| ())
+        .map_err(|error| match error {
+            ledger_file::LedgerEditError::Edit(message) => message,
+            other => other.to_string(),
+        })
     }
 
     /// `[reporter] journal` from a hand-made `ledgeline.toml` at the root:

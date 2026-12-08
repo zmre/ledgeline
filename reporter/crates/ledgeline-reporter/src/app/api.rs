@@ -119,6 +119,7 @@ pub(crate) fn token_routes() -> Router<AppState> {
         .route("/api/folder", get(folder))
         .route("/api/report", get(report))
         .route("/api/view", put(set_view))
+        .route("/api/folder/remember-last-report", put(set_remember_last_report))
         .route("/api/events", get(events))
         .route("/api/ui-prefs", get(ui_prefs).patch(patch_ui_prefs))
         .route("/api/open", post(open))
@@ -188,6 +189,31 @@ async fn folder(State(state): State<AppState>) -> ApiResult {
         return Ok(no_store_json(json!({"open": false})));
     };
     let listing = blocking(move || Ok(blocks::listing(&folder))).await?;
+    Ok(no_store_json(listing))
+}
+
+#[derive(Deserialize)]
+struct RememberBody {
+    on: bool,
+}
+
+/// The "Remember the last viewed report" box: writes the one key to the
+/// folder's `ledgeline.toml` (the user asked; see `ReportRoot`). Answers the
+/// listing again.
+async fn set_remember_last_report(
+    State(state): State<AppState>,
+    payload: Result<Json<RememberBody>, JsonRejection>,
+) -> ApiResult {
+    let RememberBody { on } = body(payload)?;
+    let folder = open_folder(&state)?;
+    let listing = blocking(move || {
+        folder
+            .report_root()
+            .set_remember_last_report(on)
+            .map_err(|e| ApiError::status(StatusCode::CONFLICT, format!("The setting wasn't saved: {e}")))?;
+        Ok(blocks::listing(&folder))
+    })
+    .await?;
     Ok(no_store_json(listing))
 }
 

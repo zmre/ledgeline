@@ -28,6 +28,10 @@ hledger = ["ledgeline-core/process", "dep:chrono"]
 # Without its `process` feature, so this crate stays iOS-safe.
 ledgeline-core = { workspace = true }
 thiserror = { workspace = true }
+# `ledgeline.toml`'s `[reporter] remember-last-report`, set from the app the
+# way Ledgeline edits the file: comments and other keys kept byte for byte.
+# The version ledgeline-core already builds.
+toml_edit = "0.25"
 # The block source is split shell-style (plan 57 §2). Already in Cargo.lock.
 shlex = "2"
 # Sections and fences are found with the CommonMark parser MBR renders with,

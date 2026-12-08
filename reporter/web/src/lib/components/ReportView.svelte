@@ -37,7 +37,20 @@
         },
         expand: {run: () => app.focusedBlock !== null && void app.openExpand(app.focusedBlock), enabled: () => app.focusedBlock !== null},
         "copy-command": {run: () => void app.copyCommand(), enabled: () => app.commandBlock !== null},
-        "export-menu": {run: () => (app.exportMenuOpen = !app.exportMenuOpen), enabled: shown},
+        "export-menu": {
+            run: () => {
+                app.blocksMenuOpen = false;
+                app.exportMenuOpen = !app.exportMenuOpen;
+            },
+            enabled: shown,
+        },
+        "blocks-menu": {
+            run: () => {
+                app.exportMenuOpen = false;
+                app.blocksMenuOpen = !app.blocksMenuOpen;
+            },
+            enabled: shown,
+        },
         "export-pdf": {run: () => void app.exportPdf(), enabled: () => shown() && app.capabilities.pdf},
         "export-xlsx": {run: () => void app.exportXlsx(), enabled: shown},
         // MERGE SEAM (A): plan 58 U8. Back to the report's own view, or the document.

@@ -37,6 +37,11 @@ describe("excel", () => {
         expect(sheets[0].rows[0].cells[1]).toMatchObject({value: 12.5});
     });
 
+    it("names a sheet after the block (its title, heading or command), never its id", () => {
+        expect(blockSheets([block({title: "Monthly spending", table: {}})])[0].name).toBe("Monthly spending");
+        expect(blockSheets([block({table: {}, ordinal: 2})])[0].name).toBe("Block 3");
+    });
+
     it("notes failed blocks on the cover", () => {
         const cover = coverSheet(
             {path: "r/health.md", title: "Health", blocks: [block({id: "lr-2", grid: null, error: "boom"})], notice: null, problems: []},
@@ -44,7 +49,7 @@ describe("excel", () => {
             "now"
         );
         expect(cover.title).toBe("Health");
-        expect(cover.rows.some(([k, v]) => k === "Block lr-2" && v.includes("boom"))).toBe(true);
+        expect(cover.rows.some(([k, v]) => k === "Spending" && v.includes("boom"))).toBe(true);
         expect(workbookName("r/health.md")).toBe("health.xlsx");
     });
 });

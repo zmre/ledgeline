@@ -3,7 +3,7 @@
 
 export type View = "document" | "dashboard" | "slides";
 
-export const VIEWS: readonly View[] = ["document", "dashboard", "slides"];
+export const VIEWS: readonly View[] = ["dashboard", "document", "slides"];
 
 export const isView = (value: unknown): value is View => typeof value === "string" && (VIEWS as readonly string[]).includes(value);
 
@@ -19,7 +19,17 @@ export interface ReportSummary {
     folder: string;
 }
 
-export type Folder = {open: false} | {open: true; name: string; root: string; reports: ReportSummary[]; problems: string[]};
+export type Folder =
+    | {open: false}
+    | {
+          open: true;
+          name: string;
+          root: string;
+          reports: ReportSummary[];
+          problems: string[];
+          /** `ledgeline.toml [reporter] remember-last-report`: reopen the report viewed last. */
+          rememberLastReport?: boolean;
+      };
 
 /** One block of a report (`GET /api/report`). */
 export interface BlockInfo {
@@ -31,6 +41,8 @@ export interface BlockInfo {
     command: string | null;
     native: boolean;
     error: string | null;
+    /** A name for people: its `title=`, the heading above it, or its command. */
+    title?: string;
 }
 
 export interface ReportDetail {
@@ -79,6 +91,8 @@ export interface BlockResult {
     html: string | null;
     /** The first display is a table or template: its HTML goes above the charts. */
     htmlFirst?: boolean;
+    /** A name for people (see BlockInfo.title). */
+    title?: string;
     alt: string;
     table: Record<string, unknown> | null;
     grid: Grid | null;

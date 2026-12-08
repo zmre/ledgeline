@@ -88,7 +88,7 @@ export const ACTIONS = [
     {id: "page-up", label: "Scroll a page up", group: "Report", scope: "report", keys: ["ctrl+b"]},
     {id: "top", label: "Go to the top", group: "Report", scope: "report", keys: ["g g"]},
     {id: "bottom", label: "Go to the bottom", group: "Report", scope: "report", keys: ["G"]},
-    {id: "cycle-view", label: "Next view (document, dashboard, slides)", group: "Report", scope: "report", keys: ["v"]},
+    {id: "cycle-view", label: "Next view (dashboard, document, slides)", group: "Report", scope: "report", keys: ["v"]},
     {id: "view-document", label: "Show as a document", group: "Report", scope: "report", keys: []},
     {id: "view-dashboard", label: "Show as a dashboard", group: "Report", scope: "report", keys: []},
     {id: "view-slides", label: "Show as slides", group: "Report", scope: "report", keys: []},
@@ -111,8 +111,9 @@ export const ACTIONS = [
     {id: "report.rename", label: "Rename or move the report…", group: "Report", scope: "report", keys: []},
     {id: "choose-journals", label: "Choose the report's journals…", group: "Report", scope: "report", keys: []},
     // MERGE SEAM (E): plan 58 E, the dashboard layout editor (the options bar shows it by id).
-    {id: "report.layout", label: "Layout…", group: "Report", scope: "report", keys: []},
+    {id: "report.layout", label: "Layout", group: "Report", scope: "report", keys: []},
     // Export
+    {id: "blocks-menu", label: "Blocks menu", group: "Block", scope: "report", keys: []},
     {id: "export-menu", label: "Export…", group: "Export", scope: "report", keys: ["mod+e"], palette: false},
     {id: "export-pdf", label: "Export as PDF", group: "Export", scope: "report", keys: []},
     {id: "export-xlsx", label: "Export as Excel", group: "Export", scope: "report", keys: []},
