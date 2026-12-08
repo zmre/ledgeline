@@ -339,6 +339,30 @@ fn classify(word: &str, today: Day, known: &BTreeSet<String>, accounts: &[String
     Word::Text(word.to_string())
 }
 
+/// Whether `line` holds an amount written with its currency (`$5`, `4.50
+/// EUR`): the host's sign that a line meant as money should get the money
+/// parser's word rather than the tracker parser's.
+#[must_use]
+pub fn looks_like_money(line: &str, journal: &Journal) -> bool {
+    let known = known_commodities(journal);
+    let words: Vec<&str> = line
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    words
+        .iter()
+        .enumerate()
+        .any(|(at, word)| match amount_word(word, &known) {
+            Some(Word::Amount(_, Some(_))) => true,
+            Some(Word::Number(_)) => words
+                .get(at + 1)
+                .is_some_and(|next| commodity_named(next, &known).is_some()),
+            _ => false,
+        })
+}
+
 /// The latest commodity posted to `account`.
 fn latest_commodity(journal: &Journal, account: &str) -> Option<String> {
     journal
@@ -807,6 +831,15 @@ account assets:cashback    ; type: A
             let error = read(line).expect_err(line).to_string();
             assert!(error.contains(says), "{line}: {error}");
         }
+    }
+
+    #[test]
+    fn money_looks_like_an_amount_with_its_currency() {
+        let journal = journal();
+        assert!(looks_like_money("cash $5 zebra", &journal));
+        assert!(looks_like_money("cash 5 EUR zebra", &journal));
+        assert!(!looks_like_money("swim 3", &journal));
+        assert!(!looks_like_money("run 3 ; $5 shoes", &journal));
     }
 
     #[test]
