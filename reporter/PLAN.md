@@ -831,3 +831,83 @@ panel in Reporter, over the folder's main journal and its reports.
     (`src/ai/tools/setup.rs`), all of them in TS
     (`packages/ui/src/accounts/suggestions.ts`).
 
+
+<!-- MERGE SEAM (C) -->
+### 2026-12-08 — plan 58 C: Metrics (today's Track)
+
+See ARCHITECTURE "As built: plan 58 C". Branch `2026-12-08-ux-metrics`.
+
+- **Filter, sort, New tracker, Undo** in one self-contained component,
+  `lib/track/components/MetricsOptions.svelte` (input: `openDetail`), placed
+  at the top of the Track page behind `<!-- MERGE SEAM (C) -->` for section
+  A's MetricsBar slot. The filter has the focus when Metrics opens and on
+  `f`; `Enter` opens the first match, `Escape`/`↓` clear it and focus the
+  cards. `s` cycles the sort (name, recently logged, kind).
+- **Keys (U13).** `hjkl` move to the nearest card that way, measured from
+  the rendered rects (`lib/track/spatial.ts`); `1`–`9` follow reading order
+  measured the same way, and the cards show those numbers (fixes D4).
+  `o`/`Enter` open the detail, `i` the value field, `q` quick log (`l` is
+  now "card to the right"). `t`/`y` and the Today/Yesterday chips are gone
+  (D3, U11): cards log for today.
+- **Detail pages log** like cards: `LogControls.svelte` is shared; `space`
+  and `i` work there too.
+- **Quick log (U9–U11).** The + button (bottom right, every tab), `q`,
+  `mod+l`, or `⌘⌥1`–`⌘⌥0` from anywhere (fields too). Ten slots: 1–5
+  pinned favourites, 6–0 the trackers logged last that aren't pinned.
+  `⌘⌥P` pins or unpins the picked or shown entry. With a pick, type a
+  number and `Enter`, or `space` for a check. A date chip shows the
+  entry's date; a date word in the line moves it, and the chip can be
+  edited (`yesterday`, `mon`, `12-03`, ISO).
+- **Money (U10).** `cash $5 coffee` → `expenses:coffee  $5` / `assets:cash`.
+  The parser is Rust (`reporter_core::track::money`), next to the tracker
+  parser; the server tries the tracker reading first. The entry's text is
+  always shown, and `Enter` writes only the entry shown (a newer line is
+  read first). An ambiguous word answers `ask` with candidates;
+  `↑`/`↓`/`Enter` put the chosen full name into the line.
+- **Favourites** are `reporter.favourites` in the global `ui-prefs.toml`
+  under `[ledgers."<folder path>"]` (core `Kind::Favourites`: an array of
+  `{account, from?, commodity?}` inline tables, at most 5), per-ledger and
+  server-side in Reporter's schema. Never `ledgeline.toml`.
+- **Live.** Every Track write (entries, undo, goals, directives) announces
+  its file on the `changed` stream before answering.
+- **`⌘P`** (the palette, `mod+shift+p`) lists reports and trackers that
+  match the query before the commands, marked Report/Tracker; a tracker
+  opens its detail.
+- **Problems.** Track's load error and the list's warnings are published
+  together under `problems.set("trackers", …)` by `TrackStore.publishProblems`.
+- **Tests.** Rust: `track::money` (14 parser tests), `track::quick` (month-
+  day dates, a chosen tracker, the default date), `track::tests` (money
+  entry written, date-ordered with auto-sort, a bad note writes nothing),
+  `ui_prefs` (favourites round trip and refusals), six route tests (money
+  preview/log/undo, ask, date chip, favourites in the global file, picks,
+  the immediate announcement). TS: `spatial`, `find`, `quicklog`. e2e
+  (written, not run): eleven new or changed walkthroughs in `track.e2e.ts`.
+
+Decided while building (for review):
+
+- **Money grammar.** Words in any order: one amount (`$5`, `-$5`, `5$`,
+  `4.50 EUR`, `1,200.50`; a symbol is always a commodity, a word only when
+  the books know it), a date, `name:value` tags, `; note` (the
+  description), and account words. A bare number takes the favourite's
+  commodity, else the latest posting's commodity on either account, else
+  it is refused. Adjacent words naming an account exactly are one word
+  (`dining out`).
+- **Fuzzy tiers**, best first: full name, leaf, `:`-suffix, a segment,
+  leaf start, leaf contains (2+ letters), leaf letters in order (3+). The
+  best tier must hold one account, else the word asks.
+- **Which leg is which.** An expense account receives; else a revenue
+  account pays; else the first word typed pays (`checking $50 card`: card
+  receives). A `track: money` account with `from:` needs only its own name.
+- **Money accounts** are declared or really posted ones, minus trackers of
+  other kinds. Money entries go to the file of the receiving account's
+  latest posting, else its declaration, else the payer's latest posting,
+  else main. No "declare the commodity?" question follows a money entry.
+- **Recents are trackers only**, by their latest entry; money pairs are
+  recent only once pinned.
+- **`⌘P` vs the chooser.** The registry's palette key is `mod+P`
+  (`⌘⇧P`); plain `⌘P` is unbound. Trackers were added to the palette as
+  the brief said; the chooser (`/`, `mod+k`) still finds reports only.
+  If "⌘P" in plan 58 meant the chooser, `findRows` drops into it too.
+- **e2e pins are in memory** (the e2e server leaves prefs to the browser,
+  and favourites are server-side keys, so the server keeps them for the
+  run); each spec unpins what it pinned.
