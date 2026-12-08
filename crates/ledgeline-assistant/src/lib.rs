@@ -47,6 +47,7 @@ pub(crate) mod datasets;
 pub(crate) mod discover;
 pub mod docs;
 pub mod error;
+pub mod files;
 pub mod host;
 pub mod prompt;
 pub(crate) mod proposal;
@@ -190,7 +191,7 @@ impl AiSession {
             manual
                 .into_iter()
                 .chain(host.app_docs())
-                .chain(proposal::input::reference())
+                .chain(proposal::input::reference(host.prompt().docs))
                 .collect(),
         ));
         *cached = Some(index.clone());

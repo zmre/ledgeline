@@ -195,6 +195,9 @@ pub(crate) struct Proposal {
     pub(crate) input: super::proposal::ProposalInput,
     pub(crate) staged: super::proposal::Staged,
     pub(crate) state: ProposalState,
+    /// A host proposal that writes whole files (plan 57 §8); `None` for a
+    /// journal proposal.
+    pub(crate) files: Option<Arc<super::files::FileProposal>>,
 }
 
 /// One logged event.
@@ -304,6 +307,7 @@ impl ChatSession {
         &self,
         input: super::proposal::ProposalInput,
         staged: super::proposal::Staged,
+        files: Option<Arc<super::files::FileProposal>>,
     ) -> String {
         let mut proposals = self
             .proposals
@@ -315,6 +319,7 @@ impl ChatSession {
             input,
             staged,
             state: ProposalState::Pending,
+            files,
         });
         id
     }

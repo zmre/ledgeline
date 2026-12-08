@@ -7,6 +7,9 @@
 
 use std::sync::Arc;
 
+#[cfg(test)]
+use ledgeline_core::accounts::tags::comment_start;
+use ledgeline_core::accounts::tags::directive_tag_edits;
 use ledgeline_core::edit::{JournalEditor, LineEdit, upsert_tag};
 use ledgeline_core::time::accounts::check_tag_value;
 use ledgeline_core::time::check_account;
@@ -130,77 +133,11 @@ pub fn save_as_tracker(
 }
 
 /// The line edits that set each `(name, value)` on the directive at 1-based
-/// `line`: on the line already carrying that tag (the directive or one of
-/// its indented `;` lines), else on the directive's own line.
+/// `line` (core's [`directive_tag_edits`], shared with the assistant's
+/// `set_account_tag`).
 fn directive_edits(text: &str, line: usize, wanted: &[(&str, &str)]) -> Vec<LineEdit> {
-    let lines: Vec<&str> = text.lines().collect();
-    let first = line.saturating_sub(1);
-    let block: Vec<usize> = std::iter::once(first)
-        .chain((first + 1..lines.len()).take_while(|&at| {
-            let l = lines[at];
-            l.starts_with([' ', '\t']) && l.trim_start().starts_with([';', '#'])
-        }))
-        .collect();
-    // Each line's (prefix through the comment marker, comment text).
-    let split = |at: usize| -> (String, String) {
-        let l = lines[at];
-        if at == first {
-            match comment_start(l) {
-                Some(marker) => (l[..=marker].to_string(), l[marker + 1..].to_string()),
-                None => (format!("{}  ;", l.trim_end()), String::new()),
-            }
-        } else {
-            let marker = l.find([';', '#']).unwrap_or(0);
-            (l[..=marker].to_string(), l[marker + 1..].to_string())
-        }
-    };
-    let mut comments: Vec<(usize, String, String)> = block
-        .iter()
-        .map(|&at| {
-            let (prefix, comment) = split(at);
-            (at, prefix, comment)
-        })
-        .collect();
-    for (name, value) in wanted {
-        let holder = comments
-            .iter()
-            .position(|(_, _, comment)| has_tag(comment, name))
-            .unwrap_or(0);
-        let (_, _, comment) = &mut comments[holder];
-        *comment = upsert_tag(comment, name, Some(value));
-    }
-    comments
-        .into_iter()
-        .filter_map(|(at, prefix, comment)| {
-            let new = format!("{prefix}{comment}");
-            (new != lines[at]).then(|| LineEdit {
-                line: at + 1,
-                expected: lines[at].to_string(),
-                replacement: Some(new),
-            })
-        })
-        .collect()
-}
-
-/// Where an `account` directive's comment starts: a `;` after two spaces or
-/// a tab (a single-spaced `;` is part of the name, as hledger reads it).
-fn comment_start(line: &str) -> Option<usize> {
-    let bytes = line.as_bytes();
-    (1..bytes.len()).find(|&at| {
-        bytes[at] == b';' && (bytes[at - 1] == b'\t' || (at >= 2 && &bytes[at - 2..at] == b"  "))
-    })
-}
-
-/// Whether `comment` holds the tag `name` (hledger's reading: the last word
-/// before a `:` in a comma-separated segment).
-fn has_tag(comment: &str, name: &str) -> bool {
-    comment.split(',').any(|segment| {
-        segment.split_once(':').is_some_and(|(head, _)| {
-            head.split_whitespace()
-                .last()
-                .is_some_and(|word| word == name)
-        })
-    })
+    let wanted: Vec<(&str, Option<&str>)> = wanted.iter().map(|(n, v)| (*n, Some(*v))).collect();
+    directive_tag_edits(text, line, &wanted)
 }
 
 #[cfg(test)]

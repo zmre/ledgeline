@@ -61,6 +61,8 @@ export const ACTIONS = [
     {id: "go-track", label: "Go to Track", group: "Go to", scope: "global", keys: ["g t"]},
     {id: "go-accounts", label: "Go to accounts", group: "Go to", scope: "global", keys: ["g a"]},
     {id: "quick-log", label: "Quick log", group: "Global", scope: "global", keys: ["l", "mod+l"]},
+    // MERGE SEAM (assistant): phase 8's action, promoted from PLANNED_ACTIONS.
+    {id: "assistant", label: "Open the assistant", group: "Global", scope: "global", keys: ["mod+j"]},
     // Report
     {id: "next-block", label: "Next block", group: "Report", scope: "report", keys: ["j"]},
     {id: "prev-block", label: "Previous block", group: "Report", scope: "report", keys: ["k"]},
@@ -133,7 +135,7 @@ export function menuAction(detail: unknown): ActionId | null {
  * built, not bound, not shown: listed so no phase-4 action takes their keys.
  */
 export const PLANNED_ACTIONS: readonly {id: string; label: string; phase: string; keys: readonly string[]}[] = [
-    {id: "assistant", label: "Open the assistant", phase: "8", keys: ["mod+j"]},
+    // MERGE SEAM (assistant): "assistant" (mod+j) is built now (phase 8), in ACTIONS.
 ];
 
 const BY_ID = new Map<string, ActionDef>(ACTIONS.map((a) => [a.id, a]));

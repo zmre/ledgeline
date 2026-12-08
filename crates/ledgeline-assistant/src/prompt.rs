@@ -133,6 +133,8 @@ mod tests {
 
     static TEXT: PromptText = PromptText {
         version: 1,
+        app: "App",
+        docs: "app",
         base: "BASE",
         tier: |_| "\n\nTIER",
         guidance: |_| "\n\nGUIDE",

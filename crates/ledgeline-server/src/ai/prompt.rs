@@ -10,6 +10,8 @@ use ledgeline_assistant::config::Tier;
 /// with.
 pub(crate) static LEDGELINE_PROMPT: PromptText = PromptText {
     version: 7,
+    app: "Ledgeline",
+    docs: "ledgeline",
     base: BASE,
     tier: tier_text,
     guidance,

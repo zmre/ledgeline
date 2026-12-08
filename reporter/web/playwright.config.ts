@@ -1,3 +1,4 @@
+import {fileURLToPath} from "node:url";
 import {defineConfig} from "@playwright/test";
 
 /**
@@ -8,7 +9,9 @@ import {defineConfig} from "@playwright/test";
  *   - 5183: a scratch copy of the `editor` fixture, which editor.e2e.ts
  *     edits (blocks saved, added, moved, deleted, reports created);
  *   - 5184: a copy of the `track` fixture, which track.e2e.ts and
- *     accounts.e2e.ts write into (Track's entries, goals, a new tracker).
+ *     accounts.e2e.ts write into (Track's entries, goals, a new tracker);
+ *   - 5185: a copy of `books` whose assistant runs a scripted model
+ *     (assistant.e2e.ts; needs a `--features test-fakes` build).
  * Every spec loads the SPA the server EMBEDS (`/app/`): report pages carry a
  * CSP naming the server's own origin, so a vite preview on another port could
  * not frame them. Run it with `just reporter-e2e` (builds the SPA, then the
@@ -29,7 +32,14 @@ export const LIVE_COPY = "../../target/e2e-reporter-live";
 export const EDITOR_SERVER_URL = "http://127.0.0.1:5183";
 export const EDITOR_COPY = "../../target/e2e-reporter-editor";
 
-/** The fixture the first two copies are made from. */
+// MERGE SEAM (assistant): a third server for assistant.e2e.ts (plan 57 phase 8),
+// over its own copy, whose model is a script (LEDGELINE_AI_FAKE; honoured only
+// by a build with `--features test-fakes`, which `just reporter-e2e` builds).
+export const AI_SERVER_URL = "http://127.0.0.1:5185";
+export const AI_COPY = "../../target/e2e-reporter-ai";
+const AI_SCRIPT = fileURLToPath(new URL("./e2e/fixtures/assistant-script.json", import.meta.url));
+
+/** The fixture the first two copies (and the assistant's) are made from. */
 const FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/books";
 const EDITOR_FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/editor";
 
@@ -56,6 +66,8 @@ export default defineConfig({
         {command: stage(LIVE_COPY, 5182), env: SERVER_ENV, url: `${LIVE_SERVER_URL}/app/`, reuseExistingServer: false},
         {command: stage(EDITOR_COPY, 5183, EDITOR_FIXTURE), env: SERVER_ENV, url: `${EDITOR_SERVER_URL}/app/`, reuseExistingServer: false},
         {command: stage(TRACK_COPY, 5184, TRACK_FIXTURE), env: SERVER_ENV, url: `${TRACK_SERVER_URL}/app/`, reuseExistingServer: false},
+        // MERGE SEAM (assistant)
+        {command: stage(AI_COPY, 5185), env: {...SERVER_ENV, LEDGELINE_AI_FAKE: AI_SCRIPT}, url: `${AI_SERVER_URL}/app/`, reuseExistingServer: false},
     ],
     use: {baseURL: SERVER_URL, timezoneId: "America/Denver", colorScheme: "dark", permissions: ["clipboard-read", "clipboard-write"]},
     testDir: "e2e",

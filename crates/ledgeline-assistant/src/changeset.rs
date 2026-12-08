@@ -17,10 +17,12 @@
 //! There is no git (A6).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ledgeline_core::vault::{Revision, VaultPath};
 use serde::{Deserialize, Serialize};
 
+use super::files::FileProposal;
 use super::proposal::{self, EditInput, ProposalInput, StageError, Staged};
 use crate::Host;
 use crate::error::AppError;
@@ -40,6 +42,10 @@ pub(crate) struct FileRecord {
     pub(crate) before: String,
     /// The content token of the bytes the changeset wrote.
     pub(crate) after: String,
+    /// The changeset created the file (a host proposal's new report): undo
+    /// removes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) created: bool,
 }
 
 /// An applied changeset, as kept on disk.
@@ -151,8 +157,9 @@ pub(crate) enum Approved {
     /// Written; the changeset, and why it couldn't be kept for undo when it
     /// couldn't (the write stands either way).
     Applied(Record, Option<String>),
-    /// The books changed since staging; here is the proposal staged again.
-    Restaged(Staged),
+    /// The books changed since staging; here is the proposal staged again
+    /// (with its host part, for a file proposal).
+    Restaged(Staged, Option<Arc<FileProposal>>),
 }
 
 /// Apply `staged` (the edits it selected from `input`) to the books.
@@ -183,7 +190,7 @@ pub(crate) fn approve(
                 StageError::Unavailable(message) => AppError::Unavailable(message),
             }
         })?;
-        return Ok(Approved::Restaged(again));
+        return Ok(Approved::Restaged(again, None));
     }
     let keep_sorted = state.auto_sort_journal();
     if let Err(message) = proposal::apply_and_sort(editor, &edits, keep_sorted) {
@@ -230,6 +237,7 @@ pub(crate) fn approve(
                 id: file.id.clone(),
                 before: file.before.clone(),
                 after: content_token(file.after.as_bytes()),
+                created: false,
             })
             .collect(),
         undone: false,
@@ -238,6 +246,109 @@ pub(crate) fn approve(
     // write stands (an `Err` here would leave the proposal open, inviting a
     // second approval of a change already made); the user can still edit it
     // back by hand.
+    let unkept = save_record(&dir, &record)
+        .err()
+        .map(|error| format!("The change was written, but it can't be undone from here: {error}"));
+    Ok(Approved::Applied(record, unkept))
+}
+
+/// Apply a host proposal's files (plan 57 §8): each must still be exactly
+/// what was staged (a new one still absent), else the host stages it again
+/// for the user to review. All or none. Blocking.
+pub(crate) fn approve_files(
+    state: &Host,
+    input: &ProposalInput,
+    staged: &Staged,
+    files: &FileProposal,
+) -> Result<Approved, AppError> {
+    if !staged.approvable() {
+        return Err(AppError::Conflict(
+            "a check failed, so this proposal can't be approved; send it back or discard it"
+                .to_string(),
+        ));
+    }
+    let ledger = ledger_key(state)?;
+    let dir = store_dir(state)?;
+    let location = state
+        .snapshot()
+        .storage()
+        .ok_or_else(|| AppError::Conflict("no books are open".to_string()))?;
+    let vault = location.vault().clone();
+    // The editor's lock keeps every other write to the books out meanwhile.
+    let mut guard = state.lock_editor()?;
+    let still = staged.files.iter().zip(&files.bases).all(|(file, base)| {
+        match (base, vault.read_pinned(&file.path, Some(64 * 1024 * 1024))) {
+            (Some(base), Ok((_, now))) => base.matches(&now),
+            (None, Err(error)) => error.is_not_found(),
+            _ => false,
+        }
+    });
+    if !still {
+        drop(guard);
+        let (_, again, host_part) = super::files::stage(
+            &**state,
+            &files.stager,
+            Some(&staged.selection),
+        )
+        .map_err(|message| {
+            AppError::Conflict(format!(
+                "the files changed since this was checked, and it no longer applies: {message}"
+            ))
+        })?;
+        return Ok(Approved::Restaged(again, Some(Arc::new(host_part))));
+    }
+    let mut written: Vec<(&VaultPath, Option<&str>, ledgeline_core::vault::Revision)> = Vec::new();
+    for (file, base) in staged.files.iter().zip(&files.bases) {
+        let result = match base {
+            Some(base) => vault.replace(&file.path, file.after.as_bytes(), base),
+            None => file
+                .path
+                .parent()
+                .filter(|parent| !parent.as_str().is_empty())
+                .map_or(Ok(()), |parent| vault.create_dir_all(&parent))
+                .and_then(|()| vault.create_new_shared(&file.path, file.after.as_bytes())),
+        };
+        match result {
+            Ok(now) => written.push((&file.path, base.as_ref().map(|_| file.before.as_str()), now)),
+            Err(error) => {
+                // Put back what was already written, newest first.
+                for (path, before, now) in written.into_iter().rev() {
+                    let _ = match before {
+                        Some(before) => vault.replace(path, before.as_bytes(), &now).map(|_| ()),
+                        None => vault.remove_file(path),
+                    };
+                }
+                state.resync_from_disk(&mut guard)?;
+                return Err(AppError::Conflict(format!(
+                    "{} could not be written ({}), so nothing was changed",
+                    file.id,
+                    std::io::Error::from(error.kind())
+                )));
+            }
+        }
+    }
+    // The books' editor reads what was written (tracker entries).
+    state.resync_from_disk(&mut guard)?;
+    drop(guard);
+    let record = Record {
+        id: new_id(),
+        title: input.title.chars().take(200).collect(),
+        applied_at: chrono::Local::now().to_rfc3339(),
+        ledger,
+        files: staged
+            .files
+            .iter()
+            .zip(&files.bases)
+            .map(|(file, base)| FileRecord {
+                path: file.path.as_str().to_string(),
+                id: file.id.clone(),
+                before: file.before.clone(),
+                after: content_token(file.after.as_bytes()),
+                created: base.is_none(),
+            })
+            .collect(),
+        undone: false,
+    };
     let unkept = save_record(&dir, &record)
         .err()
         .map(|error| format!("The change was written, but it can't be undone from here: {error}"));
@@ -300,12 +411,31 @@ pub(crate) fn undo(state: &Host, id: &str) -> Result<Record, AppError> {
     // them as "changed since", and they'd stay half undone).
     let mut restored: Vec<(&VaultPath, Revision, &[u8])> = Vec::new();
     for ((path, revision, after), file) in current.iter().zip(&record.files) {
-        match vault.replace(path, file.before.as_bytes(), revision) {
+        let undone = if file.created {
+            // What the changeset created goes again. Put back on failure by
+            // creating it anew (`now` is then unused).
+            vault.remove_file(path).map(|()| revision.clone())
+        } else {
+            vault.replace(path, file.before.as_bytes(), revision)
+        };
+        match undone {
             Ok(now) => restored.push((path, now, after.as_slice())),
             Err(_) => {
+                let created = |path: &VaultPath| {
+                    record
+                        .files
+                        .iter()
+                        .any(|f| f.created && f.path == path.as_str())
+                };
                 let stuck: Vec<&str> = restored
                     .into_iter()
-                    .filter(|(path, now, after)| vault.replace(path, after, now).is_err())
+                    .filter(|(path, now, after)| {
+                        if created(path) {
+                            vault.create_new_shared(path, after).is_err()
+                        } else {
+                            vault.replace(path, after, now).is_err()
+                        }
+                    })
                     .map(|(path, _, _)| path.as_str())
                     .collect();
                 state.resync_from_disk(&mut guard)?;

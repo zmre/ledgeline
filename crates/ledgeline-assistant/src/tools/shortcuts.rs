@@ -171,7 +171,7 @@ impl Tool for ProposeAddTransaction {
         Tier::Propose
     }
     fn description(&self) -> &'static str {
-        "Propose one new transaction. Ledgeline stages and checks it and shows the user a diff; \
+        "Propose one new transaction. {app} stages and checks it and shows the user a diff; \
          nothing is written unless they approve. Amounts are strings with their commodity; leave \
          the amount out on one posting to let hledger infer it. Accounts must exist unless \
          listed in new_accounts."
@@ -307,7 +307,7 @@ impl Tool for ProposeRecategorize {
     fn description(&self) -> &'static str {
         "Propose moving the postings to one account (from) onto another (to) in the named \
          transactions: name each by index, date and description as transactions shows them. \
-         Ledgeline finds the postings, declares the new account if the books declare theirs, \
+         {app} finds the postings, declares the new account if the books declare theirs, \
          stages and checks the change, and shows the user a diff; nothing is written unless \
          they approve."
     }
@@ -415,7 +415,7 @@ impl Tool for ProposeRenameAccount {
     }
     fn description(&self) -> &'static str {
         "Propose renaming an account (and its subaccounts) in every transaction and in its \
-         account directives. Ledgeline stages and checks the change and shows the user a diff; \
+         account directives. {app} stages and checks the change and shows the user a diff; \
          nothing is written unless they approve."
     }
     fn schema(&self) -> Json {

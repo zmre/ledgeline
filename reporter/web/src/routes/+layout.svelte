@@ -26,6 +26,8 @@
     // MERGE SEAM (track): Track's keys and overlays, and its live reloads.
     import TrackGlobal from "#lib/track/TrackGlobal.svelte";
     import {track} from "#lib/track/store.svelte.js";
+    // MERGE SEAM (assistant): the assistant's panel, key and results (plan 57 phase 8).
+    import Assistant from "#lib/assistant/Assistant.svelte";
 
     let {children} = $props();
 
@@ -118,6 +120,8 @@
 <!-- MERGE SEAM (editor) -->
 <EditorOverlays />
 <TrackGlobal /><!-- MERGE SEAM (track) -->
+<!-- MERGE SEAM (assistant) -->
+<Assistant />
 
 {#if app.notice !== null || app.busy !== null}
     <div class="toast toast-end" role="status" data-testid="notice">

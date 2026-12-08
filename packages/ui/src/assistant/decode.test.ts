@@ -233,6 +233,20 @@ describe("UNIT assistant decode", () => {
             ).toEqual([removed]);
         });
 
+        it("reads a host file proposal's kind and report, and leaves both out of an ordinary one (plan 57 phase 8)", () => {
+            const plain = decodeProposal(proposalBody());
+            expect("kind" in plain).toBe(false);
+            expect("report" in plain).toBe(false);
+            const block = decodeProposal({...proposalBody(), kind: "block", report: "reports/health.md"});
+            expect(block.kind).toBe("block");
+            expect(block.report).toBe("reports/health.md");
+            const entries = decodeProposal({...proposalBody(), kind: "entries", report: null});
+            expect(entries.kind).toBe("entries");
+            expect(entries.report).toBeNull();
+            expect("kind" in decodeProposal({...proposalBody(), kind: "macro"})).toBe(false);
+            expect(() => decodeProposal({...proposalBody(), kind: "report", report: 7})).toThrow(/report/);
+        });
+
         it("rejects a selection that names no edit, and a check without a verdict field", () => {
             expect(() => decodeProposal({...proposalBody(), selection: [3]})).toThrow(/not an edit/);
             expect(() => decodeProposal({...proposalBody(), checks: [{name: "x", detail: "", declared: false}]})).toThrow(/ok/);

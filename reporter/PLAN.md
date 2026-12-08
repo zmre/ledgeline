@@ -18,7 +18,7 @@ file orders the work and keeps the build log.
 | 6a    | Design pause: accounts editor with Patrick (mockups: `reporter/design/accounts-editor/`)       | done (Patrick chose layout B, 2026-12-07) |
 | 6b    | Shared accounts editor; Track area                                                            | shared accounts editor (R5), Track core and CLI `log`/`trackers` done 2026-12-07; Track UI and Accounts area built 2026-12-08 (e2e written, not run) |
 | 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (trial-balance defaults confirmed by Patrick 2026-12-07) |
-| 8     | Assistant extraction (R2) and Reporter's assistant                                           | R2 done 2026-12-07; Reporter's host next (phase 4 built) |
+| 8     | Assistant extraction (R2) and Reporter's assistant                                           | done 2026-12-08 (e2e written, not yet run) |
 | 9     | Samples, logo, packaging, docs → first release (desktop, hledger)                            | —           |
 | Later | Native engine to parity → native everywhere; iOS; script plugins; importers                  | own plan    |
 
@@ -777,3 +777,57 @@ Decided while building (for review):
   together.
 - **A third e2e server** (5183) over a new `tests/fixtures/track`, so the
   `books` counts don't move.
+
+
+
+### 2026-12-08 — phase 8: Reporter's assistant
+
+See ARCHITECTURE "As built (phase 8)". `mod+j` opens the shared assistant
+panel in Reporter, over the folder's main journal and its reports.
+
+- **Host.** `src/ai/`: `ReporterHost` over `AppState` (one new field,
+  `assistant`), its prompt (version 1: blocks, commands, trackers, money and
+  non-money), its docs (built from the display-type registry), the tool list,
+  the keychain and a staging vault. `/api/ai/*` is behind the same token.
+- **Tools.** The shared book tools, less `hledger` (run_source is the only
+  way to hledger, §3) and `ledgeline_report` (Ledgeline's routes). New:
+  `list_trackers`, `list_reports`, `run_source`, `suggest_account_setup`,
+  `propose_block`, `propose_report`, `propose_entries`. `propose_changes`
+  gains `set_account_tag` for Reporter only.
+- **Shared crate.** Host words (`{app}`, `{docs}`) replace "Ledgeline" in the
+  shared tools' texts; Ledgeline's specs are byte-identical (compared before
+  and after). New: `files` (whole-file host proposals: same card, approval
+  Revision-checked, all or none, undo removes created files), `tools::table`
+  (a host tool's table as a dataset), `AssistantHost::extra_facts`, and the
+  `set_account_tag` edit (kept out of Ledgeline's shapes and reference).
+- **Core.** `ledgeline_core::accounts::tags::directive_tag_edits` (moved
+  from Track's save-as-tracker, now shared with `set_account_tag`);
+  `reporter_core::report::edit` (a minimal block writer, MERGE SEAM with the
+  block editor).
+- **SPA.** `src/lib/assistant/` (live client, stores, panel mount, a results
+  dialog, an SVG chart fallback); the proposal card names block, report and
+  entries proposals and offers "Open report"; Settings has the shared
+  profiles panel. `just reporter-e2e` builds with `test-fakes` and runs a
+  third server (5183) with a scripted model.
+- **Tests.** `src/ai/tests.rs` (scripted model through the router: read tools,
+  the allowlist, each proposal kind approved, a subset of entries, restage
+  on a changed file, undo), unit tests for the overlay, docs, prompt, setup
+  rules, block writer and directive tags. Ledgeline's `ai_endpoints` and
+  `ai_eval` pass unmodified.
+- Decided while building (for review):
+  - **Approved entries write through links out of the folder**, as the
+    user's own Track entry would (`Outside::WriteThrough`).
+  - **`hledger_usage` stays** (it runs `hledger CMD --help` only), and so do
+    the crate's own hledger uses (`totals`, proposal checks): none takes an
+    argv from the model.
+  - **No single main journal, no proposals.** Book tools then say no books
+    are open, and nothing can be approved, reports included.
+  - **run_source results can't be saved as assistant reports** (recipes
+    replay only Ledgeline's source tools); a block is the way to keep one.
+  - **API keys share Ledgeline's keychain items**, so a key saved in one app
+    works in the other. The keyring code is a copy of Ledgeline's
+    `KeyringStore`; it should move to `ledgeline-shell`.
+  - **Account setup rules exist twice**: S0–S2 and T1–T3 in Rust
+    (`src/ai/tools/setup.rs`), all of them in TS
+    (`packages/ui/src/accounts/suggestions.ts`).
+

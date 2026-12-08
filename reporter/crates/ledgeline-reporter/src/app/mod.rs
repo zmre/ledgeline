@@ -136,6 +136,9 @@ struct Shared {
     /// The watcher over the open folder (`server`).
     #[cfg(feature = "server")]
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    /// MERGE SEAM (assistant): the assistant's state (plan 57 §8).
+    #[cfg(feature = "ai")]
+    assistant: Arc<crate::ai::Assistant>,
 }
 
 impl AppState {
@@ -153,6 +156,9 @@ impl AppState {
                 gui,
                 #[cfg(feature = "server")]
                 watcher: Mutex::new(None),
+                // MERGE SEAM (assistant)
+                #[cfg(feature = "ai")]
+                assistant: Arc::new(crate::ai::Assistant::from_env()),
             }),
         };
         state.set_theme(prefs::theme(&state));
@@ -218,6 +224,12 @@ impl AppState {
         self.inner.native.clone()
     }
 
+    /// MERGE SEAM (assistant): the assistant's state.
+    #[cfg(feature = "ai")]
+    pub(crate) fn assistant(&self) -> &crate::ai::Assistant {
+        &self.inner.assistant
+    }
+
     pub(crate) fn engines(&self) -> Arc<Engines> {
         Arc::clone(&self.inner.engines)
     }
@@ -263,7 +275,11 @@ pub(crate) fn router(
 /// [`router`] around a gate the caller keeps too (the CLI's export mints
 /// its link from it).
 pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<MbrGate>) -> Router {
-    let api = security::protect(api::token_routes(), &security, &[]);
+    let api = api::token_routes();
+    // MERGE SEAM (assistant): `/api/ai/*`, behind the same token.
+    #[cfg(feature = "ai")]
+    let api = api.merge(crate::ai::routes());
+    let api = security::protect(api, &security, &[]);
     let router = Router::new()
         .merge(api)
         .merge(api::page_routes())

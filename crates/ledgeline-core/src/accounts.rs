@@ -61,6 +61,7 @@ pub mod closed;
 pub mod overview;
 pub mod rename;
 pub mod service;
+pub mod tags;
 
 /// A byte range into [`AccountDoc::text`]. Byte offsets, like `rules::Span`
 /// and `aliases::Span`, for the same reason: every one lands on a boundary

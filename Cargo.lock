@@ -3354,11 +3354,15 @@ dependencies = [
 name = "ledgeline-reporter"
 version = "0.5.0"
 dependencies = [
+ "apple-native-keyring-store",
  "arc-swap",
+ "async-trait",
  "axum",
  "chrono",
  "clap",
  "http-body-util",
+ "keyring-core",
+ "ledgeline-assistant",
  "ledgeline-core",
  "ledgeline-reporter-core",
  "ledgeline-shell",
@@ -3377,7 +3381,9 @@ dependencies = [
  "tempfile",
  "tokio",
  "tower",
+ "windows-native-keyring-store",
  "wry",
+ "zbus-secret-service-keyring-store",
 ]
 
 [[package]]

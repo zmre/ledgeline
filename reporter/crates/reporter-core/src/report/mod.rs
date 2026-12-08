@@ -14,6 +14,8 @@
 //!   decides what it means). One that comes before any content styles the
 //!   first section instead of opening a second, as in MBR.
 
+// MERGE SEAM (assistant): the minimal block writer `propose_block` uses.
+pub mod edit;
 pub mod frontmatter;
 pub mod snapshots;
 

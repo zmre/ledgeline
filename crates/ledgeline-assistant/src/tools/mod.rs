@@ -79,6 +79,28 @@ pub trait Tool: Send + Sync {
     }
 }
 
+/// `tool`'s spec as `text`'s host words it: `{app}` and `{docs}` in its
+/// description and in every string of its schema filled in.
+#[must_use]
+pub fn spec_for(tool: &dyn Tool, text: &crate::PromptText) -> ToolSpec {
+    fn fill(value: Json, text: &crate::PromptText) -> Json {
+        match value {
+            Json::String(s) => Json::String(text.fill(&s)),
+            Json::Array(items) => Json::Array(items.into_iter().map(|v| fill(v, text)).collect()),
+            Json::Object(map) => {
+                Json::Object(map.into_iter().map(|(k, v)| (k, fill(v, text))).collect())
+            }
+            other => other,
+        }
+    }
+    let spec = tool.spec();
+    ToolSpec {
+        name: spec.name,
+        description: text.fill(&spec.description),
+        schema: fill(spec.schema, text),
+    }
+}
+
 pub mod books;
 pub(crate) mod data;
 pub(crate) mod help;
@@ -87,6 +109,7 @@ pub(crate) mod propose;
 pub mod reports;
 pub(crate) mod results;
 pub(crate) mod shortcuts;
+pub mod table;
 
 /// Every tool this build has. A build that can't run hledger (the iOS app,
 /// no `external-tools`) doesn't offer the two tools that only spawn it: a
@@ -113,12 +136,23 @@ pub fn catalog() -> Vec<Arc<dyn Tool>> {
         Arc::new(shortcuts::ProposeAddTransaction),
         Arc::new(shortcuts::ProposeRecategorize),
         Arc::new(shortcuts::ProposeRenameAccount),
-        Arc::new(propose::ProposeChanges),
-        Arc::new(propose::ReviseProposal),
+        Arc::new(propose::ProposeChanges::default()),
+        Arc::new(propose::ReviseProposal::default()),
     ];
     all.into_iter()
         .filter(|tool| cfg!(feature = "external-tools") || !SPAWNS_HLEDGER.contains(&tool.name()))
         .collect()
+}
+
+/// `propose_changes` and `revise_proposal` with `set_account_tag` among
+/// their edits, for a host that sets up accounts (Reporter, plan 57 §8): it
+/// swaps them for the catalog's two.
+#[must_use]
+pub fn proposal_tools_with_account_tags() -> Vec<Arc<dyn Tool>> {
+    vec![
+        Arc::new(propose::ProposeChanges { account_tags: true }),
+        Arc::new(propose::ReviseProposal { account_tags: true }),
+    ]
 }
 
 /// The tools that do nothing but run the `hledger` binary.
@@ -229,5 +263,33 @@ mod tests {
         assert_eq!(clip("short", 10), ("short".to_string(), false));
         let (text, _) = clip("ééééé", 3);
         assert!(text.starts_with('é'));
+    }
+}
+
+#[cfg(test)]
+mod host_words {
+    static OTHER: crate::PromptText = crate::PromptText {
+        version: 0,
+        app: "Reporter",
+        docs: "reporter",
+        base: "",
+        tier: |_| "",
+        guidance: |_| "",
+        no_hledger: "",
+    };
+
+    #[test]
+    fn a_second_host_sees_its_own_name_in_every_shared_tool() {
+        for tool in super::catalog() {
+            // Reads Ledgeline's own report routes: only Ledgeline offers it.
+            if tool.name() == "ledgeline_report" {
+                continue;
+            }
+            let spec = super::spec_for(&*tool, &OTHER);
+            let text = format!("{} {}", spec.description, spec.schema);
+            for word in ["{app}", "{docs}", "Ledgeline", "\"ledgeline\""] {
+                assert!(!text.contains(word), "{}: {word} in {text}", tool.name());
+            }
+        }
     }
 }
