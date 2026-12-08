@@ -13,7 +13,7 @@ file orders the work and keeps the build log.
 | 1     | R1 hledger runner into core (env scrub everywhere); reporter-core model, grammar, `DataSpec`, `DataTable`, `HledgerEngine`; CLI `query`, `check` | done |
 | 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | done (gallery approved by Patrick 2026-12-07) |
 | 3     | MBR changes → MBR release → pin bump                                                          | done (MBR 0.9.0 released; pins bumped 2026-12-07) |
-| 4     | App shell, report view, widget, live updates, PDF/Excel export                                | —           |
+| 4     | App shell, report view, widget, live updates, PDF/Excel export                                | built 2026-12-07 (e2e written, not yet run) |
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
 | 6a    | Design pause: accounts editor with Patrick (mockups: `reporter/design/accounts-editor/`)       | done (Patrick chose layout B, 2026-12-07) |
 | 6b    | Shared accounts editor; Track area                                                            | —           |
@@ -430,3 +430,75 @@ its first host; nothing it does changed.
   agent loop.
 - `just test-integration` can't use port 5061: it is on fetch's blocked
   list (SIP over TLS), so Node refuses every request. 5063 passes.
+
+
+### 2026-12-07 — phase 4: the app
+
+See ARCHITECTURE "As built (phase 4)". Shared work first:
+
+- **R3.** `ledgeline-shell`'s `events` feature (`GET /api/events`, `ready`
+  then `changed {paths}`) and `packages/ui/src/events/live.ts`. The invoicer
+  uses both; its behaviour is unchanged.
+- **R4.** `companion::REPORTER`. Ledgeline gets File → Open in Ledgeline
+  Reporter (the open journal; Reporter opens its folder). Reporter's
+  Open in Ledgeline uses `companion::LEDGELINE`.
+- **R6.** `packages/ui/src/export/xlsx.ts`: the generic core,
+  `buildDatasetWorkbook` (ResultsPane now exports by default) and
+  `buildTablesWorkbook` for Reporter. Ledgeline's report builders stay in
+  `web/` and re-export the moved names. Rounding helpers moved to
+  `packages/ui/src/money/format.ts`.
+
+Decisions taken while building (for review):
+
+- **The render API takes the page cookie.** Report pages never see the
+  token, and the PDF webview has only the cookie the export link sets. So
+  `/api/blocks/render` and `render-all` accept the token or MBR's session
+  cookie (`SameSite=Strict`, JSON bodies only). Every other route needs the
+  token.
+- **The page CSP is set per response by Reporter**, not through MBR's
+  config: its script sources name the origin, which comes from the request's
+  checked `Host` (plus `--allow-origin` for the vite dev server). Files served
+  as they are get a no-script sandbox.
+- **PDF waits by rendering synchronously.** MBR 0.9.0 has no host hook to
+  delay its export, and `window.ipc` is frozen. In export mode the widget
+  makes one synchronous `render-all` request before DOMContentLoaded, so the
+  charts are in the page before MBR's export script looks. A host hook in MBR
+  (an "await this promise" on `__MBR_EXPORT__`) would replace this.
+- **Views in memory go through the vault.** The view switcher sets an
+  override per report; the `StripVault` rewrites the frontmatter MBR reads
+  (`grid-template`, `style: slides`). The file never changes. A dashboard
+  with no `grid-template` gets two columns. PDF export prints the document
+  view and restores the user's pick.
+- **Theme on pages is a host stylesheet**, not `theme_vars`: `widget.css`
+  carries packages/ui's themes at zero specificity (`data-lr-theme` on
+  `<html>`, leaving Pico's `data-theme` alone). The server names the theme
+  in a `<meta>` and rebuilds MBR (MD7) when it changes. `.mbr/user.css`
+  needs `!important` to override the mapped Pico variables (as MD5 says).
+- **Caching.** hledger results are cached by argv and every source's
+  fingerprint (phase 1). Pre-flights are cached per journal list and dropped
+  on every watcher burst. Native commands are not cached (phase 7). Each
+  result has a `generation` hash, so the widget swaps only what changed.
+- **Outside files are watched from the open.** Opening a folder pre-flights
+  every report's journals once; the watcher follows the folders of files
+  read from outside. An include outside added later is watched after the
+  next open.
+- **ui-prefs.** Reporter's schema: theme, scale, `reporter.snapshots`,
+  `reporter.snapshot-images`, `reporter.sidebarOpen`. Saves go to the
+  global `ui-prefs.toml` only; the folder's `ledgeline.toml` is read, never
+  written.
+- **Recents.** Opening a journal records it in the shared recents; opening a
+  folder doesn't (Ledgeline's list holds journals). With no argument, the
+  window opens the most recent journal's folder.
+- **Window icon** is Ledgeline's until phase 9.
+- **Menus dispatch SPA actions** (`ledgeline-reporter:action`: settings,
+  export-pdf, export-xlsx, open-in-ledgeline), so a menu item runs the same
+  registered action as its key and palette entry. File → New only reloads
+  the window (no second window yet).
+- **Keymap.** One registration per action (`reporter/web/src/lib/keys/
+  actions.ts`) feeds `?`, the palette, tooltips and the contract test.
+  Phase 5/6b/8 keys are reserved in `PLANNED_ACTIONS`; no buttons for them.
+  `mod+Enter` in the chooser opens like Enter for now.
+
+e2e (written, not run by the agents): `just reporter-e2e`, servers on 5181
+(books copy) and 5182 (live copy), the embedded SPA at
+`http://127.0.0.1:5181/app/`.

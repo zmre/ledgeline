@@ -25,9 +25,9 @@ the build log are in [PLAN.md](PLAN.md).
 | Path                                   | Role                                                              |
 | -------------------------------------- | ----------------------------------------------------------------- |
 | `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature; `NativeEngine` for Reporter's own commands), the SVG/HTML renderer for every built-in display, template blocks, snapshots. Planned: trackers |
-| `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`, `embed`. Planned: app server, MBR embedding, GUI shell |
-| `reporter/web`                         | SvelteKit SPA                                                     |
-| `reporter/web/widget`                  | script injected into MBR report pages                             |
+| `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`, `embed`, `export --pdf`; the app (server, MBR embedding, watcher, GUI) |
+| `reporter/web`                         | built: SvelteKit SPA (`/app`): sidebar, report frame, chooser, palette, expand, export |
+| `reporter/web/widget`                  | built: script injected into MBR report pages                      |
 | `reporter/spikes/`                     | Phase 0 spike inputs (S3 capture script)                          |
 
 ## Data flow
@@ -362,3 +362,42 @@ The error classes (`ConflictError`, `NotFoundError`, `ValidationError`),
 the decode primitives (`#ui/api/decode`), exact decimals (`#ui/money/dec`)
 and `ExportButton` moved to packages/ui too; Ledgeline's old modules
 re-export them, so there is one class per error.
+
+
+### As built (phase 4): the app
+
+```
+SPA (/app) ──token──▶ /api/*                       watcher (250 ms) ─▶ forget pre-flights
+   │ iframe                                                          ─▶ MBR refresh (no MBR watcher)
+   ▼                                                                 ─▶ SSE changed {paths}
+MBR page (gate: cookie) ─ StripVault (snapshots out, view in)              │
+   └ widget.js ──cookie──▶ /api/blocks/render-all ◀── SPA forwards ────────┘
+```
+
+- **Crate features** as the invoicer's: `server-core` (router, MBR),
+  `server` (`--server`, watcher), `gui` (window, PDF). Default `gui`;
+  `--no-default-features` is the CLI.
+- **`OpenFolder`** (`app/folder.rs`): `ReportRoot`, MBR's `LiveServer` built
+  with `init_with` and a customiser (MD7) that installs the `StripVault`,
+  the head HTML (theme meta, widget CSS and script), claims the
+  `ledgeline-report` fence (MD2), keeps MBR's fold (MD3), turns MBR's page
+  shortcuts off (MD9), turns per-note templates off for reports (MD8) and
+  editing and tasks off. Swapped whole on open.
+- **`StripVault`** (`app/vault.rs`): MBR's `LocalVault`; a `type: report`
+  note reads with snapshots stripped and the picked view applied; markdown
+  writes are refused.
+- **Routes** (`app/api.rs`): see the module table. The gate and page CSP are
+  in `app/mbr.rs`; rendering in `app/blocks.rs` (blocks run in parallel,
+  hledger at most four at once; `generation` hashes what a block shows;
+  `grid` is `DataTable::to_grid_json` for Excel).
+- **Watcher** (`app/watch.rs`): the folder (hidden folders but `.mbr/`
+  skipped) and the folders of outside journals. A burst drops the
+  pre-flight cache, refreshes MBR, reloads `.mbr/` templates or config,
+  and sends `changed`. A report edit reloads its page through MBR's live
+  reload; a journal edit only re-renders blocks.
+- **PDF** (`app/api.rs::export_report`, `app/desktop.rs`, `app/pdf.rs`): a
+  one-time export link to the page in the document view, MBR's
+  `ExportSession` on the tao loop. The window, `--server` (desktop builds)
+  and the CLI `export --pdf` host it.
+- **Ports.** `--server` 5180; the SPA's vite dev server 4373 (run the
+  server with `--allow-origin http://127.0.0.1:4373`); e2e 5181–5182.
