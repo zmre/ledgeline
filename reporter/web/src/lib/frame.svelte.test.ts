@@ -47,3 +47,52 @@ describe("frame messages", () => {
         expect(keyEventFrom({lr: 1, type: "key", key: "e", code: "KeyE", ctrl: false, meta: true, alt: false, shift: false}).metaKey).toBe(true);
     });
 });
+
+// Plan 58 D2: the block a write refocuses shows its ring only when the
+// write came from the keyboard.
+describe("refocusing after a write", () => {
+    it("tells the frame whether the reader is on the keyboard", () => {
+        const {app, frame} = framed();
+        const post = vi.spyOn(frame.contentWindow as Window, "postMessage");
+        const ready = {lr: 1, type: "ready", path: "r.md", blocks: [{id: "lr-1", ordinal: 0}]};
+        app.navigatingByKeys = false;
+        app.focusAfterReload("lr-1");
+        app.onFrameMessage(new MessageEvent("message", {data: ready, origin: window.location.origin, source: frame.contentWindow}), () => {});
+        expect(post).toHaveBeenCalledWith({lr: 1, type: "focus-block", id: "lr-1", keys: false}, window.location.origin);
+        app.navigatingByKeys = true;
+        app.focusAfterReload("lr-1");
+        app.onFrameMessage(new MessageEvent("message", {data: ready, origin: window.location.origin, source: frame.contentWindow}), () => {});
+        expect(post).toHaveBeenCalledWith({lr: 1, type: "focus-block", id: "lr-1", keys: true}, window.location.origin);
+    });
+});
+
+// Plan 58 D6: on the desktop, Excel goes through the save dialog PDF uses
+// (it starts in the last export folder, else the books folder), not Downloads.
+describe("Excel export", () => {
+    it("hands the workbook to the desktop's save dialog", async () => {
+        const app = new ReporterApp();
+        app.capabilities = {pdf: true, dialogs: true, openLedgeline: false};
+        app.path = "reports/health.md";
+        const calls: {url: string; type: string | null}[] = [];
+        const rendered = {path: "reports/health.md", title: "Health", blocks: [], notice: null, problems: []};
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (url: string, init?: RequestInit) => {
+                calls.push({url, type: new Headers(init?.headers).get("Content-Type")});
+                const body = url.startsWith("/api/export/xlsx") ? {saved: "/books/health.xlsx"} : rendered;
+                return new Response(JSON.stringify(body), {status: 200, headers: {"Content-Type": "application/json"}});
+            })
+        );
+        const click = vi.spyOn(HTMLAnchorElement.prototype, "click");
+        try {
+            await app.exportXlsx(() => "2026-12-08 12:00");
+            expect(calls.map((c) => c.url)).toEqual(["/api/blocks/render-all", "/api/export/xlsx?name=health.xlsx"]);
+            expect(calls[1].type).toBe("application/octet-stream");
+            expect(click).not.toHaveBeenCalled();
+            expect(app.notice?.text).toBe("Saved /books/health.xlsx");
+        } finally {
+            vi.unstubAllGlobals();
+            click.mockRestore();
+        }
+    });
+});

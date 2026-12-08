@@ -155,6 +155,51 @@ export interface Pivots {
     tags: string[];
 }
 
+// ---- plan 58 B: authoring ----
+
+/** `GET /api/editor/journals`: the checklist's choices. */
+export interface JournalChoices {
+    /** The folder's standalone journals, root-relative. */
+    journals: string[];
+    /** Ticked for a new report: `[reporter] journal`, an all/main journal, or the only one. */
+    main: string[];
+    /** The report's journals as resolved (root-relative). */
+    current: string[];
+    /** The report's `journal:` entries as written. */
+    entries: string[];
+    /** Its entries that start with `/`. */
+    rootBased: string[];
+}
+
+export interface BookAccount {
+    name: string;
+    /** `expense`, `asset`, … by declaration. */
+    kind: string | null;
+    postings: number;
+}
+
+/** `GET /api/editor/books`: what the guided builder offers. */
+export interface Books {
+    accounts: BookAccount[];
+    commodities: string[];
+    tags: string[];
+    trackers: TrackerBlock[];
+}
+
+export interface Moved {
+    path: string;
+    revision: string;
+    snapshotsRemoved: string[];
+    note: string | null;
+}
+
+/** `POST /api/blocks/entries`. */
+export interface Entries {
+    source: string;
+    command: string | null;
+    grid: {header: string[]; rows: {cells: {text: string}[]; strong: boolean; depth: number | null}[]};
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isString = (v: unknown): v is string => typeof v === "string";
 
@@ -168,3 +213,8 @@ export const isNewOptions = (v: unknown): v is NewOptions => isObject(v) && Arra
 export const isCreated = (v: unknown): v is {path: string; revision: string} => isObject(v) && isString(v.path);
 export const isTrackerBlocks = (v: unknown): v is TrackerBlock[] => Array.isArray(v) && v.every((t) => isObject(t) && isString(t.body));
 export const isPivots = (v: unknown): v is Pivots => isObject(v) && Array.isArray(v.fields) && Array.isArray(v.tags);
+export const isJournalChoices = (v: unknown): v is JournalChoices => isObject(v) && Array.isArray(v.journals) && Array.isArray(v.main);
+export const isBooks = (v: unknown): v is Books => isObject(v) && Array.isArray(v.accounts) && Array.isArray(v.commodities);
+export const isMoved = (v: unknown): v is Moved => isObject(v) && isString(v.path);
+export const isFolders = (v: unknown): v is {folders: string[]} => isObject(v) && Array.isArray(v.folders);
+export const isEntries = (v: unknown): v is Entries => isObject(v) && isString(v.source) && isObject(v.grid);

@@ -182,6 +182,9 @@ export class EditorStore {
     sourceView = $state<SourceDraft | null>(null);
     addOpen = $state(false);
     newOpen = $state(false);
+    /** Plan 58 B: the rename/move dialog and the journal chooser. */
+    renameOpen = $state(false);
+    journalsOpen = $state(false);
     /** The block a delete waits on confirmation for. */
     confirmDelete = $state<string | null>(null);
     schema = $state<Schema | null>(null);
@@ -189,7 +192,15 @@ export class EditorStore {
     loading = $state<string | null>(null);
 
     get open(): boolean {
-        return this.draft !== null || this.sourceView !== null || this.addOpen || this.newOpen || this.confirmDelete !== null;
+        return (
+            this.draft !== null ||
+            this.sourceView !== null ||
+            this.addOpen ||
+            this.newOpen ||
+            this.renameOpen ||
+            this.journalsOpen ||
+            this.confirmDelete !== null
+        );
     }
 
     async ensureSchema(): Promise<void> {
@@ -382,6 +393,50 @@ export class EditorStore {
         } catch (error) {
             app.say(`The report wasn't created: ${message(error)}`, "error");
         }
+    }
+
+    /** Rename or move the report shown to `to` (root-relative), then show it there. */
+    async rename(to: string): Promise<boolean> {
+        const path = app.path;
+        if (path === null) return false;
+        try {
+            const source = await api.fetchSource(path);
+            const moved = await api.renameReport(path, to, source.revision);
+            this.renameOpen = false;
+            await app.loadFolder();
+            app.open(moved.path);
+            const notes = [`Moved to ${moved.path}.`];
+            if (moved.note !== null) notes.push(moved.note);
+            app.say(notes.join(" "), moved.note === null ? "info" : "error");
+            return true;
+        } catch (error) {
+            app.say(`The report wasn't moved: ${message(error)}`, "error");
+            return false;
+        }
+    }
+
+    /** Set the journals the report shown reads (root-relative; written relative to it). */
+    async setJournals(journals: string[]): Promise<boolean> {
+        const path = app.path;
+        if (path === null) return false;
+        try {
+            const source = await api.fetchSource(path);
+            const saved = await api.setJournals(path, journals, source.revision);
+            this.journalsOpen = false;
+            this.afterWrite(
+                {...saved, id: null},
+                journals.length === 0 ? "The report uses the folder's own journal choice." : `The report reads ${journals.join(", ")}.`
+            );
+            return true;
+        } catch (error) {
+            app.say(`The journals weren't changed: ${message(error)}`, "error");
+            return false;
+        }
+    }
+
+    /** Rewrite the report's `/x` journal entries relative to it (the problems drawer's fix). */
+    async makeRelative(): Promise<void> {
+        await this.#write("The journal wasn't changed", (path, revision) => api.makeRelative(path, revision), "The journal is now relative to the report.");
     }
 
     async duplicate(): Promise<void> {

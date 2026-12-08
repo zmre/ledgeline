@@ -90,6 +90,18 @@ describe("blocks", () => {
     });
 });
 
+// Plan 58 D8: a report without a journal shows a quiet placeholder per
+// block, not the same red error over and over.
+describe("a block that needs a journal", () => {
+    it("is a quiet placeholder, not an alert", () => {
+        document.body.innerHTML = PAGE;
+        const views = mountBlocks(document, findFences(document), () => {});
+        applyResult(document, views[0], result(0, {svg: null, error: "This report has no journal yet.", needs: "journal"}));
+        expect(views[0].root.querySelector("[role=alert]")).toBeNull();
+        expect(views[0].root.querySelector(".lr-needs")?.textContent).toBe("Needs a journal");
+    });
+});
+
 describe("marks", () => {
     it("move with arrow keys and read their labels", () => {
         expect(nextMarkIndex(-1, "ArrowRight", 3)).toBe(0);

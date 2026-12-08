@@ -1,16 +1,22 @@
 <!-- The block editor's actions and overlays (plan 57 §7, §7.1), mounted once
      by the layout: Edit (`e`), New block (`n`), Move (`alt+↑/↓`), Delete
      (`mod+Backspace`), the source view (`E`), Refresh snapshots (`R`),
-     Duplicate, New report (`mod+n`). The widget's Edit button arrives as
-     `app.editHook`. -->
+     Duplicate, New report (`mod+n`), Rename/move and the journal chooser
+     (plan 58 B), and the report's problems for the drawer. The widget's Edit
+     button arrives as `app.editHook`. -->
 <script lang="ts">
+    import {untrack} from "svelte";
     import {app} from "#lib/app.svelte.js";
     import {editor} from "#lib/editor/editor.svelte.js";
+    import {reportProblems} from "#lib/editor/reportProblems.js";
     import {provideActions} from "#lib/keys/registry.svelte.js";
+    import {problems} from "#lib/problems.svelte.js";
     import AddBlockDialog from "./AddBlockDialog.svelte";
     import BlockEditor from "./BlockEditor.svelte";
     import ConfirmDelete from "./ConfirmDelete.svelte";
+    import JournalChooser from "./JournalChooser.svelte";
     import NewReportDialog from "./NewReportDialog.svelte";
+    import RenameDialog from "./RenameDialog.svelte";
     import SourceView from "./SourceView.svelte";
 
     $effect(() => {
@@ -51,6 +57,26 @@
         "edit-source": {run: () => void editor.openSource(), enabled: shown},
         "refresh-snapshots": {run: () => void editor.refreshSnapshots(), enabled: shown},
         "duplicate-report": {run: () => void editor.duplicate(), enabled: shown},
+        // Plan 58 B: section A's Reports bar and its "no journal" line run these by id.
+        "report.rename": {run: () => (editor.renameOpen = true), enabled: shown},
+        "choose-journals": {run: () => (editor.journalsOpen = true), enabled: shown},
+    });
+
+    // Plan 58 B, U14: the open report's problems go to the problems drawer
+    // (section A draws it), each with its fix.
+    $effect(() => {
+        const detail = app.detail;
+        untrack(() =>
+            problems.set(
+                "reports",
+                detail === null
+                    ? []
+                    : reportProblems(detail, {
+                          chooseJournals: () => (editor.journalsOpen = true),
+                          makeRelative: () => void editor.makeRelative(),
+                      })
+            )
+        );
     });
 </script>
 
@@ -58,5 +84,7 @@
 {#if editor.sourceView !== null}<SourceView view={editor.sourceView} />{/if}
 {#if editor.addOpen}<AddBlockDialog />{/if}
 {#if editor.newOpen}<NewReportDialog />{/if}
+{#if editor.renameOpen}<RenameDialog />{/if}
+{#if editor.journalsOpen}<JournalChooser />{/if}
 {#if editor.confirmDelete !== null}<ConfirmDelete />{/if}
 {#if editor.loading !== null}<div class="toast toast-start" role="status"><div class="alert">{editor.loading}</div></div>{/if}

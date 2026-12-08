@@ -35,9 +35,13 @@
 {:else if app.path === null && app.reports.length === 0}
     <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6"><Starters /></div>
 {:else if app.path === null}
+    <!-- MERGE SEAM (B): plan 58 B's empty state: Find a report, or a new one. -->
     <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" data-testid="no-report">
-        <p class="text-base-content/70">Choose a report from the list.</p>
-        <ActionButton action="chooser" class="btn" />
+        <p class="text-base-content/70">Find a report, or start a new one.</p>
+        <div class="flex gap-2">
+            <ActionButton action="chooser" class="btn" />
+            <ActionButton action="new-report" class="btn btn-primary">New report</ActionButton>
+        </div>
     </div>
 {:else}
     <ReportView />

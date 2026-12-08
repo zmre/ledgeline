@@ -54,7 +54,14 @@ export function applyResult(doc: Document, view: BlockView, result: BlockResult)
     view.root.setAttribute("aria-busy", "false");
     const body = doc.createElement("div");
     body.className = "lr-body";
-    if (result.error !== null) {
+    if (result.needs === "journal") {
+        // Plan 58 D8: the report has no journal yet; the SPA offers a chooser.
+        const quiet = doc.createElement("div");
+        quiet.className = "lr-needs";
+        quiet.textContent = "Needs a journal";
+        quiet.title = result.error ?? "";
+        body.append(quiet);
+    } else if (result.error !== null) {
         const alert = doc.createElement("div");
         alert.className = "lr-error";
         alert.setAttribute("role", "alert");

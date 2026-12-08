@@ -13,6 +13,7 @@ import {
     openInLedgeline,
     renderAll,
     renderBlock,
+    saveWorkbook,
     setView,
     UnavailableError,
 } from "./api.js";
@@ -241,7 +242,8 @@ export class ReporterApp {
         this.expand = {id, mark};
         this.expandError = null;
         try {
-            this.expanded = await renderBlock(path, id, Math.max(640, Math.round(window.innerWidth * 0.8)));
+            // MERGE SEAM (B): the sheet fills the window (plan 58 B).
+            this.expanded = await renderBlock(path, id, Math.max(640, Math.round(window.innerWidth - 64)));
         } catch (error) {
             this.expandError = message(error);
         }
@@ -310,8 +312,17 @@ export class ReporterApp {
         try {
             const rendered = await renderAll(path);
             const sheets = blockSheets(rendered.blocks);
-            const {exportTablesXlsx} = await import("#ui/export/xlsx.js");
-            await exportTablesXlsx(coverSheet(rendered, this.detail?.journals ?? [], exported()), sheets, workbookName(path));
+            const {buildTablesWorkbook, exportTablesXlsx} = await import("#ui/export/xlsx.js");
+            const cover = coverSheet(rendered, this.detail?.journals ?? [], exported());
+            // MERGE SEAM (B): plan 58 D6: the desktop saves it where PDF goes
+            // (the last export folder, else the books folder), not Downloads.
+            if (this.capabilities.dialogs) {
+                const workbook = await buildTablesWorkbook(cover, sheets);
+                const outcome = await saveWorkbook(workbookName(path), (await workbook.xlsx.writeBuffer()) as ArrayBuffer);
+                if ("saved" in outcome) this.say(`Saved ${outcome.saved}`);
+                return;
+            }
+            await exportTablesXlsx(cover, sheets, workbookName(path));
         } catch (error) {
             this.say(`The workbook wasn't exported: ${message(error)}`, "error");
         } finally {

@@ -1,6 +1,7 @@
-<!-- New block (`n`; plan 57 §7): a blank block opens in the editor, or a
-     tracker's block is added at once, after the focused block. ↑/↓ (or
-     ctrl+n/p) move, Enter picks, Escape closes. -->
+<!-- New block (`n`; plan 57 §7, plan 58 B): a blank block opens in the
+     editor, or a tracker's block is added at once, after the focused block.
+     The filter field has the focus: typing filters the trackers (and picks
+     the first match), ↑/↓ (or ctrl+n/p) move, Enter picks, Escape closes. -->
 <script lang="ts">
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
@@ -10,36 +11,45 @@
     import {moveSelection} from "#lib/chooser.js";
     import {fetchTrackerBlocks} from "#lib/editor/api.js";
     import {editor} from "#lib/editor/editor.svelte.js";
+    import {filterTrackers} from "#lib/editor/authoring.js";
     import type {TrackerBlock} from "#lib/editor/types.js";
 
     registerKeys({id: "add-block", priority: PRIORITY.overlay, modal: true, bindings: []});
 
     let trackers = $state<TrackerBlock[]>([]);
+    let query = $state("");
     let selected = $state(0);
-    let list = $state<HTMLElement | null>(null);
-    const count = $derived(trackers.length + 1);
+    let filter = $state<HTMLInputElement | null>(null);
+    const shown = $derived(filterTrackers(trackers, query));
+    const count = $derived(shown.length + 1);
 
     onMount(() => {
         fetchTrackerBlocks(app.path)
             .then((t) => (trackers = t))
             .catch(() => (trackers = []));
-        list?.focus();
+        filter?.focus();
     });
+
+    function onFilter(event: Event): void {
+        query = (event.currentTarget as HTMLInputElement).value;
+        // Typing means a tracker: the first match is picked.
+        selected = query.trim() !== "" && filterTrackers(trackers, query).length > 0 ? 1 : 0;
+    }
 
     function pick(index: number): void {
         if (index === 0) void editor.openNewBlock(app.focusedBlock);
         else {
-            const tracker = trackers[index - 1];
+            const tracker = shown[index - 1];
             if (tracker !== undefined) void editor.addBody(tracker.body);
         }
     }
 
     function onkeydown(event: KeyboardEvent): void {
         const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
-        if (event.key === "ArrowDown" || event.key === "j" || (ctrl && event.key === "n")) {
+        if (event.key === "ArrowDown" || (ctrl && event.key === "n")) {
             event.preventDefault();
             selected = moveSelection(selected, 1, count);
-        } else if (event.key === "ArrowUp" || event.key === "k" || (ctrl && event.key === "p")) {
+        } else if (event.key === "ArrowUp" || (ctrl && event.key === "p")) {
             event.preventDefault();
             selected = moveSelection(selected, -1, count);
         } else if (event.key === "Enter") {
@@ -59,26 +69,31 @@
 >
     <div class="modal-box flex max-w-xl flex-col gap-2 p-3">
         <h3 class="font-semibold">New block {app.focusedBlock === null ? "at the end" : "after this one"}</h3>
-        <ul
-            class="menu max-h-[60vh] w-full flex-nowrap overflow-y-auto p-0"
-            role="listbox"
-            aria-label="Blocks"
-            tabindex="0"
+        <input
+            bind:this={filter}
+            class="input w-full input-sm"
+            placeholder="Filter trackers"
+            aria-label="Filter trackers"
+            aria-controls="add-block-list"
             aria-activedescendant="add-block-{selected}"
-            bind:this={list}
+            data-testid="add-filter"
+            value={query}
+            oninput={onFilter}
             {onkeydown}
-        >
+        />
+        <ul id="add-block-list" class="menu max-h-[60vh] w-full flex-nowrap overflow-y-auto p-0" role="listbox" aria-label="Blocks">
             <li role="option" id="add-block-0" aria-selected={selected === 0}>
-                <button type="button" data-control class:menu-active={selected === 0} data-testid="add-blank" onclick={() => pick(0)}>
+                <button type="button" data-control tabindex="-1" class:menu-active={selected === 0} data-testid="add-blank" onclick={() => pick(0)}>
                     <span class="flex-1 text-left">A new block…</span><span class="text-xs text-base-content/60">opens the editor</span>
                 </button>
             </li>
             {#if trackers.length > 0}<li class="menu-title">From a tracker</li>{/if}
-            {#each trackers as tracker, i (tracker.account)}
+            {#each shown as tracker, i (tracker.account)}
                 <li role="option" id="add-block-{i + 1}" aria-selected={selected === i + 1}>
                     <button
                         type="button"
                         data-control
+                        tabindex="-1"
                         class:menu-active={selected === i + 1}
                         data-testid="add-tracker-{tracker.account}"
                         onclick={() => pick(i + 1)}
@@ -86,6 +101,8 @@
                         <span class="flex-1 text-left">{tracker.account}</span><span class="text-xs text-base-content/60">{tracker.kind}</span>
                     </button>
                 </li>
+            {:else}
+                {#if trackers.length > 0}<li class="px-3 py-1 text-sm text-base-content/60">No tracker matches “{query}”.</li>{/if}
             {/each}
         </ul>
     </div>

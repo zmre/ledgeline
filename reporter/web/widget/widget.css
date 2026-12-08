@@ -116,6 +116,14 @@ html[data-lr-nav="keys"] .lr-content g.mark:focus-visible {
     color: var(--pico-muted-color);
 }
 
+.lr-needs {
+    padding: 0.5rem 0.75rem;
+    border: 1px dashed var(--pico-muted-border-color, currentColor);
+    border-radius: 0.5rem;
+    color: var(--pico-muted-color);
+    font-size: 0.875rem;
+}
+
 .lr-error {
     padding: 0.5rem 0.75rem;
     border-left: 4px solid var(--color-error, #d33);
