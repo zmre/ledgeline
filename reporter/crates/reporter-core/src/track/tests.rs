@@ -434,6 +434,100 @@ fn auto_sort_puts_the_file_back_in_date_order() {
 }
 
 // ---------------------------------------------------------------------------
+// Money lines (plan 58 U10)
+// ---------------------------------------------------------------------------
+
+fn money(line: &str, today: &str) -> money::MoneyLog {
+    let vault = vault();
+    let journal = parsed(&vault);
+    money::parse(
+        line,
+        &journal,
+        &Trackers::read(&journal),
+        today,
+        money::Fixed::default(),
+    )
+    .expect("reads")
+}
+
+#[test]
+fn a_money_line_writes_a_balanced_entry_in_the_to_accounts_file() {
+    let vault = vault();
+    let request = money("cash $5 coffee ; latte", "2026-12-07");
+    let shared: Arc<dyn Vault> = vault.clone();
+    let logged = log_money(shared, &main_path(), &request, &LogOptions::default()).expect("logged");
+    assert_eq!(logged.account, "expenses:coffee");
+    assert_eq!(logged.target.format, Format::Journal);
+    assert_eq!(logged.undeclared_commodity, None);
+    assert!(
+        logged
+            .text
+            .contains("2026-12-07 latte\n    expenses:coffee  $5\n    assets:cash"),
+        "{}",
+        logged.text
+    );
+    let file = read(&vault, logged.target.file.as_str());
+    assert!(
+        file.contains("    expenses:coffee  $5\n    assets:cash\n"),
+        "{file}"
+    );
+    // It balances: the journal still parses, with the entry in it.
+    let journal = parsed(&vault);
+    assert!(
+        journal
+            .transactions
+            .iter()
+            .any(|t| t.description == "latte")
+    );
+}
+
+#[test]
+fn a_money_entry_is_date_ordered_and_auto_sorted() {
+    let vault = Arc::new(MemVault::with_root("/b").with_file(
+        "main.journal",
+        "account expenses:coffee  ; type: X\naccount assets:cash  ; type: C\n\n2026-01-05\n    expenses:coffee  $1\n    assets:cash\n\n2026-01-01\n    expenses:coffee  $1\n    assets:cash\n",
+    ));
+    let journal = parsed(&vault);
+    let request = money::parse(
+        "cash 2 coffee 2026-01-03",
+        &journal,
+        &Trackers::read(&journal),
+        "2026-01-10",
+        money::Fixed::default(),
+    )
+    .expect("reads");
+    let shared: Arc<dyn Vault> = vault.clone();
+    let logged = log_money(
+        shared,
+        &main_path(),
+        &request,
+        &LogOptions {
+            auto_sort: true,
+            ..LogOptions::default()
+        },
+    )
+    .expect("logged");
+    assert!(logged.moved > 0);
+    let text = read(&vault, "main.journal");
+    let at = |date: &str| text.find(date).expect(date);
+    assert!(
+        at("2026-01-01") < at("2026-01-03") && at("2026-01-03") < at("2026-01-05"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_money_entry_with_a_bad_note_writes_nothing() {
+    let vault = vault();
+    let before = read(&vault, "log.journal");
+    let mut request = money("cash $5 coffee", "2026-12-07");
+    request.note = "two\nlines".to_string();
+    let shared: Arc<dyn Vault> = vault.clone();
+    assert!(log_money(shared, &main_path(), &request, &LogOptions::default()).is_err());
+    assert_eq!(read(&vault, "log.journal"), before);
+}
+
+// ---------------------------------------------------------------------------
 // Tag index
 // ---------------------------------------------------------------------------
 

@@ -6,6 +6,10 @@
 //! still wins) but never written: saves go to the global `ui-prefs.toml`
 //! only (the slot is `NoLedger` when saving), so the app never creates or
 //! edits a folder's `ledgeline.toml`.
+//!
+//! Per-folder keys (the quick-log favourites, plan 58 U9) are kept in the
+//! global file under `[ledgers."<folder>"]`, keyed by the open folder's
+//! path ([`core::Context::ledger_id`]), never in the folder.
 
 use std::sync::Arc;
 
@@ -44,6 +48,17 @@ pub(crate) const SNAPSHOT_IMAGES: Spec = Spec {
 /// through the global `ui-prefs.toml`.
 pub(crate) const AUTO_SORT_JOURNAL: &str = "autoSortJournal";
 
+/// `reporter.favourites`: the quick logger's pinned slots 1–5 (plan 58 U9,
+/// U10): a tracker and its commodity, or a money pair (`from`) and its
+/// commodity. Per folder, and read by the server (it builds the slots).
+pub(crate) const FAVOURITES: Spec = Spec {
+    key: "reporter.favourites",
+    kind: Kind::Favourites { max: PINNED_SLOTS },
+};
+
+/// How many favourites are pinned (slots 1–5; 6–0 are recents).
+pub(crate) const PINNED_SLOTS: usize = 5;
+
 /// Reporter's preferences.
 pub(crate) static SCHEMA: Schema = Schema {
     specs: &[
@@ -55,10 +70,12 @@ pub(crate) static SCHEMA: Schema = Schema {
         // MERGE SEAM (track): Ledgeline's setting, read so Track's entries
         // keep a file date-ordered as Ledgeline's do (plan 57 §6).
         core::flag(AUTO_SORT_JOURNAL, false),
+        // MERGE SEAM (C): the quick logger's favourites, per folder.
+        FAVOURITES,
     ],
     pinnable: &[],
-    per_ledger: &[],
-    server_side: &[],
+    per_ledger: &[FAVOURITES.key],
+    server_side: &[FAVOURITES.key],
 };
 
 /// The session [`IN_BROWSER_ENV`] asks for.
@@ -71,22 +88,23 @@ pub(crate) fn session_from_env() -> UiPrefsSession {
 }
 
 /// One operation's view of `state`. `read_ledger`: whether the open folder's
-/// `ledgeline.toml` is read (never when saving: see the module docs).
+/// `ledgeline.toml` is read (never when saving: see the module docs). The
+/// folder keys the per-folder values either way.
 fn with_context<T>(
     state: &AppState,
     read_ledger: bool,
     f: impl FnOnce(&core::Context<'_>) -> T,
 ) -> T {
     let folder = state.folder();
-    let (ledger, ledger_id) = match folder.as_deref() {
+    let ledger_id = folder
+        .as_deref()
+        .map(|folder| folder.root().display().to_string());
+    let ledger = match folder.as_deref() {
         Some(folder) if read_ledger => {
             let vault: Arc<dyn Vault> = Arc::new(LocalVault::new(folder.root()));
-            (
-                LedgerSlot::beside(vault, &VaultPath::root()),
-                Some(folder.root().display().to_string()),
-            )
+            LedgerSlot::beside(vault, &VaultPath::root())
         }
-        _ => (LedgerSlot::NoLedger, None),
+        _ => LedgerSlot::NoLedger,
     };
     let ctx = core::Context {
         schema: &SCHEMA,

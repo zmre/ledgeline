@@ -193,17 +193,11 @@ pub fn log(
             let txn = entry_transaction(editor.journal(), &tracker, request)?;
             let undeclared_commodity =
                 super::commodity::missing_in_editor(&mut editor, tracker.unit.as_deref());
-            editor.add_transaction_to(&txn, &target.file)?;
-            let moved = if options.auto_sort {
-                editor.sort_sources(std::slice::from_ref(&target.file))?
-            } else {
-                0
-            };
-            editor.save()?;
+            let (text, moved) = write_transaction(&mut editor, &txn, &target.file, options)?;
             Ok(Logged {
                 account: tracker.account,
                 target,
-                text: format_transaction(&txn),
+                text,
                 moved,
                 undeclared_commodity,
             })
@@ -233,6 +227,173 @@ pub fn log(
                 undeclared_commodity: None,
             })
         }
+    }
+}
+
+/// Add `txn` to `file` (date-ordered within it), sort the file when asked,
+/// and save over the revisions read: the one write path for every
+/// journal-file entry, a tracker's or a money line's.
+fn write_transaction(
+    editor: &mut JournalEditor,
+    txn: &Transaction,
+    file: &VaultPath,
+    options: &LogOptions,
+) -> Result<(String, usize), TrackError> {
+    editor.add_transaction_to(txn, file)?;
+    let moved = if options.auto_sort {
+        editor.sort_sources(std::slice::from_ref(file))?
+    } else {
+        0
+    };
+    editor.save()?;
+    Ok((format_transaction(txn), moved))
+}
+
+/// A money entry to write ([`super::money::MoneyLog`], read).
+pub type MoneyRequest = super::money::MoneyLog;
+
+/// Log a money line's entry: `to  AMOUNT` and the `from` leg elided, in the
+/// file [`money_target`] picks, through the same writer as a tracker's entry
+/// (date-ordered, `auto_sort`, revision-checked, [`Outside`] honoured).
+/// No commodity question follows: a currency is the books' business, not a
+/// tracker's unit.
+///
+/// # Errors
+/// As [`log`]; [`TrackError::Invalid`] for a bad date, tag or note, or an
+/// entry that doesn't read back as one transaction.
+pub fn log_money(
+    vault: Arc<dyn Vault>,
+    main: &VaultPath,
+    request: &MoneyRequest,
+    options: &LogOptions,
+) -> Result<Logged, TrackError> {
+    let mut editor = JournalEditor::open_in(vault, main.clone())?;
+    let target = money_target(&editor, request);
+    if options.outside == Outside::Refuse && editor.is_outside_folder(&target.file) {
+        return Err(TrackError::Outside(target.file.to_string()));
+    }
+    let txn = money_transaction(editor.journal(), request)?;
+    let (text, moved) = write_transaction(&mut editor, &txn, &target.file, options)?;
+    Ok(Logged {
+        account: request.to.clone(),
+        target,
+        text,
+        moved,
+        undeclared_commodity: None,
+    })
+}
+
+/// The journal file a money entry goes into: the one holding the `to`
+/// account's latest posting, else its declaration, else the `from`
+/// account's latest posting, else the main journal. Time files never hold
+/// one.
+#[must_use]
+pub fn money_target(editor: &JournalEditor, request: &MoneyRequest) -> Target {
+    let journal = editor.journal();
+    let declaration = |account: &str| {
+        journal
+            .accounts
+            .iter()
+            .find(|d| d.name.0 == account)
+            .map(|d| d.source_file.as_path())
+    };
+    [
+        (
+            latest_posting_file(journal, &request.to),
+            Why::LatestPosting,
+        ),
+        (declaration(&request.to), Why::Declaration),
+        (
+            latest_posting_file(journal, &request.from),
+            Why::LatestPosting,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(key, why)| Some((editor.source_path(key?)?, why)))
+    .chain(std::iter::once((editor.main().clone(), Why::Main)))
+    .map(|(file, why)| Target {
+        format: Format::of(&file),
+        file,
+        why,
+    })
+    .find(|target| target.format == Format::Journal)
+    .unwrap_or_else(|| Target {
+        file: editor.main().clone(),
+        format: Format::Journal,
+        why: Why::Main,
+    })
+}
+
+/// The transaction a money entry writes, read back through the parser with
+/// `journal`'s styles (the amount styled as the books write that
+/// commodity), so the preview is exactly what the file will say.
+///
+/// # Errors
+/// [`TrackError::Invalid`] for a bad date, tag or note, or text that doesn't
+/// read back as one balanced transaction.
+pub fn money_transaction(
+    journal: &Journal,
+    request: &MoneyRequest,
+) -> Result<Transaction, TrackError> {
+    if Day::parse(&request.date).is_none() || request.date.len() != 10 {
+        return Err(TrackError::Invalid(format!(
+            "`{}` is not a date (YYYY-MM-DD)",
+            request.date
+        )));
+    }
+    check_tags(&request.tags)?;
+    if request.note.contains([';', '\n', '\r']) || request.note.chars().any(char::is_control) {
+        return Err(TrackError::Invalid(
+            "a note can't hold `;` or a line break".to_string(),
+        ));
+    }
+    for account in [&request.to, &request.from] {
+        if account.trim().is_empty()
+            || account.contains("  ")
+            || account.contains(['\t', ';', '(', ')', '[', ']'])
+            || account.chars().any(char::is_control)
+        {
+            return Err(TrackError::Invalid(format!(
+                "`{account}` can't be written as an account name"
+            )));
+        }
+    }
+    let amount = render_amount(&amount_in(
+        journal,
+        Some(&request.commodity),
+        request.amount,
+    ));
+    let header = match request.note.trim() {
+        "" => request.date.clone(),
+        note => format!("{} {note}", request.date),
+    };
+    let text = format!(
+        "{header}\n    {}  {amount}{}\n    {}\n",
+        request.to,
+        tag_comment(&request.tags),
+        request.from
+    );
+    read_back_one(journal, &text)
+}
+
+/// `text` parsed with `journal`'s styles as exactly one transaction, its
+/// elided legs written elided again.
+fn read_back_one(journal: &Journal, text: &str) -> Result<Transaction, TrackError> {
+    let parsed = parse_journal_under(text, "entry.journal", &JournalStyles::of(journal))
+        .map_err(|error| TrackError::Invalid(format!("the entry would not read: {error}")))?;
+    match <[Transaction; 1]>::try_from(parsed.transactions) {
+        Ok([mut txn]) => {
+            // The parse filled the elided legs in (the money leg's balance, a
+            // level's assigned amount); the editor writes a posting with no
+            // amounts as elided, which is what the entry says.
+            for posting in txn.postings.iter_mut().filter(|p| p.elided) {
+                posting.amounts.clear();
+            }
+            Ok(txn)
+        }
+        Err(_) => Err(TrackError::Invalid(
+            "the entry would not read back as one transaction".to_string(),
+        )),
     }
 }
 
@@ -432,22 +593,7 @@ pub fn entry_transaction(
         _ => format!("    ({account})  {amount}{comment}\n"),
     };
     let text = format!("{header}\n{body}");
-    let parsed = parse_journal_under(&text, "entry.journal", &JournalStyles::of(journal))
-        .map_err(|error| TrackError::Invalid(format!("the entry would not read: {error}")))?;
-    match <[Transaction; 1]>::try_from(parsed.transactions) {
-        Ok([mut txn]) => {
-            // The parse filled the elided legs in (the money leg's balance, a
-            // level's assigned amount); the editor writes a posting with no
-            // amounts as elided, which is what the entry says.
-            for posting in txn.postings.iter_mut().filter(|p| p.elided) {
-                posting.amounts.clear();
-            }
-            Ok(txn)
-        }
-        Err(_) => Err(TrackError::Invalid(
-            "the entry would not read back as one transaction".to_string(),
-        )),
-    }
+    read_back_one(journal, &text)
 }
 
 /// `  ; a:1, b:2` or nothing.

@@ -697,6 +697,52 @@ detail ──▶ report::report_text ──Report::parse──▶ blocks::render
 
 
 
+### As built: plan 58 C (Metrics)
+
+<!-- MERGE SEAM (C) -->
+
+```
+MetricsOptions (filter, sort, New, Undo) ─▶ track.filter / track.sort ─▶ track.shown
+TrackToday ── measured rects ──▶ spatial.readingOrder (1–9, card numbers) / spatial.neighbour (hjkl)
+TrackerCard, TrackerDetail ──▶ LogControls (check off, value + Enter, tag chips) ──▶ POST /api/track/log
+QuickLog (+ button, q, ⌘⌥1–0) ──▶ POST /api/track/quick {line, date?, pick?}
+        ├─ quick::parse_with (a tracker's entry; pick fixes the tracker)
+        └─ money::parse (cash $5 coffee; pick fixes the pair) ──▶ entry::log_money
+GET/PUT /api/track/favourites ──▶ prefs "reporter.favourites" (ui-prefs.toml, [ledgers."<folder>"])
+every Track write ──▶ announce(file) ──▶ SSE changed (before the watcher's 250 ms)
+```
+
+- **One parser per kind of line, both in reporter-core.** `quick` reads
+  tracker lines (now with `Options { tracker, date }` and `MM-DD` dates);
+  `money` reads money lines and shares `quick`'s date words. The server
+  tries the tracker reading, then money; a failed money reading is the
+  answer only when the line has an amount with its currency
+  (`money::looks_like_money`).
+- **Money entries** go through `entry::log_money`, which shares the
+  journal-file writer with tracker entries (`write_transaction`:
+  `add_transaction_to`, `sort_sources` under `autoSortJournal`, `save`,
+  revision-checked; `Outside` honoured). `money_transaction` builds the
+  text with the books' style for the commodity and reads it back, so the
+  preview is the file's text. Undo works as for tracker entries.
+- **Favourites** are a core ui-prefs kind (`Kind::Favourites`,
+  `Favourite { account, commodity?, from? }`); Reporter's schema makes
+  `reporter.favourites` per-ledger and server-side. Reporter's prefs context
+  now always keys per-ledger values by the open folder's path, also when
+  saving (the slot stays `NoLedger`, so `ledgeline.toml` is never written).
+  The slots (`GET /api/track/favourites`) are the pins, then up to five
+  trackers by latest entry that aren't pinned; a pin whose accounts are
+  gone is `missing`.
+- **Keys.** Track scope: `1`–`9`, `h` `j` `k` `l`, `f`, `s`, `space`, `i`,
+  `o`/`Enter`, `mod+z`, `N`, and the detail's `D W M Y G S Escape`.
+  Global: `q`/`mod+l` and `mod+alt+1`…`mod+alt+0` (`fields: true`). Inside
+  the logger the dialog handles `⌘⌥digit` and `⌘⌥P` itself (it is modal).
+- **Focus.** The filter takes focus on mount and on `f`; cards take focus
+  only when a key asks (`track.cardFocus`), never on load, so loading
+  doesn't steal the filter's focus. `focusGrid` waits a tick so a card the
+  cleared filter remounts sees the request.
+- **Problems.** `TrackStore.publishProblems` owns the `trackers` source:
+  the load error and the list's warnings.
+
 ### As built (phase 8): Reporter's assistant
 
 ```

@@ -1,14 +1,18 @@
-// The Track area's state (plan 57 §6): the trackers with their cards, the
-// focused card, the date chip, chosen tag chips, the undo stack, and the
-// overlays (quick log, new tracker, the commodity question). Components read
-// it; the actions they provide call it. Any change on disk reloads it.
+// The Track area's state (plan 57 §6, plan 58 C): the trackers with their
+// cards, the focused card, the filter and sort, chosen tag chips, the undo
+// stack, the quick logger's slots, and the overlays (quick log, new tracker,
+// the commodity question). Components read it; the actions they provide
+// call it. Any change on disk reloads it. Cards always log for today: the
+// date lives in the quick logger (U11).
 
+import {tick} from "svelte";
 import {app} from "#lib/app.svelte.js";
-import {problems} from "#lib/problems.svelte.js";
 import {localToday} from "#lib/dates.js";
-import {declareCommodity, fetchTrackers, logEntry, undoEntry, type LogInput} from "./api.js";
-import {chosenTags, shiftDate} from "./format.js";
-import type {Logged, Tracker, TrackList} from "./types.js";
+import {problems, type Problem} from "#lib/problems.svelte.js";
+import {declareCommodity, fetchSlots, fetchTrackers, logEntry, undoEntry, type LogInput} from "./api.js";
+import {filterTrackers, nextSort, sortTrackers, type TrackerSort} from "./find.js";
+import {chosenTags} from "./format.js";
+import type {Logged, Slot, Tracker, TrackList} from "./types.js";
 
 /** An entry `mod+z` can take out, newest last. */
 export interface Undoable {
@@ -35,8 +39,18 @@ export class TrackStore {
     loading = $state(false);
     /** The focused card's account. */
     focused = $state<string | null>(null);
-    /** The date chip: entries go to today, or yesterday. */
-    day = $state<"today" | "yesterday">("today");
+    /** Bumped to make the focused card take the keyboard focus (a key moved it). */
+    cardFocus = $state(0);
+    /** The Metrics filter field's text. */
+    filter = $state("");
+    /** The cards' order. */
+    sort = $state<TrackerSort>("name");
+    /** Bumped to make the filter field take the focus. */
+    filterFocus = $state(0);
+    /** The quick logger's slots (1–5 pinned, 6–0 recent), once loaded. */
+    slots = $state<Slot[] | null>(null);
+    /** The slot the quick logger opens with (`⌘⌥N` from anywhere), or null. */
+    quickSlot = $state<number | null>(null);
     /** Tag chips chosen per tracker: account → name → value. */
     chosen = $state<Record<string, Record<string, string>>>({});
     /** The value typed per card. */
@@ -64,10 +78,14 @@ export class TrackStore {
         return this.trackers.find((t) => t.account === this.focused) ?? null;
     }
 
-    /** The date an entry goes to now. */
+    /** The cards shown: filtered, in the chosen order. */
+    get shown(): Tracker[] {
+        return sortTrackers(filterTrackers(this.trackers, this.filter), this.sort);
+    }
+
+    /** The date a card's entry goes to: always today (U11). */
     get date(): string {
-        const today = this.today();
-        return this.day === "today" ? today : shiftDate(today, -1);
+        return this.today();
     }
 
     async load(): Promise<void> {
@@ -75,24 +93,25 @@ export class TrackStore {
         try {
             this.list = await fetchTrackers(this.today());
             this.error = null;
-            // MERGE SEAM (A): Track's warnings go to the Problems drawer (plan 58 U14), not over the cards.
-            problems.set(
-                "trackers",
-                this.list.warnings.map((text, i) => ({
-                    id: `warning-${i}`,
-                    severity: "warning",
-                    title: text.split("\n", 1)[0],
-                    detail: text.includes("\n") ? text : undefined,
-                }))
-            );
+            this.publishProblems();
             if (this.focused === null || !this.trackers.some((t) => t.account === this.focused)) this.focused = this.trackers[0]?.account ?? null;
         } catch (error) {
             this.error = message(error);
-            // MERGE SEAM (A)
-            problems.set("trackers", [{id: "load", severity: "error", title: "The trackers couldn't be read", detail: this.error}]);
+            this.publishProblems();
         } finally {
             this.loading = false;
         }
+    }
+
+    // MERGE SEAM (C): the trackers' problems drawer entries (plan 58 U14): the
+    // load error and the list's warnings (a bad tag value, an unreadable
+    // journal), together, so one publisher owns the "trackers" source. On
+    // merge, section A's `problems.set("trackers", …)` folds into this.
+    publishProblems(): void {
+        const items: Problem[] = [];
+        if (this.error !== null) items.push({id: "load", severity: "error", title: "Metrics couldn't read the trackers", detail: this.error});
+        (this.list?.warnings ?? []).forEach((text, i) => items.push({id: `warning-${i}`, severity: "warning", title: text}));
+        problems.set("trackers", items);
     }
 
     /** A change on disk: journals and anything unknown reload the cards. */
@@ -102,9 +121,44 @@ export class TrackStore {
         if (this.list !== null) void this.load();
     }
 
-    focusCard(index: number): void {
-        const tracker = this.trackers[index];
-        if (tracker !== undefined) this.focused = tracker.account;
+    /** Focus `account`'s card (a key or the filter moved there). */
+    focusAccount(account: string | null): void {
+        if (account === null) return;
+        this.focused = account;
+        this.cardFocus += 1;
+    }
+
+    /**
+     * Leave the filter for the cards: the focused one if it is shown, else
+     * the first. After the cards a cleared filter brings back are drawn, so
+     * a remounted card sees the request.
+     */
+    async focusGrid(): Promise<void> {
+        await tick();
+        const shown = this.shown;
+        const keep = shown.some((t) => t.account === this.focused);
+        this.focusAccount(keep ? this.focused : (shown[0]?.account ?? null));
+    }
+
+    cycleSort(): void {
+        this.sort = nextSort(this.sort);
+    }
+
+    /** Open the quick logger, with slot `slot` picked when given (`⌘⌥N`). */
+    openQuick(slot: number | null = null): void {
+        // Quick log needs the trackers to complete names; load them if Metrics hasn't.
+        if (this.list === null) void this.load();
+        this.quickSlot = slot;
+        this.quickOpen = true;
+    }
+
+    async loadSlots(): Promise<Slot[]> {
+        try {
+            this.slots = await fetchSlots();
+        } catch (error) {
+            app.say(`The favourites didn't load: ${message(error)}`, "error");
+        }
+        return this.slots ?? [];
     }
 
     /** Check off the focused (or named) check tracker. */
@@ -143,6 +197,7 @@ export class TrackStore {
             const logged = await logEntry(input);
             this.afterLog(tracker.journal, logged, value ?? "done");
             await this.load();
+            this.slots = null;
             return true;
         } catch (error) {
             app.say(message(error), "error");

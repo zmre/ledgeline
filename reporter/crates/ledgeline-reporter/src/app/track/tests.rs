@@ -38,6 +38,9 @@ fn copy_dir(src: &Path, dest: &Path) {
 struct Harness {
     _dir: tempfile::TempDir,
     root: PathBuf,
+    /// The app's config folder (`ui-prefs.toml`).
+    config: PathBuf,
+    state: AppState,
     router: Router,
 }
 
@@ -54,10 +57,12 @@ fn harness() -> Harness {
         .expect("opens");
     let token = AccessToken::parse(TOKEN).expect("token");
     let gate = Arc::new(MbrGate::new(token.clone(), PORT, Vec::new()).expect("gate"));
-    let router = router_with_gate(state, Security::local(token, PORT), gate);
+    let router = router_with_gate(state.clone(), Security::local(token, PORT), gate);
     Harness {
         root: root.canonicalize().expect("canonical"),
+        config: dir.path().join("config"),
         _dir: dir,
+        state,
         router,
     }
 }
@@ -435,4 +440,214 @@ async fn the_accounts_editor_lists_and_saves_a_tag() {
         .call("GET", "/api/accounts?journal=other.journal", None)
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+// ---------------------------------------------------------------------------
+// Plan 58 C: money lines, favourites, the date chip, live announcements
+// ---------------------------------------------------------------------------
+
+async fn quick(h: &Harness, body: Value) -> (StatusCode, Value) {
+    let mut body = body;
+    body["today"] = json!(TODAY);
+    h.call("POST", "/api/track/quick", Some(body)).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_money_line_previews_the_entry_then_writes_it_and_undo_takes_it_out() {
+    let h = harness();
+    let before = h.read("log.journal");
+    let (status, read) = quick(&h, json!({"line": "cash $5 coffee ; latte"})).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    let preview = &read["preview"];
+    assert_eq!(preview["type"], "money");
+    assert_eq!(preview["to"], "expenses:coffee");
+    assert_eq!(preview["from"], "assets:cash");
+    assert_eq!(preview["amount"], "$5");
+    assert_eq!(
+        preview["text"],
+        "2026-12-07 latte\n    expenses:coffee  $5\n    assets:cash\n"
+    );
+    assert_eq!(h.read("log.journal"), before, "a preview writes nothing");
+
+    let (status, done) = quick(&h, json!({"line": "cash $5 coffee ; latte", "log": true})).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    // The coffee's latest posting is in log.journal.
+    assert_eq!(done["logged"]["file"], "log.journal");
+    assert!(
+        h.read("log.journal")
+            .contains("2026-12-07 latte\n    expenses:coffee  $5\n    assets:cash\n")
+    );
+    let (status, body) = h
+        .call(
+            "POST",
+            "/api/track/undo",
+            Some(json!({"undo": done["logged"]["undo"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.read("log.journal"), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ambiguous_money_word_asks_and_refuses_to_log() {
+    let h = harness();
+    // `c` starts both cash and coffee.
+    let (status, read) = quick(&h, json!({"line": "c $5 coffee"})).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(read["ask"]["word"], "c");
+    assert_eq!(
+        read["ask"]["candidates"],
+        json!(["assets:cash", "expenses:coffee"])
+    );
+    let (status, body) = quick(&h, json!({"line": "c $5 coffee", "log": true})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // A line that isn't money keeps the tracker's word.
+    let (status, body) = quick(&h, json!({"line": "swim 3"})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, body) = quick(&h, json!({"line": "cash $5 zebra"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("zebra"), "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_date_chip_is_the_default_and_the_line_wins() {
+    let h = harness();
+    let (_, read) = quick(&h, json!({"line": "floss", "date": "yesterday"})).await;
+    assert_eq!(read["preview"]["date"], "2026-12-06", "{read}");
+    let (_, read) = quick(&h, json!({"line": "floss 12-03", "date": "yesterday"})).await;
+    assert_eq!(read["preview"]["date"], "2026-12-03", "{read}");
+    let (_, read) = quick(&h, json!({"line": "cash $5 coffee", "date": "mon"})).await;
+    assert_eq!(read["preview"]["date"], "2026-12-07", "{read}");
+    let (status, _) = quick(&h, json!({"line": "floss", "date": "someday"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn favourites_are_saved_per_folder_in_the_global_file_and_make_the_slots() {
+    let h = harness();
+    let (status, body) = h.call("GET", "/api/track/favourites", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Nothing pinned: the recents, latest first, from slot 6.
+    let keys = |body: &Value| -> Vec<(u64, String)> {
+        body["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                (
+                    s["key"].as_u64().unwrap(),
+                    s["account"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        keys(&body),
+        [
+            (6, "body:weight".to_string()),
+            (7, "habits:floss".to_string()),
+            (8, "mood".to_string()),
+            (9, "fitness:run".to_string()),
+        ]
+    );
+
+    let pinned = json!([
+        {"account": "fitness:run", "commodity": "mi"},
+        {"account": "expenses:coffee", "from": "assets:cash", "commodity": "$"},
+        {"account": "gone:away"},
+    ]);
+    let (status, body) = h
+        .call(
+            "PUT",
+            "/api/track/favourites",
+            Some(json!({"pinned": pinned})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let slots = body["slots"].as_array().unwrap();
+    assert_eq!(slots[0]["key"], 1);
+    assert_eq!(slots[0]["trackerKind"], "sum");
+    assert_eq!(slots[0]["journal"], "main.journal");
+    assert_eq!(slots[1]["from"], "assets:cash");
+    assert_eq!(slots[1]["journal"], "main.journal");
+    assert_eq!(slots[1]["missing"], false);
+    assert_eq!(slots[2]["missing"], true);
+    // A pinned tracker leaves the recents.
+    assert!(
+        !slots[3..].iter().any(|s| s["account"] == "fitness:run"),
+        "{body}"
+    );
+
+    // Saved in the app's ui-prefs.toml, keyed by the folder; never in the folder.
+    let global = std::fs::read_to_string(h.config.join("ui-prefs.toml")).expect("global file");
+    assert!(global.contains("[ledgers."), "{global}");
+    assert!(global.contains("account = \"expenses:coffee\""), "{global}");
+    assert!(!h.root.join("ledgeline.toml").exists());
+
+    // A bad favourite is a 400 and changes nothing.
+    let (status, _) = h
+        .call(
+            "PUT",
+            "/api/track/favourites",
+            Some(json!({"pinned": [{"account": ""}]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, body) = h.call("GET", "/api/track/favourites", None).await;
+    assert_eq!(body["slots"][0]["account"], "fitness:run");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picked_favourite_fixes_the_tracker_or_the_money_pair() {
+    let h = harness();
+    let (_, read) = quick(
+        &h,
+        json!({"line": "2.5", "pick": {"account": "fitness:run", "commodity": "mi"}}),
+    )
+    .await;
+    assert_eq!(read["preview"]["tracker"], "fitness:run", "{read}");
+    assert_eq!(read["preview"]["value"], "2.5 mi");
+    let (_, read) = quick(&h, json!({"line": "", "pick": {"account": "habits:floss"}})).await;
+    assert_eq!(read["preview"]["tracker"], "habits:floss", "{read}");
+    let (status, read) = quick(
+        &h,
+        json!({"line": "4.25", "pick": {"account": "expenses:coffee", "from": "assets:cash", "commodity": "$"}, "log": true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(read["preview"]["amount"], "$4.25");
+    assert!(
+        h.read("log.journal")
+            .contains("    expenses:coffee  $4.25\n    assets:cash\n")
+    );
+    // A picked tracker refuses words it doesn't take.
+    let (status, _) = quick(
+        &h,
+        json!({"line": "2.5 floss", "pick": {"account": "fitness:run"}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_is_announced_at_once() {
+    let h = harness();
+    let mut changes = h.state.folder().expect("open").subscribe();
+    let (status, body) = h
+        .call(
+            "POST",
+            "/api/track/log",
+            Some(json!({"tracker": "habits:floss", "today": TODAY})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Sent before the answer: no waiting on the watcher's quiet period.
+    let changed = changes.try_recv().expect("announced");
+    assert_eq!(changed.paths, ["log.journal"]);
+    let (status, _) = quick(&h, json!({"line": "cash $5 coffee", "log": true})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        changes.try_recv().expect("announced").paths,
+        ["log.journal"]
+    );
 }

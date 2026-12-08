@@ -7,13 +7,17 @@ import {failureMessage} from "#lib/api.js";
 import {
     isDetail,
     isLogged,
+    isQuickAnswer,
+    isSlots,
     isTrackList,
     type Detail,
+    type Favourite,
     type GoalPeriodWord,
     type Interval,
     type Logged,
     type NewTrackerResult,
-    type QuickPreview,
+    type QuickAnswer,
+    type Slot,
     type TrackerKind,
     type TrackList,
 } from "./types.js";
@@ -70,8 +74,22 @@ export const logEntry = (input: LogInput): Promise<Logged> => request("POST", "/
 
 export const undoEntry = (undo: string): Promise<{file: string}> => request("POST", "/api/track/undo", {undo});
 
-export const quickLog = (line: string, today: string, log: boolean): Promise<{preview: QuickPreview; logged?: Logged}> =>
-    request("POST", "/api/track/quick", {line, today, log});
+export interface QuickInput {
+    line: string;
+    today: string;
+    log: boolean;
+    /** The date chip's word (`yesterday`, `mon`, `12-03`); the line's own date wins. */
+    date?: string;
+    /** A picked favourite. */
+    pick?: {account: string; from?: string; commodity?: string};
+}
+
+export const quickLog = (input: QuickInput): Promise<QuickAnswer> => request("POST", "/api/track/quick", input, isQuickAnswer);
+
+export const fetchSlots = async (): Promise<Slot[]> => (await request<{slots: Slot[]}>("GET", "/api/track/favourites", undefined, isSlots)).slots;
+
+export const savePinned = async (pinned: Favourite[]): Promise<Slot[]> =>
+    (await request<{slots: Slot[]}>("PUT", "/api/track/favourites", {pinned}, isSlots)).slots;
 
 export const setGoal = (
     journal: string,

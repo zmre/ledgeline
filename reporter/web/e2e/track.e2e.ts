@@ -1,7 +1,9 @@
-// The Track area and the Accounts area (plan 57 §6, §6.1, §7.1), over the
-// server on 5184 and its scratch copy of the `track` fixture. The tests run
-// in order and build on each other's writes; the clock is pinned to Monday
-// 2026-12-07 so "today", "this week" and the dots are fixed.
+// The Track area (Metrics, plan 58 C) and the Accounts area (plan 57 §6,
+// §6.1, §7.1), over the server on 5184 and its scratch copy of the `track`
+// fixture. The tests run in order and build on each other's writes; the
+// clock is pinned to Monday 2026-12-07 so "today", "this week" and the dots
+// are fixed. Keyboard only: Metrics opens with the filter focused, so
+// `Escape` hands the keys to the cards first.
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {expect, test, type Page} from "@playwright/test";
@@ -28,10 +30,28 @@ function card(page: Page, account: string) {
     return page.locator(`[data-testid="tracker-card"][data-account="${account}"]`);
 }
 
-test("Today lists the trackers; 3 then space checks off the floss", async ({page}) => {
+/** Leave the filter (focused when Metrics opens) for the cards. */
+async function toCards(page: Page): Promise<void> {
+    await expect(page.getByTestId("metrics-filter")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-testid="tracker-card"]:focus')).toHaveCount(1);
+}
+
+/** How many times `needle` appears in `file` of the books. */
+function count(file: string, needle: string): number {
+    return books(file).split(needle).length - 1;
+}
+
+/** The quick logger's slot key on this platform (⌘⌥N on a Mac, Ctrl+Alt+N elsewhere). */
+const slot = (digit: number): string => `ControlOrMeta+Alt+Digit${digit}`;
+const PIN = "ControlOrMeta+Alt+KeyP";
+
+test("Metrics lists the trackers; 3 then space checks off the floss", async ({page}) => {
     await openTrack(page);
     await expect(page.getByTestId("tracker-card")).toHaveCount(4);
-    await expect(page.getByTestId("track-date")).toHaveText("2026-12-07");
+    // The Today/Yesterday chips are gone: cards log for today (plan 58 U11, D3).
+    await expect(page.getByTestId("track-date")).toHaveCount(0);
+    await toCards(page);
     const floss = card(page, "habits:floss");
     await expect(floss.getByTestId("tracker-summary")).toHaveText("not yet today");
 
@@ -49,8 +69,11 @@ test("a number logs with Enter, and mod+z takes it out again", async ({page}) =>
     const run = card(page, "fitness:run");
     await expect(run.getByTestId("tracker-summary")).toHaveText("0 / 20 mi this week");
 
+    await toCards(page);
     await page.keyboard.press("2");
-    await page.keyboard.press("Enter");
+    await expect(run).toBeFocused();
+    // `i` types a value (`Enter` on a card opens its detail now).
+    await page.keyboard.press("i");
     const field = run.getByTestId("tracker-value");
     await expect(field).toBeFocused();
     await field.fill("3.1");
@@ -66,17 +89,11 @@ test("a number logs with Enter, and mod+z takes it out again", async ({page}) =>
     expect(books("log.journal")).not.toContain("3.1 mi");
 });
 
-test("y logs for yesterday", async ({page}) => {
-    await openTrack(page);
-    await page.keyboard.press("y");
-    await expect(page.getByTestId("track-date")).toHaveText("2026-12-06");
-    await page.keyboard.press("t");
-    await expect(page.getByTestId("track-date")).toHaveText("2026-12-07");
-});
-
 test("quick log refuses a unit that isn't the tracker's, then logs", async ({page}) => {
     await openTrack(page);
-    await page.keyboard.press("l");
+    await toCards(page);
+    // Quick log moved from `l` (now "card to the right") to `q` (plan 58 U13).
+    await page.keyboard.press("q");
     const box = page.getByTestId("quick-log");
     await expect(box).toBeVisible();
     const input = box.getByTestId("quick-log-input");
@@ -98,6 +115,7 @@ test("quick log refuses a unit that isn't the tracker's, then logs", async ({pag
 
 test("a second goal period is written, with the stacking warning", async ({page}) => {
     await openTrack(page);
+    await toCards(page);
     await page.keyboard.press("2");
     await page.keyboard.press("o");
     const detail = page.getByTestId("tracker-detail");
@@ -114,15 +132,228 @@ test("a second goal period is written, with the stacking warning", async ({page}
     await expect(detail.getByTestId("goal")).toHaveCount(2);
     expect(books("main.journal")).toMatch(/~ monthly\n {4}\(fitness:run\) {2}80 mi/);
 
-    // Escape goes back to Today, where the card says the goals stack.
+    // Escape goes back to Metrics, where the card says the goals stack.
     await detail.getByTestId("goal-amount").blur();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("track-today")).toBeVisible();
     await expect(card(page, "fitness:run")).toContainText("goals stack");
 });
 
+test("the filter narrows the cards, Enter opens the first match, Escape clears it", async ({page}) => {
+    await openTrack(page);
+    const filter = page.getByTestId("metrics-filter");
+    await expect(filter).toBeFocused();
+
+    await page.keyboard.type("flo");
+    await expect(page.getByTestId("tracker-card")).toHaveCount(1);
+    await expect(card(page, "habits:floss")).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("tracker-detail")).toBeVisible();
+    await expect(page).toHaveURL(/tracker=habits%3Afloss/);
+
+    // Back: the filter has the focus again; nothing matches "zz".
+    await page.keyboard.press("Escape");
+    await expect(filter).toBeFocused();
+    await filter.fill("zz");
+    await expect(page.getByTestId("track-no-match")).toBeVisible();
+    // Escape clears it and hands the keys to the cards.
+    await page.keyboard.press("Escape");
+    await expect(filter).toHaveValue("");
+    await expect(page.getByTestId("tracker-card")).toHaveCount(4);
+    await expect(page.locator('[data-testid="tracker-card"]:focus')).toHaveCount(1);
+    // `f` asks for the filter again.
+    await page.keyboard.press("f");
+    await expect(filter).toBeFocused();
+});
+
+test("1–9 follow reading order and hjkl move by screen position", async ({page}) => {
+    // Wide enough for three columns: weight run floss / mood.
+    await page.setViewportSize({width: 1900, height: 1000});
+    await openTrack(page);
+    await toCards(page);
+    const weight = card(page, "body:weight");
+    const run = card(page, "fitness:run");
+    const floss = card(page, "habits:floss");
+    const mood = card(page, "mood");
+    // The numbers shown are the reading order (D4: 4 no longer jumps down the page).
+    await expect(weight).toHaveAttribute("data-number", "1");
+    await expect(run).toHaveAttribute("data-number", "2");
+    await expect(floss).toHaveAttribute("data-number", "3");
+    await expect(mood).toHaveAttribute("data-number", "4");
+
+    await page.keyboard.press("4");
+    await expect(mood).toBeFocused();
+    await page.keyboard.press("k");
+    await expect(weight).toBeFocused();
+    await page.keyboard.press("l");
+    await expect(run).toBeFocused();
+    await page.keyboard.press("l");
+    await expect(floss).toBeFocused();
+    // At the right edge `l` stays.
+    await page.keyboard.press("l");
+    await expect(floss).toBeFocused();
+    // The only card below is mood.
+    await page.keyboard.press("j");
+    await expect(mood).toBeFocused();
+    await page.keyboard.press("h");
+    await expect(mood).toBeFocused();
+    await page.keyboard.press("k");
+    await page.keyboard.press("o");
+    await expect(page.getByTestId("tracker-detail")).toBeVisible();
+    await expect(page).toHaveURL(/tracker=body%3Aweight/);
+});
+
+test("the detail page logs like its card", async ({page}) => {
+    await openTrack(page);
+    await toCards(page);
+    await page.keyboard.press("4");
+    await expect(card(page, "mood")).toBeFocused();
+    await page.keyboard.press("Enter");
+    const detail = page.getByTestId("tracker-detail");
+    await expect(detail).toBeVisible();
+    const log = detail.getByTestId("detail-log");
+    await expect(log).toBeVisible();
+
+    await page.keyboard.press("i");
+    const field = log.getByTestId("tracker-value");
+    await expect(field).toBeFocused();
+    await field.fill("3");
+    await field.press("Enter");
+    await expect(page.getByTestId("notice")).toContainText("Logged");
+    await expect.poll(() => books("log.journal")).toMatch(/2026-12-07\n {4}\(mood\) {2}3 pts/);
+    await expect(detail.getByTestId("entries")).toContainText("3 pts");
+
+    // A check's detail checks off with space.
+    await field.press("Escape");
+    await page.keyboard.press("Escape");
+    await toCards(page);
+    await page.keyboard.press("3");
+    await page.keyboard.press("o");
+    await expect(page).toHaveURL(/tracker=habits%3Afloss/);
+    await expect(page.getByTestId("detail-log").getByTestId("check-off")).toBeVisible();
+    const before = count("log.journal", "(habits:floss)  1");
+    await page.keyboard.press(" ");
+    await expect.poll(() => count("log.journal", "(habits:floss)  1")).toBe(before + 1);
+});
+
+test("quick log: pin a check, pick it with ⌘⌥1 from anywhere, space checks it off", async ({page}) => {
+    await openTrack(page);
+    await toCards(page);
+    await page.keyboard.press("q");
+    const box = page.getByTestId("quick-log");
+    const input = box.getByTestId("quick-log-input");
+    await expect(input).toBeFocused();
+    await input.fill("floss");
+    await expect(box.getByTestId("quick-log-preview")).toContainText("habits:floss");
+    await page.keyboard.press(PIN);
+    await expect(page.getByTestId("notice")).toContainText("Pinned habits:floss as");
+    await expect(box.locator('[data-testid="quick-log-slot"][data-key="1"]')).toContainText("habits:floss");
+    await page.keyboard.press("Escape");
+    await expect(box).toBeHidden();
+
+    // From the page (the filter field even): ⌘⌥1 opens the logger with it picked.
+    await page.keyboard.press("f");
+    await page.keyboard.press(slot(1));
+    await expect(box).toBeVisible();
+    await expect(box.getByTestId("quick-log-pick")).toHaveText("habits:floss");
+    await expect(box.getByTestId("quick-log-preview")).toContainText("habits:floss");
+    const before = count("log.journal", "(habits:floss)  1");
+    await page.keyboard.press(" ");
+    await expect(box).toBeHidden();
+    await expect.poll(() => count("log.journal", "(habits:floss)  1")).toBe(before + 1);
+
+    // Unpin it again, so the in-memory favourites start empty for the rest.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("q");
+    await page.keyboard.press(slot(1));
+    await expect(box.getByTestId("quick-log-pick")).toHaveText("habits:floss");
+    await page.keyboard.press(PIN);
+    await expect(page.getByTestId("notice")).toContainText("Unpinned habits:floss");
+    await page.keyboard.press("Escape");
+});
+
+test("quick log: a picked favourite takes a number and Enter, on the date chip's day", async ({page}) => {
+    await openTrack(page);
+    await toCards(page);
+    await page.keyboard.press("q");
+    const box = page.getByTestId("quick-log");
+    const input = box.getByTestId("quick-log-input");
+    await input.fill("run 1");
+    await expect(box.getByTestId("quick-log-preview")).toContainText("fitness:run");
+    await page.keyboard.press(PIN);
+    await expect(page.getByTestId("notice")).toContainText("Pinned fitness:run");
+    await input.fill("");
+    await page.keyboard.press(slot(1));
+    await expect(box.getByTestId("quick-log-pick")).toHaveText("fitness:run");
+
+    // A date word moves the chip; the number logs on that day.
+    await input.fill("1.5 yesterday");
+    await expect(box.getByTestId("quick-log-preview")).toContainText("1.5 mi on 2026-12-06");
+    await expect(box.getByTestId("quick-log-date")).toContainText("Yesterday");
+    await input.press("Enter");
+    await expect(box).toBeHidden();
+    await expect.poll(() => books("log.journal")).toMatch(/2026-12-06\n {4}\(fitness:run\) {2}1\.5 mi/);
+
+    // Unpin.
+    await page.keyboard.press("q");
+    await page.keyboard.press(slot(1));
+    await expect(box.getByTestId("quick-log-pick")).toHaveText("fitness:run");
+    await page.keyboard.press(PIN);
+    await expect(page.getByTestId("notice")).toContainText("Unpinned fitness:run");
+    await page.keyboard.press("Escape");
+});
+
+test("quick log: cash $5 coffee shows the entry, an ambiguous word asks, Enter writes", async ({page}) => {
+    await openTrack(page);
+    await toCards(page);
+    await page.keyboard.press("q");
+    const box = page.getByTestId("quick-log");
+    const input = box.getByTestId("quick-log-input");
+
+    // `c` could be cash or coffee: the logger asks.
+    await input.fill("c $5 coffee");
+    const ask = box.getByTestId("quick-log-ask");
+    await expect(ask).toContainText("assets:cash");
+    await expect(ask).toContainText("expenses:coffee");
+    await input.press("Enter");
+    await expect(input).toHaveValue("assets:cash $5 coffee");
+
+    // Always shown before it is written.
+    const entry = box.getByTestId("quick-log-entry");
+    await expect(entry).toContainText("expenses:coffee  $5");
+    await expect(entry).toContainText("assets:cash");
+    expect(books("log.journal")).not.toContain("expenses:coffee  $5\n");
+    await input.press("Enter");
+    await expect(box).toBeHidden();
+    await expect.poll(() => books("log.journal")).toMatch(/2026-12-07\n {4}expenses:coffee {2}\$5\n {4}assets:cash\n/);
+});
+
+test("⌘P finds trackers as well as reports, and opens a tracker's detail", async ({page}) => {
+    await openTrack(page);
+    await toCards(page);
+    await page.keyboard.press("ControlOrMeta+Shift+KeyP");
+    const palette = page.getByTestId("palette");
+    await expect(palette).toBeVisible();
+    await page.keyboard.type("floss");
+    const found = palette.locator('[data-testid="palette-find"][data-kind="tracker"]');
+    await expect(found).toContainText("habits:floss");
+    await expect(found).toContainText("Tracker");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("tracker-detail")).toBeVisible();
+    await expect(page).toHaveURL(/tracker=habits%3Afloss/);
+});
+
+test("the + button is on every tab", async ({page}) => {
+    await openTrack(page);
+    const fab = page.locator('button.btn-circle[data-action="quick-log"]');
+    await expect(fab).toBeVisible();
+    await page.goto(`${TRACK_SERVER_URL}/app/#token=${API_TOKEN}`);
+    await expect(fab).toBeVisible();
+});
+
 test("a new tracker in an undeclared unit asks to add its commodity", async ({page}) => {
     await openTrack(page);
+    await toCards(page);
     await page.keyboard.press("N");
     const dialog = page.getByTestId("new-tracker");
     await expect(dialog).toBeVisible();
@@ -159,6 +390,7 @@ test("Save as report writes a new report and opens it", async ({page}) => {
 
 test("g a opens Settings → Accounts, and a tag saves to the journal", async ({page}) => {
     await openTrack(page);
+    await toCards(page);
     await page.keyboard.press("g");
     await page.keyboard.press("a");
     // MERGE SEAM (A): Accounts is a Settings section (plan 58 U2), on the folder's journal.

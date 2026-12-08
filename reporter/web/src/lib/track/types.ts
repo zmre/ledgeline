@@ -93,7 +93,9 @@ export interface Logged {
     date: string;
 }
 
-export interface QuickPreview {
+/** A tracker line, read back. */
+export interface TrackerPreview {
+    type: "tracker";
     journal: string;
     tracker: string;
     kind: TrackerKind;
@@ -102,6 +104,55 @@ export interface QuickPreview {
     date: string;
     tags: {name: string; value: string}[];
     note: string;
+}
+
+/** A money line, read back (plan 58 U10): the entry exactly as it will be written. */
+export interface MoneyPreview {
+    type: "money";
+    journal: string;
+    to: string;
+    from: string;
+    /** As the books style it: `$5`. */
+    amount: string;
+    commodity: string;
+    date: string;
+    tags: {name: string; value: string}[];
+    note: string;
+    /** The transaction's text. */
+    text: string;
+}
+
+export type QuickPreview = TrackerPreview | MoneyPreview;
+
+/** A money word that names several accounts: pick one. */
+export interface QuickAsk {
+    journal: string;
+    word: string;
+    candidates: string[];
+}
+
+export interface QuickAnswer {
+    preview?: QuickPreview;
+    ask?: QuickAsk;
+    logged?: Logged;
+}
+
+/** A quick-log favourite (plan 58 U9): a tracker, or a money pair (`from`), and the commodity a bare number is in. */
+export interface Favourite {
+    account: string;
+    from: string | null;
+    commodity: string | null;
+}
+
+/** One of the logger's ten slots: 1–5 pinned, 6–0 the trackers logged most recently. */
+export interface Slot extends Favourite {
+    /** Its digit: `⌘⌥key`. */
+    key: number;
+    kind: "pinned" | "recent";
+    journal: string | null;
+    trackerKind: TrackerKind | null;
+    /** Its account (or pair) isn't in the books. */
+    missing: boolean;
 }
 
 export interface Entry {
@@ -150,6 +201,14 @@ export function isTrackList(v: unknown): v is TrackList {
 
 export function isLogged(v: unknown): v is Logged {
     return isObject(v) && isString(v.account) && isString(v.file) && isString(v.text);
+}
+
+export function isQuickAnswer(v: unknown): v is QuickAnswer {
+    return isObject(v) && (isObject(v.preview) || isObject(v.ask));
+}
+
+export function isSlots(v: unknown): v is {slots: Slot[]} {
+    return isObject(v) && Array.isArray(v.slots) && v.slots.every((s) => isObject(s) && isString(s.account) && typeof s.key === "number");
 }
 
 export function isDetail(v: unknown): v is Detail {
