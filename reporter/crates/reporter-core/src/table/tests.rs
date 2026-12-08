@@ -460,3 +460,43 @@ fn mixed_amounts_merge_repeated_commodities() {
     assert!(Mixed::default().is_zero());
     assert_eq!(Styles::default().format(&Mixed::default()), "0");
 }
+
+/// The spreadsheet grid is the CSV's cells, with exact quantities beside the
+/// amount cells, and as many cells per row as the header has.
+#[test]
+fn the_grid_matches_the_csv_and_carries_exact_quantities() {
+    for version in VERSIONS {
+        for name in GOLDENS {
+            let t = table(version, name);
+            let grid = t.to_grid_json();
+            let header = grid["header"].as_array().expect("header");
+            let rows = grid["rows"].as_array().expect("rows");
+            assert_eq!(
+                rows.len() + 1,
+                t.to_csv().lines().count(),
+                "{version}/{name}"
+            );
+            for row in rows {
+                let cells = row["cells"].as_array().expect("cells");
+                assert_eq!(cells.len(), header.len(), "{version}/{name}");
+                for cell in cells {
+                    assert!(cell["text"].is_string(), "{version}/{name}");
+                    if let Some(q) = cell["quantity"].as_str() {
+                        assert!(q.parse::<f64>().is_ok(), "{version}/{name}: {q}");
+                        assert!(cell["precision"].is_u64(), "{version}/{name}");
+                    }
+                }
+            }
+        }
+    }
+    let grid = table("v2", "bal").to_grid_json();
+    assert!(
+        grid["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|r| r["cells"].as_array().unwrap())
+            .any(|c| c["quantity"].is_string()),
+        "a balance report has amounts"
+    );
+}

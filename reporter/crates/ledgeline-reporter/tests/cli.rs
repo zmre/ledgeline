@@ -137,8 +137,9 @@ fn query_reads_a_journal_outside_the_folder_and_says_so() {
 
 #[test]
 fn usage_and_io_errors_exit_2() {
-    let (code, ..) = run(&mut reporter());
-    assert_eq!(code, 2, "no subcommand");
+    // No command at all is the app (plan 57 §4.3), so a bad flag stands in.
+    let (code, ..) = run(reporter().arg("--no-such-flag"));
+    assert_eq!(code, 2, "an unknown flag");
     let (code, _, stderr) = run(reporter().args(["query", "/no/such/report.md"]));
     assert_eq!(code, 2, "{stderr}");
     let (code, _, stderr) = run(reporter().args(["check", "/no/such/folder"]));

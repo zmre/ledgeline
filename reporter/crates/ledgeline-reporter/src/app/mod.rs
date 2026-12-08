@@ -1,0 +1,334 @@
+//! The app (plan 57 §4): one local HTTP server, headless (`--server`) or
+//! in-process behind the desktop window (`gui`), booted through
+//! `ledgeline-shell` as Ledgeline and the invoicer boot.
+//!
+//! | Path | Served by |
+//! | --- | --- |
+//! | `/api/*` | the API ([`api`]): the token; the render routes also the page cookie |
+//! | `/app/*` | the SPA (`reporter/web`, SvelteKit base `/app`) |
+//! | `/.ledgeline-reporter/widget.{js,css}` | the widget report pages load |
+//! | `/.ledgeline-reporter/export/*` | one-time PDF export links ([`mbr`]) |
+//! | the rest | MBR's router over the open folder, behind the gate, with the report-page CSP ([`mbr`]) |
+//!
+//! Every response passes the shell's Host guard and security headers. The
+//! open folder ([`folder::OpenFolder`]) is swapped whole on File → Open, MBR
+//! server and watcher included.
+
+pub(crate) mod api;
+pub(crate) mod blocks;
+#[cfg(feature = "gui")]
+pub(crate) mod desktop;
+pub(crate) mod folder;
+#[cfg(feature = "gui")]
+mod gui;
+pub(crate) mod mbr;
+pub(crate) mod native;
+#[cfg(feature = "gui")]
+pub(crate) mod pdf;
+pub(crate) mod prefs;
+#[cfg(feature = "server")]
+mod serve;
+pub(crate) mod vault;
+#[cfg(feature = "server")]
+pub(crate) mod watch;
+
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+
+use arc_swap::ArcSwapOption;
+use axum::http::{StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Extension, Router};
+use ledgeline_core::ui_prefs::UiPrefsSession;
+use ledgeline_shell::security::{self, AccessToken, Security};
+use ledgeline_shell::{AppDirs, AppIdentity, spa};
+use rust_embed::RustEmbed;
+
+use blocks::Engines;
+use folder::{OpenFolder, Target, ThemeName};
+use mbr::MbrGate;
+use native::Native;
+
+/// Who Reporter is, to the shared shell. The two `window` globals are the
+/// shared API client's contract (`packages/ui/src/api/client.ts`); the token
+/// variable is Reporter's own.
+pub(crate) static APP: AppIdentity = AppIdentity {
+    name: "Ledgeline Reporter",
+    bundle_id: "com.zmre.ledgeline.reporter",
+    log_prefix: "ledgeline-reporter",
+    token_env: "LEDGELINE_REPORTER_TOKEN",
+    token_global: "__LEDGELINE_TOKEN__",
+    embedded_global: "__LEDGELINE_EMBEDDED__",
+    // MBR's report pages share the origin: the window shows, and the token
+    // reaches, only the SPA under `/app/`.
+    spa_base: "/app/",
+    // The report frame is on our own origin.
+    spa_frame_src: Some("'self'"),
+};
+
+/// `--server`'s default port (plan 57 §4.3: 5180–5184; Ledgeline's e2e uses
+/// 5099 and 4173, the invoicer's 5199).
+#[cfg(feature = "server")]
+pub(crate) const DEFAULT_SERVER_PORT: u16 = 5180;
+
+/// Where the SPA is mounted (`paths.base` in `reporter/web`).
+pub(crate) const SPA_BASE: &str = "/app";
+
+/// Reporter's own paths beside MBR's pages: the widget and export links.
+pub(crate) const HOST_PREFIX: &str = "/.ledgeline-reporter/";
+
+/// Where the widget's build sits in the SPA build (`reporter/web`'s
+/// `bun run build` writes it there, after SvelteKit's).
+const WIDGET_DIR: &str = "reporter-widget/";
+
+/// The reporter SPA and widget, mirrored into `spa/` by build.rs.
+#[derive(RustEmbed)]
+#[folder = "$CARGO_MANIFEST_DIR/spa"]
+struct SpaAssets;
+
+/// Run the app: the window, or with `--server` the headless server.
+///
+/// # Errors
+/// A message for `main` to print.
+#[cfg(feature = "server")]
+pub(crate) fn run(args: &crate::AppCli) -> Result<(), String> {
+    let app_dirs = AppDirs::from_env();
+    #[cfg(feature = "gui")]
+    if !args.server {
+        return gui::run(args, app_dirs);
+    }
+    #[cfg(not(feature = "gui"))]
+    if !args.server {
+        return Err(
+            "built without the `gui` feature: pass --server for the local server, or run a \
+             command (see --help)"
+                .to_string(),
+        );
+    }
+    serve::run(args, app_dirs)
+}
+
+/// No server in this build.
+#[cfg(not(feature = "server"))]
+pub(crate) fn run(_args: &crate::AppCli) -> Result<(), String> {
+    Err("built without the `server` feature: run a command (see --help)".to_string())
+}
+
+/// The state every route shares. Cheap to clone.
+#[derive(Clone)]
+pub(crate) struct AppState {
+    inner: Arc<Shared>,
+}
+
+struct Shared {
+    folder: ArcSwapOption<OpenFolder>,
+    app_dirs: AppDirs,
+    prefs: UiPrefsSession,
+    native: Option<Arc<dyn Native>>,
+    engines: Arc<Engines>,
+    theme: ThemeName,
+    /// Whether MBR runs for a window (its GUI mode).
+    gui: bool,
+    /// The watcher over the open folder (`server`).
+    #[cfg(feature = "server")]
+    watcher: Mutex<Option<notify::RecommendedWatcher>>,
+}
+
+impl AppState {
+    /// State with nothing open. UI prefs go to the files unless
+    /// [`prefs::IN_BROWSER_ENV`] says the browser keeps them (e2e).
+    pub(crate) fn new(app_dirs: AppDirs, native: Option<Arc<dyn Native>>, gui: bool) -> Self {
+        let state = Self {
+            inner: Arc::new(Shared {
+                folder: ArcSwapOption::empty(),
+                app_dirs,
+                prefs: prefs::session_from_env(),
+                native,
+                engines: Arc::new(Engines::default()),
+                theme: Arc::new(RwLock::new("default".to_string())),
+                gui,
+                #[cfg(feature = "server")]
+                watcher: Mutex::new(None),
+            }),
+        };
+        state.set_theme(prefs::theme(&state));
+        state
+    }
+
+    /// The folder open now, if any: a stable view for one request.
+    pub(crate) fn folder(&self) -> Option<Arc<OpenFolder>> {
+        self.inner.folder.load_full()
+    }
+
+    /// Open `target` in place of whatever was open, and watch it. Must run
+    /// inside the tokio runtime (MBR spawns its tasks on it).
+    ///
+    /// # Errors
+    /// Why MBR can't start over the folder.
+    pub(crate) fn open(&self, target: &Target) -> Result<Arc<OpenFolder>, String> {
+        let folder = Arc::new(OpenFolder::open(
+            target,
+            self.inner.gui,
+            Arc::clone(&self.inner.theme),
+        )?);
+        folder.warm();
+        #[cfg(feature = "server")]
+        {
+            let mut watcher = self
+                .inner
+                .watcher
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            // The old watcher first: it holds the old folder.
+            *watcher = None;
+            self.inner.folder.store(Some(Arc::clone(&folder)));
+            *watcher = match watch::spawn(Arc::clone(&folder)) {
+                Ok(w) => Some(w),
+                Err(error) => {
+                    eprintln!("{}: live updates are off: {error}", APP.log_prefix);
+                    None
+                }
+            };
+        }
+        #[cfg(not(feature = "server"))]
+        self.inner.folder.store(Some(Arc::clone(&folder)));
+        if let Some(journal) = target.journal.as_deref()
+            && !self.ui_prefs().is_browser()
+        {
+            ledgeline_shell::recents::record(self.app_dirs(), journal);
+        }
+        eprintln!("{}: opened {}", APP.log_prefix, folder.root().display());
+        Ok(folder)
+    }
+
+    pub(crate) fn app_dirs(&self) -> &AppDirs {
+        &self.inner.app_dirs
+    }
+
+    pub(crate) fn ui_prefs(&self) -> &UiPrefsSession {
+        &self.inner.prefs
+    }
+
+    /// The desktop's native side, if this process has one.
+    pub(crate) fn native(&self) -> Option<Arc<dyn Native>> {
+        self.inner.native.clone()
+    }
+
+    pub(crate) fn engines(&self) -> Arc<Engines> {
+        Arc::clone(&self.inner.engines)
+    }
+
+    /// The theme the pages use now.
+    pub(crate) fn theme(&self) -> String {
+        self.inner
+            .theme
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn set_theme(&self, theme: String) {
+        *self
+            .inner
+            .theme
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = theme;
+    }
+}
+
+/// The whole router for a server bound to `port`.
+pub(crate) fn router(
+    state: AppState,
+    security: Security,
+    token: AccessToken,
+    port: u16,
+    extra_origins: Vec<String>,
+) -> Router {
+    let gate = match MbrGate::new(token, port, extra_origins) {
+        Ok(gate) => Arc::new(gate),
+        // No entropy for the session secret: refuse the pages rather than
+        // serve them ungated.
+        Err(error) => {
+            eprintln!("{}: report pages are off: {error}", APP.log_prefix);
+            Arc::new(MbrGate::closed())
+        }
+    };
+    router_with_gate(state, security, gate)
+}
+
+/// [`router`] around a gate the caller keeps too (the CLI's export mints
+/// its link from it).
+pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<MbrGate>) -> Router {
+    let api = security::protect(api::token_routes(), &security, &[]);
+    let router = Router::new()
+        .merge(api)
+        .merge(api::page_routes())
+        .route(SPA_BASE, get(spa_page))
+        .route(&format!("{SPA_BASE}/"), get(spa_page))
+        .route(&format!("{SPA_BASE}/{{*rest}}"), get(spa_page))
+        .route(&format!("{HOST_PREFIX}widget.js"), get(widget_js))
+        .route(&format!("{HOST_PREFIX}widget.css"), get(widget_css))
+        .route(
+            &format!("{}{{ticket}}", mbr::EXPORT_LINK_PREFIX),
+            get(mbr::export_link),
+        )
+        .fallback(mbr::fallback)
+        .layer(Extension(gate));
+    security::harden(router, security).with_state(state)
+}
+
+/// The SPA under [`SPA_BASE`], the base taken off.
+async fn spa_page(uri: Uri) -> Response {
+    let rest = uri.path().strip_prefix(SPA_BASE).unwrap_or_default();
+    let inner = if rest.is_empty() { "/" } else { rest };
+    match inner.parse::<Uri>() {
+        Ok(inner) => spa::respond::<SpaAssets>(&APP, &inner),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn widget_js() -> Response {
+    widget_asset("widget.js", "text/javascript; charset=utf-8")
+}
+
+async fn widget_css() -> Response {
+    widget_asset("widget.css", "text/css; charset=utf-8")
+}
+
+/// One of the widget's files from the embedded build; `404` when the SPA
+/// wasn't built (the pages then show their fences as code).
+fn widget_asset(name: &str, content_type: &'static str) -> Response {
+    match SpaAssets::get(&format!("{WIDGET_DIR}{name}")) {
+        Some(file) => (
+            [
+                (header::CONTENT_TYPE, content_type),
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            file.data.into_owned(),
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod identity_tests {
+    use ledgeline_shell::security::in_spa;
+
+    use super::{APP, SPA_BASE};
+
+    #[test]
+    fn the_shells_spa_base_is_the_routers_mount() {
+        assert_eq!(APP.spa_base, format!("{SPA_BASE}/"));
+        let origin = "http://127.0.0.1:5180";
+        assert!(in_spa(origin, APP.spa_base, "http://127.0.0.1:5180/app/"));
+        assert!(!in_spa(
+            origin,
+            APP.spa_base,
+            "http://127.0.0.1:5180/reports/health/"
+        ));
+    }
+}

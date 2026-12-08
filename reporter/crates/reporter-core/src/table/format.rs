@@ -120,8 +120,28 @@ struct TextGrid {
 
 struct TextRow {
     cells: Vec<String>,
+    /// Beside `cells`, the one exact quantity a cell shows, when it shows one
+    /// and no goal (the spreadsheet export's numbers); empty for a heading.
+    amounts: Vec<Option<Quantity>>,
     /// A heading or totals row.
     strong: bool,
+    /// The row's tree depth (balance reports).
+    depth: Option<u32>,
+}
+
+/// A cell's one exact quantity, when it shows a single commodity and no goal.
+fn lone_quantity(cell: &Cell) -> Option<Quantity> {
+    if cell.goal.is_some() {
+        return None;
+    }
+    match cell.value.quantities() {
+        [one] => Some(one.clone()),
+        [] => Some(Quantity {
+            commodity: String::new(),
+            value: ledgeline_core::decimal::Dec::zero(),
+        }),
+        _ => None,
+    }
 }
 
 impl DataTable {
@@ -247,6 +267,43 @@ impl DataTable {
             .collect()
     }
 
+    /// The table as a spreadsheet grid (the app's Excel export): the CSV's
+    /// header and rows (full account names), each cell's text in the
+    /// journal's style and, when it shows one quantity and no goal, that
+    /// quantity exactly (`quantity` as a plain decimal string, `commodity`,
+    /// and `precision`, the commodity's display places). Rows carry `strong`
+    /// (headings, totals) and their tree `depth`.
+    #[must_use]
+    pub fn to_grid_json(&self) -> Value {
+        let grid = self.text_grid(false);
+        let rows: Vec<Value> = grid
+            .rows
+            .iter()
+            .map(|row| {
+                let cells: Vec<Value> = row
+                    .cells
+                    .iter()
+                    .zip(row.amounts.iter().chain(std::iter::repeat(&None)))
+                    .map(|(text, amount)| match amount {
+                        Some(q) => json!({
+                            "text": text,
+                            "quantity": plain_decimal(q.value),
+                            "commodity": q.commodity,
+                            "precision": self
+                                .styles
+                                .get(&q.commodity)
+                                .map_or(q.value.places, |s| s.precision)
+                                .min(MAX_QUANTITY_DECIMALS),
+                        }),
+                        None => json!({ "text": text }),
+                    })
+                    .collect();
+                json!({ "cells": cells, "strong": row.strong, "depth": row.depth })
+            })
+            .collect();
+        json!({ "header": grid.header, "rows": rows })
+    }
+
     /// The table as JSON, amounts exact (`"quantity": "1234.50"` strings),
     /// with the styles to show them.
     #[must_use]
@@ -312,6 +369,21 @@ impl DataTable {
             }
         };
         let values = |row: &Row, name: String, strong: bool| TextRow {
+            amounts: std::iter::once(None)
+                .chain(self.fields.iter().map(|_| None))
+                .chain(row.cells.iter().map(lone_quantity))
+                .chain(
+                    self.show
+                        .row_total
+                        .then(|| row.total.as_ref().and_then(lone_quantity)),
+                )
+                .chain(
+                    self.show
+                        .row_average
+                        .then(|| row.average.as_ref().and_then(lone_quantity)),
+                )
+                .collect(),
+            depth: row.depth,
             cells: std::iter::once(Some(name))
                 .chain(self.field_texts(row).map(Some))
                 .chain(row.cells.iter().map(|c| Some(self.styles.format_cell(c))))
@@ -400,7 +472,11 @@ impl DataTable {
                             .chain(self.field_texts(row))
                             .chain(row.cells.iter().map(|c| self.styles.format_cell(c)))
                             .collect(),
+                        amounts: std::iter::repeat_n(None, 3 + self.fields.len())
+                            .chain(row.cells.iter().map(lone_quantity))
+                            .collect(),
                         strong: false,
+                        depth: None,
                     }
                 })
                 .collect()
@@ -411,7 +487,11 @@ impl DataTable {
                 .chain(self.field_texts(row))
                 .chain(row.cells.iter().map(|c| self.styles.format_cell(c)))
                 .collect(),
+            amounts: std::iter::repeat_n(None, 3 + self.fields.len())
+                .chain(row.cells.iter().map(lone_quantity))
+                .collect(),
             strong: true,
+            depth: None,
         };
         let mut rows: Vec<TextRow> = Vec::new();
         if self.sections.is_empty() {
@@ -441,8 +521,10 @@ fn heading(title: &str, width: usize) -> TextRow {
     let mut cells = vec![String::new(); width];
     cells[0] = title.to_string();
     TextRow {
+        amounts: vec![None; cells.len()],
         cells,
         strong: true,
+        depth: None,
     }
 }
 

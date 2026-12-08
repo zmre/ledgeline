@@ -3354,13 +3354,30 @@ dependencies = [
 name = "ledgeline-reporter"
 version = "0.5.0"
 dependencies = [
+ "arc-swap",
+ "axum",
  "chrono",
  "clap",
+ "http-body-util",
  "ledgeline-core",
  "ledgeline-reporter-core",
+ "ledgeline-shell",
+ "mbr-core",
+ "mbr-markdown-browser",
+ "mbr-server",
+ "muda",
+ "notify",
+ "rfd",
+ "rust-embed",
+ "serde",
  "serde_json",
+ "sha2 0.11.3",
  "shlex",
+ "tao",
  "tempfile",
+ "tokio",
+ "tower",
+ "wry",
 ]
 
 [[package]]

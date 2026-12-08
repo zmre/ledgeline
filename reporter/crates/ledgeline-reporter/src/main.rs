@@ -1,5 +1,8 @@
-//! `ledgeline-reporter`: Ledgeline Reporter (plan 57). The GUI and server
-//! come in phase 4; this is the CLI (§4.3):
+//! `ledgeline-reporter`: Ledgeline Reporter (plan 57).
+//!
+//! With no command it is the app (§4.3): the desktop window, or with
+//! `--server` the headless local server (port 5180), over a folder of reports
+//! or a journal's folder ([`app`]). The commands are the CLI:
 //!
 //! - `query FILE.md [--block ID] [-O md|csv|json]` prints a report's block
 //!   tables (all of them, or one);
@@ -7,13 +10,17 @@
 //!   writing anything, and with `--run` also runs each block;
 //! - `render FILE.md` writes each block's chart as SVG;
 //! - `embed FILE.md… [--check] [--prune]` writes snapshots into reports
-//!   (`--check`: exit 1 if any would change).
+//!   (`--check`: exit 1 if any would change);
+//! - `export FILE.md --pdf OUT.pdf` prints a report to PDF (desktop builds:
+//!   it needs a webview).
 //!
 //! Exit codes: 0 when all is well, 1 when problems were found (a block that
 //! doesn't validate or run, a journal that can't be resolved or fails
 //! pre-flight), 2 for usage and I/O errors (a bad argument, an unreadable
 //! file, no hledger).
 
+#[cfg(feature = "server-core")]
+mod app;
 mod check;
 mod embed;
 mod query;
@@ -30,11 +37,35 @@ use clap::{Parser, Subcommand, ValueEnum};
 #[command(
     name = "ledgeline-reporter",
     version,
-    about = "Ledgeline Reporter: reports over hledger journals"
+    about = "Ledgeline Reporter: reports over hledger journals",
+    args_conflicts_with_subcommands = true
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
+    #[command(flatten)]
+    app: AppCli,
+}
+
+/// The app's own arguments (no command).
+#[derive(clap::Args, Debug, Clone)]
+struct AppCli {
+    /// A folder of reports, or a journal (its folder opens). Without one the
+    /// window opens the most recent books' folder, or none.
+    path: Option<PathBuf>,
+    /// Serve headless on 127.0.0.1 (port 5180) instead of opening a window.
+    #[arg(long)]
+    server: bool,
+    /// The address to bind.
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+    /// The port to bind (`--server`: 5180; the window: any free one).
+    #[arg(long)]
+    port: Option<u16>,
+    /// Let a page on this origin call the API (development: the SPA's vite
+    /// server, `http://127.0.0.1:4373`). Repeatable.
+    #[arg(long = "allow-origin", value_name = "ORIGIN")]
+    allow_origin: Vec<String>,
 }
 
 #[derive(Subcommand)]
@@ -49,6 +80,21 @@ enum Command {
     /// Run reports' blocks and write their snapshots (charts, tables,
     /// errors) into the reports.
     Embed(EmbedArgs),
+    /// Print a report to PDF, as the app's document view shows it (desktop
+    /// builds only: it needs a webview).
+    Export(ExportArgs),
+}
+
+#[derive(clap::Args, Debug, Clone)]
+struct ExportArgs {
+    /// The report (`type: report` markdown).
+    file: PathBuf,
+    /// Where to write the PDF.
+    #[arg(long, value_name = "OUT.pdf")]
+    pdf: PathBuf,
+    /// The folder the report belongs to (as for `query`).
+    #[arg(long)]
+    root: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -157,12 +203,42 @@ const PROBLEMS: u8 = 1;
 const USAGE: u8 = 2;
 
 fn main() -> ExitCode {
-    match Cli::parse().command {
-        Command::Query(args) => query::run(&args),
-        Command::Check(args) => check::run(&args),
-        Command::Render(args) => render::run(&args),
-        Command::Embed(args) => embed::run(&args),
+    let cli = Cli::parse();
+    match cli.command {
+        Some(Command::Query(args)) => query::run(&args),
+        Some(Command::Check(args)) => check::run(&args),
+        Some(Command::Render(args)) => render::run(&args),
+        Some(Command::Embed(args)) => embed::run(&args),
+        Some(Command::Export(args)) => export(&args),
+        None => run_app(&cli.app),
     }
+}
+
+/// No command: the app.
+#[cfg(feature = "server-core")]
+fn run_app(args: &AppCli) -> ExitCode {
+    match app::run(args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => usage(&message),
+    }
+}
+
+/// No command, in a CLI-only build.
+#[cfg(not(feature = "server-core"))]
+fn run_app(_args: &AppCli) -> ExitCode {
+    usage("this build has no app (built without the `server` feature); run a command, see --help")
+}
+
+/// `export --pdf`: the desktop build prints through a webview.
+#[cfg(feature = "gui")]
+fn export(args: &ExportArgs) -> ExitCode {
+    app::pdf::run_cli(args)
+}
+
+/// `export --pdf` in a build without a webview.
+#[cfg(not(feature = "gui"))]
+fn export(_args: &ExportArgs) -> ExitCode {
+    usage("export --pdf needs the desktop build (the `gui` feature): it prints through a webview")
 }
 
 /// Write to stdout, quietly giving up on a closed pipe (`| head`).
