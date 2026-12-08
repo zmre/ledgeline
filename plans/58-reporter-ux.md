@@ -111,6 +111,26 @@ He also set where the app is going:
   - After a write, the server pushes `changed` at once, so the open report updates without waiting on the file watcher.
 - **Time.** The `unbilled time` command and a plain `bal` over timedot files already cover "hours tracked last month by project". The gallery and samples (phase 9) get a Time report showing both.
 
+### E. Dashboard layout editor (Patrick, 2026-12-08)
+
+A visual editor for the report's `grid-template` (and `grid-gap`), opened from the Reports bar ("Layout…", dashboard view):
+
+- **Canvas.** A 12 × 12 grid by default. The user can set the number of columns and rows (1–12 each) and each track's size (`fr`, `auto`, or a fixed `px`/`rem`).
+- **Drawing areas.**
+  - Dragging, or using the keyboard (arrows move, shift+arrows extend), marks out an area.
+  - CSS grid areas must be **rectangles**. A drag snaps to the bounding rectangle, and the editor refuses an area that would overlap another.
+  - Cells left empty become `.`.
+- **Sections into areas.** A side list shows the report's sections (headings, or block titles), each assigned to an area. Assignment follows MBR's rule: named areas go to sections in first-appearance order, and `--- {area=x}` overrides that.
+  - Dropping a section on an area writes `{area=x}` only where first-appearance order would put it in the wrong place.
+  - Area names come from the section heading (slugged) and can be edited.
+- **Live preview.** The report re-lays out as you draw. Below a container width it stacks, as it does now.
+- **Output.**
+  - It writes the most compact equivalent template: identical adjacent tracks merged with their `fr` summed, e.g. 12 columns drawn as 3 / 6 / 3 become `1fr 2fr 1fr`.
+  - The output must pass MD1's grammar (no `;`, `url(`, or braces).
+  - Frontmatter is edited minimally and Revision-checked.
+  - Opening an existing `grid-template` turns it back into the canvas. When the template can't be drawn (repeat(), minmax(), line names), the editor says so and offers the raw text field.
+- **Presets.** The new-report layout presets open in this editor.
+
 ### D. Bugs to reproduce first, each with an e2e test
 
 1. A block added through Add block ("stars") or a source edit gets a toast but never appears.
