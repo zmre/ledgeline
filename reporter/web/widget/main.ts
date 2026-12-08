@@ -7,6 +7,7 @@ import {hostMessage, keyMessage, type FrameMessage, type ScrollAction} from "../
 import {isRenderAll, type RenderAll} from "../src/lib/types";
 import {applyResult, mountBlocks, showFailure, type BlockView} from "./blocks";
 import {isExporting, renderAllSync} from "./exportMode";
+import {watchSlides} from "./slides";
 import {claimToken, forwards} from "./keys";
 import {focusMark, markRef, marksOf, nextMarkIndex, tooltipText} from "./marks";
 import {setNavigation, trackNavigation} from "./navigation";
@@ -97,6 +98,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     const reload = options.reload ?? (() => win.location.reload());
     const memory = options.storage === undefined ? sessionMemory(win) : options.storage;
     trackNavigation(win);
+    const fitSlides = watchSlides(win);
     let inflight: AbortController | null = null;
     const render = async (): Promise<void> => {
         inflight?.abort();
@@ -120,6 +122,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
                 return;
             }
             const errors = show(body);
+            fitSlides();
             post({lr: 1, type: "settled", errors});
         } catch (error) {
             if (abort.signal.aborted) return;

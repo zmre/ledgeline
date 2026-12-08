@@ -260,7 +260,7 @@ describe("the focus ring", () => {
         expect(rules.length).toBeGreaterThan(0);
         for (const rule of rules) {
             const selectors = (rule.split("{")[0] ?? "").split(",").map((s) => s.trim());
-            const draws = /box-shadow|outline:\s*2px/.test(rule.split("{")[1] ?? "");
+            const draws = /box-shadow:(?!\s*none)|outline:\s*2px/.test(rule.split("{")[1] ?? "");
             if (!draws) continue;
             for (const selector of selectors) {
                 if (selector === ".lr-block.lr-focused") continue;

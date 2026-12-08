@@ -178,6 +178,21 @@ html[data-lr-nav="keys"] .lr-content g.mark:focus-visible {
     z-index: 10;
 }
 
+/* Slides are for showing: no Edit/Expand, no selection ring or hover
+   outline. A block too big for its slide is shrunk to fit (slides.ts). */
+.reveal .lr-toolbar {
+    display: none;
+}
+.reveal .lr-block,
+.reveal .lr-block.lr-focused,
+.reveal .lr-block:hover,
+html[data-lr-nav="keys"] .reveal .lr-block:focus-visible {
+    box-shadow: none;
+}
+.reveal .lr-content {
+    overflow: visible;
+}
+
 @media print {
     .lr-toolbar,
     .lr-tooltip {

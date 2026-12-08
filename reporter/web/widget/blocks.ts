@@ -31,6 +31,26 @@ export function mountBlocks(doc: Document, fences: readonly FenceSlot[], onActio
     });
 }
 
+/**
+ * MBR's slides rebuild the page from a copy of its HTML, so a block can be
+ * replaced by a copy after it mounted: find the copy (by ordinal), show the
+ * result there, and rewire its toolbar's buttons.
+ */
+function reattach(doc: Document, view: BlockView): void {
+    if (view.root.isConnected) return;
+    const copy = doc.querySelector<HTMLElement>(`.lr-block[data-ordinal="${view.ordinal}"]`);
+    const body = copy?.querySelector<HTMLElement>(":scope > .lr-body");
+    if (copy == null || body == null) return;
+    const old = view.root.querySelectorAll<HTMLButtonElement>(":scope > .lr-toolbar > .lr-tool");
+    copy.querySelectorAll<HTMLButtonElement>(":scope > .lr-toolbar > .lr-tool").forEach((b, i) => {
+        const original = old[i];
+        if (original !== undefined) b.addEventListener("click", () => original.click());
+    });
+    view.root = copy;
+    view.body = body;
+    view.generation = null;
+}
+
 function button(doc: Document, label: string, key: string, run: () => void): HTMLButtonElement {
     const b = doc.createElement("button");
     b.type = "button";
@@ -46,6 +66,7 @@ function button(doc: Document, label: string, key: string, run: () => void): HTM
  * generation), so a live update that changed nothing touches no DOM.
  */
 export function applyResult(doc: Document, view: BlockView, result: BlockResult): boolean {
+    reattach(doc, view);
     if (view.generation === result.generation && view.id === result.id) return false;
     view.id = result.id;
     view.generation = result.generation;

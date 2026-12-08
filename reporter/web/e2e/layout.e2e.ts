@@ -210,3 +210,33 @@ test("a wide table scrolls inside its grid area instead of overflowing the page"
     expect(block).not.toBeNull();
     if (area !== null && block !== null) expect(block.x + block.width).toBeLessThanOrEqual(area.x + area.width + 1);
 });
+
+test("slides hide the block tools and ring, and shrink a block that won't fit its slide", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL, "reports/slides.md");
+    const frame = reportFrame(page);
+    await expect(frame.locator(".reveal .lr-content").first()).toBeAttached({timeout: 15_000});
+    // Both the chart and the table show.
+    await expect(frame.locator(".reveal .lr-content svg")).toHaveCount(1);
+    await expect(frame.locator(".reveal .lr-content table")).toHaveCount(1);
+    await expect(frame.locator(".reveal .lr-toolbar").first()).toBeHidden();
+    // The slide fits: the block shrank instead of running off the bottom.
+    await expect
+        .poll(() =>
+            frame.locator("body").evaluate(() => {
+                const slides = document.querySelector<HTMLElement>(".reveal .slides");
+                const present = slides?.querySelector<HTMLElement>("section.present");
+                const content = present?.querySelector<HTMLElement>(".lr-content");
+                if (!slides || !present || !content) return null;
+                return {fits: present.scrollHeight <= slides.offsetHeight + 1, zoom: content.style.zoom};
+            })
+        )
+        .toEqual({fits: true, zoom: expect.stringMatching(/^0\./)});
+    // A click selects nothing visible: no ring.
+    await frame.locator(".reveal .lr-block").first().click();
+    expect(
+        await frame
+            .locator(".reveal .lr-block")
+            .first()
+            .evaluate((el) => getComputedStyle(el).boxShadow)
+    ).toBe("none");
+});
