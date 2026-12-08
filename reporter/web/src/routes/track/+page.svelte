@@ -1,11 +1,13 @@
-<!-- The Track area (`g t`, plan 57 §6): Today, or one tracker's detail when
-     the URL names it (`?tracker=&journal=&interval=`, so Back works). -->
+<!-- The Track area (`g t`, plan 57 §6; Metrics in plan 58): the cards with
+     their options bar, or one tracker's detail when the URL names it
+     (`?tracker=&journal=&interval=`, so Back works). -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import {app} from "#lib/app.svelte.js";
+    import MetricsOptions from "#lib/track/components/MetricsOptions.svelte";
     import TrackerDetail from "#lib/track/components/TrackerDetail.svelte";
     import TrackToday from "#lib/track/components/TrackToday.svelte";
     import {track} from "#lib/track/store.svelte.js";
@@ -33,7 +35,7 @@
     });
 </script>
 
-<svelte:head><title>Track — Ledgeline Reporter</title></svelte:head>
+<svelte:head><title>Metrics — Ledgeline Reporter</title></svelte:head>
 
 {#if app.folder !== null && !app.folder.open}
     <p class="p-6 text-base-content/70">Open a folder with your journals to track things.</p>
@@ -42,5 +44,7 @@
         <TrackerDetail {journal} {account} {interval} onInterval={(next) => show({journal, tracker: account, interval: next})} onBack={() => show(null)} />
     {/key}
 {:else}
+    <!-- MERGE SEAM (C): Metrics' options bar; section A's top bar takes it into the Metrics tab's options row. -->
+    <div class="border-b border-base-300 px-4 py-2"><MetricsOptions openDetail={(j, a) => show({journal: j, tracker: a, interval})} /></div>
     <TrackToday openDetail={(j, a) => show({journal: j, tracker: a, interval})} />
 {/if}

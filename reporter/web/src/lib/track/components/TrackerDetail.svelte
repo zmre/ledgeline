@@ -2,7 +2,8 @@
      `M` `Y`), its summary, trend, goal, streaks and calendar as reporter-
      core draws them (the same blocks "Save as report" writes, `S`), its
      goals (`G`; several periods stack, and say so), and its recent entries.
-     `Escape` goes back to Today. -->
+     It logs like its card (plan 58 C): `space` checks off, `i` types a value.
+     `Escape` goes back to Metrics. -->
 <script lang="ts">
     import {untrack} from "svelte";
     import ActionButton from "#lib/components/ActionButton.svelte";
@@ -11,6 +12,7 @@
     import {track} from "../store.svelte.js";
     import {withUnit} from "../format.js";
     import {GOAL_PERIODS, type Detail, type Interval} from "../types.js";
+    import LogControls from "./LogControls.svelte";
     import SaveReportDialog from "./SaveReportDialog.svelte";
 
     let {
@@ -63,8 +65,16 @@
     const tracker = $derived(detail?.tracker ?? null);
     const isLevel = $derived(tracker?.kind === "level");
 
+    /** A button, link or select has the key: let it have `space`. */
+    const onControl = (): boolean => {
+        const active = document.activeElement;
+        return active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement || active instanceof HTMLSelectElement;
+    };
+
     provideActions({
         "track-back": {run: () => onBack(), enabled: () => !saveOpen},
+        "track-check": {run: () => void track.check(tracker), enabled: () => tracker !== null && !saveOpen && !onControl()},
+        "track-input": {run: () => (track.focusInput += 1), enabled: () => tracker !== null && tracker.kind !== "check" && !saveOpen},
         "track-day": {run: () => onInterval("D")},
         "track-week": {run: () => onInterval("W")},
         "track-month": {run: () => onInterval("M")},
@@ -85,7 +95,7 @@
 
 <section class="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4" aria-label="Tracker detail" data-testid="tracker-detail" bind:clientWidth={width}>
     <div class="flex flex-wrap items-center gap-2">
-        <ActionButton action="track-back" class="btn btn-ghost btn-sm">← Today</ActionButton>
+        <ActionButton action="track-back" class="btn btn-ghost btn-sm">← Metrics</ActionButton>
         <h2 class="mr-auto truncate text-lg font-semibold" title={account}>{account}</h2>
         <div class="join" role="group" aria-label="Show by">
             {#each INTERVALS as i (i.id)}
@@ -106,6 +116,11 @@
             {tracker.entries === 1 ? "entry" : "entries"}.
         </p>
         {#if detail.notice !== null}<p class="text-xs text-base-content/60">{detail.notice}</p>{/if}
+
+        <section class="max-w-xl rounded-box border border-base-300 p-3" aria-label="Log" data-testid="detail-log">
+            <h3 class="text-sm font-semibold">Log for today</h3>
+            <LogControls {tracker} active={true} />
+        </section>
 
         <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {#each detail.blocks.filter((b) => b.title !== "Recent entries") as block (block.id)}

@@ -62,7 +62,17 @@ export const ACTIONS = [
     // MERGE SEAM (track): Track's global actions.
     {id: "go-track", label: "Go to Track", group: "Go to", scope: "global", keys: ["g t"]},
     {id: "go-accounts", label: "Go to accounts", group: "Go to", scope: "global", keys: ["g a"]},
-    {id: "quick-log", label: "Quick log", group: "Global", scope: "global", keys: ["l", "mod+l"]},
+    // MERGE SEAM (C): quick log moves from `l` to `q` (plan 58 U13); `⌘⌥1`–`⌘⌥0` pick a favourite from anywhere (U9).
+    {id: "quick-log", label: "Quick log", group: "Global", scope: "global", keys: ["q", "mod+l"]},
+    {
+        id: "quick-log-slot",
+        label: "Quick log favourite 1–0",
+        group: "Global",
+        scope: "global",
+        keys: ["mod+alt+1", "mod+alt+2", "mod+alt+3", "mod+alt+4", "mod+alt+5", "mod+alt+6", "mod+alt+7", "mod+alt+8", "mod+alt+9", "mod+alt+0"],
+        palette: false,
+        fields: true,
+    },
     // MERGE SEAM (assistant): phase 8's action, promoted from PLANNED_ACTIONS.
     {id: "assistant", label: "Open the assistant", group: "Global", scope: "global", keys: ["mod+j"], fields: true},
     // Report
@@ -96,15 +106,22 @@ export const ACTIONS = [
     {id: "export-pdf", label: "Export as PDF", group: "Export", scope: "report", keys: []},
     {id: "export-xlsx", label: "Export as Excel", group: "Export", scope: "report", keys: []},
     // MERGE SEAM (track): the Track area (plan 57 §7.1 "Track").
+    // MERGE SEAM (C): Metrics keys (plan 58 U13): hjkl by screen position, 1–9
+    // in reading order, o/Enter detail, f the filter, s the sort; the
+    // Today/Yesterday keys are gone (the date lives in the quick logger, U11).
     {id: "track-card", label: "Focus tracker card 1–9", group: "Track", scope: "track", keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9"], palette: false},
+    {id: "track-left", label: "Card to the left", group: "Track", scope: "track", keys: ["h"], palette: false},
+    {id: "track-down", label: "Card below", group: "Track", scope: "track", keys: ["j"], palette: false},
+    {id: "track-up", label: "Card above", group: "Track", scope: "track", keys: ["k"], palette: false},
+    {id: "track-right", label: "Card to the right", group: "Track", scope: "track", keys: ["l"], palette: false},
+    {id: "track-filter", label: "Filter trackers", group: "Track", scope: "track", keys: ["f"]},
+    {id: "track-sort", label: "Change the sort order", group: "Track", scope: "track", keys: ["s"]},
     {id: "track-check", label: "Check off", group: "Track", scope: "track", keys: [" "]},
-    {id: "track-log", label: "Log the typed value", group: "Track", scope: "track", keys: ["Enter"]},
-    {id: "track-today", label: "Log for today", group: "Track", scope: "track", keys: ["t"]},
-    {id: "track-yesterday", label: "Log for yesterday", group: "Track", scope: "track", keys: ["y"]},
+    {id: "track-input", label: "Type a value to log", group: "Track", scope: "track", keys: ["i"]},
     {id: "track-undo", label: "Undo the last entry", group: "Track", scope: "track", keys: ["mod+z"]},
-    {id: "track-detail", label: "Open tracker detail", group: "Track", scope: "track", keys: ["o"]},
+    {id: "track-detail", label: "Open tracker detail", group: "Track", scope: "track", keys: ["o", "Enter"]},
     {id: "track-new", label: "New tracker", group: "Track", scope: "track", keys: ["N"]},
-    {id: "track-back", label: "Back to Today", group: "Track", scope: "track", keys: ["Escape"]},
+    {id: "track-back", label: "Back to Metrics", group: "Track", scope: "track", keys: ["Escape"]},
     {id: "track-day", label: "Show by day", group: "Track", scope: "track", keys: ["D"]},
     {id: "track-week", label: "Show by week", group: "Track", scope: "track", keys: ["W"]},
     {id: "track-month", label: "Show by month", group: "Track", scope: "track", keys: ["M"]},
