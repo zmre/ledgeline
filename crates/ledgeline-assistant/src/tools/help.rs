@@ -39,7 +39,7 @@ impl Tool for SearchDocs {
         Tier::Help
     }
     fn description(&self) -> &'static str {
-        "Search the hledger manual and Ledgeline's documentation. Returns matching \
+        "Search the hledger manual and {app}'s documentation. Returns matching \
          sections with ids; read one with read_doc."
     }
     fn schema(&self) -> Json {
@@ -47,7 +47,7 @@ impl Tool for SearchDocs {
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Keywords, e.g. \"pivot payee\" or \"budget targets\"."},
-                "manual": {"type": "string", "enum": ["hledger", "ledgeline", "both"], "description": "Which manual; default both."}
+                "manual": {"type": "string", "enum": ["hledger", "{docs}", "both"], "description": "Which manual; default both."}
             },
             "required": ["query"]
         })
@@ -57,7 +57,7 @@ impl Tool for SearchDocs {
         let source = match manual.as_deref() {
             None | Some("both" | "") => None,
             Some("hledger") => Some(Source::Hledger),
-            Some("ledgeline") => Some(Source::Ledgeline),
+            Some(own) if own == ctx.state.prompt().docs => Some(Source::App),
             Some(other) => return Err(ToolError(format!("unknown manual \"{other}\""))),
         };
         let index = index(ctx).await?;

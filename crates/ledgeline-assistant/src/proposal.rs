@@ -122,6 +122,16 @@ pub(crate) enum EditInput {
         old: String,
         new: String,
     },
+    /// Set (`value`) or remove (no `value`) one tag on an account's
+    /// `account` directive, declaring the account when nothing does. Offered
+    /// to a host that asks for it (Reporter's account setup, plan 57 §8);
+    /// absent from Ledgeline's schema.
+    SetAccountTag {
+        account: String,
+        name: String,
+        #[serde(default)]
+        value: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -268,6 +278,83 @@ fn raw_line(what: &str, text: &str) -> Result<String, String> {
         return Err(format!("{what} must be one line of at most 500 characters"));
     }
     Ok(text.to_string())
+}
+
+/// A tag name and value `set_account_tag` may write: a name is one word
+/// without `:` or `,`; a value is one line without `,` (it would start
+/// another tag).
+fn account_tag(name: &str, value: Option<&str>) -> Result<(String, Option<String>), String> {
+    let name = one_line("a tag name", name, 60)?;
+    if name.is_empty() || name.contains([' ', ':', ',', ';']) {
+        return Err(format!(
+            "\"{name}\" is not a tag name (one word, no ':' or ',')"
+        ));
+    }
+    let value = value
+        .map(|value| {
+            let value = one_line("a tag value", value, 200)?;
+            if value.contains([',', ';']) {
+                return Err(format!(
+                    "the value \"{value}\" can't hold ',' or ';' (space-separate a list)"
+                ));
+            }
+            Ok(value)
+        })
+        .transpose()?;
+    Ok((name, value))
+}
+
+/// `set_account_tag` edits for accounts nothing declares: one `account`
+/// directive per account, carrying every tag set on it. Removing a tag from
+/// an undeclared account is nothing to do.
+fn undeclared_tags(books: &Journal, edits: &[&EditInput]) -> Result<String, Vec<String>> {
+    let declared = |name: &str| books.accounts.iter().any(|d| d.name.0 == name);
+    let mut by_account: Vec<(String, String)> = Vec::new();
+    let mut problems = Vec::new();
+    for (n, edit) in edits.iter().enumerate() {
+        let EditInput::SetAccountTag {
+            account: name,
+            name: tag,
+            value,
+        } = edit
+        else {
+            continue;
+        };
+        let checked = account(name).and_then(|name| {
+            let (tag, value) = account_tag(tag, value.as_deref())?;
+            let declares = edits.iter().any(|other| {
+                matches!(other, EditInput::DeclareAccount { account, .. } if account.trim() == name)
+            });
+            if declares {
+                return Err(format!(
+                    "declare_account and set_account_tag both name {name}; set_account_tag declares it on its own"
+                ));
+            }
+            Ok((name, tag, value))
+        });
+        match checked {
+            Ok((name, tag, Some(value))) if !declared(&name) => {
+                match by_account.iter_mut().find(|(a, _)| *a == name) {
+                    Some((_, comment)) => {
+                        *comment = ledgeline_core::edit::upsert_tag(comment, &tag, Some(&value))
+                    }
+                    None => by_account.push((
+                        name,
+                        ledgeline_core::edit::upsert_tag("", &tag, Some(&value)),
+                    )),
+                }
+            }
+            Ok(_) => {}
+            Err(error) => problems.push(format!("edit {} of {}: {error}", n + 1, edits.len())),
+        }
+    }
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    Ok(by_account
+        .into_iter()
+        .map(|(name, comment)| format!("account {name}  ;{comment}\n"))
+        .collect())
 }
 
 fn account(text: &str) -> Result<String, String> {
@@ -524,6 +611,14 @@ enum LineChange {
     /// Delete or rename an `account` directive, as the core rename does
     /// ([`DeclarationChange`]).
     Declaration(DeclarationChange),
+    /// Set or remove one tag on the `account` directive at `line` of the
+    /// file the parse keys `key`.
+    AccountTag {
+        key: PathBuf,
+        line: usize,
+        name: String,
+        value: Option<String>,
+    },
 }
 
 impl Plan {
@@ -889,6 +984,10 @@ pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, Stri
     let total = edits.len();
     let entry = |n: usize, error: String| format!("edit {} of {total}: {error}", n + 1);
     // Declarations first: later edits may use what they declare.
+    match undeclared_tags(books, edits) {
+        Ok(text) => plan.directives.push_str(&text),
+        Err(found) => problems.extend(found),
+    }
     for (n, edit) in edits.iter().enumerate() {
         match directive(books, edit) {
             Ok(Some(text)) => {
@@ -945,6 +1044,26 @@ pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, Stri
             EditInput::Bulk { query, op } => expand_bulk(books, &ctx, (query, op), n, &mut plan),
             EditInput::AddPrices { commodity, prices } => price_currencies(&ctx, commodity, prices),
             EditInput::DeclareAccount { .. } | EditInput::DeclareCommodity { .. } => Ok(()),
+            EditInput::SetAccountTag {
+                account: name,
+                name: tag,
+                value,
+            } => account(name).and_then(|name| {
+                let (tag, value) = account_tag(tag, value.as_deref())?;
+                // An undeclared account was declared above, tags and all.
+                if let Some(decl) = books.accounts.iter().find(|d| d.name.0 == name) {
+                    plan.lines.push((
+                        n,
+                        LineChange::AccountTag {
+                            key: decl.source_file.clone(),
+                            line: decl.position.line as usize,
+                            name: tag,
+                            value,
+                        },
+                    ));
+                }
+                Ok(())
+            }),
             EditInput::RemoveAccount { account: name } => account(name).and_then(|name| {
                 let found: Vec<_> = books
                     .accounts
@@ -1029,6 +1148,9 @@ fn label(edits: &[&EditInput], n: usize, books: &Journal) -> String {
         Some(EditInput::AddPrices { .. }) => "add_prices".to_string(),
         Some(EditInput::RemoveAccount { account }) => format!("remove_account {account}"),
         Some(EditInput::EditLine { file, line, .. }) => format!("edit_line {file}:{line}"),
+        Some(EditInput::SetAccountTag { account, name, .. }) => {
+            format!("set_account_tag {account} {name}")
+        }
         None => "an edit".to_string(),
     };
     format!("edit {} of {} ({what})", n + 1, edits.len())
@@ -1209,6 +1331,12 @@ fn line_edits(editor: &mut JournalEditor, plan: &Plan) -> Result<Vec<FileLines>,
                     })?;
                 (path, *line)
             }
+            LineChange::AccountTag { key, line, .. } => {
+                let path = editor.source_path(key).ok_or_else(|| {
+                    fail("that account's directive isn't in one of the books' files".to_string())
+                })?;
+                (path, *line)
+            }
             LineChange::Declaration(change) => {
                 let line = match change {
                     DeclarationChange::Undeclare { line, .. }
@@ -1238,6 +1366,13 @@ fn line_edits(editor: &mut JournalEditor, plan: &Plan) -> Result<Vec<FileLines>,
             }),
             LineChange::Declaration(change) => {
                 found.extend(declaration_line_edits(&text, change).map_err(fail)?);
+            }
+            LineChange::AccountTag { name, value, .. } => {
+                found.extend(ledgeline_core::accounts::tags::directive_tag_edits(
+                    &text,
+                    line,
+                    &[(name.as_str(), value.as_deref())],
+                ));
             }
         }
         let entry = match by_file.iter().position(|(p, _)| *p == path) {
@@ -2472,6 +2607,91 @@ mod tests {
 
     fn accounts_text(editor: &JournalEditor, accounts: &VaultPath) -> String {
         editor.file_text(accounts).expect("buffered")
+    }
+
+    fn tag(account: &str, name: &str, value: Option<&str>) -> EditInput {
+        EditInput::SetAccountTag {
+            account: account.into(),
+            name: name.into(),
+            value: value.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn set_account_tag_edits_the_directive_where_it_is() {
+        let (mut editor, accounts) = split_books();
+        let unit = tag("assets:home:unrealized", "note", Some("yearly"));
+        let kind = tag("expenses:coffee", "type", Some("C"));
+        apply_edits(&mut editor, &[&unit, &kind]).expect("applies");
+        let text = accounts_text(&editor, &accounts);
+        assert!(
+            text.contains(
+                "account assets:home:unrealized  ; type: A, note:yearly\n    ; revaluations\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("account expenses:coffee  ; type: C\n"),
+            "{text}"
+        );
+        assert!(
+            !editor.text().contains("account expenses:coffee"),
+            "nothing appended"
+        );
+    }
+
+    #[test]
+    fn set_account_tag_declares_an_undeclared_account_once() {
+        let (mut editor, _) = split_books();
+        let track = tag("routine:stretch", "track", Some("check"));
+        let better = tag("routine:stretch", "better", Some("up"));
+        let removed = tag("routine:floss", "track", None);
+        apply_edits(&mut editor, &[&track, &better, &removed]).expect("applies");
+        let main = editor.text();
+        assert_eq!(main.matches("account routine:stretch").count(), 1, "{main}");
+        assert!(
+            main.contains("account routine:stretch  ; track:check, better:up\n"),
+            "{main}"
+        );
+        assert!(
+            !main.contains("routine:floss"),
+            "removing from nothing adds nothing"
+        );
+    }
+
+    #[test]
+    fn set_account_tag_refuses_bad_tags_and_a_double_declaration() {
+        let (editor, _) = split_books();
+        let books = editor.journal().clone();
+        for (bad, why) in [
+            (tag("expenses:coffee", "a b", Some("x")), "not a tag name"),
+            (tag("expenses:coffee", "tags", Some("a, b")), "can't hold"),
+        ] {
+            let error = expand(&books, &[&bad]).expect_err("refused");
+            assert!(error.contains(why), "{error}");
+        }
+        let declare = EditInput::DeclareAccount {
+            account: "x:y".into(),
+            account_type: None,
+        };
+        let error =
+            expand(&books, &[&declare, &tag("x:y", "type", Some("X"))]).expect_err("refused");
+        assert!(error.contains("set_account_tag declares it"), "{error}");
+    }
+
+    #[test]
+    fn set_account_tag_is_read_but_not_in_ledgelines_shapes() {
+        let input = input::read_input(serde_json::json!({
+            "title": "t", "rationale": "r",
+            "edits": [{"kind": "set_account_tag", "account": "a", "name": "track", "value": "sum"}]
+        }))
+        .expect("reads");
+        assert_eq!(input.edits, vec![tag("a", "track", Some("sum"))]);
+        assert!(
+            input::KINDS
+                .iter()
+                .all(|(name, _)| *name != "set_account_tag")
+        );
     }
 
     #[test]

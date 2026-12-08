@@ -21,6 +21,8 @@ pub(crate) struct TestHost {
 
 static PROMPT: PromptText = PromptText {
     version: 0,
+    app: "Testapp",
+    docs: "testapp",
     base: "test",
     tier: |_| "",
     guidance: |_| "",

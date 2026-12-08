@@ -64,7 +64,14 @@ fn with_named(extra: Json) -> Json {
 /// The proposal's shape: one variant per edit kind, op and invariant, so a
 /// server that constrains tool calls to the schema can't send a wrong one,
 /// and a model reads each shape whole.
+#[cfg(test)]
 fn input_schema() -> Json {
+    input_schema_for(false)
+}
+
+/// [`input_schema`], with `set_account_tag` among the edits when
+/// `account_tags` (a host that sets up accounts: Reporter).
+fn input_schema_for(account_tags: bool) -> Json {
     let date = || text("YYYY-MM-DD");
     let accounts = || json!({"type": "array", "items": {"type": "string"}});
     let ops = json!([
@@ -221,6 +228,24 @@ fn input_schema() -> Json {
             &["file", "line", "old", "new"]
         ),
     ]);
+    let edits = if account_tags {
+        let mut edits = edits;
+        if let Json::Array(list) = &mut edits {
+            list.push(variant(
+                "kind",
+                "set_account_tag",
+                json!({
+                    "account": {"type": "string"},
+                    "name": text("the tag, e.g. type, track, unit, better"),
+                    "value": text("leave out to remove the tag; no commas (space-separate a list)")
+                }),
+                &["account", "name"],
+            ));
+        }
+        edits
+    } else {
+        edits
+    };
     let terms = || json!({"type": "array", "items": {"type": "string"}, "description": "hledger query terms"});
     let invariants = json!([
         variant(
@@ -263,7 +288,7 @@ fn input_schema() -> Json {
             "edits": {"type": "array", "minItems": 1, "items": {"anyOf": edits},
                 "description": "Use one bulk edit for a change to many transactions."},
             "invariants": {"type": "array", "items": {"anyOf": invariants},
-                "description": "What must NOT change, checked by Ledgeline. Only claim what this change truly leaves alone."}
+                "description": "What must NOT change, checked by {app}. Only claim what this change truly leaves alone."}
         },
         "required": ["title", "rationale", "edits"],
         "additionalProperties": false
@@ -319,6 +344,16 @@ pub(super) fn record(
     input: ProposalInput,
     staged: Staged,
 ) -> (String, ToolOutput) {
+    record_with(ctx, input, staged, None)
+}
+
+/// [`record`], for a host proposal that writes whole files too.
+pub(crate) fn record_with(
+    ctx: &ToolContext,
+    input: ProposalInput,
+    staged: Staged,
+    host_part: Option<std::sync::Arc<crate::files::FileProposal>>,
+) -> (String, ToolOutput) {
     let approvable = staged.approvable();
     let failed: Vec<String> = staged
         .checks
@@ -350,7 +385,7 @@ pub(super) fn record(
     let title = input.title.clone();
     let files = staged.files.len();
     let next = next_step(approvable, &staged.checks);
-    let id = ctx.session.add_proposal(input, staged);
+    let id = ctx.session.add_proposal(input, staged, host_part);
     ctx.session.log(EventBody::Proposal {
         id: id.clone(),
         title: title.clone(),
@@ -402,7 +437,11 @@ fn next_step(approvable: bool, checks: &[proposal::Check]) -> &'static str {
     }
 }
 
-pub(crate) struct ProposeChanges;
+#[derive(Default)]
+pub(crate) struct ProposeChanges {
+    /// Offer `set_account_tag` (Reporter's account setup).
+    pub(crate) account_tags: bool,
+}
 
 #[async_trait]
 impl Tool for ProposeChanges {
@@ -413,13 +452,13 @@ impl Tool for ProposeChanges {
         Tier::Propose
     }
     fn description(&self) -> &'static str {
-        "Propose a change to the books as typed edits. Ledgeline stages it on a copy, checks it \
+        "Propose a change to the books as typed edits. {app} stages it on a copy, checks it \
          (parses, balances, hledger check, nothing else changed, and your invariants) and shows \
          the user a diff. Nothing is written unless the user approves. Declare invariants for \
          anything that must not change."
     }
     fn schema(&self) -> Json {
-        input_schema()
+        input_schema_for(self.account_tags)
     }
     async fn call(&self, ctx: &ToolContext, arguments: Json) -> Result<ToolOutput, ToolError> {
         let input = parse_input(arguments, self.name())?;
@@ -428,7 +467,11 @@ impl Tool for ProposeChanges {
     }
 }
 
-pub(crate) struct ReviseProposal;
+#[derive(Default)]
+pub(crate) struct ReviseProposal {
+    /// As [`ProposeChanges::account_tags`].
+    pub(crate) account_tags: bool,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -452,7 +495,7 @@ impl Tool for ReviseProposal {
     fn schema(&self) -> Json {
         json!({
             "type": "object",
-            "properties": {"id": {"type": "string", "description": "e.g. p1"}, "proposal": input_schema()},
+            "properties": {"id": {"type": "string", "description": "e.g. p1"}, "proposal": input_schema_for(self.account_tags)},
             "required": ["id", "proposal"]
         })
     }
@@ -465,6 +508,13 @@ impl Tool for ReviseProposal {
         if !matches!(old.state, ProposalState::Pending | ProposalState::SentBack) {
             return Err(ToolError(format!(
                 "proposal {id} is no longer open; make a new one with propose_changes"
+            )));
+        }
+        if let Some(files) = &old.files {
+            let tool = files.stager.tool();
+            return Err(ToolError(format!(
+                "proposal {id} came from {tool}; call {tool} again with revises \"{}\"",
+                old.id
             )));
         }
         let again = format!("revise_proposal (id \"{}\")", old.id);

@@ -920,7 +920,13 @@ fn start_turn_with(
         let main = snapshot
             .storage()
             .and_then(|location| location.main().file_name().map(str::to_string));
-        prompt::facts(&snapshot.raw, main.as_deref())
+        let facts = prompt::facts(&snapshot.raw, main.as_deref());
+        let extra = state.extra_facts();
+        if extra.trim().is_empty() {
+            facts
+        } else {
+            format!("{facts}\n{}", extra.trim_end())
+        }
     } else {
         String::new()
     };
@@ -940,11 +946,11 @@ fn start_turn_with(
     // A panic inside the turn (a tool, a provider) would skip `end_turn` and
     // leave the conversation busy for good: end it here instead.
     let watched = session.clone();
+    let app = state.prompt().app;
     tokio::spawn(async move {
         if running.await.is_err_and(|error| error.is_panic()) {
             watched.log(EventBody::Error {
-                message: "Something went wrong inside Ledgeline while answering. Try again."
-                    .to_string(),
+                message: format!("Something went wrong inside {app} while answering. Try again."),
             });
             watched.end_turn(session::TurnEnd::Error);
         }
@@ -987,6 +993,16 @@ fn edit_summary(edit: &proposal::EditInput) -> String {
             format!("Add {} {commodity} prices", prices.len())
         }
         EditInput::RemoveAccount { account } => format!("Remove the declaration of {account}"),
+        EditInput::SetAccountTag {
+            account,
+            name,
+            value: Some(value),
+        } => format!("Set {name}: {value} on {account}"),
+        EditInput::SetAccountTag {
+            account,
+            name,
+            value: None,
+        } => format!("Remove {name}: from {account}"),
         EditInput::EditLine {
             file, line, new, ..
         } => {
@@ -1013,11 +1029,15 @@ fn edit_summary(edit: &proposal::EditInput) -> String {
 }
 
 fn proposal_body(proposal: &Proposal) -> serde_json::Value {
-    serde_json::json!({
+    let edits: Vec<String> = match &proposal.files {
+        Some(files) => files.lines.clone(),
+        None => proposal.input.edits.iter().map(edit_summary).collect(),
+    };
+    let mut body = serde_json::json!({
         "id": proposal.id,
         "title": proposal.input.title,
         "rationale": proposal.input.rationale,
-        "edits": proposal.input.edits.iter().map(edit_summary).collect::<Vec<_>>(),
+        "edits": edits,
         "selection": proposal.staged.selection,
         "state": proposal.state,
         "approvable": proposal.staged.approvable() && proposal.state == ProposalState::Pending,
@@ -1026,7 +1046,14 @@ fn proposal_body(proposal: &Proposal) -> serde_json::Value {
         // Lines that change which files the books are read from: the card
         // warns about each before it lets the user approve.
         "includeChanges": super::proposal::include_changes(&proposal.staged.files),
-    })
+    });
+    // A host proposal that writes whole files (plan 57 §8) says what it is
+    // and which report it writes; a journal proposal's body is unchanged.
+    if let (Some(files), Some(map)) = (&proposal.files, body.as_object_mut()) {
+        map.insert("kind".to_string(), files.stager.kind().into());
+        map.insert("report".to_string(), files.report.clone().into());
+    }
+    body
 }
 
 fn proposal_of(session: &ChatSession, id: &str) -> Result<Proposal, AppError> {
@@ -1075,6 +1102,21 @@ async fn approve_route(
     let Json(outcome) = compute(state.blocking_slots(), move || {
         // A different subset is staged and checked on its own (A10 applies to
         // exactly what is written).
+        if let Some(files) = &found.files {
+            let (staged, files) = match picked {
+                Some(picked) if picked != found.staged.selection => {
+                    let (_, staged, files) =
+                        super::files::stage(&*worker, &files.stager, Some(&picked))
+                            .map_err(AppError::Conflict)?;
+                    (staged, Arc::new(files))
+                }
+                _ => (found.staged.clone(), Arc::clone(files)),
+            };
+            return Ok((
+                changeset::approve_files(&worker, &found.input, &staged, &files)?,
+                staged,
+            ));
+        }
         let staged = match picked {
             Some(picked) if picked != found.staged.selection => {
                 proposal::stage(&worker, &found.input, Some(&picked))
@@ -1108,8 +1150,13 @@ async fn approve_route(
                 "proposal": proposal_body(&updated),
             })))
         }
-        (changeset::Approved::Restaged(staged), _) => {
-            session.update_proposal(&pid, |p| p.staged = staged);
+        (changeset::Approved::Restaged(staged, files), _) => {
+            session.update_proposal(&pid, |p| {
+                p.staged = staged;
+                if files.is_some() {
+                    p.files = files;
+                }
+            });
             let updated = proposal_of(&session, &pid)?;
             session.log(EventBody::Proposal {
                 id: pid.clone(),

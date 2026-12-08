@@ -24,7 +24,16 @@ use serde::Serialize;
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Hledger,
-    Ledgeline,
+    /// The host app's own manual (and the proposal reference).
+    #[serde(rename = "ledgeline")]
+    App,
+}
+
+impl Source {
+    /// Ledgeline's name for [`Source::App`], from before other apps hosted
+    /// the assistant.
+    #[allow(non_upper_case_globals)]
+    pub const Ledgeline: Self = Self::App;
 }
 
 /// One section of a manual.
@@ -177,6 +186,13 @@ fn dedent(lines: &[&str]) -> String {
 /// Split one Markdown page into sections at `#`, `##` and `###` headings
 /// outside code fences. Image lines are dropped.
 pub fn split_markdown(path: &str, text: &str) -> Vec<Section> {
+    split_markdown_as("ledgeline", path, text)
+}
+
+/// [`split_markdown`] for a host whose manual is called `docs`
+/// ([`PromptText::docs`](crate::PromptText::docs)): its sections' ids start
+/// with `docs:`.
+pub fn split_markdown_as(docs: &str, path: &str, text: &str) -> Vec<Section> {
     let text = strip_front_matter(text);
     let mut page_title = String::new();
     let mut sections: Vec<(u8, String, Vec<&str>)> = Vec::new();
@@ -224,11 +240,11 @@ pub fn split_markdown(path: &str, text: &str) -> Vec<Section> {
             let body = body.join("\n").trim().to_string();
             (!body.is_empty()).then(|| Section {
                 id: if level == 1 {
-                    format!("ledgeline:{path}")
+                    format!("{docs}:{path}")
                 } else {
-                    format!("ledgeline:{path}#{}", slug(&heading))
+                    format!("{docs}:{path}#{}", slug(&heading))
                 },
-                source: Source::Ledgeline,
+                source: Source::App,
                 title,
                 text: body,
             })

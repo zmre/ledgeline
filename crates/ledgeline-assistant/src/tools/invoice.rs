@@ -86,7 +86,7 @@ impl Tool for CheckInvoice {
     fn description(&self) -> &'static str {
         "Check an invoice or receipt you read from an attachment BEFORE proposing anything from \
          it: give every line item with its amount, and the subtotal, tax, fees, tip and total as \
-         plain decimals (14.99, no currency sign). Ledgeline checks the arithmetic and that each \
+         plain decimals (14.99, no currency sign). {app} checks the arithmetic and that each \
          number appears in the attachment."
     }
     fn schema(&self) -> Json {

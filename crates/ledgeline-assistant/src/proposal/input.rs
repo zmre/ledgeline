@@ -53,6 +53,14 @@ pub(crate) const KINDS: &[(&str, &str)] = &[
     ),
 ];
 
+/// `set_account_tag`, offered only to a host that asks for it (Reporter):
+/// read like any edit, but kept out of [`KINDS`] so Ledgeline's shapes,
+/// messages and reference are unchanged.
+pub(crate) const ACCOUNT_TAG_KIND: (&str, &str) = (
+    "set_account_tag",
+    r#"{"kind": "set_account_tag", "account": "routine:stretch", "name": "track", "value": "check"}"#,
+);
+
 /// Each `edit_transaction` op, with an example.
 pub(crate) const OPS: &[(&str, &str)] = &[
     (
@@ -215,7 +223,7 @@ type Group = (
 /// The proposal format as searchable doc sections, one per edit kind, op
 /// and invariant, built from the same example shapes the errors show: a
 /// model searching "move_amount_into_price" finds its real shape.
-pub(crate) fn reference() -> Vec<crate::docs::Section> {
+pub(crate) fn reference(docs: &str) -> Vec<crate::docs::Section> {
     let meaning = |key: &str| {
         MEANINGS
             .iter()
@@ -244,8 +252,8 @@ pub(crate) fn reference() -> Vec<crate::docs::Section> {
             shapes
                 .iter()
                 .map(move |(name, example)| crate::docs::Section {
-                    id: format!("ledgeline:proposals#{group}-{name}"),
-                    source: crate::docs::Source::Ledgeline,
+                    id: format!("{docs}:proposals#{group}-{name}"),
+                    source: crate::docs::Source::App,
                     title: format!(
                         "Proposal format > {group} {name} ({})",
                         name.replace('_', " ")
@@ -424,6 +432,9 @@ fn read_edit(n: usize, total: usize, edit: Json, problems: &mut Vec<String>) -> 
     }
     if problems.len() > before {
         return None;
+    }
+    if kind.as_deref() == Some(ACCOUNT_TAG_KIND.0) {
+        return tagged::<EditInput>(&what, "kind", &[ACCOUNT_TAG_KIND], edit, problems);
     }
     tagged::<EditInput>(&what, "kind", KINDS, edit, problems)
 }
@@ -668,7 +679,7 @@ mod tests {
         let meant: Vec<String> = MEANINGS.iter().map(|(k, _)| (*k).to_string()).collect();
         assert_eq!(keys, meant, "one meaning per shape, in order");
         // The search inkling2 made five times in a real eval run, finding nothing.
-        let index = crate::docs::DocIndex::new(reference());
+        let index = crate::docs::DocIndex::new(reference("ledgeline"));
         let wanted = "ledgeline:proposals#bulk-move_amount_into_price";
         for query in ["move_amount_into_price", "move amount into price"] {
             let hits = index.search(query, None, 3);
@@ -677,7 +688,7 @@ mod tests {
         // Declaring the commodity comes first for the house; this is next.
         let hits = index.search("house as a commodity", None, 3);
         assert!(hits.iter().any(|h| h.id == wanted), "{hits:?}");
-        let section = &reference()[0];
+        let section = &reference("ledgeline")[0];
         assert!(
             section.text.contains(r#""kind": "add_transaction""#),
             "{section:?}"

@@ -56,7 +56,7 @@ pub(crate) const EMPTY_RETRIES: u32 = 2;
 /// call they can't parse (Ollama's gemma4 parser, on an unquoted value) and
 /// send nothing, so the usual cause is named.
 pub(crate) const EMPTY_NUDGE: &str = "Your last reply was empty: no text and no tool call \
-reached Ledgeline. If you called a tool, the call couldn't be read and was dropped. Call it \
+reached {app}. If you called a tool, the call couldn't be read and was dropped. Call it \
 again with arguments that are valid JSON matching the tool's schema: every string value in \
 double quotes (\"op\": \"set_posting_account\", not op:set_posting_account), and nothing \
 nested that the schema doesn't show. Otherwise, answer the user.";
@@ -73,7 +73,10 @@ pub(crate) const STALLED_NUDGE: &str = "You said what you'd do next but didn't c
 so nothing ran. If you meant to call one, call it now. Otherwise, give your answer.";
 
 fn is_exchange_start(message: &Message) -> bool {
-    matches!(message, Message::User { text, .. } if text != EMPTY_NUDGE && text != STALLED_NUDGE)
+    // The empty-reply nudge is sent with the host's name filled in: compare
+    // up to it.
+    let (nudge, _) = EMPTY_NUDGE.split_once("{app}").unwrap_or((EMPTY_NUDGE, ""));
+    matches!(message, Message::User { text, .. } if !text.starts_with(nudge) && text != STALLED_NUDGE)
 }
 
 /// Whether a reply with no tool call ends by announcing one: its last line
@@ -252,7 +255,10 @@ pub(crate) async fn run_turn(
         let request = ChatRequest {
             system: system.clone(),
             messages,
-            tools: tools.iter().map(|tool| tool.spec()).collect(),
+            tools: tools
+                .iter()
+                .map(|tool| tools::spec_for(&**tool, ctx.state.prompt()))
+                .collect(),
         };
         let asked = std::time::Instant::now();
         // `biased`, cancel first: a cancel that has landed always wins.
@@ -328,7 +334,7 @@ pub(crate) async fn run_turn(
             if retried {
                 empties += 1;
                 session.push_message(Message::User {
-                    text: EMPTY_NUDGE.to_string(),
+                    text: ctx.state.prompt().fill(EMPTY_NUDGE),
                     images: Vec::new(),
                 });
                 continue;
@@ -764,7 +770,7 @@ mod tests {
         let seen = provider.seen();
         let last = seen.last().expect("three requests").messages.clone();
         assert!(
-            matches!(last.last(), Some(Message::User { text, .. }) if text == EMPTY_NUDGE),
+            matches!(last.last(), Some(Message::User { text, .. }) if *text == EMPTY_NUDGE.replace("{app}", "Testapp")),
             "the nudge is the last message: {last:?}"
         );
         // The empty reply itself isn't kept.

@@ -59,6 +59,13 @@ pub trait AssistantHost: Send + Sync + 'static {
     /// request (an empty router) and should leave that tool out.
     fn internal_router(&self) -> axum::Router;
 
+    /// More facts about the open books for the system prompt, as `- …`
+    /// lines after the shared ones (read tier and up; no amounts). None by
+    /// default.
+    fn extra_facts(&self) -> String {
+        String::new()
+    }
+
     // -- Settings -----------------------------------------------------------
 
     /// Browser mode: no settings file is read or written. The assistant
@@ -123,6 +130,12 @@ pub(crate) fn bound<'s>(
 /// eval results can be tied to the prompt they were measured with.
 pub struct PromptText {
     pub version: u32,
+    /// The app's name as the model and the user read it (`Ledgeline`): it
+    /// fills `{app}` in the shared tools' descriptions and messages.
+    pub app: &'static str,
+    /// The id of the app's own manual (`ledgeline`): `search_docs` offers it
+    /// by this name (`{docs}`), and its sections' ids start with it.
+    pub docs: &'static str,
     /// Who the assistant is and the rules it keeps.
     pub base: &'static str,
     /// What the session's tier allows.
@@ -131,6 +144,14 @@ pub struct PromptText {
     pub guidance: fn(Tier) -> &'static str,
     /// Added when no hledger tool is offered (a device that can't run it).
     pub no_hledger: &'static str,
+}
+
+impl PromptText {
+    /// `text` with `{app}` and `{docs}` filled in for this host.
+    #[must_use]
+    pub fn fill(&self, text: &str) -> String {
+        text.replace("{app}", self.app).replace("{docs}", self.docs)
+    }
 }
 
 /// The open books, as served.
