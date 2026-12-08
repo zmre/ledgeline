@@ -415,8 +415,8 @@ description queries, `bal --budget` and `check`; `tests/track_outside.rs`
 ### As built (R2): the shared assistant
 
 The assistant is `crates/ledgeline-assistant` (Rust) and
-`packages/ui/src/assistant` (Svelte). Ledgeline hosts it; Reporter will
-in phase 8. Ledgeline's behaviour is unchanged.
+`packages/ui/src/assistant` (Svelte). Ledgeline hosts it; Reporter does
+since phase 8. Ledgeline's behaviour is unchanged.
 
 ```
 app router ──merge──▶ ledgeline_assistant::routes::<AppState>()   (Host: FromRef<AppState>)
@@ -528,3 +528,91 @@ MBR page (gate: cookie) ─ StripVault (snapshots out, view in)              │
   and the CLI `export --pdf` host it.
 - **Ports.** `--server` 5180; the SPA's vite dev server 4373 (run the
   server with `--allow-origin http://127.0.0.1:4373`); e2e 5181–5182.
+
+
+### As built (phase 8): Reporter's assistant
+
+```
+SPA mod+j ─▶ /api/ai/* (token) ─▶ ledgeline_assistant::routes ─▶ Host = ReporterHost(AppState)
+                                                          │
+          tools: shared book tools − hledger − ledgeline_report
+                 + list_trackers, list_reports, run_source ──▶ BlockBody::data_spec ─▶ Engines::run
+                 + suggest_account_setup ─▶ edits for propose_changes (declare_account, set_account_tag)
+                 + propose_block / propose_report / propose_entries ─▶ ledgeline_assistant::files
+```
+
+**The books.** The folder's main journal: the journal it was opened by,
+else what a report with no `journal:` reads. `Assistant` (in `AppState`)
+keeps one `JournalEditor` over it in the folder's vault (following links
+out), re-read when a file changed on disk or the folder changed, and the
+served journal (auto postings applied). `snapshot()` never waits for the
+editor: under an approval it serves what was last published. Writes go
+through `save_and_publish`/`resync_from_disk`, which also drop the folder's
+pre-flight cache so blocks re-run.
+
+**Prompt and docs.** `ai/prompt.rs` (`PromptText` version 1, `app: "Ledgeline
+Reporter"`, `docs: "reporter"`); `extra_facts` adds the trackers and reports
+by name. `ai/docs.rs` builds Reporter's manual (blocks, every display type
+and its options from `blocks::KINDS`, commands, trackers, account setup).
+
+**Host words.** The shared tools' texts say `{app}` and `{docs}`;
+`tools::spec_for` fills them from the host's `PromptText` when a turn's specs
+are built, as do `search_docs`, the docs ids (`split_markdown_as`), the
+proposal reference and two runtime messages. Ledgeline's specs come out
+byte-identical.
+
+**File proposals** (`ledgeline_assistant::files`). A host tool hands a
+`FileStager` to `files::propose`. The stager reads each file with its
+`Revision`, works out the new text and its checks, and returns
+`FileStaging { lines, files, checks, report }`; `lines` has one entry per
+item (all of them), `files` the picked items' change. The proposal is an
+ordinary one with `files: Some(FileProposal)`, so the card, send back,
+discard and undo are shared; its body adds `kind` and `report`. Approval
+(`changeset::approve_files`) holds the editor lock, checks every file is
+still what was read (a new one still absent), else restages; writes each
+(`replace`, or `create_new_shared` for a new report), putting back what was
+written on any failure; resyncs the books; records the changeset (`created`
+files are removed by undo). A picked subset is staged again on its own
+first, as for journal proposals.
+
+| Tool | Stages with | Checks |
+| --- | --- | --- |
+| `propose_block` | `report::edit::edit_block` (replace by id, or insert after an id / at the end, optional `##` heading; a replaced block's snapshot region goes too) | `may_write`; is a report; the source passes the allowlist; the report reads back; the block runs (not run without hledger) |
+| `propose_report` | frontmatter (`type`, `title`, `journal`) + body, a new file only | `may_write`; reads as a report; every block's source validates; journals resolve |
+| `propose_entries` | `track::log` per entry over an `Overlay` vault (reads from the folder, `replace` kept in memory) | Track's own read-back; a note for units with no `commodity` |
+
+**set_account_tag.** A `propose_changes` edit (`ledgeline_assistant`):
+on a declared account, core's `directive_tag_edits` (the tag where it
+already is, else the directive's own comment); on an undeclared one, one new
+`account` directive with every tag the proposal sets. Read by every host,
+offered (schema and prompt) only by Reporter
+(`tools::proposal_tools_with_account_tags`); Ledgeline's shapes, messages and
+reference don't list it.
+
+**suggest_account_setup** (`ai/tools/setup.rs`). Over
+`accounts::overview` and `Trackers::read`: S0 (posted, undeclared →
+`declare_account`, with the type the name gives), S1 (type only from the
+name → `set_account_tag type`), S2 (no type: ask), T1 (inferred tracker →
+`track`, and `unit` when one commodity), T2 (no unit → `unit`), T3 (no
+`better:`: ask up or down).
+
+**Keys.** `ai/keychain.rs`: Ledgeline's service and account names, so a key
+is shared between the apps; memory in browser mode and tests.
+
+**Features.** `ai` (default; `server-core`, the assistant with
+`external-tools`, `keychain`) and `test-fakes` (honours
+`LEDGELINE_AI_FAKE`). Tests: `src/ai/tests.rs` drives the router with a
+scripted model (`NEXT_SESSION` hands `Assistant::from_env` a scripted
+session).
+
+**SPA** (`reporter/web/src/lib/assistant/`). The live `AssistantApi` on
+Reporter's origin, the store singletons (an approve or undo re-reads the
+folder and the open report), `Assistant.svelte` (mounts the panel, `mod+j`
+only while the assistant is on), `ResultsDialog.svelte` (Reporter has no
+full assistant page), `DatasetChart.svelte` (plain SVG: no chart library in
+reporter/web). The shared card shows "Proposed report block / report /
+tracker entries" and, once applied, "Open report" (`chat.onOpenReport`).
+Settings → Assistant is the shared profiles panel. e2e:
+`e2e/assistant.e2e.ts` on a third server (5183) whose model is
+`e2e/fixtures/assistant-script.json`.
+
