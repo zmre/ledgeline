@@ -26,7 +26,7 @@
     import TopBar from "#lib/components/TopBar.svelte";
     import {goSettings, goTab} from "#lib/nav.js";
     import {problems} from "#lib/problems.svelte.js";
-    import {chooseJournalsAction, folderProblems, reportProblems} from "#lib/reportProblems.js";
+    import {folderProblems} from "#lib/reportProblems.js";
     import {tabOf} from "#lib/shell.js";
     import {shell} from "#lib/shell.svelte.js";
     // MERGE SEAM (editor): the block editor's actions and overlays (phase 5).
@@ -88,12 +88,8 @@
     app.setNavigator((path) => void goto(`${resolve("/")}?${path === null ? "tab=reports" : `report=${encodeURIComponent(path)}`}`));
 
     // MERGE SEAM (A): what the Problems drawer lists from the shell's side
-    // (U14, D8): the open report's problems and warnings, and the folder's.
-    // Track sets "trackers" itself (lib/track/store.svelte.ts).
-    $effect(() => {
-        const detail = app.detail;
-        untrack(() => problems.set("reports", reportProblems(detail, {label: "Choose…", run: () => runAction(chooseJournalsAction())})));
-    });
+    // (U14, D8): the folder's own problems. The open report's are published
+    // by EditorOverlays (lib/editor/reportProblems.ts); Track sets "trackers".
     $effect(() => {
         const texts = app.folder?.open === true ? app.folder.problems : [];
         untrack(() => problems.set("journals", folderProblems(texts)));

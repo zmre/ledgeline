@@ -40,5 +40,9 @@ export function reportProblems(detail: ReportDetail, fixes: ReportFixes): Proble
         const [first = problem] = problem.split("\n");
         out.push({id: `problem-${i}`, severity: "error", title: first.length > 160 ? `${first.slice(0, 157)}…` : first, detail: problem, path: detail.path});
     });
+    detail.warnings.forEach((warning, i) => {
+        const [first = warning] = warning.split("\n");
+        out.push({id: `warning-${i}`, severity: "warning", title: first.length > 160 ? `${first.slice(0, 157)}…` : first, detail: warning, path: detail.path});
+    });
     return out;
 }
