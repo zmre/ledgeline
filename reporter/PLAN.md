@@ -16,7 +16,7 @@ file orders the work and keeps the build log.
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | done 2026-12-07 (e2e 12/12) |
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
 | 6a    | Design pause: accounts editor with Patrick (mockups: `reporter/design/accounts-editor/`)       | done (Patrick chose layout B, 2026-12-07) |
-| 6b    | Shared accounts editor; Track area                                                            | shared accounts editor (R5), Track core and CLI `log`/`trackers` done 2026-12-07; Track UI — |
+| 6b    | Shared accounts editor; Track area                                                            | shared accounts editor (R5), Track core and CLI `log`/`trackers` done 2026-12-07; Track UI and Accounts area built 2026-12-08 (e2e written, not run) |
 | 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (trial-balance defaults confirmed by Patrick 2026-12-07) |
 | 8     | Assistant extraction (R2) and Reporter's assistant                                           | R2 done 2026-12-07; Reporter's host next (phase 4 built) |
 | 9     | Samples, logo, packaging, docs → first release (desktop, hledger)                            | —           |
@@ -655,3 +655,39 @@ on in Ledgeline's Settings → Accounts.
 - **Not done.** `h`/`l` (the table has no tree), `o` in Ledgeline (no
   file-at-line journal view yet), editing goals (Track only, per Patrick), the
   Reporter host itself, and renames inside timedot/timeclock files.
+
+
+### 2026-12-08 — 6b: the Track area and Reporter's Accounts area
+
+See ARCHITECTURE "As built (Track UI)". Track (`g t`): Today cards, quick
+log (`l`), tracker detail with Save as report, New tracker with the
+commodity question. Accounts (`g a`): the shared editor with
+`app: "reporter"`. e2e in `reporter/web/e2e/track.e2e.ts` (5183, written,
+not run).
+
+Decided while building (for review):
+
+- **Accounts routes moved into core**, not copied:
+  `ledgeline_core::accounts::service`. Ledgeline's handlers now wrap it;
+  its messages and statuses are unchanged (its endpoint tests pass).
+- **Accounts key is `g a`** in Reporter, as §7.1 says (Ledgeline keeps
+  Settings → Accounts; its `g a` is the assistant).
+- **The card's period is the first goal's**, else daily for a check and
+  weekly for the rest. A card with stacked goals shows "goals stack" and
+  rings against the first period's goal.
+- **Undo is in memory**, this run's last 20 entries, and refuses once the
+  file changed since. A sort (`autoSortJournal`) is undone with the entry.
+- **New tracker offers sum, level, check, duration, score** with a unit
+  and a goal; money needs `from:`, set in Accounts. A level gets no goal
+  (its `target:` is set in Accounts).
+- **Save as report** names the file after the account (`fitness-run.md`),
+  goes into a folder you pick (default `reports/` when there is one), and
+  adds `-2`, `-3`… rather than overwrite. Its `journal:` is `/main.journal`
+  (root-based), left out for a journal outside the folder.
+- **Dismissed suggestions** in Reporter's editor last the session: Reporter's
+  prefs keep no per-folder keys yet.
+- **One key, two scopes.** `y` copies the command over a report and logs for
+  yesterday in Track; the contract test checks keys per set of scopes live
+  together.
+- **A third e2e server** (5183) over a new `tests/fixtures/track`, so the
+  `books` counts don't move.
