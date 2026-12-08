@@ -13,7 +13,7 @@ file orders the work and keeps the build log.
 | 1     | R1 hledger runner into core (env scrub everywhere); reporter-core model, grammar, `DataSpec`, `DataTable`, `HledgerEngine`; CLI `query`, `check` | done |
 | 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | done (gallery approved by Patrick 2026-12-07) |
 | 3     | MBR changes → MBR release → pin bump                                                          | done (MBR 0.9.0 released; pins bumped 2026-12-07) |
-| 4     | App shell, report view, widget, live updates, PDF/Excel export                                | built 2026-12-07 (e2e: first run 2/12, fixing) |
+| 4     | App shell, report view, widget, live updates, PDF/Excel export                                | done 2026-12-07 (e2e 12/12) |
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
 | 6a    | Design pause: accounts editor with Patrick (mockups: `reporter/design/accounts-editor/`)       | done (Patrick chose layout B, 2026-12-07) |
 | 6b    | Shared accounts editor; Track area                                                            | shared accounts editor (R5), Track core and CLI `log`/`trackers` done 2026-12-07; Track UI — |
