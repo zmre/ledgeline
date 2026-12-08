@@ -1,6 +1,11 @@
 // The block editor's client (`/api/editor/*`, plan 57 §7).
 import {requestJson} from "../api.js";
 import {
+    isBooks,
+    isEntries,
+    isFolders,
+    isJournalChoices,
+    isMoved,
     isBuilt,
     isCreated,
     isInspected,
@@ -11,6 +16,10 @@ import {
     isSchema,
     isThumbnails,
     isTrackerBlocks,
+    type Books,
+    type Entries,
+    type JournalChoices,
+    type Moved,
     type Built,
     type Inspected,
     type NewOptions,
@@ -73,6 +82,10 @@ export const createReport = (body: {
     title?: string;
     folder?: string;
     path?: string;
+    /** Root-relative journals, written relative to the report (plan 58 B). */
+    journals?: string[];
+    /** The file name (from the title, editable). */
+    name?: string;
 }): Promise<{path: string}> => requestJson("POST", "/api/editor/new", isCreated, body);
 
 export const duplicateReport = (path: string): Promise<{path: string}> => requestJson("POST", "/api/editor/duplicate", isCreated, {path});
@@ -84,3 +97,24 @@ export const fetchPivots = (path: string): Promise<Pivots> => requestJson("GET",
 
 export const refreshSnapshots = (path: string): Promise<{changed: boolean}> =>
     requestJson("POST", "/api/editor/snapshots", (v): v is {changed: boolean} => typeof v === "object" && v !== null && "changed" in v, {path});
+
+// ---- plan 58 B: authoring ----
+
+export const fetchJournals = (path: string | null): Promise<JournalChoices> =>
+    requestJson("GET", path === null ? "/api/editor/journals" : `/api/editor/journals?path=${q(path)}`, isJournalChoices);
+
+/** Set the report's journals (root-relative; written relative to the report). */
+export const setJournals = (path: string, journals: string[], revision: string): Promise<Saved> =>
+    requestJson("PUT", "/api/editor/journals", isSaved, {path, journals, revision});
+
+export const makeRelative = (path: string, revision: string): Promise<Saved> => requestJson("POST", "/api/editor/journals/relative", isSaved, {path, revision});
+
+export const renameReport = (path: string, to: string, revision: string): Promise<Moved> =>
+    requestJson("POST", "/api/editor/rename", isMoved, {path, to, revision});
+
+export const fetchFolders = (): Promise<string[]> => requestJson<{folders: string[]}>("GET", "/api/editor/folders", isFolders).then((f) => f.folders);
+
+export const fetchBooks = (path: string | null): Promise<Books> =>
+    requestJson("GET", path === null ? "/api/editor/books" : `/api/editor/books?path=${q(path)}`, isBooks);
+
+export const fetchEntries = (path: string, id: string): Promise<Entries> => requestJson("POST", "/api/blocks/entries", isEntries, {path, id});

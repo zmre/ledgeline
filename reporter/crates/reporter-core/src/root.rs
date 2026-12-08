@@ -452,6 +452,51 @@ impl ReportRoot {
         })
     }
 
+    /// The folder's main journals (plan 58 B), the ones a new report reads
+    /// unless the author picks others: `[reporter] journal` from a hand-made
+    /// `ledgeline.toml` (each entry that resolves), else the shallowest
+    /// standalone journal named `all` or `main` (`all` first), else the only
+    /// standalone journal. Empty when there is no such choice.
+    pub fn main_journals(&self) -> Vec<VaultPath> {
+        if let Ok(Some(entries)) = self.settings_journals() {
+            let resolved: Vec<VaultPath> = entries
+                .iter()
+                .filter_map(|e| self.resolve_entry(&VaultPath::root(), e).ok())
+                .collect();
+            if !resolved.is_empty() {
+                return resolved;
+            }
+        }
+        let standalone = self.standalone_journals();
+        let named = |stem: &str| {
+            standalone
+                .iter()
+                .filter(|p| {
+                    p.file_name()
+                        .and_then(|n| n.rsplit_once('.'))
+                        .is_some_and(|(s, _)| s.eq_ignore_ascii_case(stem))
+                })
+                .min_by_key(|p| p.as_str().matches('/').count())
+                .cloned()
+        };
+        let chosen = match (named("all"), named("main")) {
+            (Some(all), Some(main)) => {
+                let depth = |p: &VaultPath| p.as_str().matches('/').count();
+                Some(if depth(&main) < depth(&all) {
+                    main
+                } else {
+                    all
+                })
+            }
+            (Some(one), None) | (None, Some(one)) => Some(one),
+            (None, None) => match standalone {
+                [only] => Some(only.clone()),
+                _ => None,
+            },
+        };
+        chosen.into_iter().collect()
+    }
+
     /// The journal files under the root that no other journal under the root
     /// includes, sorted. Computed once per root.
     pub fn standalone_journals(&self) -> &[VaultPath] {

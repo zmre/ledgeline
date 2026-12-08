@@ -12,6 +12,7 @@ import {
     openFolder,
     renderAll,
     renderBlock,
+    saveWorkbook,
     setView,
     UnavailableError,
 } from "./api.js";
@@ -63,6 +64,9 @@ export class ReporterApp {
     // report (a gallery copy) has loaded.
     editHook: ((id: string | null) => void) | null = null;
     #focusAfterReload: string | null = null;
+    // MERGE SEAM (B): whether the last input was the keyboard (plan 58 D2):
+    // a block the SPA focuses shows its ring only then.
+    navigatingByKeys = false;
     editAfterLoad = false;
     #navigate: (path: string | null) => void = () => {};
 
@@ -161,11 +165,12 @@ export class ReporterApp {
             case "ready":
                 postToFrame(this.frame, {lr: 1, type: "claim", keys: claimedKeys()});
                 if (this.#focusAfterReload !== null && msg.blocks.some((b) => b.id === this.#focusAfterReload)) {
-                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: this.#focusAfterReload});
+                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: this.#focusAfterReload, keys: this.navigatingByKeys});
                     this.#focusAfterReload = null;
                 }
                 break;
             case "key":
+                this.navigatingByKeys = true; // MERGE SEAM (B)
                 handleKey(keyEventFrom(msg));
                 // A dialog the key opened (help, palette, chooser, settings)
                 // takes the keys from here: focus leaves the frame, or Escape
@@ -236,7 +241,8 @@ export class ReporterApp {
         this.expand = {id, mark};
         this.expandError = null;
         try {
-            this.expanded = await renderBlock(path, id, Math.max(640, Math.round(window.innerWidth * 0.8)));
+            // MERGE SEAM (B): the sheet fills the window (plan 58 B).
+            this.expanded = await renderBlock(path, id, Math.max(640, Math.round(window.innerWidth - 64)));
         } catch (error) {
             this.expandError = message(error);
         }
@@ -305,8 +311,17 @@ export class ReporterApp {
         try {
             const rendered = await renderAll(path);
             const sheets = blockSheets(rendered.blocks);
-            const {exportTablesXlsx} = await import("#ui/export/xlsx.js");
-            await exportTablesXlsx(coverSheet(rendered, this.detail?.journals ?? [], exported()), sheets, workbookName(path));
+            const {buildTablesWorkbook, exportTablesXlsx} = await import("#ui/export/xlsx.js");
+            const cover = coverSheet(rendered, this.detail?.journals ?? [], exported());
+            // MERGE SEAM (B): plan 58 D6: the desktop saves it where PDF goes
+            // (the last export folder, else the books folder), not Downloads.
+            if (this.capabilities.dialogs) {
+                const workbook = await buildTablesWorkbook(cover, sheets);
+                const outcome = await saveWorkbook(workbookName(path), (await workbook.xlsx.writeBuffer()) as ArrayBuffer);
+                if ("saved" in outcome) this.say(`Saved ${outcome.saved}`);
+                return;
+            }
+            await exportTablesXlsx(cover, sheets, workbookName(path));
         } catch (error) {
             this.say(`The workbook wasn't exported: ${message(error)}`, "error");
         } finally {

@@ -3,7 +3,9 @@
 //!
 //! For each `type: report` markdown file (dot-folders, `node_modules`,
 //! `target`, `build` and `dist` are skipped, and no symlink is followed):
-//! frontmatter and block warnings are listed; a block source that doesn't
+//! frontmatter and block warnings are listed (and a `journal:` entry that
+//! starts with `/`, which depends on the folder opened; plan 58 B); a block
+//! source that doesn't
 //! validate, journals that can't be resolved and a pre-flight refusal are
 //! problems. With `--run` every valid block also runs, and a failure is a
 //! problem. A report whose journals read files from outside the folder gets
@@ -114,6 +116,17 @@ fn check_report(
 ) {
     for warning in &report.warnings {
         tally.warning(path, warning.line, &warning.message);
+    }
+    // Plan 58 B: `/x` is from whichever folder Reporter was opened on.
+    for entry in reporter_core::edit::journal::root_based(&report.frontmatter) {
+        tally.warning(
+            path,
+            None,
+            &format!(
+                "journal `{entry}` {}",
+                reporter_core::edit::journal::ROOT_BASED_WARNING
+            ),
+        );
     }
     let specs: Vec<Option<DataSpec>> = report
         .blocks

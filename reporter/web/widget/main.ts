@@ -9,7 +9,9 @@ import {applyResult, mountBlocks, showFailure, type BlockView} from "./blocks";
 import {isExporting, renderAllSync} from "./exportMode";
 import {claimToken, forwards} from "./keys";
 import {focusMark, markRef, marksOf, nextMarkIndex, tooltipText} from "./marks";
+import {setNavigation, trackNavigation} from "./navigation";
 import {findFences, pageInfo} from "./page";
+import {shouldReload, type ReloadMemory} from "./stale";
 import {applyTheme, themePref} from "./theme";
 
 export const VERSION = "1";
@@ -27,8 +29,22 @@ declare global {
 
 const RESIZE_DEBOUNCE_MS = 200;
 
+/** What tests replace: how the page reloads, and where that is remembered. */
+export interface StartOptions {
+    reload?: () => void;
+    storage?: ReloadMemory | null;
+}
+
+function sessionMemory(win: Window): ReloadMemory | null {
+    try {
+        return win.sessionStorage;
+    } catch {
+        return null;
+    }
+}
+
 /** Start the widget on `win`'s document. Returns the global it published. */
-export function start(win: Window): ReporterGlobal {
+export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     const doc = win.document;
     const exporting = isExporting(win);
     const dark = win.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
@@ -78,6 +94,9 @@ export function start(win: Window): ReporterGlobal {
     }
 
     // ---- live: render, re-render on changes and resizes ----
+    const reload = options.reload ?? (() => win.location.reload());
+    const memory = options.storage === undefined ? sessionMemory(win) : options.storage;
+    trackNavigation(win);
     let inflight: AbortController | null = null;
     const render = async (): Promise<void> => {
         inflight?.abort();
@@ -94,6 +113,12 @@ export function start(win: Window): ReporterGlobal {
             if (!response.ok) throw new Error(`the report's blocks didn't render (HTTP ${response.status})`);
             const body: unknown = await response.json();
             if (!isRenderAll(body)) throw new Error("the report's blocks came back in an unexpected shape");
+            // Plan 58 D1: the report gained or lost a block since this page
+            // loaded; only a reload shows it (and its prose).
+            if (shouldReload(memory, info.path, views.length, body)) {
+                reload();
+                return;
+            }
             const errors = show(body);
             post({lr: 1, type: "settled", errors});
         } catch (error) {
@@ -271,6 +296,7 @@ export function start(win: Window): ReporterGlobal {
                 scroll(message.action);
                 break;
             case "block":
+                setNavigation(doc, true);
                 moveBlock(message.move);
                 break;
             case "theme":
@@ -280,6 +306,7 @@ export function start(win: Window): ReporterGlobal {
                 claimed = new Set(message.keys);
                 break;
             case "focus-block": {
+                setNavigation(doc, message.keys === true);
                 const at = views.findIndex((v) => v.id === message.id);
                 if (at >= 0) {
                     focused = at - 1;

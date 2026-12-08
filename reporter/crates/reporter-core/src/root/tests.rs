@@ -509,3 +509,39 @@ fn reports_are_markdown_files_of_type_report_outside_hidden_folders() {
     assert_eq!(reports, [vp("deep/er/x.MD"), vp("reports/r.md")]);
     assert!(!truncated);
 }
+
+// Plan 58 B: what a new report's journal checklist ticks.
+#[test]
+fn the_main_journal_is_the_setting_then_all_or_main_then_the_only_one() {
+    let many = || {
+        MemVault::new()
+            .with_file("all.journal", TXN)
+            .with_file("deep/main.journal", TXN)
+            .with_file("other.journal", TXN)
+    };
+    let root = ReportRoot::new(Box::new(many()));
+    assert_eq!(root.main_journals(), [vp("all.journal")]);
+    let root = ReportRoot::new(Box::new(
+        MemVault::new()
+            .with_file("main.journal", TXN)
+            .with_file("x/all.journal", TXN),
+    ));
+    assert_eq!(
+        root.main_journals(),
+        [vp("main.journal")],
+        "the shallower one"
+    );
+    let root = ReportRoot::new(Box::new(many().with_file(
+        "ledgeline.toml",
+        "[reporter]\njournal = \"other.journal\"\n",
+    )));
+    assert_eq!(root.main_journals(), [vp("other.journal")]);
+    let root = ReportRoot::new(Box::new(MemVault::new().with_file("x.journal", TXN)));
+    assert_eq!(root.main_journals(), [vp("x.journal")]);
+    let root = ReportRoot::new(Box::new(
+        MemVault::new()
+            .with_file("a.journal", TXN)
+            .with_file("b.journal", TXN),
+    ));
+    assert!(root.main_journals().is_empty());
+}

@@ -12,6 +12,12 @@
 //! 3. sends a `changed` event with the paths (root-relative; a file outside
 //!    by its name), which the SPA forwards to the report frame, whose widget
 //!    asks for its blocks again and swaps only those whose result changed.
+//!
+//! Build output is not watched (`target/`, `node_modules/`, … as MBR's own
+//! watcher skips them), and a burst that never goes quiet is acted on after
+//! [`MAX_BURST`] anyway (plan 58 D1: in a repo with a build running, edits
+//! never reached the page). The editor's own writes don't wait for this at
+//! all: their routes call [`apply`] themselves.
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -19,7 +25,6 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use mbr_core::change_event::{ChangeEventType, FileChangeEvent};
 use notify::event::{AccessKind, AccessMode};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
@@ -29,8 +34,16 @@ use super::folder::OpenFolder;
 /// How long the filesystem must be quiet before a burst is acted on.
 pub(crate) const DEBOUNCE: Duration = Duration::from_millis(250);
 
+/// The longest a burst is held before it is acted on, however busy the
+/// folder is.
+pub(crate) const MAX_BURST: Duration = Duration::from_millis(1000);
+
 /// MBR's settings folder.
 const MBR_DIR: &str = ".mbr";
+
+/// Folders whose changes are never a report's or a journal's: build output
+/// and dependencies (MBR's `watcher_ignore_dirs`, plus the scan's skips).
+const IGNORED_DIRS: &[&str] = &["target", "node_modules", "build", "dist", "result"];
 
 /// Start watching `folder`. Dropping the watcher stops it (and its thread).
 /// Must run inside the tokio runtime (MBR's refresh runs on it).
@@ -78,11 +91,7 @@ pub(crate) fn spawn(folder: Arc<OpenFolder>) -> notify::Result<RecommendedWatche
         .name("reporter-watch".to_string())
         .spawn(move || {
             while let Ok(first) = receiver.recv() {
-                let mut changed: BTreeSet<PathBuf> = first.into_iter().collect();
-                while let Ok(more) = receiver.recv_timeout(DEBOUNCE) {
-                    changed.extend(more);
-                }
-                let changed: Vec<PathBuf> = changed.into_iter().collect();
+                let changed = collect_burst(first, &receiver, DEBOUNCE, MAX_BURST);
                 runtime.block_on(apply(&folder, &changed));
             }
         })
@@ -90,50 +99,33 @@ pub(crate) fn spawn(folder: Arc<OpenFolder>) -> notify::Result<RecommendedWatche
     Ok(watcher)
 }
 
+/// One burst: `first` and whatever follows it until the channel is quiet
+/// for `quiet`, or `max` has passed since `first` (so a folder that never
+/// goes quiet is still acted on). Sorted, without repeats.
+pub(crate) fn collect_burst(
+    first: Vec<PathBuf>,
+    receiver: &mpsc::Receiver<Vec<PathBuf>>,
+    quiet: Duration,
+    max: Duration,
+) -> Vec<PathBuf> {
+    let started = std::time::Instant::now();
+    let mut changed: BTreeSet<PathBuf> = first.into_iter().collect();
+    loop {
+        let left = max.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        match receiver.recv_timeout(quiet.min(left)) {
+            Ok(more) => changed.extend(more),
+            Err(_) => break,
+        }
+    }
+    changed.into_iter().collect()
+}
+
 /// React to the files `changed` on disk (one settled burst).
 pub(crate) async fn apply(folder: &OpenFolder, changed: &[PathBuf]) {
-    folder.forget_inputs();
-    let root = folder.root();
-    let server = folder.mbr_server();
-    let repo = Arc::clone(server.repo());
-    repo.wait_for_scan().await;
-    server.refresh().await;
-    let in_mbr = |p: &&PathBuf| {
-        p.strip_prefix(root)
-            .is_ok_and(|rel| rel.starts_with(MBR_DIR))
-    };
-    if changed
-        .iter()
-        .filter(in_mbr)
-        .any(|p| p.extension().is_some_and(|e| e == "html"))
-    {
-        server.reload_templates();
-    }
-    if let Some(config) = changed
-        .iter()
-        .filter(in_mbr)
-        .find(|p| p.file_name().is_some_and(|n| n == "config.toml"))
-    {
-        // MBR's live server follows its config file through this channel.
-        let _ = server.file_changes().send(FileChangeEvent {
-            path: config.to_string_lossy().into_owned(),
-            relative_path: format!("{MBR_DIR}/config.toml"),
-            event: ChangeEventType::Modified,
-        });
-    }
-    let mut paths: Vec<String> = changed
-        .iter()
-        .filter(|p| !in_mbr(p))
-        .filter_map(|p| match p.strip_prefix(root) {
-            Ok(rel) => Some(rel.to_string_lossy().replace('\\', "/")),
-            Err(_) => p.file_name().map(|n| n.to_string_lossy().into_owned()),
-        })
-        .collect();
-    paths.sort();
-    paths.dedup();
-    if !paths.is_empty() {
-        folder.announce(paths);
-    }
+    folder.apply_changes(changed).await;
 }
 
 /// Whether an event can mean a file changed (reads don't: a reader polling
@@ -147,14 +139,18 @@ fn changes_files(kind: &EventKind) -> bool {
 }
 
 /// Whether `path` is in a hidden folder (or is a hidden file) under `root`,
-/// other than `.mbr/`: `.git`, editors' swap files.
+/// other than `.mbr/` (`.git`, editors' swap files), or in a build or
+/// dependency folder ([`IGNORED_DIRS`]).
 fn ignored(root: &Path, path: &Path) -> bool {
     path.strip_prefix(root).is_ok_and(|rel| {
         let mut parts = rel.components();
         let first_is_mbr = matches!(parts.next(), Some(Component::Normal(n)) if n == MBR_DIR);
+        let last = rel.components().count().saturating_sub(1);
         rel.components().enumerate().any(|(i, c)| match c {
             Component::Normal(name) => {
-                name.to_string_lossy().starts_with('.') && !(i == 0 && first_is_mbr)
+                let name = name.to_string_lossy();
+                (name.starts_with('.') && !(i == 0 && first_is_mbr))
+                    || (i < last && IGNORED_DIRS.contains(&name.as_ref()))
             }
             _ => false,
         })
@@ -174,6 +170,47 @@ mod tests {
         assert!(ignored(root, Path::new("/r/.mbr/.cache/x")));
         assert!(!ignored(root, Path::new("/r/reports/health.md")));
         assert!(!ignored(root, Path::new("/elsewhere/.hidden/x.journal")));
+    }
+
+    // Plan 58 D1: in a repo, build output never settles a burst.
+    #[test]
+    fn build_output_is_ignored_like_mbr_ignores_it() {
+        let root = Path::new("/r");
+        assert!(ignored(root, Path::new("/r/target/debug/x.d")));
+        assert!(ignored(root, Path::new("/r/web/node_modules/a/b.js")));
+        assert!(ignored(root, Path::new("/r/result/bin/x")));
+        assert!(ignored(root, Path::new("/r/build/out.o")));
+        assert!(!ignored(root, Path::new("/r/reports/target.md")));
+        assert!(!ignored(root, Path::new("/elsewhere/target/x.journal")));
+    }
+
+    // Plan 58 D1: a folder that keeps changing (a build, an editor's
+    // indexer) still has its bursts acted on.
+    #[test]
+    fn a_burst_that_never_goes_quiet_is_flushed() {
+        let (sender, receiver) = mpsc::channel::<Vec<PathBuf>>();
+        let feeder = std::thread::spawn(move || {
+            for i in 0..60 {
+                if sender
+                    .send(vec![PathBuf::from(format!("/r/x{i}"))])
+                    .is_err()
+                {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let started = std::time::Instant::now();
+        let first = receiver.recv().expect("first");
+        let burst = collect_burst(first, &receiver, DEBOUNCE, MAX_BURST);
+        assert!(
+            started.elapsed() < MAX_BURST + Duration::from_millis(400),
+            "the burst waited {:?}",
+            started.elapsed()
+        );
+        assert!(burst.len() > 1);
+        drop(receiver);
+        feeder.join().expect("feeder");
     }
 
     #[test]

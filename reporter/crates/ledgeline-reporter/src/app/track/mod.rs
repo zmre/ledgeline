@@ -861,10 +861,13 @@ fn interval_of(text: Option<&str>) -> Result<Interval, ApiError> {
     }
 }
 
-/// The `journal:` a saved report names: the journal from the root (`/…`),
-/// or none when it is outside the folder (the default resolution finds it).
-fn journal_entry(main: &VaultPath) -> Option<String> {
-    (!main.is_outside()).then(|| format!("/{main}"))
+/// The `journal:` a report saved in folder `dir` names: the journal relative
+/// to the report (plan 58 B: Reporter's writers never write `/…`, which
+/// depends on the folder opened), or none when it is outside the folder (the
+/// default resolution finds it). MERGE SEAM (B)
+fn journal_entry(main: &VaultPath, dir: &VaultPath) -> Option<String> {
+    (!main.is_outside())
+        .then(|| reporter_core::edit::frontmatter::relative_entry(dir.as_str(), main.as_str()))
 }
 
 async fn detail(State(state): State<AppState>, Query(query): Query<DetailQuery>) -> ApiResult {
@@ -898,9 +901,9 @@ async fn detail(State(state): State<AppState>, Query(query): Query<DetailQuery>)
             tracker,
             &tracker_goals,
             interval,
-            journal_entry(&main).as_deref(),
+            journal_entry(&main, &VaultPath::root()).as_deref(),
         );
-        // Rendered as if saved at the root (its `journal:` is root-based).
+        // Rendered as if saved at the root (its `journal:` is relative to it).
         let report = Report::parse(&text);
         let path =
             VaultPath::new("track-detail.md").map_err(|e| ApiError::internal(e.to_string()))?;
@@ -1025,16 +1028,16 @@ async fn save_report(
         let parsed = parse(&*vault, &main)?;
         let trackers = Trackers::read(&parsed.journal);
         let tracker = trackers.find(&request.tracker)?;
-        let text = report_text(
-            tracker,
-            &goals(&parsed.journal, tracker),
-            interval,
-            journal_entry(&main).as_deref(),
-        );
         let dir = match request.folder.trim().trim_matches('/') {
             "" => VaultPath::root(),
             name => VaultPath::new(name).map_err(|e| ApiError::bad_request(e.to_string()))?,
         };
+        let text = report_text(
+            tracker,
+            &goals(&parsed.journal, tracker),
+            interval,
+            journal_entry(&main, &dir).as_deref(),
+        );
         if dir.as_str().split('/').any(|part| part.starts_with('.')) {
             return Err(ApiError::bad_request(
                 "a report can't go into a hidden folder",

@@ -8,11 +8,29 @@
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
+    import {onMount} from "svelte";
+    import {isCommodityWarning} from "#lib/editor/builder.js";
     import {editor, type BlockDraft} from "#lib/editor/editor.svelte.js";
+    import {builderNav} from "./builder/nav.svelte.js";
     import DisplayPanel from "./DisplayPanel.svelte";
     import SourceBuilder from "./SourceBuilder.svelte";
 
     let {draft}: {draft: BlockDraft} = $props();
+
+    onMount(() => builderNav.reset());
+
+    /** The builder's step `delta` away (plan 58 B), from either tab. */
+    function step(delta: number): void {
+        draft.showTab("source");
+        if (delta > 0) builderNav.next();
+        else builderNav.prev();
+    }
+
+    /** A commodity warning's button: the Commodity step. */
+    function chooseCommodity(): void {
+        draft.showTab("source");
+        builderNav.open("commodity");
+    }
 
     registerKeys({
         id: "block-editor",
@@ -22,6 +40,8 @@
             {keys: "mod+1", label: "Source tab", group: "Block", fields: true, run: () => draft.showTab("source")},
             {keys: "mod+2", label: "Display tab", group: "Block", fields: true, run: () => draft.showTab("display")},
             {keys: "mod+s", label: "Save the block", group: "Block", fields: true, run: () => void editor.saveDraft()},
+            {keys: "mod+]", label: "Next builder step", group: "Block", fields: true, run: () => step(1)},
+            {keys: "mod+[", label: "Previous builder step", group: "Block", fields: true, run: () => step(-1)},
         ],
     });
 
@@ -107,7 +127,20 @@
                     <div class="overflow-x-auto text-sm">{@html result.html}</div>
                 {/if}
                 {#each result.warnings as warning (warning)}
-                    <p class="text-xs text-warning">{warning}</p>
+                    <p class="text-xs text-warning">
+                        {warning}
+                        {#if isCommodityWarning(warning)}
+                            <button
+                                type="button"
+                                class="btn ml-1 btn-ghost btn-xs"
+                                data-control
+                                data-testid="preview-choose-commodity"
+                                onclick={chooseCommodity}
+                            >
+                                Choose a commodity
+                            </button>
+                        {/if}
+                    </p>
                 {/each}
             {/if}
         </section>

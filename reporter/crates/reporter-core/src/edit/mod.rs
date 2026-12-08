@@ -15,6 +15,7 @@
 //! | [`move_block`] | one block up or down: within its section, into the next one, or its whole section |
 //! | [`move_section`] | one `---` section to another position (attributed rules move with their sections) |
 //! | [`frontmatter::set_key`] | one frontmatter key (`journal:`, `title:`) |
+//! | [`journal`] | `journal:` written relative to the report; `/x` made relative; rebased for a move |
 //!
 //! The file wrappers ([`store`]) read the report with its [`Revision`]
 //! and write back only if it is still that file. They also clean up after an
@@ -30,6 +31,7 @@
 mod blocks;
 pub mod create;
 pub mod frontmatter;
+pub mod journal;
 mod sections;
 pub mod source;
 pub mod store;

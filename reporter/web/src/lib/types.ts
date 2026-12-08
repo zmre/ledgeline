@@ -44,6 +44,10 @@ export interface ReportDetail {
     blocks: BlockInfo[];
     warnings: string[];
     problems: string[];
+    /** MERGE SEAM (B): no journal named or found (plan 58 B). */
+    noJournal?: boolean;
+    /** `journal:` entries starting with `/` (they depend on the folder opened). */
+    rootJournals?: string[];
 }
 
 /** One cell of a block's text grid; amounts carry their exact quantity. */
@@ -80,6 +84,8 @@ export interface BlockResult {
     command: string | null;
     native: boolean;
     error: string | null;
+    /** What it waits for instead of failing: `"journal"` (plan 58 D8). */
+    needs?: string | null;
 }
 
 export interface RenderAll {

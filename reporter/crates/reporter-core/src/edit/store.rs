@@ -94,6 +94,10 @@ pub enum StoreError {
     /// Not a report path.
     #[error("{0}: {1}")]
     BadPath(String, &'static str),
+    /// The report can't move to another folder as it is (a path in it is
+    /// relative to its folder and would stop resolving).
+    #[error("{0}")]
+    Unmovable(String),
     /// The vault failed.
     #[error("{path}: {message}")]
     Io {
@@ -417,4 +421,155 @@ pub fn duplicate(root: &ReportRoot, path: &VaultPath) -> Result<(VaultPath, Revi
         &format!("{stem}-copy.md"),
         &text,
     )
+}
+
+/// A report renamed or moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    /// Where it is now.
+    pub path: VaultPath,
+    /// Its revision there.
+    pub revision: Revision,
+    /// Snapshot files it linked by its old name, now deleted (the snapshots
+    /// are made again by the next refresh, `R`, or save).
+    pub snapshots_removed: Vec<VaultPath>,
+}
+
+/// Rename or move the report at `from` (read as `opened`) to `to`, all or
+/// nothing (plan 58 B):
+///
+/// - `to` must be a plain `.md` name in a folder inside the root (not hidden,
+///   never through a link), and free: nothing is overwritten.
+/// - Its `journal:` entries relative to the report are rewritten so they
+///   still name the same files ([`super::journal::rebase`]).
+/// - Moving to another folder is refused when a block names an args file or
+///   a template relative to the report's folder (it would stop resolving).
+/// - Snapshot regions that link files named after the old report are left
+///   out of the moved text, and those files are deleted once the move is done.
+/// - The new file is created first; the old one is removed only if it is
+///   still the revision read, else the new one is removed again.
+///
+/// # Errors
+/// [`StoreError::BadPath`], [`StoreError::Exists`], [`StoreError::Changed`],
+/// [`StoreError::Unmovable`], [`StoreError::Refused`], [`StoreError::Io`],
+/// [`StoreError::Edit`].
+pub fn rename(
+    root: &ReportRoot,
+    from: &VaultPath,
+    opened: &Opened,
+    to: &VaultPath,
+) -> Result<Moved, StoreError> {
+    let name = to.file_name().unwrap_or_default();
+    if name.starts_with('.') || !name.ends_with(".md") || name == ".md" {
+        return Err(StoreError::BadPath(
+            to.to_string(),
+            "a report's file name must be a plain name ending in .md",
+        ));
+    }
+    if to.is_outside() || from.is_outside() {
+        return Err(WriteRefused::Outside(to.to_string()).into());
+    }
+    if to
+        .as_str()
+        .split('/')
+        .any(|part| part.starts_with('.') || part.is_empty())
+    {
+        return Err(StoreError::BadPath(
+            to.to_string(),
+            "a report can't go into a hidden folder",
+        ));
+    }
+    if to == from {
+        return Err(StoreError::BadPath(
+            to.to_string(),
+            "that is the report's own name",
+        ));
+    }
+    root.may_write(from)?;
+    root.may_write(to)?;
+    let vault = root.vault();
+    let from_dir = from.parent().unwrap_or_default();
+    let to_dir = to.parent().unwrap_or_default();
+    let report = Report::parse(&opened.text);
+    if from_dir != to_dir {
+        unmovable_reason(&report).map_or(Ok(()), |why| Err(StoreError::Unmovable(why)))?;
+    }
+    let linked = linked_snapshot_files(&report);
+    let text = if linked.is_empty() {
+        opened.text.clone()
+    } else {
+        crate::report::strip_snapshots(&opened.text).into_owned()
+    };
+    let text = super::journal::rebase(&text, &from_dir, &to_dir)?;
+    // Still the file that was read?
+    let (_, current) = vault
+        .read_pinned(from, Some(MAX_REPORT_BYTES))
+        .map_err(|e| io(from, &e))?;
+    if current.token() != opened.revision.token() {
+        return Err(StoreError::Changed(from.to_string()));
+    }
+    if !to_dir.as_str().is_empty() {
+        root.may_write(&to_dir)?;
+        vault.create_dir_all(&to_dir).map_err(|e| io(&to_dir, &e))?;
+    }
+    let revision = match vault.create_new_shared(to, text.as_bytes()) {
+        Ok(revision) => revision,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(StoreError::Exists(to.to_string()));
+        }
+        Err(e) => return Err(io(to, &e)),
+    };
+    let undo = |error: StoreError| {
+        let _ = vault.remove_file(to);
+        error
+    };
+    let (_, current) = vault
+        .read_pinned(from, Some(MAX_REPORT_BYTES))
+        .map_err(|e| undo(io(from, &e)))?;
+    if current.token() != opened.revision.token() {
+        return Err(undo(StoreError::Changed(from.to_string())));
+    }
+    vault.remove_file(from).map_err(|e| undo(io(from, &e)))?;
+    let snapshots_removed = if linked.is_empty() {
+        Vec::new()
+    } else {
+        remove_snapshot_files(root, from, &report, &Report::parse(""))
+    };
+    Ok(Moved {
+        path: to.clone(),
+        revision,
+        snapshots_removed,
+    })
+}
+
+/// Why `report` can't move to another folder: a block naming an args file
+/// or a template relative to the report's folder.
+fn unmovable_reason(report: &Report) -> Option<String> {
+    for block in &report.blocks {
+        let words = shlex::split(&block.body.source).unwrap_or_default();
+        if let Some(args) = words
+            .iter()
+            .find(|w| w.starts_with('@') && !w.starts_with("@/"))
+        {
+            return Some(format!(
+                "block {} reads {args}, which is relative to the report's folder; write it from the \
+                 folder's root (@/…) first, or keep the report in this folder",
+                block.id
+            ));
+        }
+        if let Some(file) = block
+            .body
+            .displays
+            .iter()
+            .filter_map(|d| d.option("file"))
+            .find(|f| !f.starts_with('/'))
+        {
+            return Some(format!(
+                "block {} uses the template {file}, which is relative to the report's folder; \
+                 write it from the folder's root (/…) first, or keep the report in this folder",
+                block.id
+            ));
+        }
+    }
+    None
 }

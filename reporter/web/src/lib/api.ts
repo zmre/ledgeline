@@ -108,6 +108,28 @@ export async function exportPdf(path: string, to?: string): Promise<PdfOutcome> 
     return json<PdfOutcome>("POST", "/api/export/pdf", (b) => isObject(b) && (typeof b.saved === "string" || b.cancelled === true), {path, to});
 }
 
+/**
+ * MERGE SEAM (B): plan 58 D6. A workbook's bytes saved through the
+ * desktop's dialog, which starts where PDF's does. `UnavailableError`
+ * without the desktop (the caller downloads it instead).
+ */
+export async function saveWorkbook(name: string, bytes: ArrayBuffer): Promise<PdfOutcome> {
+    const path = `/api/export/xlsx?name=${encodeURIComponent(name)}`;
+    const headers = authHeaders({Accept: "application/json", "Content-Type": "application/octet-stream"}, path);
+    let response: Response;
+    try {
+        response = await fetch(path, {method: "POST", headers, body: bytes, cache: "no-store"});
+    } catch (error) {
+        throw new ApiUnreachableError(`POST ${path}: ${String(error)}`, {cause: error});
+    }
+    if (response.status === 503) throw new UnavailableError(await failureMessage("POST", path, response));
+    if (!response.ok) throw new ApiUnreachableError(await failureMessage("POST", path, response));
+    const body: unknown = await response.json();
+    if (!(isObject(body) && (typeof body.saved === "string" || body.cancelled === true)))
+        throw new ApiShapeError(`POST ${path}: not the shape this app expects`);
+    return body as PdfOutcome;
+}
+
 export async function openInLedgeline(path?: string): Promise<void> {
     await call("POST", "/api/companion/ledgeline", path === undefined ? {} : {path});
 }

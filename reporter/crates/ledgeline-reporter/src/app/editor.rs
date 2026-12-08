@@ -24,6 +24,7 @@
 //! | `POST /api/editor/snapshots` | `{path}`: run every block and embed its snapshot (`R`) |
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Query, State};
@@ -74,11 +75,13 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/editor/trackers", get(trackers))
         .route("/api/editor/pivots", get(pivots))
         .route("/api/editor/snapshots", post(refresh_snapshots))
+        // MERGE SEAM (B): plan 58's authoring routes.
+        .merge(super::authoring::routes())
 }
 
 // ---- errors and shared steps ------------------------------------------------
 
-fn store_error(error: StoreError) -> ApiError {
+pub(super) fn store_error(error: StoreError) -> ApiError {
     match error {
         StoreError::Changed(_) | StoreError::Exists(_) => {
             ApiError::status(StatusCode::CONFLICT, error.to_string())
@@ -88,17 +91,23 @@ fn store_error(error: StoreError) -> ApiError {
         }
         StoreError::Refused(_) => ApiError::status(StatusCode::FORBIDDEN, error.to_string()),
         StoreError::Io { .. } => ApiError::internal(error.to_string()),
-        StoreError::Edit(_) | StoreError::BadPath(..) => ApiError::bad_request(error.to_string()),
+        StoreError::Edit(_) | StoreError::BadPath(..) | StoreError::Unmovable(_) => {
+            ApiError::bad_request(error.to_string())
+        }
     }
 }
 
-fn edit_error(error: EditError) -> ApiError {
+pub(super) fn edit_error(error: EditError) -> ApiError {
     store_error(StoreError::Edit(error))
 }
 
 /// The report at `path`, read now, if it is still the revision the client
 /// read (`token`); else `409`.
-fn opened(folder: &OpenFolder, path: &VaultPath, token: &str) -> Result<Opened, ApiError> {
+pub(super) fn opened(
+    folder: &OpenFolder,
+    path: &VaultPath,
+    token: &str,
+) -> Result<Opened, ApiError> {
     let opened = store::open(folder.report_root(), path).map_err(store_error)?;
     if opened.revision.token() != token {
         return Err(store_error(StoreError::Changed(path.to_string())));
@@ -107,7 +116,7 @@ fn opened(folder: &OpenFolder, path: &VaultPath, token: &str) -> Result<Opened, 
 }
 
 /// Write an edit and answer what it did.
-fn write(
+pub(super) fn write(
     folder: &OpenFolder,
     path: &VaultPath,
     opened: &Opened,
@@ -123,7 +132,7 @@ fn write(
     .map_err(store_error)
 }
 
-fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<String>) -> Value {
+pub(super) fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<String>) -> Value {
     json!({
         "path": path.to_string(),
         "id": saved.id,
@@ -133,6 +142,14 @@ fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<String>) -> Valu
         "argsKept": saved.args_kept.iter().map(|(p, why)| json!({"path": p, "why": why})).collect::<Vec<_>>(),
         "snapshot": snapshot,
     })
+}
+
+/// After a write the route made itself: MBR and every listener learn of it
+/// now, not when the watcher settles (plan 58 D1).
+pub(super) async fn announce((folder, path): &(Arc<OpenFolder>, VaultPath), written: bool) {
+    if written {
+        folder.wrote(&[path]).await;
+    }
 }
 
 // ---- reading ----------------------------------------------------------------
@@ -198,13 +215,16 @@ async fn save_report_source(
     } = body(payload)?;
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let edited = Edited { text, id: None };
         let saved = write(&folder, &path, &opened, &edited)?;
         Ok(no_store_json(saved_json(&path, &saved, None)))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 #[derive(Deserialize)]
@@ -451,7 +471,8 @@ async fn save_block(
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
     let snapshots_pref = snapshots_pref(&state);
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let had_snapshot = Report::parse(&opened.text).snapshot(&id).is_some();
         let edited = edit::rewrite_block_edit(&opened.text, &id, &text).map_err(edit_error)?;
@@ -464,11 +485,13 @@ async fn save_block(
         };
         Ok(no_store_json(saved_json(&path, &saved, note)))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 /// `reporter.snapshots` from the UI prefs (`off`, `on-save`, `auto`).
-fn snapshots_pref(state: &AppState) -> Option<String> {
+pub(super) fn snapshots_pref(state: &AppState) -> Option<String> {
     let prefs = prefs::current(state);
     let prefs = prefs.prefs();
     prefs
@@ -479,7 +502,7 @@ fn snapshots_pref(state: &AppState) -> Option<String> {
 }
 
 /// Whether saves write snapshots: the report's `snapshots:`, else the pref.
-fn wants_snapshots(text: &str, pref: Option<&str>) -> bool {
+pub(super) fn wants_snapshots(text: &str, pref: Option<&str>) -> bool {
     match Report::parse(text).frontmatter.snapshots {
         Some(mode) => mode != SnapshotMode::Off,
         None => matches!(pref, Some("on-save" | "auto")),
@@ -505,7 +528,7 @@ fn refresh_snapshot(
 /// Run block `only` (or every block) and embed the snapshots, as the CLI's
 /// `embed` does; the report's new revision goes into `saved`. Whether the
 /// report changed.
-fn embed_blocks(
+pub(super) fn embed_blocks(
     folder: &OpenFolder,
     engines: &Engines,
     path: &VaultPath,
@@ -571,7 +594,8 @@ async fn refresh_snapshots(
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let mut saved = Saved::default();
         let changed = embed_blocks(&folder, &engines, &path, None, &mut saved)
             .map_err(ApiError::bad_request)?;
@@ -581,7 +605,9 @@ async fn refresh_snapshots(
             "revision": saved.revision.as_ref().map(ledgeline_core::vault::Revision::token),
         })))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 #[derive(Deserialize)]
@@ -616,14 +642,17 @@ async fn add_block(
     };
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let edited = edit::insert_block(&opened.text, after.as_deref(), &text, placement)
             .map_err(edit_error)?;
         let saved = write(&folder, &path, &opened, &edited)?;
         Ok(no_store_json(saved_json(&path, &saved, None)))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 #[derive(Deserialize)]
@@ -646,13 +675,16 @@ async fn delete_block(
     let id = id.ok_or_else(|| ApiError::bad_request("name the block: `id`"))?;
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let edited = edit::delete_block(&opened.text, &id).map_err(edit_error)?;
         let saved = write(&folder, &path, &opened, &edited)?;
         Ok(no_store_json(saved_json(&path, &saved, None)))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 async fn move_block(
@@ -669,7 +701,8 @@ async fn move_block(
     } = body(payload)?;
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let edited = match (id, direction.as_deref(), from, to) {
             (Some(id), Some("up"), _, _) => edit::move_block(&opened.text, &id, Direction::Up),
@@ -685,7 +718,9 @@ async fn move_block(
         let saved = write(&folder, &path, &opened, &edited)?;
         Ok(no_store_json(saved_json(&path, &saved, None)))
     })
-    .await
+    .await;
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 // ---- new reports --------------------------------------------------------------
@@ -710,7 +745,7 @@ const PIVOT_FIELDS: &[&str] = &[
 
 /// [`books`], and the tag names the books use (most used first), for the
 /// builder's pivot field (plan 57 §7: "pivot from the tag index").
-fn books_and_tags(
+pub(super) fn books_and_tags(
     folder: &OpenFolder,
     context: Option<&VaultPath>,
 ) -> (Found, Option<VaultPath>, Vec<String>) {
@@ -795,6 +830,21 @@ struct NewBody {
     title: Option<String>,
     folder: Option<String>,
     path: Option<String>,
+    /// MERGE SEAM (B): the journals the New report dialog ticked
+    /// (root-relative); written relative to the report. `[]` writes none.
+    journals: Option<Vec<String>>,
+    /// The file name the dialog shows (from the title, editable).
+    name: Option<String>,
+}
+
+/// A report file name as the dialog sends it: `.md` added when missing.
+fn report_file_name(name: &str) -> String {
+    let name = name.trim();
+    if name.to_ascii_lowercase().ends_with(".md") {
+        name.to_string()
+    } else {
+        format!("{name}.md")
+    }
 }
 
 async fn new_report(
@@ -807,7 +857,13 @@ async fn new_report(
         title,
         folder: dir,
         path,
+        journals: picked,
+        name: file_name,
     } = body(payload)?;
+    let picked = picked
+        .as_deref()
+        .map(super::authoring::chosen)
+        .transpose()?;
     let folder = open_folder(&state)?;
     let context = path.as_deref().map(blocks::report_path).transpose()?;
     let dir = match dir.as_deref().map(|d| d.trim_matches('/')) {
@@ -820,8 +876,20 @@ async fn new_report(
             .and_then(VaultPath::parent)
             .unwrap_or_default(),
     };
-    blocking(move || {
-        let (found, journal) = books(&folder, context.as_ref());
+    let written = Arc::clone(&folder);
+    let answer = blocking(move || {
+        let (found, journal) = match &picked {
+            // The books the author ticked (plan 58 B).
+            Some(paths) => {
+                let found = folder
+                    .inputs(paths)
+                    .ok()
+                    .and_then(|inputs| inputs.parsed().first().map(|p| Found::read(&p.journal)))
+                    .unwrap_or_default();
+                (found, None)
+            }
+            None => books(&folder, context.as_ref()),
+        };
         let entry = journal.map(|j| relative_entry(dir.as_str(), j.as_str()));
         let (text, name) = match kind.as_str() {
             "preset" => {
@@ -855,13 +923,33 @@ async fn new_report(
                 )));
             }
         };
+        let text = match &picked {
+            Some(paths) => reporter_core::edit::journal::set_entries(
+                &text,
+                &reporter_core::edit::journal::entries_for(&dir, paths),
+            )
+            .map_err(edit_error)?,
+            None => text,
+        };
+        let name = file_name
+            .as_deref()
+            .filter(|n| !n.trim().is_empty())
+            .map_or(name, report_file_name);
         let (made, revision) =
             store::create(folder.report_root(), &dir, &name, &text).map_err(store_error)?;
-        Ok(no_store_json(
-            json!({"path": made.to_string(), "revision": revision.token()}),
+        Ok((
+            made.clone(),
+            no_store_json(json!({"path": made.to_string(), "revision": revision.token()})),
         ))
     })
-    .await
+    .await;
+    match answer {
+        Ok((made, response)) => {
+            written.wrote(&[&made]).await;
+            Ok(response)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[derive(Deserialize)]

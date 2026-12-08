@@ -49,8 +49,11 @@ html[data-lr-theme]:root {
     font-size: 0.875rem;
 }
 
-.lr-block.lr-focused,
-.lr-block:focus-visible {
+/* Plan 58 D2: the ring is for keyboard navigation only (navigation.ts sets
+   the attribute), the same for every block; a block focused after a write
+   made with the mouse shows none. */
+html[data-lr-nav="keys"] .lr-block.lr-focused,
+html[data-lr-nav="keys"] .lr-block:focus-visible {
     box-shadow: 0 0 0 2px var(--color-primary, currentColor);
 }
 
@@ -61,10 +64,15 @@ html[data-lr-theme]:root {
     max-width: 100%;
 }
 
-.lr-content svg:focus-visible,
-.lr-content g.mark:focus-visible {
+html[data-lr-nav="keys"] .lr-content svg:focus-visible,
+html[data-lr-nav="keys"] .lr-content g.mark:focus-visible {
     outline: 2px solid var(--color-primary, currentColor);
     outline-offset: 2px;
+}
+
+.lr-content svg:focus,
+.lr-content g.mark:focus {
+    outline: none;
 }
 
 .lr-content g.mark.lr-hover {
@@ -106,6 +114,14 @@ html[data-lr-theme]:root {
     padding-left: 1rem;
     font-size: 0.75rem;
     color: var(--pico-muted-color);
+}
+
+.lr-needs {
+    padding: 0.5rem 0.75rem;
+    border: 1px dashed var(--pico-muted-border-color, currentColor);
+    border-radius: 0.5rem;
+    color: var(--pico-muted-color);
+    font-size: 0.875rem;
 }
 
 .lr-error {

@@ -12,6 +12,7 @@ use axum::Router;
 use ledgeline_core::vault::VaultPath;
 use ledgeline_shell::events::{self, Changed};
 use mbr_core::Config as MbrConfig;
+use mbr_core::change_event::{ChangeEventType, FileChangeEvent};
 use mbr_core::raw_html::RawHtmlPolicy;
 use mbr_server::{EmbeddedStorage, LiveServer, Server, ServerConfig};
 use reporter_core::{Inputs, InputsError, ReportRoot};
@@ -22,6 +23,9 @@ use super::vault::{StripVault, Views};
 
 /// The fence language Reporter renders itself (MD2).
 pub(crate) const FENCE_LANGUAGE: &str = reporter_core::report::FENCE_LANGUAGE;
+
+/// MBR's settings folder.
+const MBR_DIR: &str = ".mbr";
 
 /// The note type report pages have.
 const REPORT_TYPE: &str = "report";
@@ -48,6 +52,9 @@ pub(crate) struct OpenFolder {
     /// Pre-flighted journals by the journal list asked for; emptied on every
     /// change the watcher reports.
     inputs: Mutex<HashMap<Vec<VaultPath>, Arc<Inputs>>>,
+    /// The folder the last export was saved in (plan 58 D6: PDF and Excel
+    /// both start there, else in the books folder). Memory only.
+    export_dir: Mutex<Option<PathBuf>>,
 }
 
 impl std::fmt::Debug for OpenFolder {
@@ -145,6 +152,7 @@ impl OpenFolder {
             views,
             changes: events::channel(),
             inputs: Mutex::new(HashMap::new()),
+            export_dir: Mutex::new(None),
         })
     }
 
@@ -188,6 +196,27 @@ impl OpenFolder {
         }
     }
 
+    /// Where an export's save dialog starts: the folder the last export went
+    /// to, while it still exists, else the books folder (plan 58 D6).
+    pub(crate) fn export_dir(&self) -> PathBuf {
+        self.export_dir
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .filter(|dir| dir.is_dir())
+            .unwrap_or_else(|| self.root.clone())
+    }
+
+    /// Remember the folder `saved` (an exported file) is in.
+    pub(crate) fn exported_to(&self, saved: &Path) {
+        if let Some(dir) = saved.parent().filter(|d| !d.as_os_str().is_empty()) {
+            *self
+                .export_dir
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(dir.to_path_buf());
+        }
+    }
+
     /// The views picked in the app.
     pub(crate) fn views(&self) -> &Views {
         &self.views
@@ -196,6 +225,64 @@ impl OpenFolder {
     /// Listen for change events.
     pub(crate) fn subscribe(&self) -> broadcast::Receiver<Changed> {
         self.changes.subscribe()
+    }
+
+    /// React to files `changed` on disk (absolute paths): forget the cached
+    /// pre-flights, bring MBR up to date (it has no watcher of its own: a
+    /// changed report reloads its page through MBR's live reload, a changed
+    /// `.mbr/` template or config is reloaded), then tell every listener.
+    /// The watcher calls it for each settled burst; the editor's routes call
+    /// it for their own writes, so those never wait on the watcher (plan 58
+    /// D1).
+    pub(crate) async fn apply_changes(&self, changed: &[PathBuf]) {
+        self.forget_inputs();
+        let root = self.root();
+        let server = self.mbr_server();
+        let repo = Arc::clone(server.repo());
+        repo.wait_for_scan().await;
+        server.refresh().await;
+        let in_mbr = |p: &&PathBuf| {
+            p.strip_prefix(root)
+                .is_ok_and(|rel| rel.starts_with(MBR_DIR))
+        };
+        if changed
+            .iter()
+            .filter(in_mbr)
+            .any(|p| p.extension().is_some_and(|e| e == "html"))
+        {
+            server.reload_templates();
+        }
+        if let Some(config) = changed
+            .iter()
+            .filter(in_mbr)
+            .find(|p| p.file_name().is_some_and(|n| n == "config.toml"))
+        {
+            // MBR's live server follows its config file through this channel.
+            let _ = server.file_changes().send(FileChangeEvent {
+                path: config.to_string_lossy().into_owned(),
+                relative_path: format!("{MBR_DIR}/config.toml"),
+                event: ChangeEventType::Modified,
+            });
+        }
+        let mut paths: Vec<String> = changed
+            .iter()
+            .filter(|p| !in_mbr(p))
+            .filter_map(|p| match p.strip_prefix(root) {
+                Ok(rel) => Some(rel.to_string_lossy().replace('\\', "/")),
+                Err(_) => p.file_name().map(|n| n.to_string_lossy().into_owned()),
+            })
+            .collect();
+        paths.sort();
+        paths.dedup();
+        if !paths.is_empty() {
+            self.announce(paths);
+        }
+    }
+
+    /// [`Self::apply_changes`] for files inside the folder (root-relative).
+    pub(crate) async fn wrote(&self, paths: &[&VaultPath]) {
+        let changed: Vec<PathBuf> = paths.iter().map(|p| self.root.join(p.as_str())).collect();
+        self.apply_changes(&changed).await;
     }
 
     /// Tell every listener `paths` changed (root-relative).
@@ -408,5 +495,34 @@ mod tests {
                 .count(),
             1
         );
+    }
+}
+
+#[cfg(test)]
+mod export_dir_tests {
+    use super::*;
+
+    // Plan 58 D6: Excel and PDF start where the last export went, else in
+    // the books folder (never Downloads).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn exports_start_in_the_last_export_folder_else_the_books() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let books = dir.path().join("books");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&books).expect("books");
+        std::fs::create_dir_all(&out).expect("out");
+        let target = Target::of(&books).expect("target");
+        let folder = OpenFolder::open(
+            &target,
+            false,
+            Arc::new(RwLock::new("default".into())),
+            None,
+        )
+        .expect("opens");
+        assert_eq!(folder.export_dir(), target.root);
+        folder.exported_to(&out.join("health.xlsx"));
+        assert_eq!(folder.export_dir(), out);
+        std::fs::remove_dir(&out).expect("rmdir");
+        assert_eq!(folder.export_dir(), target.root, "a folder that's gone");
     }
 }

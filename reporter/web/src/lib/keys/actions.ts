@@ -97,6 +97,9 @@ export const ACTIONS = [
     {id: "edit-source", label: "Edit the report source", group: "Report", scope: "report", keys: ["E"]},
     {id: "refresh-snapshots", label: "Refresh snapshots", group: "Report", scope: "report", keys: ["R"]},
     {id: "duplicate-report", label: "Duplicate the report", group: "Report", scope: "report", keys: []},
+    // MERGE SEAM (B): plan 58 B. Section A's Reports bar finds these by id.
+    {id: "report.rename", label: "Rename or move the report…", group: "Report", scope: "report", keys: []},
+    {id: "choose-journals", label: "Choose the report's journals…", group: "Report", scope: "report", keys: []},
     // Export
     {id: "export-menu", label: "Export…", group: "Export", scope: "report", keys: ["mod+e"], palette: false},
     {id: "export-pdf", label: "Export as PDF", group: "Export", scope: "report", keys: []},

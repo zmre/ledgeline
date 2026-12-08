@@ -620,3 +620,131 @@ mod files {
         assert_eq!(nested.as_str(), "new/dir/a.md");
     }
 }
+
+// Plan 58 B: rename/move a report, all or nothing.
+mod rename {
+    use std::fs;
+
+    use ledgeline_core::vault::VaultPath;
+
+    use super::super::store::{self, StoreError};
+    use crate::report::Frontmatter;
+    use crate::root::ReportRoot;
+
+    const REPORT: &str = "---\ntype: report\ntitle: H\njournal: ../all.journal\n---\n\n```ledgeline-report\nbal expenses\n```\n";
+
+    fn scratch(text: &str) -> (tempfile::TempDir, ReportRoot, VaultPath) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("reports")).unwrap();
+        fs::write(dir.path().join("all.journal"), "").unwrap();
+        fs::write(dir.path().join("reports/h.md"), text).unwrap();
+        let root = ReportRoot::local(dir.path());
+        (dir, root, VaultPath::new("reports/h.md").unwrap())
+    }
+
+    fn vp(p: &str) -> VaultPath {
+        VaultPath::new(p).unwrap()
+    }
+
+    #[test]
+    fn a_move_keeps_the_journal_resolving() {
+        let (dir, root, path) = scratch(REPORT);
+        let opened = store::open(&root, &path).unwrap();
+        let moved = store::rename(&root, &path, &opened, &vp("deep/er/health.md")).unwrap();
+        assert_eq!(moved.path, vp("deep/er/health.md"));
+        assert!(!dir.path().join("reports/h.md").exists());
+        let text = fs::read_to_string(dir.path().join("deep/er/health.md")).unwrap();
+        assert!(text.contains("journal: ../../all.journal\n"), "{text}");
+        let fm = Frontmatter::parse(&text, &mut Vec::new());
+        let journals = root.resolve_journals(&moved.path, &fm).unwrap();
+        assert_eq!(journals.paths, [vp("all.journal")]);
+    }
+
+    #[test]
+    fn a_rename_in_place_changes_only_the_name() {
+        let (dir, root, path) = scratch(REPORT);
+        let opened = store::open(&root, &path).unwrap();
+        store::rename(&root, &path, &opened, &vp("reports/health.md")).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("reports/health.md")).unwrap(),
+            REPORT
+        );
+    }
+
+    #[test]
+    fn nothing_changes_when_it_cant_move() {
+        let (dir, root, path) = scratch(REPORT);
+        fs::write(dir.path().join("reports/taken.md"), "x").unwrap();
+        let opened = store::open(&root, &path).unwrap();
+        let err = store::rename(&root, &path, &opened, &vp("reports/taken.md")).unwrap_err();
+        assert!(matches!(err, StoreError::Exists(_)), "{err}");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("reports/taken.md")).unwrap(),
+            "x"
+        );
+        // Changed on disk since it was read: refused, nothing created.
+        fs::write(dir.path().join("reports/h.md"), format!("{REPORT}\nmore\n")).unwrap();
+        let err = store::rename(&root, &path, &opened, &vp("reports/new.md")).unwrap_err();
+        assert!(matches!(err, StoreError::Changed(_)), "{err}");
+        assert!(!dir.path().join("reports/new.md").exists());
+        assert!(dir.path().join("reports/h.md").exists());
+        for bad in [
+            "reports/.hidden.md",
+            "reports/x.txt",
+            ".git/x.md",
+            "reports/h.md",
+        ] {
+            let opened = store::open(&root, &path).unwrap();
+            assert!(
+                store::rename(&root, &path, &opened, &vp(bad)).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn report_relative_args_and_templates_keep_it_in_its_folder() {
+        let text = "---\ntype: report\n---\n\n```ledgeline-report\nbal @x.args\n```\n";
+        let (dir, root, path) = scratch(text);
+        let opened = store::open(&root, &path).unwrap();
+        let err = store::rename(&root, &path, &opened, &vp("other/h.md")).unwrap_err();
+        assert!(matches!(err, StoreError::Unmovable(_)), "{err}");
+        assert!(err.to_string().contains("@x.args"));
+        // A rename in the same folder is fine.
+        store::rename(&root, &path, &opened, &vp("reports/h2.md")).unwrap();
+        assert!(dir.path().join("reports/h2.md").exists());
+        let text = "---\ntype: report\n---\n\n```ledgeline-report\nbal x\n\nTemplate\n  file=t.html\n```\n";
+        let (_dir, root, path) = scratch(text);
+        let opened = store::open(&root, &path).unwrap();
+        assert!(matches!(
+            store::rename(&root, &path, &opened, &vp("h.md")),
+            Err(StoreError::Unmovable(_))
+        ));
+    }
+}
+
+// Plan 58 B: what the guided builder offers.
+#[test]
+fn the_builder_reads_accounts_with_parents_and_commodities_by_use() {
+    let text = "account expenses  ; type: X\n\n2026-01-01 a\n    expenses:food  $5\n    assets:cash\n\n2026-01-02 b\n    expenses:food  $3\n    expenses:fuel  2 EUR\n    assets:cash\n";
+    let journal = ledgeline_core::parse::parse_journal(text, "books.journal").expect("parses");
+    let books = super::create::Books::read(&journal);
+    let names: Vec<&str> = books.accounts.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "assets",
+            "assets:cash",
+            "expenses",
+            "expenses:food",
+            "expenses:fuel"
+        ]
+    );
+    let food = books
+        .accounts
+        .iter()
+        .find(|a| a.name == "expenses:food")
+        .unwrap();
+    assert_eq!((food.kind, food.postings), (Some("expense"), 2));
+    assert_eq!(books.commodities, ["$", "EUR"]);
+}
