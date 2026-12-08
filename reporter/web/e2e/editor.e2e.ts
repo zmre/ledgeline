@@ -117,6 +117,8 @@ test("mod+n makes a report from a preset", async ({page}) => {
     await expect(dialog).toBeVisible();
     await expect(page.getByTestId("new-title")).toBeFocused();
     await page.keyboard.type("Weekly numbers");
+    // The kinds load after the dialog opens; Enter before them does nothing.
+    await expect(page.getByTestId("new-preset-kpi-row")).toBeVisible();
     // Document, one column, two columns, KPI row.
     for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
