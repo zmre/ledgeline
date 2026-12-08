@@ -697,51 +697,49 @@ impl PeriodicDoc {
         // therefore cannot be fooled by a splice landing in the wrong place —
         // the byte-identity check below is what pins position.
         let mut after = reparsed.lines.iter();
+        // The re-scanned lines the survivors claimed, by `GoalLine::index`.
+        let mut claimed: Vec<usize> = Vec::with_capacity(survivors.len());
         for before in &survivors {
             let Some(line) = after.next() else {
                 return Err(PeriodicError::RoundTripMismatch);
             };
-            // An append can sit between two survivors; skip forward over any
-            // line that is not the survivor we are looking for.
+            // What the survivor must read back as: a set line with its account,
+            // kind and the rendered amount; an untouched one byte-identical,
+            // which is the isolation property stated as a check rather than as
+            // a hope.
+            let fits = |line: &GoalLine| match plan.edit_for(before.index) {
+                Some(PeriodicEdit::SetAmount { amount, .. }) => {
+                    line.amount.as_deref() == Some(render_amount(amount).as_str())
+                        && line.account == before.account
+                        && line.ptype == before.ptype
+                }
+                _ => new_text[line.span.clone()] == self.text[before.span.clone()],
+            };
+            // An append can sit between two survivors, for the same account
+            // too (a second period's goal joining an earlier rule); skip
+            // forward over any line that is not the survivor we are looking
+            // for. The order is still pinned: survivors are matched in turn.
             let mut line = line;
-            while line.account != before.account {
+            while !fits(line) {
                 let Some(next) = after.next() else {
                     return Err(PeriodicError::RoundTripMismatch);
                 };
                 line = next;
             }
-            match plan.edit_for(before.index) {
-                Some(PeriodicEdit::SetAmount { amount, .. }) => {
-                    if line.amount.as_deref() != Some(render_amount(amount).as_str())
-                        || line.account != before.account
-                        || line.ptype != before.ptype
-                    {
-                        return Err(PeriodicError::RoundTripMismatch);
-                    }
-                }
-                // Untouched: byte-identical, which is the isolation property
-                // stated as a check rather than as a hope.
-                _ => {
-                    if new_text[line.span.clone()] != self.text[before.span.clone()] {
-                        return Err(PeriodicError::RoundTripMismatch);
-                    }
-                }
-            }
+            claimed.push(line.index);
         }
 
         // Every appended value must be present in the result. Checked by
         // membership over the lines the survivors did not claim, because an
         // append's position is a splice-point property and is already pinned by
-        // the byte-for-byte equality in step 1.
-        let claimed: Vec<&str> = survivors.iter().map(|line| line.account.as_str()).collect();
-        let mut spare: Vec<&GoalLine> = Vec::new();
-        for line in &reparsed.lines {
-            let seen = claimed.iter().filter(|a| **a == line.account).count();
-            let taken = spare.iter().filter(|l| l.account == line.account).count();
-            if seen == 0 || taken >= seen {
-                spare.push(line);
-            }
-        }
+        // the byte-for-byte equality in step 1. Exactly the lines the walk
+        // above did not match: an append for an account that already has a
+        // goal in this file (a monthly goal beside a weekly one) is spare too.
+        let mut spare: Vec<&GoalLine> = reparsed
+            .lines
+            .iter()
+            .filter(|line| !claimed.contains(&line.index))
+            .collect();
         for edit in &appended {
             let (account, amount, ptype) = match edit {
                 PeriodicEdit::AppendLine {
@@ -1924,6 +1922,49 @@ mod tests {
         "    expenses:food   $352\n",
         "    assets:checking\n",
     );
+
+    /// A goal of a second period for an account that already has one in the
+    /// file: the append shares the survivor's account, and must still be
+    /// found as the append (it used to be taken for neither, and refused).
+    #[test]
+    fn a_second_period_for_an_account_with_a_goal() {
+        let text = "~ weekly\n    (expenses:food)  $100\n";
+        let new_text = edited(
+            text,
+            &GoalRequest::AddBlock {
+                period: PeriodExpr::Monthly,
+                description: String::new(),
+                account: "expenses:food".into(),
+                amount: usd(Dec::new(400, 0)),
+            },
+        )
+        .expect("added");
+        assert_eq!(
+            new_text,
+            "~ weekly\n    (expenses:food)  $100\n\n~ monthly\n    (expenses:food)  $400\n"
+        );
+
+        // The append lands BEFORE the survivor: joining an earlier block.
+        let text = "~ monthly\n    (expenses:bus)  $20\n\n~ weekly\n    (expenses:food)  $100\n";
+        let new_text = edited(
+            text,
+            &GoalRequest::AddBlock {
+                period: PeriodExpr::Monthly,
+                description: String::new(),
+                account: "expenses:food".into(),
+                amount: usd(Dec::new(400, 0)),
+            },
+        )
+        .expect("joined");
+        assert!(
+            new_text.starts_with("~ monthly\n    (expenses:bus)  $20\n    (expenses:food)"),
+            "{new_text}"
+        );
+        assert!(
+            new_text.ends_with("~ weekly\n    (expenses:food)  $100\n"),
+            "{new_text}"
+        );
+    }
 
     #[test]
     fn scans_blocks_and_lines_in_parser_order() {

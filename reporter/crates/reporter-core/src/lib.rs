@@ -20,6 +20,7 @@
 //! | [`render`] | §4.2, §11 | display blocks → SVG (charts, tiles) or HTML (tables), deterministic, no fonts |
 //! | [`template`] | §11 | template blocks: sandboxed Tera over a block's table, sanitised HTML |
 //! | [`snapshot`] | §5 | snapshots embedded in a report: the text edit, image files, cleanup, orphans |
+//! | [`track`] | §6 | trackers from account tags (or inferred), the entry each kind writes, the tag index, goals as budgets, quick log |
 //!
 //! Reports travel in repos, so everything that reads one treats it as
 //! untrusted: the validator is an allowlist, the YAML loader is guarded
@@ -39,6 +40,7 @@ pub mod spec;
 pub mod table;
 pub mod template;
 mod text;
+pub mod track;
 
 pub use blocks::{BlockKind, KindId, OptionDef, ValueKind};
 #[cfg(feature = "hledger")]

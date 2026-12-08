@@ -84,7 +84,7 @@ fn inherited<T>(
 /// The number a `target:` starts with, unit text after it ignored
 /// (`170 lb`, `40mi`); a number as `goal=` takes it (`.` decimals, an
 /// optional `-`).
-fn leading_number(text: &str) -> Option<Dec> {
+pub(crate) fn leading_number(text: &str) -> Option<Dec> {
     let end = text
         .char_indices()
         .find(|&(i, c)| !(c.is_ascii_digit() || c == '.' || (i == 0 && c == '-')))

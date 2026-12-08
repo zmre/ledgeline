@@ -1,0 +1,532 @@
+//! Trackers (plan 57 §6): accounts whose `account` directive says
+//! `track: sum|level|check|duration|score|money`, their subaccounts (each
+//! tag inherited from the nearest ancestor that has it, as hledger inherits
+//! account tags), and accounts with no tag whose postings say what they are:
+//!
+//! | Evidence (every posting virtual, or from a time file) | Kind |
+//! | --- | --- |
+//! | a balance assertion or assignment | `level` |
+//! | timedot or timeclock postings | `duration`, or `check` when each is 1 or a dot (0.25) |
+//! | virtual postings, every one `1` | `check` |
+//! | other virtual postings | `sum` |
+//!
+//! An account with any real posting is money, and shows only when tagged.
+//!
+//! Tags read: `track:`, `unit:`, `better:` (up/down), `target:` (a number),
+//! `tags:` (space-separated chip names), `file:`, `from:` and `scale:`
+//! (`1-5`). An unreadable value is a warning and the tag is ignored.
+
+use std::collections::{BTreeMap, HashMap};
+
+use ledgeline_core::Dec;
+use ledgeline_core::model::{AccountName, Journal, Posting, PostingType, Transaction};
+use ledgeline_core::wire::account_tag_map;
+
+use super::TrackError;
+use crate::Warning;
+use crate::render::Better;
+use crate::render::hints::leading_number;
+
+/// What a tracker counts, and so the entry it writes and how it aggregates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Kind {
+    /// A quantity summed per period (`(fitness:run)  3.1 mi`).
+    Sum,
+    /// A reading (`(body:weight)  = 181.0 lb`, a balance assignment).
+    Level,
+    /// Done or not (`(habits:meditate)  1`).
+    Check,
+    /// Hours (a timedot line, or a timeclock session).
+    Duration,
+    /// A rating averaged per period (`(mood)  4 pts`).
+    Score,
+    /// Money: a balanced two-leg transaction, the other leg from `from:`.
+    Money,
+}
+
+impl Kind {
+    /// Every kind, in the order the plan lists them.
+    pub const ALL: [Self; 6] = [
+        Self::Sum,
+        Self::Level,
+        Self::Check,
+        Self::Duration,
+        Self::Score,
+        Self::Money,
+    ];
+
+    /// The `track:` word.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sum => "sum",
+            Self::Level => "level",
+            Self::Check => "check",
+            Self::Duration => "duration",
+            Self::Score => "score",
+            Self::Money => "money",
+        }
+    }
+
+    /// A `track:` word (any case).
+    #[must_use]
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.name().eq_ignore_ascii_case(word.trim()))
+    }
+}
+
+impl std::fmt::Display for Kind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// Where a tracker's kind came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// The account's own `track:` tag.
+    Declared,
+    /// An ancestor's `track:` tag.
+    Inherited {
+        /// The ancestor that carries it.
+        from: String,
+    },
+    /// No tag: read from the account's postings.
+    Inferred(Evidence),
+}
+
+impl Source {
+    /// `declared`, `inherited` or `inferred`.
+    #[must_use]
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Declared => "declared",
+            Self::Inherited { .. } => "inherited",
+            Self::Inferred(_) => "inferred",
+        }
+    }
+}
+
+/// What an inferred tracker's kind was read from (the rows of the table in
+/// the [module docs](self)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Evidence {
+    /// Balance assertions or assignments.
+    Assertions,
+    /// Postings from a timedot or timeclock file.
+    TimeFile,
+    /// Virtual postings, every one `1`.
+    AlwaysOne,
+    /// Other virtual postings.
+    VirtualOnly,
+}
+
+impl Evidence {
+    /// A phrase for "inferred from …".
+    #[must_use]
+    pub fn phrase(self) -> &'static str {
+        match self {
+            Self::Assertions => "balance assertions",
+            Self::TimeFile => "a time file",
+            Self::AlwaysOne => "virtual postings of 1",
+            Self::VirtualOnly => "virtual postings",
+        }
+    }
+}
+
+/// `scale: 1-5`: a score's bounds, inclusive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scale {
+    /// The lowest score.
+    pub min: Dec,
+    /// The highest score.
+    pub max: Dec,
+}
+
+impl Scale {
+    /// `MIN-MAX` (`1-5`, `0-10`, `1.5-4`); `None` unless min < max.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let (min, max) = text.trim().split_once('-')?;
+        let min = Dec::parse(min.trim(), '.').ok()?;
+        let max = Dec::parse(max.trim(), '.').ok()?;
+        (min < max).then_some(Self { min, max })
+    }
+
+    /// Whether `value` is within the bounds.
+    #[must_use]
+    pub fn contains(&self, value: Dec) -> bool {
+        self.min <= value && value <= self.max
+    }
+}
+
+/// How much an account is used: postings, and the first and last dates.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Usage {
+    /// Postings to the account (journal and time files).
+    pub postings: usize,
+    /// The earliest posting date.
+    pub first: Option<String>,
+    /// The latest posting date.
+    pub last: Option<String>,
+}
+
+/// One tracker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tracker {
+    /// The account (full name).
+    pub account: String,
+    /// What it counts.
+    pub kind: Kind,
+    /// Where the kind came from.
+    pub source: Source,
+    /// `unit:`, else the commodity of its latest posting (`h` for
+    /// timeclock); `None` for a bare number (timedot hours, check counts).
+    pub unit: Option<String>,
+    /// `better:`.
+    pub better: Option<Better>,
+    /// `target:` (a level's goal; hledger can't express it, Reporter reads it).
+    pub target: Option<Dec>,
+    /// `tags:`: the tag names to offer as chips, in order.
+    pub chips: Vec<String>,
+    /// `file:`, as written.
+    pub file: Option<String>,
+    /// `from:`: a money tracker's other leg.
+    pub from: Option<String>,
+    /// `scale:`.
+    pub scale: Option<Scale>,
+    /// Other names the account answers to (`alias:` tags and subdirectives).
+    pub aliases: Vec<String>,
+    /// How much it is used.
+    pub usage: Usage,
+}
+
+impl Tracker {
+    /// The last segment of the account name (`run` for `fitness:run`).
+    #[must_use]
+    pub fn leaf(&self) -> &str {
+        self.account.rsplit(':').next().unwrap_or(&self.account)
+    }
+}
+
+/// Every tracker in a journal, sorted by account, and what couldn't be read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Trackers {
+    /// The trackers.
+    pub list: Vec<Tracker>,
+    /// Unreadable tag values (each ignored), once per account and tag.
+    pub warnings: Vec<Warning>,
+}
+
+/// What one account's postings show, for inference and [`Usage`].
+#[derive(Debug, Default)]
+struct Seen {
+    usage: Usage,
+    /// Any real or balanced-virtual posting (money).
+    real: bool,
+    assertions: bool,
+    time: bool,
+    /// Every quantity is exactly 1.
+    all_one: bool,
+    /// Every quantity is 1 or 0.25 (a timedot dot).
+    one_or_dot: bool,
+    /// The commodity of the latest posting, with its date.
+    latest_commodity: Option<(String, String)>,
+}
+
+impl Trackers {
+    /// The trackers `journal` declares, inherits and implies.
+    #[must_use]
+    pub fn read(journal: &Journal) -> Self {
+        let seen = seen_accounts(journal);
+        let tag_map = account_tag_map(&journal.accounts);
+        let mut aliases: HashMap<&str, Vec<String>> = HashMap::new();
+        for declaration in &journal.accounts {
+            aliases
+                .entry(declaration.name.0.as_str())
+                .or_default()
+                .extend(declaration.aliases.iter().cloned());
+        }
+        let mut names: Vec<&str> = journal
+            .accounts
+            .iter()
+            .map(|d| d.name.0.as_str())
+            .chain(seen.keys().map(String::as_str))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+
+        let mut warnings = Vec::new();
+        let list = names
+            .into_iter()
+            .filter_map(|account| {
+                let effective = effective_tags(account, &tag_map);
+                let seen = seen.get(account);
+                let (kind, source) = match effective.get("track") {
+                    Some((value, carrier)) => match Kind::parse(value) {
+                        Some(kind) => (kind, source_of(account, carrier)),
+                        None => {
+                            if carrier == account {
+                                warnings.push(Warning::new(
+                                    None,
+                                    format!(
+                                        "account {account}: `track: {value}` is not one of sum, \
+                                         level, check, duration, score, money; ignored"
+                                    ),
+                                ));
+                            }
+                            infer(seen?)?
+                        }
+                    },
+                    None => infer(seen?)?,
+                };
+                Some(tracker(
+                    account,
+                    kind,
+                    source,
+                    &effective,
+                    seen,
+                    aliases.get(account).cloned().unwrap_or_default(),
+                    &mut warnings,
+                ))
+            })
+            .collect();
+        Self { list, warnings }
+    }
+
+    /// The tracker for exactly `account`.
+    #[must_use]
+    pub fn get(&self, account: &str) -> Option<&Tracker> {
+        self.list.iter().find(|t| t.account == account)
+    }
+
+    /// The one tracker `name` names: its full account name (any case), else
+    /// an alias, else a `:`-boundary suffix of it (`run`, `fitness:run`).
+    ///
+    /// # Errors
+    /// [`TrackError::Unknown`] or [`TrackError::Ambiguous`].
+    pub fn find(&self, name: &str) -> Result<&Tracker, TrackError> {
+        let name = name.trim();
+        if let Some(exact) = self
+            .list
+            .iter()
+            .find(|t| t.account.eq_ignore_ascii_case(name))
+        {
+            return Ok(exact);
+        }
+        let by = |test: &dyn Fn(&Tracker) -> bool| -> Vec<&Tracker> {
+            self.list.iter().filter(|t| test(t)).collect()
+        };
+        let aliased = by(&|t| t.aliases.iter().any(|a| a.eq_ignore_ascii_case(name)));
+        let matches = if aliased.is_empty() {
+            by(&|t| is_suffix(&t.account, name))
+        } else {
+            aliased
+        };
+        match matches.as_slice() {
+            [] => Err(TrackError::Unknown(name.to_string())),
+            [one] => Ok(one),
+            many => Err(TrackError::Ambiguous {
+                name: name.to_string(),
+                candidates: many.iter().map(|t| t.account.clone()).collect(),
+            }),
+        }
+    }
+}
+
+/// Whether `name` is `account` from some `:` on (case-insensitive).
+pub(crate) fn is_suffix(account: &str, name: &str) -> bool {
+    let account = account.to_lowercase();
+    let name = name.to_lowercase();
+    account == name
+        || account
+            .strip_suffix(&name)
+            .is_some_and(|head| head.ends_with(':'))
+}
+
+/// Each tag name's value for `account` and the account that carries it:
+/// its own, else its nearest ancestor's (hledger's inheritance, per tag).
+fn effective_tags<'a>(
+    account: &'a str,
+    map: &HashMap<&'a str, &'a [(String, String)]>,
+) -> BTreeMap<String, (String, String)> {
+    let mut out: BTreeMap<String, (String, String)> = BTreeMap::new();
+    let name = AccountName(account.to_string());
+    // Most specific first; the first value of each name wins.
+    for carrier in name.self_and_ancestors() {
+        for (tag, value) in map.get(carrier.as_str()).copied().unwrap_or_default() {
+            out.entry(tag.clone())
+                .or_insert_with(|| (value.trim().to_string(), carrier.clone()));
+        }
+    }
+    out
+}
+
+fn source_of(account: &str, carrier: &str) -> Source {
+    if carrier == account {
+        Source::Declared
+    } else {
+        Source::Inherited {
+            from: carrier.to_string(),
+        }
+    }
+}
+
+/// The kind an untagged account's postings imply, or `None` for money and
+/// accounts with no postings.
+fn infer(seen: &Seen) -> Option<(Kind, Source)> {
+    if seen.real || seen.usage.postings == 0 {
+        return None;
+    }
+    let (kind, evidence) = if seen.assertions {
+        (Kind::Level, Evidence::Assertions)
+    } else if seen.time {
+        let kind = if seen.one_or_dot {
+            Kind::Check
+        } else {
+            Kind::Duration
+        };
+        (kind, Evidence::TimeFile)
+    } else if seen.all_one {
+        (Kind::Check, Evidence::AlwaysOne)
+    } else {
+        (Kind::Sum, Evidence::VirtualOnly)
+    };
+    Some((kind, Source::Inferred(evidence)))
+}
+
+fn tracker(
+    account: &str,
+    kind: Kind,
+    source: Source,
+    tags: &BTreeMap<String, (String, String)>,
+    seen: Option<&Seen>,
+    aliases: Vec<String>,
+    warnings: &mut Vec<Warning>,
+) -> Tracker {
+    // Warn once, on the account that carries the bad value.
+    let mut warn = |tag: &str, value: &str, carrier: &str, why: &str| {
+        if carrier == account {
+            warnings.push(Warning::new(
+                None,
+                format!("account {account}: `{tag}: {value}` {why}; ignored"),
+            ));
+        }
+    };
+    let text = |tag: &str| {
+        tags.get(tag)
+            .map(|(value, _)| value.clone())
+            .filter(|v| !v.is_empty())
+    };
+    let better = tags.get("better").and_then(|(value, carrier)| {
+        let better = Better::parse(value);
+        if better.is_none() {
+            warn("better", value, carrier, "is not up or down");
+        }
+        better
+    });
+    let target = tags.get("target").and_then(|(value, carrier)| {
+        let target = leading_number(value);
+        if target.is_none() {
+            warn("target", value, carrier, "is not a number");
+        }
+        target
+    });
+    let scale = tags.get("scale").and_then(|(value, carrier)| {
+        let scale = Scale::parse(value);
+        if scale.is_none() {
+            warn("scale", value, carrier, "is not MIN-MAX (like 1-5)");
+        }
+        scale
+    });
+    let unit = text("unit").or_else(|| {
+        seen.and_then(|s| s.latest_commodity.as_ref())
+            .map(|(commodity, _)| commodity.clone())
+            .filter(|c| !c.is_empty())
+    });
+    Tracker {
+        account: account.to_string(),
+        kind,
+        source,
+        unit,
+        better,
+        target,
+        chips: text("tags")
+            .map(|v| v.split_whitespace().map(str::to_string).collect())
+            .unwrap_or_default(),
+        file: text("file"),
+        from: text("from"),
+        scale,
+        aliases,
+        usage: seen.map(|s| s.usage.clone()).unwrap_or_default(),
+    }
+}
+
+/// Every posted account's [`Seen`], over the journal's transactions and its
+/// time files' (generated postings left out: no file writes them).
+fn seen_accounts(journal: &Journal) -> HashMap<String, Seen> {
+    let mut seen: HashMap<String, Seen> = HashMap::new();
+    let one = Dec::new(1, 0);
+    let dot = Dec::new(25, 2);
+    let all = journal
+        .transactions
+        .iter()
+        .map(|t| (t, false))
+        .chain(journal.time_transactions.iter().map(|t| (t, true)));
+    for (txn, time) in all {
+        for posting in txn.postings.iter().filter(|p| p.generated.is_none()) {
+            let entry = seen
+                .entry(posting.account.0.clone())
+                .or_insert_with(|| Seen {
+                    all_one: true,
+                    one_or_dot: true,
+                    ..Seen::default()
+                });
+            let date = posting_date(txn, posting);
+            note_usage(&mut entry.usage, date);
+            entry.time |= time;
+            entry.real |= !time && posting.ptype != PostingType::Virtual;
+            entry.assertions |= posting.balance_assertion.is_some();
+            let quantity = posting.amounts.first().map(|a| a.quantity);
+            let is_one = quantity == Some(one) && posting.amounts.len() == 1;
+            entry.all_one &= is_one;
+            entry.one_or_dot &= is_one || (quantity == Some(dot) && posting.amounts.len() == 1);
+            let commodity = posting
+                .amounts
+                .first()
+                .map(|a| a.commodity.0.clone())
+                .or_else(|| {
+                    posting
+                        .balance_assertion
+                        .as_ref()
+                        .map(|b| b.amount.commodity.0.clone())
+                });
+            if let Some(commodity) = commodity
+                && entry
+                    .latest_commodity
+                    .as_ref()
+                    .is_none_or(|(_, at)| at.as_str() <= date)
+            {
+                entry.latest_commodity = Some((commodity, date.to_string()));
+            }
+        }
+    }
+    seen
+}
+
+/// A posting's date: its own `date:` tag, else its transaction's.
+pub(crate) fn posting_date<'a>(txn: &'a Transaction, posting: &'a Posting) -> &'a str {
+    posting.date.as_deref().unwrap_or(&txn.date)
+}
+
+fn note_usage(usage: &mut Usage, date: &str) {
+    usage.postings += 1;
+    if usage.first.as_deref().is_none_or(|first| date < first) {
+        usage.first = Some(date.to_string());
+    }
+    if usage.last.as_deref().is_none_or(|last| date > last) {
+        usage.last = Some(date.to_string());
+    }
+}

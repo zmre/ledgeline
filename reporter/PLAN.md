@@ -16,7 +16,7 @@ file orders the work and keeps the build log.
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | —           |
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
 | 6a    | Design pause: accounts editor with Patrick (mockups: `reporter/design/accounts-editor/`)       | done (Patrick chose layout B, 2026-12-07) |
-| 6b    | Shared accounts editor; Track area                                                            | —           |
+| 6b    | Shared accounts editor; Track area                                                            | Track core and CLI `log`/`trackers` done 2026-12-07; accounts editor and Track UI — |
 | 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (trial-balance defaults confirmed by Patrick 2026-12-07) |
 | 8     | Assistant extraction (R2) and Reporter's assistant                                           | R2 done 2026-12-07; Reporter's host waits for phase 4 |
 | 9     | Samples, logo, packaging, docs → first release (desktop, hledger)                            | —           |
@@ -430,3 +430,66 @@ its first host; nothing it does changed.
   agent loop.
 - `just test-integration` can't use port 5061: it is on fetch's blocked
   list (SIP over TLS), so Node refuses every request. 5063 passes.
+
+### 2026-12-07 — phase 6b: the Track core, CLI `log` and `trackers`
+
+See ARCHITECTURE "As built (Track core)". `reporter_core::track` reads
+trackers from account tags (or infers them), writes each kind's entry in
+the right file, indexes tags, reads and writes goals as `~` budgets, and
+parses quick-log lines. The CLI's `log` and `trackers` use it. No UI yet.
+
+- **Core.** `JournalEditor::add_transaction_to(txn, file)`: date-ordered
+  within a file the caller picks. `PeriodicDoc::verify` fixed: a second
+  period's goal for an account that already had one in the file failed
+  its round-trip check (Ledgeline's budget editor had the same bug; worth
+  a changelog line). `time::accounts::check_tag_value` made `pub`.
+- **hledger 2.0, checked** (`tests/track_hledger.rs`): every kind reads
+  back in `bal` with the value logged; tags and notes match `tag:` and
+  `desc:` queries; `~ every weekday` budgets 5 a week; a timeclock session
+  appended after later ones still counts; `check` passes.
+- Decisions taken while building (for review):
+  - **Inference only for virtual-only accounts.** An untagged account with
+    any real posting is money and never inferred, so a bank account with
+    balance assertions doesn't turn into a level. Timedot postings infer
+    check when each is 1 or a dot (0.25), else duration.
+  - **Subaccounts of a tracker are trackers too**, listed with
+    `inherited from …`, each tag inherited separately.
+  - **Tags go on the tracked posting**, the note is the description.
+  - **Time files are written in core's style.** Timedot amounts are `45m`
+    and `1h` (core's writing rule), not the plan table's `0.75`; a timedot
+    check is `1h` (reads as 1). A new day comes after a blank line with
+    its amount at column 40, as Ledgeline's time tracker writes it.
+  - **Target file.** `file:` is relative to the file that declares it,
+    like `include`, and must already be one of the journal's files. A
+    file that can't hold the entry is skipped (a level never goes into a
+    timedot file; a plain duration never into a timeclock file, which
+    needs a start and end), but a `file:` that can't is an error.
+  - **A duration in a journal file uses the tracker's unit**: `1.5 h` for
+    one inferred from timeclock, a bare number for timedot. hledger shows
+    bare and `h` hours on separate lines, so a tracker fed from both kinds
+    of time file shows two lines.
+  - **Amounts keep the places typed** (`3 mi`, `3.10 mi`) in the declared
+    style, else the style already used, else a symbol on the left (`$4.50`)
+    and a word on the right (`4 pts`). Zero is refused for sum, duration
+    and money (it records nothing); negatives are allowed (corrections).
+  - **Money's `from:` leg is elided** and must be set; the currency is
+    `unit:` or the account's last commodity.
+  - **Goals.** A new goal goes to the file with the tracker's other goals,
+    else the first with any `~` rule, else main. hledger adds every rule
+    for an account: a weekly 25 mi and a monthly 90 mi give December a
+    190 mi budget. The UI should offer one period per tracker, or say so.
+  - **Save as tracker** writes `track:sum` (core's `upsert_tag` spelling,
+    no space), changes a tag on the line it is on, appends a directive to
+    the main journal for an undeclared account, and adds no `commodity`
+    directive (the guided New tracker flow will).
+  - **Quick log.** A weekday means the latest one on or before today
+    (`monday` on a Monday is today). A word after a number that isn't the
+    tracker's unit becomes part of the note (`bike 12 mi` for a km tracker
+    logs 12 km with the note "mi"); attached (`12mi`) it is an error.
+  - **CLI.** `log` is the user's own entry, so it writes through links out
+    of the folder. It doesn't read Ledgeline's global settings; `--sort`
+    stands in for `autoSortJournal`. Several configured journals need
+    `--journal`.
+- Fixtures: `reporter-core/tests/fixtures/track/` (invented: run, weight,
+  mood, coffee, writing, stretch, code, a goals file), shared by the unit,
+  hledger and CLI tests. No existing fixture changed.

@@ -24,8 +24,8 @@ the build log are in [PLAN.md](PLAN.md).
 
 | Path                                   | Role                                                              |
 | -------------------------------------- | ----------------------------------------------------------------- |
-| `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature; `NativeEngine` for Reporter's own commands), the SVG/HTML renderer for every built-in display, template blocks, snapshots. Planned: trackers |
-| `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`, `embed`. Planned: app server, MBR embedding, GUI shell |
+| `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature; `NativeEngine` for Reporter's own commands), the SVG/HTML renderer for every built-in display, template blocks, snapshots, the Track core (`track`: trackers, entries, tag index, goals, quick log) |
+| `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`, `embed`, `log`, `trackers`. Planned: app server, MBR embedding, GUI shell |
 | `reporter/web`                         | SvelteKit SPA                                                     |
 | `reporter/web/widget`                  | script injected into MBR report pages                             |
 | `reporter/spikes/`                     | Phase 0 spike inputs (S3 capture script)                          |
@@ -284,6 +284,115 @@ DataSpec::Native ──Ctx::new (flags, window, query, pivot, styles)──▶ o
   balance, `bal -B -e` at three dates, ledger closings vs `bal -e`; CLI
   without hledger). The five `fixtures/business/reports/*.md` seed the §12
   business gallery groups.
+
+### As built (Track core, phase 6b)
+
+`reporter_core::track` (plan 57 §6) is what the Track area will call. Pure
+Rust over core, iOS-safe: files go through a `Vault`, nothing spawns a
+process, and today's date is the caller's.
+
+```
+account directives + postings ──Trackers::read──▶ Tracker { kind, unit, source, chips, file, from, scale, usage }
+"3.1 run type:trail yesterday" ──quick::parse──▶ QuickLog ──.request()──▶ LogRequest
+log(vault, main, &LogRequest, &LogOptions) ──▶ Logged { account, target { file, format, why }, text, moved }
+set_goal(vault, main, tracker, GoalPeriod, Option<Dec>, Outside) / goals(&journal, &tracker)
+save_as_tracker(vault, main, account, Kind, unit, Outside)
+TagIndex::build(&journal) ──▶ .account(a) / .chips(&tracker)
+```
+
+**Trackers** (`track::model`). `track:`, `unit:`, `better:`, `target:`,
+`tags:` (space-separated), `file:`, `from:`, `scale:` (`1-5`) are read from
+`account` directives, each tag from the nearest ancestor that has it. Every
+declared or posted account with an effective `track:` is a tracker
+(`Source::Declared` or `Inherited { from }`). An untagged account whose
+journal postings are all `(virtual)` is inferred (`Source::Inferred`):
+assertions or assignments → level; time-file postings → duration, or check
+when each is 1 or a dot; always `1` → check; else sum. An account with any
+real posting is money and shows only when tagged. A bad value is a warning
+and the tag is ignored. `unit` is `unit:`, else the latest posting's
+commodity (`h` for timeclock). `Trackers::find` takes the account (any
+case), an alias, or a `:`-boundary suffix, and refuses an ambiguous one.
+
+**Entries** (`track::entry::log`). One writer per kind:
+
+| Kind | On disk |
+| --- | --- |
+| sum | `(fitness:run)  3.1 mi  ; type:trail` |
+| level | `(body:weight)  = 179.5 lb` (balance assignment) |
+| check | `(habits:floss)  1`; in a timedot file `habits:stretch  1h` |
+| duration | timedot `projects:writing  45m`; a start–end in a timeclock file `i …`/`o …`; in a journal `(projects:code)  1.5 h` (its unit) |
+| score | `(mood)  4 pts`, refused outside `scale:` |
+| money | `expenses:coffee  $4.50` and the `from:` leg, elided |
+
+The note is the transaction's description (a timeclock session's
+description, a timedot line's comment); tags go on the tracked posting.
+The entry is written as text, read back through the parser with the
+journal's styles, and handed to the editor, so the file says exactly what
+was parsed. Target file: `file:` (relative to the declaring file, like
+`include`; must be one of the journal's files) → the file of the latest
+posting → the declaring file → main; a candidate that can't hold the entry
+is skipped, a `file:` that can't is an error. Journal files go through
+core's new `JournalEditor::add_transaction_to` (date-ordered within that
+file), then `sort_sources` when `LogOptions::auto_sort`, then `save`
+(revision-checked). Time files go through core's `time::write`
+(`insert_entry`, `clock_in`/`clock_out`), the whole journal is re-parsed
+with the new text and the tracker's hours on that date must grow by the
+entry, then `Vault::replace` over the revision the editor read.
+`Outside::WriteThrough` (the user's own entry, the default) writes through
+a link out of the folder; `Outside::Refuse` (automatic) refuses.
+
+**Tag index** (`track::tags`). Per account: tag names and values from each
+posting and its transaction (hidden `_…`, `date`, `date2` and timedot's
+`t` left out), ranked by last date used, then count, then name.
+`chips(&tracker)` gives the `tags:` names in order (unused ones empty), or
+every used name.
+
+**Goals** (`track::goals`). A goal is a `~` rule's posting to the tracker's
+account. Plain intervals are written through core's `periodic`
+(`GoalRequest::Set`/`Remove`/`AddBlock`); `every weekday` (rest days) is
+appended as a block, or its amount or line spliced, since `periodic` writes
+headers only for bare intervals. Either way the journal is re-parsed and
+the goal must read back as asked before `Vault::replace`. A new goal goes
+to the file holding the tracker's other goals, else the first file with a
+`~` rule, else main. A level's `target:` comes back as
+`Goals::target` with a note that hledger can't express it.
+
+**Save as tracker** (`track::declare`). Sets `track:` and `unit:` through
+core's `upsert_tag`, on the directive line or on the indented `;` line that
+already carries the tag (`JournalEditor::edit_lines`); an undeclared
+account gets `account NAME  ; track:KIND, unit:UNIT` at the end of the main
+journal (`append_directives`). Must read back as a declared tracker.
+
+**Quick log** (`track::quick`). Words in any order: the tracker (the
+longest run of words naming exactly one), a value (`3.1`, `3.1mi`,
+`3.1 mi`, `45m`, `1h30m`, `9:00-10:30`; none for a check), `name:value`
+tags, a date (`today`, `yesterday`, a weekday: the latest on or before
+today, ISO) and a note (leftover words and anything after `;`).
+`quick::value` and `quick::date` read a lone value and date for the CLI.
+
+**CLI.** `log TRACKER VALUE [--date D] [--tag k:v]… [--note T] [--sort]
+[--journal F] [--root DIR] [--today D]` and `trackers [ROOT] [--journal F]`
+(columns: tracker, kind, unit, source, entries, last). The journal is
+`--journal`, else `[reporter] journal` in a hand-made `ledgeline.toml`,
+else the only standalone journal. `log` never reads Ledgeline's settings;
+`--sort` stands in for `autoSortJournal`. Exit 1 for a refused entry, 2
+for usage.
+
+**Core changes.** `JournalEditor::add_transaction_to` (shares
+`add_transaction`'s body); `PeriodicDoc::verify` now matches each
+surviving goal line by content and treats every unmatched line as an
+append (adding a second period's goal for an account that already had one
+in the file used to fail its round-trip check, in Ledgeline's budget
+editor too); `time::accounts::check_tag_value` is `pub`.
+
+**Tests.** `track/tests.rs` (every kind on disk, the target order, bad
+requests write nothing, auto-sort, tag ranking, goals, save as tracker)
+and `quick.rs`/`declare.rs` unit tests over `tests/fixtures/track/`
+(invented books); `tests/track_hledger.rs` logs every kind and sets goals
+in a scratch copy, then checks hledger 2.0's `bal`, `reg` with tag and
+description queries, `bal --budget` and `check`; `tests/track_outside.rs`
+(a link out: refused when automatic, written through otherwise);
+`ledgeline-reporter/tests/track_cli.rs`.
 
 ### As built (R2): the shared assistant
 
