@@ -25,6 +25,8 @@ pub(crate) mod folder;
 mod gui;
 pub(crate) mod mbr;
 pub(crate) mod native;
+// MERGE SEAM (A): Reporter's own MBR page templates (plan 58 U6).
+pub(crate) mod page_templates;
 #[cfg(feature = "gui")]
 pub(crate) mod pdf;
 pub(crate) mod prefs;
@@ -131,6 +133,9 @@ struct Shared {
     native: Option<Arc<dyn Native>>,
     engines: Arc<Engines>,
     theme: ThemeName,
+    /// Reporter's MBR page templates, written at startup (plan 58 U6);
+    /// `None` when they couldn't be, and MBR's own (with chrome) are used.
+    page_templates: Option<std::path::PathBuf>,
     /// Whether MBR runs for a window (its GUI mode).
     gui: bool,
     /// The watcher over the open folder (`server`).
@@ -145,6 +150,14 @@ impl AppState {
     /// State with nothing open. UI prefs go to the files unless
     /// [`prefs::IN_BROWSER_ENV`] says the browser keeps them (e2e).
     pub(crate) fn new(app_dirs: AppDirs, native: Option<Arc<dyn Native>>, gui: bool) -> Self {
+        let page_templates = page_templates::install(&app_dirs)
+            .inspect_err(|error| {
+                eprintln!(
+                    "{}: report pages keep MBR's chrome: {error}",
+                    APP.log_prefix
+                )
+            })
+            .ok();
         let state = Self {
             inner: Arc::new(Shared {
                 folder: ArcSwapOption::empty(),
@@ -153,6 +166,7 @@ impl AppState {
                 native,
                 engines: Arc::new(Engines::default()),
                 theme: Arc::new(RwLock::new("default".to_string())),
+                page_templates,
                 gui,
                 #[cfg(feature = "server")]
                 watcher: Mutex::new(None),
@@ -180,6 +194,7 @@ impl AppState {
             target,
             self.inner.gui,
             Arc::clone(&self.inner.theme),
+            self.inner.page_templates.clone(),
         )?);
         folder.warm();
         #[cfg(feature = "server")]

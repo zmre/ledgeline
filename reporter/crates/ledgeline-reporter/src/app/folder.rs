@@ -109,7 +109,12 @@ impl OpenFolder {
     ///
     /// # Errors
     /// Why MBR can't start over the folder (its `.mbr/config.toml`).
-    pub(crate) fn open(target: &Target, gui: bool, theme: ThemeName) -> Result<Self, String> {
+    pub(crate) fn open(
+        target: &Target,
+        gui: bool,
+        theme: ThemeName,
+        templates: Option<PathBuf>,
+    ) -> Result<Self, String> {
         let root = target.root.clone();
         let views = Arc::new(Views::default());
         let config = mbr_config(&root).map_err(|e| format!("MBR configuration: {e}"))?;
@@ -126,6 +131,7 @@ impl OpenFolder {
                     &customize_root,
                     &customize_views,
                     &theme.read().unwrap_or_else(PoisonError::into_inner),
+                    templates.as_deref(),
                 )
             }),
         )
@@ -277,14 +283,19 @@ pub(crate) fn mbr_config(root: &Path) -> Result<MbrConfig, mbr_core::errors::Mbr
 /// [`StripVault`], the widget and theme in every page's head, the report
 /// fence claimed (MD2) and folded (MD3, MBR's default), MBR's page shortcuts
 /// off (MD9: Reporter owns the keys), per-note page templates off for
-/// reports (MD8), editing and tasks off. The CSP is set per response by
+/// reports (MD8), editing and tasks off, and Reporter's own page template
+/// (`templates`, plan 58 U6: no MBR chrome). The CSP is set per response by
 /// [`super::mbr::fallback`] (it names the origin a request came to).
 pub(crate) fn customize(
     mut config: ServerConfig,
     root: &Path,
     views: &Arc<Views>,
     theme: &str,
+    templates: Option<&Path>,
 ) -> ServerConfig {
+    if let Some(templates) = templates {
+        config.template_folder = Some(templates.to_path_buf());
+    }
     config.embedded = Some(EmbeddedStorage {
         vault: Arc::new(StripVault::new(root, Arc::clone(views))),
         snapshot: None,
@@ -362,7 +373,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let config = mbr_config(dir.path()).expect("config");
         let views = Arc::new(Views::default());
-        let server = customize(ServerConfig::from(&config), dir.path(), &views, "default");
+        let server = customize(
+            ServerConfig::from(&config),
+            dir.path(),
+            &views,
+            "default",
+            None,
+        );
         assert!(server.claimed_languages.iter().any(|l| l == FENCE_LANGUAGE));
         assert!(!server.page_shortcuts);
         assert!(!server.edit_enabled);
@@ -382,7 +399,7 @@ mod tests {
             "MBR's default folds the report fence"
         );
         // A second pass changes nothing more.
-        let again = customize(server, dir.path(), &views, "default");
+        let again = customize(server, dir.path(), &views, "default", None);
         assert_eq!(
             again
                 .claimed_languages
