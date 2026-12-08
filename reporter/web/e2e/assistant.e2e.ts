@@ -198,7 +198,7 @@ test("propose_report: a new report file, approved, and in the folder's list", as
 
     // The folder's list has it (re-read after the write), and Open report shows it.
     // MERGE SEAM (A): the list is the Browse drawer now (plan 58 U4).
-    await page.locator('[data-action="browse"]').click();
+    await page.getByTestId("reports-bar").locator('[data-action="browse"]').click();
     await expect(page.getByTestId("browse-list")).toContainText("Coffee");
     await page.getByTestId("browse-drawer").getByRole("button", {name: "Close"}).first().click();
     await expect(page.getByTestId("browse-drawer")).toBeHidden();

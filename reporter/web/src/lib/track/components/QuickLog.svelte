@@ -187,7 +187,9 @@
         const slot = slotOfEvent(event);
         if (slot !== null) {
             event.preventDefault();
-            choose(slots.find((s) => s.key === slot) ?? null, slot);
+            // Slots still loading (just opened, or reloading after a write): pick once they're in.
+            if (track.slots === null) void track.loadSlots().then((loaded) => choose(loaded.find((s) => s.key === slot) ?? null, slot));
+            else choose(slots.find((s) => s.key === slot) ?? null, slot);
         } else if (isPinEvent(event)) {
             event.preventDefault();
             void pin();

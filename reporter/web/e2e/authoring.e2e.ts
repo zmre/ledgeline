@@ -130,7 +130,7 @@ test("D2: the focus ring shows only while navigating by keyboard", async ({page}
 });
 
 test("expand fills the window, and Show entries lists the transactions", async ({page}) => {
-    await openApp(page, EDITOR_SERVER_URL, "reports/edit-me.md");
+    await openApp(page, EDITOR_SERVER_URL, "reports/expand-me.md");
     await focusBlock(page, 1);
     await page.keyboard.press("f");
     const sheet = page.getByTestId("expand-sheet");

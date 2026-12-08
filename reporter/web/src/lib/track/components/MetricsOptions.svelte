@@ -50,7 +50,7 @@
     }
 </script>
 
-<div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Metrics options" data-testid="metrics-bar">
+<div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Metrics options" data-testid="metrics-options-bar">
     <label class="input w-full max-w-xs input-sm">
         <span class="text-base-content/60">Filter</span>
         <input

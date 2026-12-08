@@ -11,6 +11,9 @@
     import {assistantChat, assistantStatus} from "./app.svelte";
     import ResultsDialog from "./ResultsDialog.svelte";
 
+    /** Where the panel starts: under the top bar, as in Ledgeline. */
+    let {top = 0}: {top?: number} = $props();
+
     let resultsOpen = $state(false);
 
     onMount(() => void assistantStatus.connect(""));
@@ -31,7 +34,13 @@
 </script>
 
 {#if shown}
-    <AssistantPanel chat={assistantChat} profile={assistantStatus.profile} profiles={assistantStatus.profiles} onOpenFullView={() => (resultsOpen = true)} />
+    <AssistantPanel
+        {top}
+        chat={assistantChat}
+        profile={assistantStatus.profile}
+        profiles={assistantStatus.profiles}
+        onOpenFullView={() => (resultsOpen = true)}
+    />
 {/if}
 {#if resultsOpen && assistantStatus.enabled}
     <ResultsDialog

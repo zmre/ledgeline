@@ -15,8 +15,7 @@
     import {track} from "./store.svelte.js";
 
     const folderOpen = (): boolean => app.folder?.open === true;
-    const noOverlay = (): boolean =>
-        !app.chooserOpen && !app.settingsOpen && !app.paletteOpen && !track.quickOpen && !track.newOpen && track.commodity === null;
+    const noOverlay = (): boolean => !app.chooserOpen && !app.settingsOpen && !track.quickOpen && !track.newOpen && track.commodity === null;
 
     provideActions({
         "quick-log": {run: () => track.openQuick(), enabled: () => folderOpen() && noOverlay()},

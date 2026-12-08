@@ -188,6 +188,12 @@ export class ReporterApp {
                 this.editHook?.(msg.id);
                 break;
             case "settled":
+                // A write the page re-rendered in place (no reload, so no
+                // `ready`): focus the block now, with the input that made it.
+                if (this.#focusAfterReload !== null) {
+                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: this.#focusAfterReload, keys: this.navigatingByKeys});
+                    this.#focusAfterReload = null;
+                }
                 break;
         }
     }

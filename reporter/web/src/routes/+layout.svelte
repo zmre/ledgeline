@@ -36,6 +36,7 @@
     import {track} from "#lib/track/store.svelte.js";
     // MERGE SEAM (assistant): the assistant's panel, key and results (plan 57 phase 8).
     import Assistant from "#lib/assistant/Assistant.svelte";
+    import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
 
     let {children} = $props();
 
@@ -119,6 +120,9 @@
         return () => window.removeEventListener(MENU_EVENT, onMenu);
     });
 
+    let topBarHeight = $state(0);
+    const assistantDocked = $derived(assistantStatus.enabled && assistantChat.panelOpen);
+
     onMount(() => {
         void uiPrefs.load();
         void app.loadCapabilities();
@@ -142,8 +146,9 @@
 
 <!-- MERGE SEAM (A): the top bar over the page (plan 58 U1); no sidebar. -->
 <div class="flex h-screen flex-col bg-base-100 text-base-content">
-    <TopBar />
-    <main class="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div bind:clientHeight={topBarHeight}><TopBar /></div>
+    <!-- The assistant docks beside the page (md and up) instead of covering its options bar. -->
+    <main class="flex min-h-0 min-w-0 flex-1 flex-col {assistantDocked ? 'md:pr-[28rem]' : ''}">
         {@render children()}
     </main>
 </div>
@@ -157,7 +162,7 @@
 <EditorOverlays />
 <TrackGlobal /><!-- MERGE SEAM (track) -->
 <!-- MERGE SEAM (assistant) -->
-<Assistant />
+<Assistant top={topBarHeight} />
 
 {#if app.notice !== null || app.busy !== null}
     <div class="toast toast-end" role="status" data-testid="notice">

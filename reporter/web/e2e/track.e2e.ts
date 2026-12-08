@@ -222,9 +222,13 @@ test("the detail page logs like its card", async ({page}) => {
     await expect(page.getByTestId("notice")).toContainText("Logged");
     await expect.poll(() => books("log.journal")).toMatch(/2026-12-07\n {4}\(mood\) {2}3 pts/);
     await expect(detail.getByTestId("entries")).toContainText("3 pts");
+    // No `commodity pts` directive: the prompt asks (Not now with Escape).
+    const prompt = page.getByTestId("commodity-prompt");
+    await expect(prompt).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(prompt).toBeHidden();
 
     // A check's detail checks off with space.
-    await field.press("Escape");
     await page.keyboard.press("Escape");
     await toCards(page);
     await page.keyboard.press("3");

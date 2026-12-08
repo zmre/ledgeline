@@ -39,6 +39,9 @@ test("g m and g r switch tabs, each with its own URL and options bar", async ({p
     await expect(page.getByTestId("tab-metrics")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("metrics-bar")).toBeVisible();
     await expect(page.getByTestId("reports-bar")).toHaveCount(0);
+    // Metrics focuses its filter (plan 58 C); Escape hands the keys back.
+    await expect(page.getByTestId("metrics-filter")).toBeFocused();
+    await page.keyboard.press("Escape");
     // Back to Reports: the report that was open.
     await chord(page, "g", "r");
     await expect(page).toHaveURL(/report=reports%2Fok\.md/);
@@ -121,11 +124,11 @@ test("a report without a journal says so in one line; Problems has the rest (D8)
     await chord(page, "g", "p");
     const drawer = page.getByTestId("problems-drawer");
     await expect(drawer).toBeVisible();
-    const problem = drawer.getByTestId("problem").filter({hasText: "Lost has no journal"});
+    const problem = drawer.getByTestId("problem").filter({hasText: "This report has no journal"});
     await expect(problem).toHaveCount(1);
-    await expect(problem).toHaveAttribute("data-severity", "error");
-    // The long reason is the detail, and the fix is a button.
-    await expect(problem).toContainText("side.journal");
+    await expect(problem).toHaveAttribute("data-severity", "warning");
+    // Not the list of every journal in the folder; the fix is a button.
+    await expect(problem).not.toContainText("side.journal");
     await expect(problem.getByRole("button", {name: "Choose…"})).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
@@ -134,7 +137,7 @@ test("a report without a journal says so in one line; Problems has the rest (D8)
     await openApp(page, SHELL_SERVER_URL, "reports/ok.md");
     await expect(page.getByTestId("no-journal")).toHaveCount(0);
     await chord(page, "g", "p");
-    await expect(page.getByTestId("problems-drawer").getByTestId("problem").filter({hasText: "Lost"})).toHaveCount(0);
+    await expect(page.getByTestId("problems-drawer").getByTestId("problem").filter({hasText: "This report has no journal"})).toHaveCount(0);
 });
 
 test("Settings → Accounts opens on the folder's journal, not the last report's (D5)", async ({page}) => {
