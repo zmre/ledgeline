@@ -1,0 +1,49 @@
+import {defineConfig} from "@playwright/test";
+
+/**
+ * Reporter's e2e suite (plan 57 §15), on its own ports so it can run beside
+ * Ledgeline's (5092–5099, 4173) and the invoicer's (5192–5199, 4273):
+ *   - 5181: the main server, over a scratch copy of the CLI's `books` fixture;
+ *   - 5182: a second copy, which live.e2e.ts appends to.
+ * Every spec loads the SPA the server EMBEDS (`/app/`): report pages carry a
+ * CSP naming the server's own origin, so a vite preview on another port could
+ * not frame them. Run it with `just reporter-e2e` (builds the SPA, then the
+ * debug binary that embeds it). $LEDGELINE_REPORTER_BIN overrides the binary.
+ * hledger comes from $LEDGELINE_HLEDGER, else PATH.
+ */
+
+/** The token the servers are launched with. */
+export const API_TOKEN = "ledgeline-reporter-e2e-token";
+
+export const SERVER_URL = "http://127.0.0.1:5181";
+export const COPY = "../../target/e2e-reporter-books";
+
+export const LIVE_SERVER_URL = "http://127.0.0.1:5182";
+export const LIVE_COPY = "../../target/e2e-reporter-live";
+
+/** The fixture both copies are made from. */
+const FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/books";
+
+const BIN = process.env.LEDGELINE_REPORTER_BIN ?? "../../target/debug/ledgeline-reporter";
+
+const SERVER_ENV: Record<string, string> = {
+    LEDGELINE_REPORTER_TOKEN: API_TOKEN,
+    LEDGELINE_UI_PREFS_IN_BROWSER: "1",
+    LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1",
+    ...(process.env.LEDGELINE_HLEDGER ? {LEDGELINE_HLEDGER: process.env.LEDGELINE_HLEDGER} : {}),
+};
+
+const stage = (copy: string, port: number): string =>
+    `rm -rf ${copy} && mkdir -p ../../target && cp -R ${FIXTURE} ${copy} && exec ${BIN} --server ${copy} --port ${port}`;
+
+export default defineConfig({
+    webServer: [
+        {command: stage(COPY, 5181), env: SERVER_ENV, url: `${SERVER_URL}/app/`, reuseExistingServer: false},
+        {command: stage(LIVE_COPY, 5182), env: SERVER_ENV, url: `${LIVE_SERVER_URL}/app/`, reuseExistingServer: false},
+    ],
+    use: {baseURL: SERVER_URL, timezoneId: "America/Denver", colorScheme: "dark", permissions: ["clipboard-read", "clipboard-write"]},
+    testDir: "e2e",
+    testMatch: "**/*.e2e.{ts,js}",
+    // The main server's copy is only read; live.e2e.ts writes its own.
+    fullyParallel: false,
+});
