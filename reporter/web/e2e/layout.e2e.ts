@@ -94,19 +94,22 @@ test("Layout… draws two areas by keyboard, assigns the sections and saves a co
     expect(blocks(after)).toEqual(blocks(before));
 
     // The dashboard shows the grid: Running on the left, Spending on the right.
-    await blocksRendered(page);
+    // The page reloads with the new frontmatter; wait for it to reflow.
     const sections = reportFrame(page).locator(".mbr-grid > section");
-    await expect(sections).toHaveCount(2);
-    const spending = await sections.nth(0).boundingBox();
-    const running = await sections.nth(1).boundingBox();
-    expect(spending).not.toBeNull();
-    expect(running).not.toBeNull();
-    if (spending !== null && running !== null) {
-        expect(running.x).toBeLessThan(spending.x);
-        expect(Math.abs(running.y - spending.y)).toBeLessThan(2);
-        // 1fr : 2fr.
-        expect(spending.width).toBeGreaterThan(running.width * 1.5);
-    }
+    await expect(async () => {
+        await expect(sections).toHaveCount(2);
+        const spending = await sections.nth(0).boundingBox();
+        const running = await sections.nth(1).boundingBox();
+        expect(spending).not.toBeNull();
+        expect(running).not.toBeNull();
+        if (spending !== null && running !== null) {
+            expect(running.x).toBeLessThan(spending.x);
+            expect(Math.abs(running.y - spending.y)).toBeLessThan(2);
+            // 1fr : 2fr.
+            expect(spending.width).toBeGreaterThan(running.width * 1.5);
+        }
+    }).toPass({timeout: 10_000});
+    await blocksRendered(page);
 });
 
 test("a new dashboard preset opens in the layout editor", async ({page}) => {

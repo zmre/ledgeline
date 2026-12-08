@@ -13,6 +13,8 @@
 //! parses it to a drawn layout or says why it can't, and holds every
 //! template and gap it writes to MD1's grammar.
 
+use std::sync::Arc;
+
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Query, State};
 use axum::routing::{get, post};
@@ -28,7 +30,7 @@ use serde_json::json;
 use super::AppState;
 use super::api::{ApiError, ApiResult, blocking, body, open_folder};
 use super::blocks;
-use super::editor::{edit_error, opened, saved_json, store_error, write};
+use super::editor::{announce, edit_error, opened, saved_json, store_error, write};
 
 /// The layout editor's routes (merged into the token routes).
 pub(crate) fn routes() -> Router<AppState> {
@@ -121,7 +123,8 @@ async fn save(
     } = body(payload)?;
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
-    blocking(move || {
+    let written = (Arc::clone(&folder), path.clone());
+    let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let edited = match (layout, sections, raw) {
             (Some(layout), Some(sections), None) => apply_layout(&opened.text, &layout, &sections),
@@ -136,7 +139,10 @@ async fn save(
         let saved = write(&folder, &path, &opened, &edited)?;
         Ok(no_store_json(saved_json(&path, &saved, None)))
     })
-    .await
+    .await;
+    // Plan 58 D1: the page learns of the write now, not when the watcher settles.
+    announce(&written, answer.is_ok()).await;
+    answer
 }
 
 #[cfg(test)]

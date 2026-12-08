@@ -10,8 +10,7 @@
     import {layoutEditor} from "#lib/layout/store.svelte.js";
     import LayoutEditor from "./LayoutEditor.svelte";
 
-    const free = () =>
-        app.detail !== null && !layoutEditor.open && !editor.open && !app.chooserOpen && !app.paletteOpen && !app.settingsOpen && app.expand === null;
+    const free = () => app.detail !== null && !layoutEditor.open && !editor.open && !app.chooserOpen && !app.settingsOpen && app.expand === null;
 
     provideActions({
         "report.layout": {run: () => void layoutEditor.openEditor(), enabled: free},

@@ -264,6 +264,21 @@ impl OpenFolder {
                 event: ChangeEventType::Modified,
             });
         }
+        // MBR's live reload reloads a page whose markdown changed; with the
+        // embedded vault it has no watcher of its own, so it hears it here
+        // (a frontmatter-only edit, e.g. a new layout, needs the reload).
+        for path in changed.iter().filter(|p| !in_mbr(p)) {
+            let is_markdown = path.extension().is_some_and(|e| {
+                e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown")
+            });
+            if let (true, Ok(rel)) = (is_markdown, path.strip_prefix(root)) {
+                let _ = server.file_changes().send(FileChangeEvent {
+                    path: path.to_string_lossy().into_owned(),
+                    relative_path: rel.to_string_lossy().replace('\\', "/"),
+                    event: ChangeEventType::Modified,
+                });
+            }
+        }
         let mut paths: Vec<String> = changed
             .iter()
             .filter(|p| !in_mbr(p))

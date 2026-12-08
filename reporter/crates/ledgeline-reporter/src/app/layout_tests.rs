@@ -236,7 +236,10 @@ async fn saving_is_revision_checked_and_writes_only_the_attributes_needed() {
     .await;
     assert_eq!(status, StatusCode::OK, "{saved}");
     let text = std::fs::read_to_string(h.root.join(HEALTH)).unwrap();
-    assert!(text.contains("grid-template: '\"head head\" \"left right\" / 2fr 1fr'\ngrid-gap: 1rem\n"), "{text}");
+    assert!(
+        text.contains("grid-template: '\"head head\" \"left right\" / 2fr 1fr'\ngrid-gap: 1rem\n"),
+        "{text}"
+    );
     assert_eq!(
         mbr_section_areas(&text),
         [

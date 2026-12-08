@@ -20,7 +20,7 @@
     let query = $state("");
     let selected = $state(0);
     const rows = $derived(filterRows(paletteRows(handlerFor), query));
-    // MERGE SEAM (C): found reports and trackers, before the commands.
+    // MERGE SEAM (C): found reports and trackers, after the commands.
     if (track.list === null && app.folder?.open === true) void track.load();
     const finds = $derived(findRows(query, app.reports, track.trackers));
     const count = $derived(finds.length + rows.length);
@@ -31,12 +31,15 @@
         else openTracker(find.journal, find.account);
     }
 
+    // Commands first (a command word often also matches a report's name),
+    // then the reports and trackers found.
     function run(index: number): void {
-        if (index < finds.length) {
-            open(finds[index]);
+        if (index >= rows.length) {
+            const find = finds[index - rows.length];
+            if (find !== undefined) open(find);
             return;
         }
-        const row = rows[index - finds.length];
+        const row = rows[index];
         if (row === undefined) return;
         app.paletteOpen = false;
         // After the palette closes, so a dialog the action opens gets focus.
@@ -78,19 +81,7 @@
             {onkeydown}
         />
         <ul class="menu max-h-[60vh] w-full flex-nowrap overflow-y-auto p-0" role="listbox" aria-label="Commands">
-            {#each finds as find, i (find.key)}
-                <li role="option" aria-selected={i === selected} data-testid="palette-find" data-kind={find.kind}>
-                    <button type="button" data-control class:menu-active={i === selected} onclick={() => run(i)}>
-                        <span class="badge badge-sm {find.kind === 'tracker' ? 'badge-secondary' : 'badge-ghost'}">
-                            {find.kind === "tracker" ? "Tracker" : "Report"}
-                        </span>
-                        <span class="flex-1 truncate text-left">{find.label}</span>
-                        <span class="truncate text-xs text-base-content/60">{find.detail}</span>
-                    </button>
-                </li>
-            {/each}
-            {#each rows as row, r (row.id)}
-                {@const i = r + finds.length}
+            {#each rows as row, i (row.id)}
                 <li role="option" aria-selected={i === selected}>
                     <button type="button" data-control class:menu-active={i === selected} onclick={() => run(i)}>
                         <span class="flex-1 text-left">{row.label}</span>
@@ -100,6 +91,18 @@
                                 {#each formatKeys(row.keys) as token, t (t)}<kbd class="kbd kbd-xs">{token.text}</kbd>{/each}
                             </span>
                         {/if}
+                    </button>
+                </li>
+            {/each}
+            {#each finds as find, f (find.key)}
+                {@const i = f + rows.length}
+                <li role="option" aria-selected={i === selected} data-testid="palette-find" data-kind={find.kind}>
+                    <button type="button" data-control class:menu-active={i === selected} onclick={() => run(i)}>
+                        <span class="badge badge-sm {find.kind === 'tracker' ? 'badge-secondary' : 'badge-ghost'}">
+                            {find.kind === "tracker" ? "Tracker" : "Report"}
+                        </span>
+                        <span class="flex-1 truncate text-left">{find.label}</span>
+                        <span class="truncate text-xs text-base-content/60">{find.detail}</span>
                     </button>
                 </li>
             {/each}

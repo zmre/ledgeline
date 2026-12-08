@@ -126,7 +126,7 @@ test("D2: the focus ring shows only while navigating by keyboard", async ({page}
     // Back on the keyboard, the ring is back.
     await page.keyboard.press("j");
     await expect(reportFrame(page).locator("html")).toHaveAttribute("data-lr-nav", "keys");
-    expect(await ring()).not.toBe("none");
+    await expect.poll(ring).not.toBe("none");
 });
 
 test("expand fills the window, and Show entries lists the transactions", async ({page}) => {
