@@ -1,0 +1,32 @@
+<script lang="ts">
+    import {page} from "$app/state";
+    import {app} from "#lib/app.svelte.js";
+    import ActionButton from "#lib/components/ActionButton.svelte";
+    import ReportView from "#lib/components/ReportView.svelte";
+
+    // The report shown is the URL's `?report=` (so Back works).
+    $effect(() => {
+        void app.select(page.url.searchParams.get("report"));
+    });
+</script>
+
+{#if app.folderError !== null}
+    <div class="p-6" role="alert">
+        <p class="text-error">{app.folderError}</p>
+    </div>
+{:else if app.folder === null}
+    <p class="p-6 text-base-content/60">Loading…</p>
+{:else if !app.folder.open}
+    <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" data-testid="no-folder">
+        <h2 class="text-lg font-semibold">No folder is open</h2>
+        <p class="max-w-md text-base-content/70">Open a folder with your journals and reports (markdown files with <code>type: report</code>), or a journal.</p>
+        <ActionButton action="open-folder" class="btn btn-primary" />
+    </div>
+{:else if app.path === null}
+    <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" data-testid="no-report">
+        <p class="text-base-content/70">Choose a report from the list.</p>
+        <ActionButton action="chooser" class="btn" />
+    </div>
+{:else}
+    <ReportView />
+{/if}

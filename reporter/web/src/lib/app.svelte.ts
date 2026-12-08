@@ -1,0 +1,280 @@
+// The SPA's state: the open folder, the report shown, its frame, and the
+// overlays. Pages and components read it; the actions they provide call it.
+import {ensureSession, exportPdf, fetchFolder, fetchReport, openFolder, openInLedgeline, renderAll, renderBlock, setView, UnavailableError} from "./api.js";
+import {addRecent} from "./chooser.js";
+import {localTimestamp} from "./dates.js";
+import {blockSheets, coverSheet, workbookName} from "./excel.js";
+import {claimedKeys, keyEventFrom, postToFrame} from "./frame.js";
+import {frameMessage, type BlockMove, type MarkRef, type ScrollAction} from "./protocol.js";
+import {neighbour} from "./tree.js";
+import type {BlockResult, Folder, ReportDetail, ReportSummary, View} from "./types.js";
+import {nextView} from "./views.js";
+
+export const APP_NAME = "Ledgeline Reporter";
+
+export interface Notice {
+    kind: "info" | "error";
+    text: string;
+}
+
+export class ReporterApp {
+    folder = $state<Folder | null>(null);
+    folderError = $state<string | null>(null);
+    /** The report shown (root-relative path), or null. */
+    path = $state<string | null>(null);
+    detail = $state<ReportDetail | null>(null);
+    detailError = $state<string | null>(null);
+    /** Bumped to reload the frame (a view change re-renders the page). */
+    frameNonce = $state(0);
+    focusedBlock = $state<string | null>(null);
+    expand = $state<{id: string; mark?: MarkRef} | null>(null);
+    expanded = $state<BlockResult | null>(null);
+    expandError = $state<string | null>(null);
+    chooserOpen = $state(false);
+    paletteOpen = $state(false);
+    settingsOpen = $state(false);
+    exportMenuOpen = $state(false);
+    recents = $state<string[]>([]);
+    notice = $state<Notice | null>(null);
+    busy = $state<string | null>(null);
+    /** The frame's window, once its widget said `ready`. */
+    frame: HTMLIFrameElement | null = null;
+    /** A sidebar item to focus (`g r`), bumped to ask again. */
+    sidebarFocus = $state(0);
+    #navigate: (path: string | null) => void = () => {};
+
+    get reports(): ReportSummary[] {
+        return this.folder?.open === true ? this.folder.reports : [];
+    }
+
+    get current(): ReportSummary | null {
+        return this.reports.find((r) => r.path === this.path) ?? null;
+    }
+
+    /** The layout hands in how to change the URL (`?report=`). */
+    setNavigator(navigate: (path: string | null) => void): void {
+        this.#navigate = navigate;
+    }
+
+    say(text: string, kind: Notice["kind"] = "info"): void {
+        this.notice = {kind, text};
+    }
+
+    async loadFolder(): Promise<void> {
+        try {
+            this.folder = await fetchFolder();
+            this.folderError = null;
+        } catch (error) {
+            this.folderError = message(error);
+        }
+    }
+
+    /** Show `path` (from the URL). */
+    async select(path: string | null): Promise<void> {
+        if (path === this.path && (path === null || this.detail?.path === path)) return;
+        this.path = path;
+        this.detail = null;
+        this.detailError = null;
+        this.focusedBlock = null;
+        if (path === null) return;
+        this.recents = addRecent(this.recents, path);
+        await this.loadDetail();
+    }
+
+    async loadDetail(): Promise<void> {
+        const path = this.path;
+        if (path === null) return;
+        try {
+            await ensureSession();
+            const detail = await fetchReport(path);
+            if (this.path === path) this.detail = detail;
+        } catch (error) {
+            if (this.path === path) this.detailError = message(error);
+        }
+    }
+
+    open(path: string | null): void {
+        this.chooserOpen = false;
+        this.#navigate(path);
+    }
+
+    step(delta: number): void {
+        const next = neighbour(this.reports, this.path, delta);
+        if (next !== null) this.open(next.path);
+    }
+
+    // ---- frame ----
+
+    attachFrame(frame: HTMLIFrameElement | null): void {
+        this.frame = frame;
+    }
+
+    scroll(action: ScrollAction): void {
+        postToFrame(this.frame, {lr: 1, type: "scroll", action});
+    }
+
+    moveBlock(move: BlockMove): void {
+        postToFrame(this.frame, {lr: 1, type: "block", move});
+    }
+
+    /** Messages from the widget; `handleKey` is the keymap's entry point. */
+    onFrameMessage(event: MessageEvent, handleKey: (event: KeyboardEvent) => void): void {
+        if (event.origin !== window.location.origin || this.frame === null || event.source !== this.frame.contentWindow) return;
+        const msg = frameMessage(event.data);
+        if (msg === null) return;
+        switch (msg.type) {
+            case "ready":
+                postToFrame(this.frame, {lr: 1, type: "claim", keys: claimedKeys()});
+                break;
+            case "key":
+                handleKey(keyEventFrom(msg));
+                break;
+            case "expand":
+                void this.openExpand(msg.id, msg.mark);
+                break;
+            case "focus":
+                this.focusedBlock = msg.id;
+                break;
+            case "edit":
+                // The block editor is phase 5.
+                break;
+            case "settled":
+                break;
+        }
+    }
+
+    /** A change on disk: re-read what is shown, and tell the frame. */
+    onChange(paths: string[]): void {
+        const all = paths.length === 0;
+        if (all || paths.some((p) => /\.(md|markdown)$/i.test(p))) void this.loadFolder();
+        if (all || (this.path !== null && paths.includes(this.path))) void this.loadDetail();
+        postToFrame(this.frame, {lr: 1, type: "changed", paths});
+        if (this.expand !== null) void this.openExpand(this.expand.id, this.expand.mark);
+    }
+
+    // ---- views ----
+
+    get view(): View {
+        return this.detail?.view ?? this.current?.view ?? "document";
+    }
+
+    async showView(view: View): Promise<void> {
+        const path = this.path;
+        if (path === null) return;
+        try {
+            await setView(path, view === this.detail?.defaultView ? null : view);
+            if (this.detail !== null) this.detail = {...this.detail, view};
+            this.frameNonce += 1;
+        } catch (error) {
+            this.say(`The view didn't change: ${message(error)}`, "error");
+        }
+    }
+
+    cycleView(): void {
+        void this.showView(nextView(this.view));
+    }
+
+    // ---- blocks ----
+
+    blockInfo(id: string | null): ReportDetail["blocks"][number] | null {
+        return id === null ? null : (this.detail?.blocks.find((b) => b.id === id) ?? null);
+    }
+
+    async openExpand(id: string, mark?: MarkRef): Promise<void> {
+        const path = this.path;
+        if (path === null) return;
+        this.expand = {id, mark};
+        this.expandError = null;
+        try {
+            this.expanded = await renderBlock(path, id, Math.max(640, Math.round(window.innerWidth * 0.8)));
+        } catch (error) {
+            this.expandError = message(error);
+        }
+    }
+
+    closeExpand(): void {
+        this.expand = null;
+        this.expanded = null;
+        this.expandError = null;
+    }
+
+    /** The block `y` copies from: the expanded one, else the focused one. */
+    get commandBlock(): {command: string | null; native: boolean} | null {
+        if (this.expanded !== null) return {command: this.expanded.command, native: this.expanded.native};
+        return this.blockInfo(this.focusedBlock);
+    }
+
+    async copyCommand(): Promise<void> {
+        const block = this.commandBlock;
+        if (block === null) return;
+        if (block.native || block.command === null) {
+            this.say("This block is computed by Reporter: there is no hledger command to copy.");
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(block.command);
+            this.say("Copied the hledger command.");
+        } catch (error) {
+            this.say(`Couldn't copy: ${message(error)}`, "error");
+        }
+    }
+
+    // ---- folder, export, companion ----
+
+    async openFolder(): Promise<void> {
+        try {
+            const folder = await openFolder();
+            if (folder === null) return;
+            this.folder = folder;
+            this.open(null);
+        } catch (error) {
+            this.say(error instanceof UnavailableError ? "Open folder needs the desktop app." : `The folder didn't open: ${message(error)}`, "error");
+        }
+    }
+
+    async exportPdf(): Promise<void> {
+        const path = this.path;
+        if (path === null) return;
+        this.exportMenuOpen = false;
+        this.busy = "Exporting PDF…";
+        try {
+            const outcome = await exportPdf(path);
+            if ("saved" in outcome) this.say(`Saved ${outcome.saved}`);
+        } catch (error) {
+            this.say(error instanceof UnavailableError ? "PDF export needs the desktop app." : `The PDF wasn't exported: ${message(error)}`, "error");
+        } finally {
+            this.busy = null;
+        }
+    }
+
+    async exportXlsx(exported: () => string = localTimestamp): Promise<void> {
+        const path = this.path;
+        if (path === null) return;
+        this.exportMenuOpen = false;
+        this.busy = "Exporting Excel…";
+        try {
+            const rendered = await renderAll(path);
+            const sheets = blockSheets(rendered.blocks);
+            const {exportTablesXlsx} = await import("#ui/export/xlsx.js");
+            await exportTablesXlsx(coverSheet(rendered, this.detail?.journals ?? [], exported()), sheets, workbookName(path));
+        } catch (error) {
+            this.say(`The workbook wasn't exported: ${message(error)}`, "error");
+        } finally {
+            this.busy = null;
+        }
+    }
+
+    async openInLedgeline(): Promise<void> {
+        try {
+            await openInLedgeline(this.path ?? undefined);
+        } catch (error) {
+            this.say(error instanceof UnavailableError ? "Open in Ledgeline needs the desktop app." : message(error), "error");
+        }
+    }
+}
+
+function message(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+export const app = new ReporterApp();

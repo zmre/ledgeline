@@ -1,0 +1,123 @@
+// Reporter's API client (plan 57 §4.2). The SPA is served by
+// `ledgeline-reporter` under /app, so every request is same-origin and
+// relative. The token comes from packages/ui's client (injected by the
+// window, or adopted from the `#token=` launch fragment).
+import {ApiShapeError, ApiUnreachableError, authHeaders} from "#ui/api/client.js";
+import {isFolder, isRenderAll, isReportDetail, isBlockResult, type BlockResult, type Folder, type RenderAll, type ReportDetail, type View} from "./types.js";
+
+/** Thrown for a 503: the feature needs the desktop app (PDF, Open folder…). */
+export class UnavailableError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = "UnavailableError";
+    }
+}
+
+/** The server's own sentence for a failed request (`{"error": "…"}`), else the status line. */
+export async function failureMessage(method: string, path: string, response: Response): Promise<string> {
+    try {
+        const body: unknown = await response.json();
+        if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string" && body.error !== "") return body.error;
+    } catch {
+        // Not JSON.
+    }
+    return `${method} ${path}: HTTP ${response.status}`;
+}
+
+async function call(method: string, path: string, body?: unknown): Promise<Response> {
+    const headers = authHeaders(body === undefined ? {Accept: "application/json"} : {Accept: "application/json", "Content-Type": "application/json"}, path);
+    let response: Response;
+    try {
+        response = await fetch(path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store"});
+    } catch (error) {
+        throw new ApiUnreachableError(`${method} ${path}: ${String(error)}`, {cause: error});
+    }
+    if (response.status === 503) throw new UnavailableError(await failureMessage(method, path, response));
+    if (!response.ok) throw new ApiUnreachableError(await failureMessage(method, path, response));
+    return response;
+}
+
+async function json<T>(method: string, path: string, check: (body: unknown) => boolean, body?: unknown): Promise<T> {
+    const parsed: unknown = await (await call(method, path, body)).json();
+    if (!check(parsed)) throw new ApiShapeError(`${method} ${path}: not the shape this app expects`);
+    return parsed as T;
+}
+
+const isObject = (body: unknown): body is Record<string, unknown> => typeof body === "object" && body !== null && !Array.isArray(body);
+
+let session: Promise<void> | null = null;
+
+/** The session cookie MBR's pages and search need. Asked for once; a failure is forgotten. */
+export function ensureSession(): Promise<void> {
+    session ??= call("POST", "/api/session").then(
+        () => undefined,
+        (error: unknown) => {
+            session = null;
+            throw error;
+        }
+    );
+    return session;
+}
+
+export function resetSession(): void {
+    session = null;
+}
+
+export const fetchFolder = (): Promise<Folder> => json<Folder>("GET", "/api/folder", isFolder);
+
+export const fetchReport = (path: string): Promise<ReportDetail> => json<ReportDetail>("GET", `/api/report?path=${encodeURIComponent(path)}`, isReportDetail);
+
+export async function setView(path: string, view: View | null): Promise<void> {
+    await call("PUT", "/api/view", {path, view});
+}
+
+export const renderAll = (path: string, width?: number): Promise<RenderAll> => json<RenderAll>("POST", "/api/blocks/render-all", isRenderAll, {path, width});
+
+export const renderBlock = (path: string, id: string, width?: number): Promise<BlockResult> =>
+    json<BlockResult>("POST", "/api/blocks/render", isBlockResult, {path, id, width});
+
+/** `POST /api/open`: the folder picker (no path), or a path. Null when cancelled. */
+export async function openFolder(path?: string): Promise<Folder | null> {
+    const body = await json<unknown>("POST", "/api/open", (b) => isObject(b), path === undefined ? {} : {path});
+    if (isObject(body) && body.cancelled === true) return null;
+    if (!isFolder(body)) throw new ApiShapeError("POST /api/open: not the shape this app expects");
+    return body;
+}
+
+export type PdfOutcome = {saved: string} | {cancelled: true};
+
+export async function exportPdf(path: string, to?: string): Promise<PdfOutcome> {
+    return json<PdfOutcome>("POST", "/api/export/pdf", (b) => isObject(b) && (typeof b.saved === "string" || b.cancelled === true), {path, to});
+}
+
+export async function openInLedgeline(path?: string): Promise<void> {
+    await call("POST", "/api/companion/ledgeline", path === undefined ? {} : {path});
+}
+
+export interface SearchHit {
+    url_path: string;
+    title: string | null;
+    snippet: string | null;
+    score: number;
+}
+
+/** MBR's search (`POST /.mbr/search`), behind the session cookie. */
+export async function mbrSearch(body: {
+    q: string;
+    limit: number;
+    folder?: string;
+    folder_scope?: "current" | "everywhere";
+    today: string;
+}): Promise<SearchHit[]> {
+    await ensureSession();
+    const response = await fetch("/.mbr/search", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", Accept: "application/json"},
+        body: JSON.stringify({scope: "all", filetype: "markdown", ...body}),
+        credentials: "same-origin",
+    });
+    if (!response.ok) throw new ApiUnreachableError(await failureMessage("POST", "/.mbr/search", response));
+    const parsed: unknown = await response.json();
+    if (!isObject(parsed) || !Array.isArray(parsed.results)) throw new ApiShapeError("POST /.mbr/search: not the shape this app expects");
+    return parsed.results.filter((r): r is SearchHit => isObject(r) && typeof r.url_path === "string");
+}
