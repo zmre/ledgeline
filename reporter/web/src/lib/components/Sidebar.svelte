@@ -70,6 +70,14 @@
             <p class="text-xs text-warning">{problem}</p>
         {/each}
     {/if}
+    <!-- MERGE SEAM (track): the Track and Accounts areas. -->
+    {#if app.folder?.open}
+        <div class="flex flex-wrap gap-1" data-testid="area-nav">
+            <ActionButton action="go-track" class="btn btn-ghost btn-xs">Track</ActionButton>
+            <ActionButton action="go-accounts" class="btn btn-ghost btn-xs">Accounts</ActionButton>
+            <ActionButton action="quick-log" class="btn btn-ghost btn-xs" />
+        </div>
+    {/if}
     <div class="mt-auto flex flex-wrap gap-1">
         {#if app.capabilities.dialogs}
             <ActionButton action="open-folder" class="btn btn-ghost btn-xs" />

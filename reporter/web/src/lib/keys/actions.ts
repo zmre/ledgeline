@@ -14,11 +14,23 @@
 import {PRIORITY, type Binding, type Layer} from "#ui/keys/types.js";
 
 /** The help sheet's sections, in order. */
-export const REPORTER_KEY_GROUPS = ["Global", "Go to", "Report", "Block", "Export"] as const;
+// MERGE SEAM (track): "Track" and "Accounts" groups.
+export const REPORTER_KEY_GROUPS = ["Global", "Go to", "Report", "Block", "Export", "Track", "Accounts"] as const;
 export type ReporterKeyGroup = (typeof REPORTER_KEY_GROUPS)[number];
 
-/** Where an action applies: everywhere, or while a report is shown. */
-export type ActionScope = "global" | "report";
+/**
+ * Where an action applies: everywhere, while a report is shown, or in the
+ * Track area. Report and Track are never shown together, so one key may
+ * mean a thing in each (`y`: copy the command, or log for yesterday).
+ */
+// MERGE SEAM (track): the "track" scope.
+export type ActionScope = "global" | "report" | "track";
+
+/** Scopes whose keys are live at the same time (keys must be unique within each). */
+export const ACTIVE_TOGETHER: readonly (readonly ActionScope[])[] = [
+    ["global", "report"],
+    ["global", "track"],
+];
 
 export interface ActionDef {
     id: string;
@@ -43,6 +55,10 @@ export const ACTIONS = [
     {id: "prev-report", label: "Previous report in the folder", group: "Go to", scope: "global", keys: ["H"]},
     {id: "next-report", label: "Next report in the folder", group: "Go to", scope: "global", keys: ["L"]},
     {id: "go-reports", label: "Go to Reports", group: "Go to", scope: "global", keys: ["g r"]},
+    // MERGE SEAM (track): Track's global actions.
+    {id: "go-track", label: "Go to Track", group: "Go to", scope: "global", keys: ["g t"]},
+    {id: "go-accounts", label: "Go to accounts", group: "Go to", scope: "global", keys: ["g a"]},
+    {id: "quick-log", label: "Quick log", group: "Global", scope: "global", keys: ["l", "mod+l"]},
     // Report
     {id: "next-block", label: "Next block", group: "Report", scope: "report", keys: ["j"]},
     {id: "prev-block", label: "Previous block", group: "Report", scope: "report", keys: ["k"]},
@@ -64,6 +80,22 @@ export const ACTIONS = [
     {id: "export-menu", label: "Export…", group: "Export", scope: "report", keys: ["mod+e"], palette: false},
     {id: "export-pdf", label: "Export as PDF", group: "Export", scope: "report", keys: []},
     {id: "export-xlsx", label: "Export as Excel", group: "Export", scope: "report", keys: []},
+    // MERGE SEAM (track): the Track area (plan 57 §7.1 "Track").
+    {id: "track-card", label: "Focus tracker card 1–9", group: "Track", scope: "track", keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9"], palette: false},
+    {id: "track-check", label: "Check off", group: "Track", scope: "track", keys: [" "]},
+    {id: "track-log", label: "Log the typed value", group: "Track", scope: "track", keys: ["Enter"]},
+    {id: "track-today", label: "Log for today", group: "Track", scope: "track", keys: ["t"]},
+    {id: "track-yesterday", label: "Log for yesterday", group: "Track", scope: "track", keys: ["y"]},
+    {id: "track-undo", label: "Undo the last entry", group: "Track", scope: "track", keys: ["mod+z"]},
+    {id: "track-detail", label: "Open tracker detail", group: "Track", scope: "track", keys: ["o"]},
+    {id: "track-new", label: "New tracker", group: "Track", scope: "track", keys: ["N"]},
+    {id: "track-back", label: "Back to Today", group: "Track", scope: "track", keys: ["Escape"]},
+    {id: "track-day", label: "Show by day", group: "Track", scope: "track", keys: ["D"]},
+    {id: "track-week", label: "Show by week", group: "Track", scope: "track", keys: ["W"]},
+    {id: "track-month", label: "Show by month", group: "Track", scope: "track", keys: ["M"]},
+    {id: "track-year", label: "Show by year", group: "Track", scope: "track", keys: ["Y"]},
+    {id: "track-goal", label: "Set a goal", group: "Track", scope: "track", keys: ["G"]},
+    {id: "track-save-report", label: "Save as report", group: "Track", scope: "track", keys: ["S"]},
 ] as const satisfies readonly ActionDef[];
 
 export type ActionId = (typeof ACTIONS)[number]["id"];
@@ -98,9 +130,6 @@ export const PLANNED_ACTIONS: readonly {id: string; label: string; phase: string
     {id: "delete-block", label: "Delete the block", phase: "5", keys: ["mod+Backspace"]},
     {id: "refresh-snapshots", label: "Refresh snapshots", phase: "5", keys: ["R"]},
     {id: "new-report", label: "New report", phase: "5", keys: ["mod+n"]},
-    {id: "go-track", label: "Go to Track", phase: "6b", keys: ["g t"]},
-    {id: "go-accounts", label: "Go to accounts", phase: "6b", keys: ["g a"]},
-    {id: "quick-log", label: "Quick log", phase: "6b", keys: ["l", "mod+l"]},
     {id: "assistant", label: "Open the assistant", phase: "8", keys: ["mod+j"]},
 ];
 
@@ -116,7 +145,8 @@ export const isActionId = (id: string): id is ActionId => BY_ID.has(id);
 
 /** What a mounted component does for an action. */
 export interface ActionHandler {
-    run: () => void;
+    /** `keys`: the binding that fired (`"3"` for `track-card`); none from a button or the palette. */
+    run: (keys?: string) => void;
     enabled?: () => boolean;
 }
 
@@ -145,7 +175,7 @@ export function scopeLayer(scope: ActionScope, lookup: HandlerLookup): Layer {
                 group: def.group,
                 help: index === 0,
                 enabled: () => isEnabled(lookup, id),
-                run: () => lookup(id)?.run(),
+                run: () => lookup(id)?.run(keys),
             });
         });
     }
