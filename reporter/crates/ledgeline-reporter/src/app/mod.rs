@@ -28,6 +28,8 @@ pub(crate) mod pdf;
 pub(crate) mod prefs;
 #[cfg(feature = "server")]
 mod serve;
+// MERGE SEAM (track): the Track area's and the accounts editor's routes.
+pub(crate) mod track;
 pub(crate) mod vault;
 #[cfg(feature = "server")]
 pub(crate) mod watch;

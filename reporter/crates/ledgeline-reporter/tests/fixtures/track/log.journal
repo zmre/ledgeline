@@ -1,0 +1,29 @@
+; Invented entries (late November to early December 2026).
+
+2026-11-30 run  ; type:road
+    (fitness:run)  4.0 mi
+
+2026-12-01
+    (habits:floss)  1
+
+2026-12-01 weigh-in
+    (body:weight)  = 181.0 lb
+
+2026-12-02 run  ; type:trail
+    (fitness:run)  6.5 mi
+
+2026-12-02
+    (habits:floss)  1
+
+2026-12-03
+    (mood)  4 pts
+
+2026-12-04
+    (habits:floss)  1
+
+2026-12-04 Corner cafe
+    expenses:coffee  $4.50
+    assets:cash
+
+2026-12-05 weigh-in
+    (body:weight)  = 180.2 lb

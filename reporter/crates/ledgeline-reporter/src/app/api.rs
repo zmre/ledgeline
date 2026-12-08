@@ -15,6 +15,7 @@
 //! | `POST /api/companion/ledgeline` | token | `{path?}`: the books in Ledgeline (desktop) |
 //! | `POST /api/blocks/render` | token or cookie | `{path, id? \| ordinal?, width?}`: one block |
 //! | `POST /api/blocks/render-all` | token or cookie | `{path, width?}`: every block |
+//! | `/api/track/*`, `/api/accounts*` | token | Track and the accounts editor ([`super::track`]) |
 //!
 //! The two render routes take the page's session cookie because the widget
 //! calls them from report pages, which never see the token. They are
@@ -120,6 +121,8 @@ pub(crate) fn token_routes() -> Router<AppState> {
         .route("/api/open", post(open))
         .route("/api/export/pdf", post(export_pdf))
         .route("/api/companion/ledgeline", post(open_in_ledgeline))
+        // MERGE SEAM (track): Track's routes and the accounts editor's.
+        .merge(super::track::routes())
 }
 
 /// The routes report pages call with their session cookie.
@@ -130,7 +133,7 @@ pub(crate) fn page_routes() -> Router<AppState> {
 }
 
 /// The open folder, or `409`.
-fn open_folder(state: &AppState) -> Result<Arc<OpenFolder>, ApiError> {
+pub(crate) fn open_folder(state: &AppState) -> Result<Arc<OpenFolder>, ApiError> {
     state.folder().ok_or_else(|| {
         ApiError::status(
             StatusCode::CONFLICT,
@@ -140,7 +143,7 @@ fn open_folder(state: &AppState) -> Result<Arc<OpenFolder>, ApiError> {
 }
 
 /// Run `f` on the blocking pool.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(f)
@@ -149,7 +152,7 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// A JSON body, or `400` saying what is wrong with it.
-fn body<T>(payload: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
+pub(crate) fn body<T>(payload: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
     payload
         .map(|Json(body)| body)
         .map_err(|e| ApiError::bad_request(e.body_text()))

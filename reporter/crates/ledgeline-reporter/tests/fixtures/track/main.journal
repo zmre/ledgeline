@@ -1,0 +1,18 @@
+; Invented books for Reporter's Track area (plan 57 §6): route tests and
+; reporter/web/e2e/track.e2e.ts write into scratch copies. No real data.
+; The one standalone journal; the entries are in log.journal.
+
+commodity 1.0 mi
+commodity 1.0 lb
+
+account fitness:run        ; track: sum, unit: mi, better: up, tags: type
+account habits:floss       ; track: check
+account body:weight        ; track: level, unit: lb, better: down, target: 175
+account mood               ; track: score, unit: pts, scale: 1-5
+account expenses:coffee    ; type: X
+account assets:cash        ; type: C
+
+include log.journal
+
+~ weekly
+    (fitness:run)  20 mi

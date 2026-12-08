@@ -413,6 +413,21 @@ pub(crate) fn render(
     selector: &Selector,
 ) -> Result<ReportRender, Missing> {
     let report = load(folder, path)?;
+    render_loaded(folder, engines, path, &report, width, selector)
+}
+
+/// [`render`] for a report already in hand, as if it were at `path` (its
+/// `journal:` and `@args` resolve from there): Track's tracker detail
+/// renders the report "Save as report" would write before it exists.
+// MERGE SEAM (track): `render` split so a report held in memory renders.
+pub(crate) fn render_loaded(
+    folder: &OpenFolder,
+    engines: &Engines,
+    path: &VaultPath,
+    report: &Report,
+    width: Option<u32>,
+    selector: &Selector,
+) -> Result<ReportRender, Missing> {
     let blocks: Vec<&Block> = match selector {
         Selector::All => report.blocks.iter().collect(),
         Selector::Id(id) => vec![
@@ -446,7 +461,7 @@ pub(crate) fn render(
                 .collect();
             return Ok(ReportRender {
                 path: path.to_string(),
-                title: title_of(path, &report),
+                title: title_of(path, report),
                 blocks,
                 notice: None,
                 problems: vec![problem],
@@ -508,7 +523,7 @@ pub(crate) fn render(
     };
     Ok(ReportRender {
         path: path.to_string(),
-        title: title_of(path, &report),
+        title: title_of(path, report),
         blocks: results,
         notice,
         problems: hint_warnings.iter().map(ToString::to_string).collect(),

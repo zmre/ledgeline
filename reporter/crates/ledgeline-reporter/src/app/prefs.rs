@@ -40,6 +40,10 @@ pub(crate) const SNAPSHOT_IMAGES: Spec = Spec {
     },
 };
 
+/// `autoSortJournal`: Ledgeline's "keep files in date order" setting, shared
+/// through the global `ui-prefs.toml`.
+pub(crate) const AUTO_SORT_JOURNAL: &str = "autoSortJournal";
+
 /// Reporter's preferences.
 pub(crate) static SCHEMA: Schema = Schema {
     specs: &[
@@ -48,6 +52,9 @@ pub(crate) static SCHEMA: Schema = Schema {
         SNAPSHOTS,
         SNAPSHOT_IMAGES,
         core::flag("reporter.sidebarOpen", true),
+        // MERGE SEAM (track): Ledgeline's setting, read so Track's entries
+        // keep a file date-ordered as Ledgeline's do (plan 57 §6).
+        core::flag(AUTO_SORT_JOURNAL, false),
     ],
     pinnable: &[],
     per_ledger: &[],
