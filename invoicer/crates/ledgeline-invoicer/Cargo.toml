@@ -133,8 +133,8 @@ rust-embed = { version = "8", features = ["interpolate-folder-path"], optional =
 # change; `mobile` goes without and refreshes MBR's index itself.
 # 0.8.0 moved mbr to tera 2 and the wry 0.58 / tao 0.38 stack ours shares;
 # bump these, mbr-markdown-browser's below and the GUI crates together.
-mbr-core ={ version = "=0.8.0", optional = true }
-mbr-server = { version = "=0.8.0", optional = true }
+mbr-core ={ version = "=0.9.0", optional = true }
+mbr-server = { version = "=0.9.0", optional = true }
 
 # The desktop window (`gui`). The same versions as ledgeline-shell's.
 wry = { version = "0.58", optional = true }
@@ -146,7 +146,7 @@ rfd = { version = "0.18", optional = true }
 # set: the webview export and nothing else (no ffmpeg, no CLI, no SSG). Its
 # wry and tao are the versions above, which is what lets it take our loop.
 # TODO(mbr release): the published version, with the two pins above.
-mbr-markdown-browser ={ version = "=0.8.0", default-features = false, features = ["gui"], optional = true }
+mbr-markdown-browser ={ version = "=0.9.0", default-features = false, features = ["gui"], optional = true }
 
 # Share… and Copy file (`gui`, macOS): `NSSharingServicePicker` and a file
 # URL on the general pasteboard. The same objc2 crates tao and MBR link.
