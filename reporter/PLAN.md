@@ -831,3 +831,70 @@ panel in Reporter, over the folder's main journal and its reports.
     (`src/ai/tools/setup.rs`), all of them in TS
     (`packages/ui/src/accounts/suggestions.ts`).
 
+
+### 2026-12-08 — plan 58 A: the shell and chrome (MERGE SEAM (A))
+
+See ARCHITECTURE "As built: plan 58 A". Plan 58 U1–U8, U12, U14 and bugs
+D5, D7 and D8's drawer half.
+
+- **Top bar** (`TopBar.svelte`) replaces the sidebar: the mark and
+  "Reporter", the Metrics and Reports tabs (one route, `?tab=`; `g m`, `g r`;
+  Metrics first when the folder has no reports), then the assistant (only
+  while on), Problems with its count (`g p`), Settings (`mod+,`) and the
+  folder (Open folder… on the desktop). Open in Ledgeline is gone from the SPA
+  and the desktop menu (U12); its route stays.
+- **Options bars.** `ReportsBar.svelte`: the breadcrumb we draw from the
+  report's path (a folder opens Browse on it; a deep path folds its middle
+  into `…`), Browse, New report, Add block, Edit source, Rename/move (only
+  once section B registers one of `rename-report`, `move-report`,
+  `report.rename`), View and Export. `MetricsBar.svelte` has an empty slot
+  for section C. The report's own header bar is gone.
+- **Browse** (`b`, `BrowseDrawer.svelte`): reports only, filter as you type,
+  arrows and Enter, a folder chip that Backspace removes, deep folders as
+  their last two segments with the path in the tooltip, nothing wider than
+  the drawer (D7).
+- **Problems** (`ProblemsDrawer.svelte` over `problems.svelte.ts`): sources
+  `reports` (the open report's problems and warnings, `reportProblems.ts`),
+  `journals` (the folder's), `trackers` (Track's warnings and load error, set
+  in `track/store.svelte.ts`). A report with no journal shows one line, "This
+  report has no journal — Choose…", and its long reason is the drawer
+  entry's detail (D8). Choose runs section B's choose-journals action once
+  one of `choose-journals`, `report-journals`, `edit-journals` is
+  registered, Edit source until then. Track's error wall is gone.
+- **Settings is a page** (`/settings?section=general|accounts|assistant`),
+  so the accounts editor's own keys work (a modal's layer would have blocked
+  them). Done or Escape goes back to the tab it came from. Accounts has a
+  journal chooser that starts on the folder's journal in the server's order
+  (`[reporter] journal`, the only standalone one, else the first), never the
+  last report's (D5). The `/accounts` and `/track` routes are gone
+  (`lib/track/MetricsTab.svelte`, `lib/components/AccountsSettings.svelte`,
+  moved with `git mv`).
+- **MBR chrome** (`app/page_templates.rs`, `page_templates/index.html`): our
+  own `index.html`, embedded with `include_str!` and written per content hash
+  into the app's cache folder (else the temp folder), handed to MBR as
+  `template_folder`. Content, MBR's head and components, the widget, a hidden
+  `<mbr-slides>` and live reload; no header, breadcrumbs, footer, prev/next,
+  search, info, keys or fuzzy navigation. Dashboards (any page with an
+  `.mbr-grid-container`) take the whole width (`widget.css`). Slides start at
+  once: the frame's URL gets `#/0`, which MBR plays. Escape (`leave-slides`,
+  claimed in the frame, no longer left to Reveal) goes back to the report's
+  own view, or the document.
+- **Tests.** Rust: `report_pages_have_no_mbr_chrome` (every view, through the
+  router), `page_templates` unit tests. Vitest: `shell.test.ts` (tabs,
+  breadcrumb, browse filter), `reportProblems.test.ts`, the widget's Escape
+  forwarding. e2e: new `shell.e2e.ts` on a new server (5188, the invented
+  `tests/fixtures/shell`); `helpers.openApp` waits for the top bar;
+  `report`, `keyboard`, `assistant` and `track` specs follow the drawer, the
+  Settings page and the `?tab=metrics` URL. Not run here (no Playwright in
+  the worktree agents).
+- Decided while building (for review):
+  - **Settings is a page, not a dialog**, as in Ledgeline.
+  - **Keys:** `b` Browse, `g p` Problems, `g m` Metrics (was `g t`), `g a`
+    Settings → Accounts, Escape leaves slides. `g r` on the Reports tab
+    opens Browse (it used to focus the sidebar).
+  - **A folder's own `.mbr/*.html` templates are no longer read** (MBR reads
+    one template folder); its `.mbr/` assets (`user.css`) still are.
+  - **MBR's slide exit button is hidden**: it left a stopped deck with no
+    Play button. `q` (MBR's exit key) still stops the deck; `p` or the View
+    buttons play it again.
+  - **The folder name hides below `sm`** so the bar fits a narrow window.
