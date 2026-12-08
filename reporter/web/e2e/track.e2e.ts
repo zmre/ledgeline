@@ -19,6 +19,8 @@ async function openTrack(page: Page, query = ""): Promise<void> {
     await page.clock.setFixedTime(new Date(TODAY));
     await page.goto(`${TRACK_SERVER_URL}/app/track${query}#token=${API_TOKEN}`);
     await expect(page.getByTestId("track-today").or(page.getByTestId("tracker-detail"))).toBeVisible();
+    // Track's keys wait for the folder: the sidebar's area links show once it has loaded.
+    await expect(page.getByTestId("area-nav")).toBeVisible();
 }
 
 function card(page: Page, account: string) {
@@ -136,7 +138,7 @@ test("a new tracker in an undeclared unit asks to add its commodity", async ({pa
     await page.keyboard.press("Enter");
 
     await expect(prompt).toBeHidden();
-    expect(books("main.journal")).toContain("commodity 1.0 km");
+    await expect.poll(() => books("main.journal")).toContain("commodity 1.0 km");
     await expect(card(page, "fitness:bike")).toBeVisible();
     await expect(card(page, "fitness:bike").getByTestId("tracker-summary")).toHaveText("0 / 50 km this week");
 });

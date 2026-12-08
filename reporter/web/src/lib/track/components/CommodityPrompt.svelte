@@ -3,6 +3,7 @@
      it either way; `hledger check commodities` would flag it. Reporter never
      declares one without this yes. `Enter` adds, `Escape` doesn't. -->
 <script lang="ts">
+    import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
@@ -11,6 +12,10 @@
     registerKeys({id: "commodity-prompt", priority: PRIORITY.overlay, modal: true, bindings: []});
 
     const unit = $derived(track.commodity?.unit ?? "");
+
+    // `autofocus` only works on page load; a prompt opened later focuses Add itself.
+    let add = $state<HTMLButtonElement | null>(null);
+    onMount(() => add?.focus());
 </script>
 
 <div
@@ -29,12 +34,11 @@
         </p>
         <div class="flex justify-end gap-2">
             <button type="button" class="btn btn-sm" data-control onclick={() => void track.answerCommodity(false)}>Not now</button>
-            <!-- svelte-ignore a11y_autofocus -->
             <button
                 type="button"
                 class="btn btn-primary btn-sm"
                 data-control
-                autofocus
+                bind:this={add}
                 onclick={() => void track.answerCommodity(true)}
                 data-testid="commodity-add"
             >

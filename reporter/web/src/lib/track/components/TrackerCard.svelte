@@ -23,9 +23,11 @@
     const busy = $derived(track.busy[tracker.account] === true);
 
     // The store moves focus (`1`–`9`, a reload); the card follows it, unless
-    // focus is already inside it.
+    // focus is already inside it or a dialog is open (it keeps the keys).
     $effect(() => {
-        if (focused && element !== null && !element.contains(document.activeElement)) element.focus({preventScroll: false});
+        if (focused && element !== null && !element.contains(document.activeElement) && document.querySelector('[aria-modal="true"]') === null) {
+            element.focus({preventScroll: false});
+        }
     });
 
     // `Enter` (or `space` on a number tracker) asks for the value field.
