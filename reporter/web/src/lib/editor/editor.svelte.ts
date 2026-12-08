@@ -1,0 +1,415 @@
+// The block editor's state (plan 57 §7): the Edit drawer's draft, the
+// report source view, the add-block and new-report dialogs, and the block
+// actions (move, delete, duplicate, refresh snapshots). Every write goes
+// through the server's Revision check; the watcher's `changed` event then
+// reloads the report as for any other edit.
+import {app} from "../app.svelte.js";
+import type {BlockResult} from "../types.js";
+import * as api from "./api.js";
+import {composeBody} from "./body.js";
+import type {DisplaySpec, Pivots, Saved, Schema, SourceForm, Thumbnails} from "./types.js";
+
+export type EditorTab = "source" | "display";
+
+const PREVIEW_DELAY_MS = 350;
+const INSPECT_DELAY_MS = 300;
+
+function message(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+/** One block being edited (or a new one, `id` null, added after `after`). */
+export class BlockDraft {
+    readonly path: string;
+    id: string | null;
+    readonly after: string | null;
+    revision: string;
+    readonly original: string;
+    source = $state("");
+    displays = $state<DisplaySpec[]>([]);
+    /** The builder's fields; null while the source doesn't validate. */
+    form = $state<SourceForm | null>(null);
+    sourceError = $state<string | null>(null);
+    warnings = $state<string[]>([]);
+    argsFiles = $state<string[]>([]);
+    tab = $state<EditorTab>("source");
+    /** Which display the gallery and option form act on. */
+    selected = $state(0);
+    preview = $state<BlockResult | null>(null);
+    previewError = $state<string | null>(null);
+    thumbs = $state<Thumbnails | null>(null);
+    saving = $state(false);
+    saveError = $state<string | null>(null);
+    confirmDiscard = $state(false);
+    #previewTimer: ReturnType<typeof setTimeout> | undefined;
+    #inspectTimer: ReturnType<typeof setTimeout> | undefined;
+    #thumbSource = "";
+    #previewSeq = 0;
+
+    constructor(path: string, id: string | null, after: string | null, revision: string, body: string) {
+        this.path = path;
+        this.id = id;
+        this.after = after;
+        this.revision = revision;
+        this.original = body;
+    }
+
+    get body(): string {
+        return composeBody(this.source, this.displays);
+    }
+
+    get dirty(): boolean {
+        return this.id === null || this.body.trim() !== this.original.trim();
+    }
+
+    /** Read `body` into the fields (the server parses it). */
+    async load(body: string): Promise<void> {
+        const read = await api.inspect(this.path, body);
+        this.source = read.source;
+        this.displays = read.displays.map((d) => ({type: d.type, options: d.options}));
+        this.form = read.form;
+        this.sourceError = read.error;
+        this.warnings = read.warnings;
+        this.argsFiles = read.form?.argsFiles ?? [];
+        this.schedulePreview(0);
+    }
+
+    /** The builder changed: the server writes the source and judges it. */
+    async applyForm(form: SourceForm): Promise<void> {
+        this.form = form;
+        try {
+            const built = await api.buildSource(form);
+            this.source = built.source;
+            this.sourceError = built.error;
+            this.argsFiles = [];
+            this.schedulePreview();
+        } catch (error) {
+            this.sourceError = message(error);
+        }
+    }
+
+    /** The raw source changed: re-read the builder's fields from it. */
+    setSource(text: string): void {
+        this.source = text;
+        clearTimeout(this.#inspectTimer);
+        this.#inspectTimer = setTimeout(() => {
+            void api
+                .inspect(this.path, this.body)
+                .then((read) => {
+                    if (read.form !== null) this.form = read.form;
+                    this.sourceError = read.error;
+                    this.warnings = read.warnings;
+                    this.argsFiles = read.form?.argsFiles ?? [];
+                })
+                .catch((error: unknown) => (this.sourceError = message(error)));
+        }, INSPECT_DELAY_MS);
+        this.schedulePreview();
+    }
+
+    setDisplays(displays: DisplaySpec[]): void {
+        this.displays = displays;
+        this.selected = Math.min(this.selected, Math.max(0, displays.length - 1));
+        this.schedulePreview();
+    }
+
+    /** Set the selected display's type (a gallery pick); the first pick adds one. */
+    pickType(type: string): void {
+        if (type === "Table" && this.displays.length <= 1) {
+            this.setDisplays([]);
+            return;
+        }
+        const displays = [...this.displays];
+        if (displays.length === 0) displays.push({type, options: []});
+        else displays[this.selected] = {type, options: displays[this.selected]?.options ?? []};
+        this.setDisplays(displays);
+    }
+
+    schedulePreview(delay = PREVIEW_DELAY_MS): void {
+        clearTimeout(this.#previewTimer);
+        this.#previewTimer = setTimeout(() => void this.refreshPreview(), delay);
+    }
+
+    async refreshPreview(): Promise<void> {
+        const seq = ++this.#previewSeq;
+        try {
+            const result = await api.preview(this.path, this.id, this.body, 640);
+            if (seq !== this.#previewSeq) return;
+            this.preview = result;
+            this.previewError = null;
+        } catch (error) {
+            if (seq !== this.#previewSeq) return;
+            this.preview = null;
+            this.previewError = message(error);
+        }
+        if (this.tab === "display") void this.refreshThumbs();
+    }
+
+    /** The type gallery's thumbnails, when the source changed since the last ones. */
+    async refreshThumbs(): Promise<void> {
+        if (this.#thumbSource === this.source && this.thumbs !== null) return;
+        this.#thumbSource = this.source;
+        try {
+            this.thumbs = await api.thumbnails(this.path, this.id, composeBody(this.source, []));
+        } catch (error) {
+            this.thumbs = {error: message(error), kinds: []};
+        }
+    }
+
+    showTab(tab: EditorTab): void {
+        this.tab = tab;
+        if (tab === "display") void this.refreshThumbs();
+    }
+
+    dispose(): void {
+        clearTimeout(this.#previewTimer);
+        clearTimeout(this.#inspectTimer);
+    }
+}
+
+/** A report's whole text in the source view (`E`). */
+export interface SourceDraft {
+    path: string;
+    text: string;
+    revision: string;
+    original: string;
+    error: string | null;
+    saving: boolean;
+    confirmDiscard: boolean;
+}
+
+export class EditorStore {
+    draft = $state<BlockDraft | null>(null);
+    sourceView = $state<SourceDraft | null>(null);
+    addOpen = $state(false);
+    newOpen = $state(false);
+    /** The block a delete waits on confirmation for. */
+    confirmDelete = $state<string | null>(null);
+    schema = $state<Schema | null>(null);
+    pivots = $state<Pivots | null>(null);
+    loading = $state<string | null>(null);
+
+    get open(): boolean {
+        return this.draft !== null || this.sourceView !== null || this.addOpen || this.newOpen || this.confirmDelete !== null;
+    }
+
+    async ensureSchema(): Promise<void> {
+        if (this.schema !== null) return;
+        try {
+            this.schema = await api.fetchSchema();
+        } catch (error) {
+            app.say(`The editor's schema didn't load: ${message(error)}`, "error");
+        }
+    }
+
+    /** `e`: edit block `id` of the report shown. */
+    async openBlock(id: string): Promise<void> {
+        const path = app.path;
+        if (path === null) return;
+        this.loading = "Opening the block…";
+        try {
+            await this.ensureSchema();
+            const source = await api.fetchSource(path);
+            const block = source.blocks.find((b) => b.id === id);
+            if (block === undefined) throw new Error("that block is gone; the report changed");
+            if (block.nested) throw new Error("this block is inside a list or a quote: edit it in the report source (E)");
+            const draft = new BlockDraft(path, id, null, source.revision, block.body);
+            await draft.load(block.body);
+            this.draft = draft;
+            void this.loadPivots(path);
+        } catch (error) {
+            app.say(`The block didn't open: ${message(error)}`, "error");
+        } finally {
+            this.loading = null;
+        }
+    }
+
+    /** A new block, after `after` (or at the end), starting from `body`. */
+    async openNewBlock(after: string | null, body = 'bal -M -b "6 months ago" --depth=1\n\nBar\n'): Promise<void> {
+        const path = app.path;
+        if (path === null) return;
+        this.addOpen = false;
+        try {
+            await this.ensureSchema();
+            const source = await api.fetchSource(path);
+            const draft = new BlockDraft(path, null, after, source.revision, "");
+            await draft.load(body);
+            this.draft = draft;
+            void this.loadPivots(path);
+        } catch (error) {
+            app.say(`The new block didn't open: ${message(error)}`, "error");
+        }
+    }
+
+    async loadPivots(path: string): Promise<void> {
+        try {
+            this.pivots = await api.fetchPivots(path);
+        } catch {
+            this.pivots = null;
+        }
+    }
+
+    /** `mod+s` in the drawer. */
+    async saveDraft(): Promise<void> {
+        const draft = this.draft;
+        if (draft === null || draft.saving) return;
+        draft.saving = true;
+        draft.saveError = null;
+        try {
+            const saved =
+                draft.id === null
+                    ? await api.addBlock(draft.path, draft.after, draft.body, draft.revision)
+                    : await api.saveBlock(draft.path, draft.id, draft.body, draft.revision);
+            draft.dispose();
+            this.draft = null;
+            this.afterWrite(saved, draft.id === null ? "Added the block." : "Saved the block.");
+        } catch (error) {
+            draft.saveError = message(error);
+        } finally {
+            draft.saving = false;
+        }
+    }
+
+    /** Esc in the drawer: close, asking first when there are changes. */
+    requestCloseDraft(): void {
+        const draft = this.draft;
+        if (draft === null) return;
+        if (draft.dirty && !draft.confirmDiscard) {
+            draft.confirmDiscard = true;
+            return;
+        }
+        draft.dispose();
+        this.draft = null;
+    }
+
+    /** Tell the user what a write did, and refocus its block once the page reloads. */
+    afterWrite(saved: Saved, done: string): void {
+        const notes = [done];
+        if (saved.argsRemoved.length > 0) notes.push(`Removed ${saved.argsRemoved.join(", ")}: nothing else used it.`);
+        for (const kept of saved.argsKept) notes.push(`Kept ${kept.path}: ${kept.why}.`);
+        if (saved.snapshot !== null) notes.push(saved.snapshot);
+        app.say(notes.join(" "), saved.snapshot !== null ? "error" : "info");
+        if (saved.id !== null) app.focusAfterReload(saved.id);
+        void app.loadDetail();
+    }
+
+    /** The current revision and run `write` with it (moves, deletes, adds from a list). */
+    async #write(what: string, write: (path: string, revision: string) => Promise<Saved>, done: string): Promise<void> {
+        const path = app.path;
+        if (path === null) return;
+        try {
+            const source = await api.fetchSource(path);
+            this.afterWrite(await write(path, source.revision), done);
+        } catch (error) {
+            app.say(`${what}: ${message(error)}`, "error");
+        }
+    }
+
+    move(direction: "up" | "down"): void {
+        const id = app.focusedBlock;
+        if (id === null) return;
+        void this.#write("The block didn't move", (path, revision) => api.moveBlock(path, id, direction, revision), `Moved the block ${direction}.`);
+    }
+
+    askDelete(): void {
+        if (app.focusedBlock !== null) this.confirmDelete = app.focusedBlock;
+    }
+
+    async confirmDeleteBlock(): Promise<void> {
+        const id = this.confirmDelete;
+        this.confirmDelete = null;
+        if (id === null) return;
+        app.focusedBlock = null;
+        await this.#write("The block wasn't deleted", (path, revision) => api.deleteBlock(path, id, revision), "Deleted the block.");
+    }
+
+    /** A tracker's one-click block, added at once after the focused block. */
+    async addBody(body: string): Promise<void> {
+        this.addOpen = false;
+        const after = app.focusedBlock;
+        await this.#write("The block wasn't added", (path, revision) => api.addBlock(path, after, body, revision), "Added the block.");
+    }
+
+    // ---- the source view ----
+
+    async openSource(): Promise<void> {
+        const path = app.path;
+        if (path === null) return;
+        try {
+            const source = await api.fetchSource(path);
+            this.sourceView = {path, text: source.text, revision: source.revision, original: source.text, error: null, saving: false, confirmDiscard: false};
+        } catch (error) {
+            app.say(`The source didn't open: ${message(error)}`, "error");
+        }
+    }
+
+    async saveSourceView(): Promise<void> {
+        const view = this.sourceView;
+        if (view === null || view.saving) return;
+        view.saving = true;
+        view.error = null;
+        try {
+            const saved = await api.saveSource(view.path, view.text, view.revision);
+            this.sourceView = null;
+            this.afterWrite({...saved, id: null}, "Saved the report.");
+        } catch (error) {
+            view.error = message(error);
+        } finally {
+            view.saving = false;
+        }
+    }
+
+    requestCloseSource(): void {
+        const view = this.sourceView;
+        if (view === null) return;
+        if (view.text !== view.original && !view.confirmDiscard) {
+            view.confirmDiscard = true;
+            return;
+        }
+        this.sourceView = null;
+    }
+
+    // ---- reports ----
+
+    /** Create a report and open it; `edit` opens its first block's editor. */
+    async create(body: Parameters<typeof api.createReport>[0], edit: boolean): Promise<void> {
+        try {
+            const made = await api.createReport(body);
+            this.newOpen = false;
+            await app.loadFolder();
+            app.open(made.path);
+            app.say(`Created ${made.path}.`);
+            if (edit) app.editAfterLoad = true;
+        } catch (error) {
+            app.say(`The report wasn't created: ${message(error)}`, "error");
+        }
+    }
+
+    async duplicate(): Promise<void> {
+        const path = app.path;
+        if (path === null) return;
+        try {
+            const made = await api.duplicateReport(path);
+            await app.loadFolder();
+            app.open(made.path);
+            app.say(`Duplicated as ${made.path}.`);
+        } catch (error) {
+            app.say(`The report wasn't duplicated: ${message(error)}`, "error");
+        }
+    }
+
+    async refreshSnapshots(): Promise<void> {
+        const path = app.path;
+        if (path === null) return;
+        app.busy = "Refreshing snapshots…";
+        try {
+            const done = await api.refreshSnapshots(path);
+            app.say(done.changed ? "Snapshots refreshed." : "The snapshots were already current.");
+        } catch (error) {
+            app.say(`The snapshots weren't refreshed: ${message(error)}`, "error");
+        } finally {
+            app.busy = null;
+        }
+    }
+}
+
+export const editor = new EditorStore();

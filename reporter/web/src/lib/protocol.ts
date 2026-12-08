@@ -37,7 +37,9 @@ export type HostMessage =
     | {lr: 1; type: "scroll"; action: ScrollAction}
     | {lr: 1; type: "block"; move: BlockMove}
     | {lr: 1; type: "theme"; theme: string}
-    | {lr: 1; type: "claim"; keys: string[]};
+    | {lr: 1; type: "claim"; keys: string[]}
+    // MERGE SEAM (editor): focus a block by id (after an edit reloads the page).
+    | {lr: 1; type: "focus-block"; id: string};
 
 export const SCROLL_ACTIONS: readonly ScrollAction[] = ["line-down", "line-up", "half-down", "half-up", "page-down", "page-up", "top", "bottom"];
 export const BLOCK_MOVES: readonly BlockMove[] = ["next", "prev", "first", "last"];
@@ -89,6 +91,8 @@ export function hostMessage(data: unknown): HostMessage | null {
             return short(data.theme, 40) ? (data as HostMessage) : null;
         case "claim":
             return isStrings(data.keys) && data.keys.length <= 500 ? (data as HostMessage) : null;
+        case "focus-block":
+            return short(data.id) ? (data as HostMessage) : null;
         default:
             return null;
     }

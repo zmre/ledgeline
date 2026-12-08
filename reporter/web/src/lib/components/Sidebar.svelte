@@ -35,6 +35,8 @@
             {app.folder?.open ? app.folder.name : "Ledgeline Reporter"}
         </h1>
         <ActionButton action="chooser" class="btn btn-ghost btn-xs">Find</ActionButton>
+        <!-- MERGE SEAM (editor) -->
+        <ActionButton action="new-report" class="btn btn-ghost btn-xs">New</ActionButton>
     </div>
     {#if app.folder?.open}
         {#if app.reports.length === 0}

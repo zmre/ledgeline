@@ -14,7 +14,7 @@ file orders the work and keeps the build log.
 | 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | done (gallery approved by Patrick 2026-12-07) |
 | 3     | MBR changes → MBR release → pin bump                                                          | done (MBR 0.9.0 released; pins bumped 2026-12-07) |
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | done 2026-12-07 (e2e 12/12) |
-| 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
+| 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | built 2026-12-08 (e2e written, not run) |
 | 6a    | Design pause: accounts editor with Patrick (mockups: `reporter/design/accounts-editor/`)       | done (Patrick chose layout B, 2026-12-07) |
 | 6b    | Shared accounts editor; Track area                                                            | shared accounts editor (R5), Track core and CLI `log`/`trackers` done 2026-12-07; Track UI — |
 | 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (trial-balance defaults confirmed by Patrick 2026-12-07) |
@@ -655,3 +655,88 @@ on in Ledgeline's Settings → Accounts.
 - **Not done.** `h`/`l` (the table has no tree), `o` in Ledgeline (no
   file-at-line journal view yet), editing goals (Track only, per Patrick), the
   Reporter host itself, and renames inside timedot/timeclock files.
+
+### 2026-12-08 — phase 5: the block editor and new reports
+
+See ARCHITECTURE "As built (phase 5)". What a user can do now, all by
+keyboard: `e` edits the focused block in a drawer with a live preview
+(Source: a builder synced with the raw source; Display: a gallery of every
+type drawn from the block's data, and option forms); `mod+s` saves only that
+block. `n` adds a block (blank, or one click from a tracker), `alt+↑/↓`
+moves it, `mod+Backspace` deletes it after a confirm, `E` edits the whole
+report in CodeMirror, `R` refreshes snapshots, Duplicate is in the palette
+and the header. `mod+n` makes a report from a preset, a starter or the
+gallery; a gallery copy opens in the editor. A folder with no reports offers
+starters.
+
+Decided while building (for review):
+
+1. **A block's id is a hash of its text, so an edit changes it.** The old
+   snapshot region and its image definition go with the old id. When the
+   block had a snapshot, or the report keeps them (`snapshots:` on-save or
+   auto, else the `reporter.snapshots` pref), the save re-runs that block
+   and embeds its new region, Revision-checked like `embed`. The other
+   choice was to pin `id=` on first edit; that writes an option the author
+   didn't ask for.
+2. **Args files.** The editor never creates one. The builder reads a
+   source's `@file.args` (expanded), and building from the form writes the
+   arguments into the block. When a save leaves an args file unused by
+   that report, it is deleted only if: it is a regular file inside the
+   folder (no link on the way), the folder scan was complete, and no other
+   file in the folder contains its file name (reports, journals, notes,
+   scripts; a text file over 2 MB counts as "can't tell"). Otherwise it is
+   kept and the notice says why ("justfile names it").
+3. **The builder writes what people type**: the short alias, `-M`,
+   `-b "6 months ago"`, `--pivot=x`, `-H`; flags it has no field for are
+   kept canonical (`--row-total`). The server builds and validates, so the
+   SPA shows exactly `check`'s errors.
+4. **Moves.** `alt+↑/↓` swaps a block with its neighbour in the same
+   section; at a section's edge it crosses into the next section (block
+   order unchanged); a block alone in its section moves the whole section,
+   its `--- {attrs}` rule with it. A report with an empty section before an
+   attributed rule is refused (the rule would start leading). Drag is not
+   built: it would need new widget messages.
+5. **New blocks** get their own `---` section in a dashboard or slides
+   report, or after a block that has a section to itself; else they go
+   inline after the block and its snapshot.
+6. **Deleting** the last block of a section removes the section and its
+   rule; deleting the first section's only block makes the next section's
+   attributes a leading rule.
+7. **`<mbr-markdown-field>` is not used yet.** MBR 0.9.0 serves it at
+   `/.mbr/components/mbr-markdown-field.min.js` (Milkdown, 1.4 MB; attributes
+   `value`, `readonly`, `placeholder`, `catalog-url`, `link-base`; a `change`
+   event with `{value}`), and the SPA could load it (`script-src 'self'`,
+   the session cookie). But it re-serialises what it edits, so a whole report
+   would come back with its fences, snapshot markers and attributed rules
+   rewritten. Prose is edited in the source view (CodeMirror) for now. Doing
+   it right needs a core writer for "the prose between two blocks".
+   Decision wanted.
+8. **Gallery copies** set `journal:` to the books' first journal inside the
+   folder (the report being viewed, else the journal the folder was opened
+   by, else the settings or only-standalone fallback), relative to the copy;
+   no such journal removes the key, so the fallbacks apply. A journal outside
+   the folder is not written into a copy.
+9. **Duplicate** writes `<stem>-copy.md` beside the report, titled
+   "… (copy)", with its snapshots stripped (they are named after the
+   original's file).
+10. **User edits write through a link out** (`Outside::WriteThrough`), as
+    Track's entries do; new files are never created outside the folder or
+    through a link, and snapshot writes still refuse links.
+11. **`modified:`** is updated only by snapshot embeds, not by editor writes.
+12. **Revisions.** The drawer and the source view save over the revision
+    they opened (a change on disk since answers 409 "reload"). Add, move and
+    delete act by block id on the revision read just before the write.
+13. **The bundled gallery** (`reporter-core/gallery/`, ten reports) is
+    seeded from the phase 2 and 7 fixture reports with relative periods;
+    phase 9 replaces it with the sample folders.
+14. **CodeMirror 6** for the source view, at invoicer/web's exact versions:
+    `bun.lock` gains workspace entries only, and `spaNodeModules` builds
+    against its existing aarch64-darwin pin (no re-pin; x86_64-linux not
+    checked here, the tree is the same).
+15. **e2e** runs a third server on 5183 over a new `editor` fixture, so the
+    `books` copy and its counts are untouched.
+
+For the assistant host (R2/phase 8): `reporter_core::edit::rewrite_block(text,
+id, body) -> Result<String, EditError>` is the text edit;
+`edit::store::open` and `edit::store::save_block(root, path, &opened, id,
+body, Outside)` are the Revision-checked file wrapper with the cleanup.

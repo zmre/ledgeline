@@ -55,7 +55,7 @@ impl Default for Engines {
 
 impl Engines {
     /// Run one validated block.
-    fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
+    pub(crate) fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
         match spec {
             DataSpec::Native(_) => self.native.run(spec, inputs).map_err(|e| e.to_string()),
             DataSpec::Hledger(_) => self
@@ -232,7 +232,7 @@ pub(crate) fn report_path(raw: &str) -> Result<VaultPath, Missing> {
 }
 
 /// Load the report at `path`, refusing what isn't a report.
-fn load(folder: &OpenFolder, path: &VaultPath) -> Result<Report, Missing> {
+pub(crate) fn load(folder: &OpenFolder, path: &VaultPath) -> Result<Report, Missing> {
     let report = folder
         .report_root()
         .load(path)
@@ -413,6 +413,19 @@ pub(crate) fn render(
     selector: &Selector,
 ) -> Result<ReportRender, Missing> {
     let report = load(folder, path)?;
+    render_report(folder, engines, path, &report, width, selector)
+}
+
+/// [`render`] over a report already in memory: the editor's live preview
+/// renders the text being edited, not the file. MERGE SEAM (editor)
+pub(crate) fn render_report(
+    folder: &OpenFolder,
+    engines: &Engines,
+    path: &VaultPath,
+    report: &Report,
+    width: Option<u32>,
+    selector: &Selector,
+) -> Result<ReportRender, Missing> {
     let blocks: Vec<&Block> = match selector {
         Selector::All => report.blocks.iter().collect(),
         Selector::Id(id) => vec![
@@ -446,7 +459,7 @@ pub(crate) fn render(
                 .collect();
             return Ok(ReportRender {
                 path: path.to_string(),
-                title: title_of(path, &report),
+                title: title_of(path, report),
                 blocks,
                 notice: None,
                 problems: vec![problem],
@@ -508,7 +521,7 @@ pub(crate) fn render(
     };
     Ok(ReportRender {
         path: path.to_string(),
-        title: title_of(path, &report),
+        title: title_of(path, report),
         blocks: results,
         notice,
         problems: hint_warnings.iter().map(ToString::to_string).collect(),

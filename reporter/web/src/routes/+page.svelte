@@ -4,6 +4,8 @@
     import {app} from "#lib/app.svelte.js";
     import ActionButton from "#lib/components/ActionButton.svelte";
     import ReportView from "#lib/components/ReportView.svelte";
+    // MERGE SEAM (editor): first-run starters.
+    import Starters from "#lib/components/editor/Starters.svelte";
 
     // The report shown is the URL's `?report=` (so Back works). Only the URL
     // is tracked: `select` reads and writes the app's own state (path,
@@ -30,6 +32,8 @@
             <p class="text-sm text-base-content/60">Start <code>ledgeline-reporter --server FOLDER</code> with a folder to open it here.</p>
         {/if}
     </div>
+{:else if app.path === null && app.reports.length === 0}
+    <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6"><Starters /></div>
 {:else if app.path === null}
     <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" data-testid="no-report">
         <p class="text-base-content/70">Choose a report from the list.</p>

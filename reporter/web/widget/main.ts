@@ -279,6 +279,14 @@ export function start(win: Window): ReporterGlobal {
             case "claim":
                 claimed = new Set(message.keys);
                 break;
+            case "focus-block": {
+                const at = views.findIndex((v) => v.id === message.id);
+                if (at >= 0) {
+                    focused = at - 1;
+                    moveBlock("next");
+                }
+                break;
+            }
         }
     });
 

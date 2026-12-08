@@ -1,0 +1,420 @@
+//! The editor's file side: Revision-checked writes of an edited report, the
+//! cleanup after one, and new report files.
+//!
+//! # Rules
+//!
+//! - **A report is replaced only if it is still the file that was read**
+//!   ([`Vault::replace`] with the read's [`Revision`]); a concurrent edit
+//!   wins ([`StoreError::Changed`]).
+//! - **User edits may write through a link out of the folder**, as
+//!   Ledgeline's own edits and Track's entries do ([`Outside::WriteThrough`]);
+//!   an automatic write passes [`Outside::Refuse`]. New files are never
+//!   created outside the folder or through a link out of it.
+//! - **Snapshot files** an edit stopped linking (a rewritten or deleted
+//!   block's `<stem>.snapshots/lr-<id>.svg`) are deleted, under the snapshot
+//!   writer's own rules: only `lr-*.svg` regular files in the report's own
+//!   folder, never through a link; the folder goes once empty.
+//! - **Args files** an edit stopped using (`@x.args` words that were in the
+//!   old text and aren't in the new) are deleted only when Reporter can show
+//!   that nothing else names them: the file is a regular file inside the
+//!   folder (no link anywhere on its way), the folder's scan was complete,
+//!   and no other file in the folder (reports, journals, notes, scripts…)
+//!   contains its file name. Anything else keeps it, with the reason.
+
+use std::collections::BTreeSet;
+
+use ledgeline_core::dirscan::list_books_files;
+use ledgeline_core::vault::{EntryKind, Revision, VaultError, VaultPath};
+use thiserror::Error;
+
+use super::{EditError, Edited, linked_snapshot_files};
+use crate::grammar::ArgsPath;
+use crate::report::Report;
+use crate::root::{MAX_REPORT_BYTES, ReportRoot, WriteRefused};
+use crate::snapshot::snapshots_folder;
+use crate::snapshot::store::snapshot_file_id;
+pub use crate::track::Outside;
+
+/// Files larger than this are not searched for an args file's name; one
+/// with a text extension then keeps the args file (it can't be shown not
+/// to name it).
+const MAX_SEARCHED_BYTES: u64 = 2 << 20;
+
+/// Extensions of files that may name an args file in text.
+const TEXT_EXTENSIONS: &[&str] = &[
+    "md",
+    "markdown",
+    "txt",
+    "args",
+    "journal",
+    "j",
+    "hledger",
+    "ledger",
+    "timedot",
+    "timeclock",
+    "toml",
+    "json",
+    "yaml",
+    "yml",
+    "sh",
+    "zsh",
+    "bash",
+    "fish",
+    "nu",
+    "ps1",
+    "bat",
+    "cmd",
+    "just",
+    "mk",
+    "conf",
+    "csv",
+    "rules",
+    "html",
+    "py",
+    "rs",
+    "ts",
+    "js",
+];
+
+/// Why an editor write stopped.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum StoreError {
+    /// The edit itself was refused.
+    #[error(transparent)]
+    Edit(#[from] EditError),
+    /// The report changed on disk after it was read.
+    #[error("{0} changed on disk since it was opened; reload it and try again")]
+    Changed(String),
+    /// Reporter may not write there.
+    #[error(transparent)]
+    Refused(#[from] WriteRefused),
+    /// A file already has that name.
+    #[error("{0} already exists")]
+    Exists(String),
+    /// Not a report path.
+    #[error("{0}: {1}")]
+    BadPath(String, &'static str),
+    /// The vault failed.
+    #[error("{path}: {message}")]
+    Io {
+        /// Root-relative.
+        path: String,
+        /// Why.
+        message: String,
+    },
+}
+
+fn io(path: &VaultPath, error: &VaultError) -> StoreError {
+    match error {
+        VaultError::Changed { .. } => StoreError::Changed(path.to_string()),
+        other => StoreError::Io {
+            path: path.to_string(),
+            message: std::io::Error::from(other.kind()).to_string(),
+        },
+    }
+}
+
+/// A report read for editing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    /// Its text.
+    pub text: String,
+    /// The revision read (its [`Revision::token`] goes to the client).
+    pub revision: Revision,
+}
+
+/// Read the report at `path` with its revision.
+///
+/// # Errors
+/// [`StoreError::Io`] when it can't be read as UTF-8 text.
+pub fn open(root: &ReportRoot, path: &VaultPath) -> Result<Opened, StoreError> {
+    let (bytes, revision) = root
+        .vault()
+        .read_pinned(path, Some(MAX_REPORT_BYTES))
+        .map_err(|e| io(path, &e))?;
+    let text = String::from_utf8(bytes).map_err(|_| StoreError::Io {
+        path: path.to_string(),
+        message: "it is not UTF-8 text".to_string(),
+    })?;
+    Ok(Opened { text, revision })
+}
+
+/// What a write did.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Saved {
+    /// The report's new revision.
+    pub revision: Option<Revision>,
+    /// The block the edit was about, in the new text.
+    pub id: Option<String>,
+    /// Snapshot files deleted.
+    pub snapshots_removed: Vec<VaultPath>,
+    /// Args files deleted (nothing else named them).
+    pub args_removed: Vec<VaultPath>,
+    /// Args files the edit stopped using but that were kept, and why.
+    pub args_kept: Vec<(String, String)>,
+}
+
+/// Write `edited` over the report at `path`, read as `opened`, then clean up
+/// what the edit stopped using. The simple wrapper over the text writers:
+///
+/// ```ignore
+/// let opened = store::open(&root, &path)?;
+/// let edited = edit::rewrite_block_edit(&opened.text, id, body)?;
+/// store::save(&root, &path, &opened, &edited, Outside::WriteThrough)?;
+/// ```
+///
+/// Nothing is written when the text is unchanged.
+///
+/// # Errors
+/// [`StoreError::Changed`] when the file changed since `opened` (nothing is
+/// written); [`StoreError::Refused`] outside the folder (or through a link
+/// out with [`Outside::Refuse`]); [`StoreError::Io`].
+pub fn save(
+    root: &ReportRoot,
+    path: &VaultPath,
+    opened: &Opened,
+    edited: &Edited,
+    outside: Outside,
+) -> Result<Saved, StoreError> {
+    if path.is_outside() {
+        return Err(WriteRefused::Outside(path.to_string()).into());
+    }
+    if outside == Outside::Refuse {
+        root.may_write(path)?;
+    }
+    let mut saved = Saved {
+        id: edited.id.clone(),
+        ..Saved::default()
+    };
+    if edited.text == opened.text {
+        saved.revision = Some(opened.revision.clone());
+        return Ok(saved);
+    }
+    let revision = root
+        .vault()
+        .replace(path, edited.text.as_bytes(), &opened.revision)
+        .map_err(|e| io(path, &e))?;
+    saved.revision = Some(revision);
+    let old = Report::parse(&opened.text);
+    let new = Report::parse(&edited.text);
+    saved.snapshots_removed = remove_snapshot_files(root, path, &old, &new);
+    let report_dir = path.parent().unwrap_or_default().to_string();
+    let dropped: Vec<String> = args_used(&old, &report_dir)
+        .difference(&args_used(&new, &report_dir))
+        .cloned()
+        .collect();
+    for args in dropped {
+        match unused_args_file(root, &args) {
+            Ok(file) => match root.vault().remove_file(&file) {
+                Ok(()) => saved.args_removed.push(file),
+                Err(e) => saved
+                    .args_kept
+                    .push((args, std::io::Error::from(e.kind()).to_string())),
+            },
+            Err(why) => saved.args_kept.push((args, why)),
+        }
+    }
+    Ok(saved)
+}
+
+/// Rewrite block `id` of the report at `path` with `body`, Revision-checked:
+/// [`super::rewrite_block_edit`] then [`save`].
+///
+/// # Errors
+/// As [`save`], and [`StoreError::Edit`].
+pub fn save_block(
+    root: &ReportRoot,
+    path: &VaultPath,
+    opened: &Opened,
+    id: &str,
+    body: &str,
+    outside: Outside,
+) -> Result<Saved, StoreError> {
+    let edited = super::rewrite_block_edit(&opened.text, id, body)?;
+    save(root, path, opened, &edited, outside)
+}
+
+/// The args files a report's blocks use, root-relative.
+#[must_use]
+pub fn args_used(report: &Report, report_dir: &str) -> BTreeSet<String> {
+    report
+        .blocks
+        .iter()
+        .flat_map(|b| shlex::split(&b.body.source).unwrap_or_default())
+        .filter_map(|w| {
+            let raw = w.strip_prefix('@')?.to_string();
+            ArgsPath::resolve(&raw, report_dir)
+                .ok()
+                .map(|p| p.as_str().to_string())
+        })
+        .collect()
+}
+
+/// The args file at `args` when nothing in the folder names it, or why it
+/// must stay.
+fn unused_args_file(root: &ReportRoot, args: &str) -> Result<VaultPath, String> {
+    let vault = root.vault();
+    let file = VaultPath::new(args).map_err(|e| e.to_string())?;
+    root.may_write(&file).map_err(|e| e.to_string())?;
+    match vault.stat(&file) {
+        Ok(Some(entry)) if entry.kind == EntryKind::File => {}
+        Ok(Some(_)) => return Err("it is not a regular file".to_string()),
+        Ok(None) => return Err("it is already gone".to_string()),
+        Err(e) => return Err(std::io::Error::from(e.kind()).to_string()),
+    }
+    let name = file.file_name().unwrap_or(args).to_string();
+    let (files, truncated) = list_books_files(
+        vault,
+        VaultPath::root(),
+        |_| true,
+        crate::root::SCAN_DEPTH,
+        crate::root::SCAN_FILES,
+    );
+    if truncated {
+        return Err("the folder is too big to check that nothing else uses it".to_string());
+    }
+    for (id, size) in files {
+        if id == file.as_str() {
+            continue;
+        }
+        let text_like = id
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| TEXT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+            || !id.rsplit('/').next().unwrap_or("").contains('.');
+        if size > MAX_SEARCHED_BYTES {
+            if text_like {
+                return Err(format!("{id} is too big to check"));
+            }
+            continue;
+        }
+        let Ok(path) = VaultPath::new(&id) else {
+            continue;
+        };
+        let Ok((bytes, _)) = vault.read_pinned(&path, Some(MAX_SEARCHED_BYTES)) else {
+            if text_like {
+                return Err(format!("{id} couldn't be read to check"));
+            }
+            continue;
+        };
+        if bytes
+            .windows(name.len())
+            .any(|window| window == name.as_bytes())
+        {
+            return Err(format!("{id} names it"));
+        }
+    }
+    Ok(file)
+}
+
+/// Delete the snapshot files `old` linked and `new` doesn't.
+fn remove_snapshot_files(
+    root: &ReportRoot,
+    path: &VaultPath,
+    old: &Report,
+    new: &Report,
+) -> Vec<VaultPath> {
+    let Some(folder) = snapshots_folder(path) else {
+        return Vec::new();
+    };
+    let vault = root.vault();
+    if !matches!(vault.stat(&folder), Ok(Some(e)) if e.kind == EntryKind::Dir)
+        || root.may_write(&folder).is_err()
+    {
+        return Vec::new();
+    }
+    let keep = linked_snapshot_files(new);
+    let mut removed = Vec::new();
+    for id in linked_snapshot_files(old).difference(&keep) {
+        let Ok(file) = folder.child(&format!("{id}.svg")) else {
+            continue;
+        };
+        let ours = file.file_name().and_then(snapshot_file_id).is_some();
+        let regular = matches!(vault.stat(&file), Ok(Some(e)) if e.kind == EntryKind::File);
+        if ours && regular && root.may_write(&file).is_ok() && vault.remove_file(&file).is_ok() {
+            removed.push(file);
+        }
+    }
+    if !removed.is_empty() && vault.list_dir(&folder, Some(1)).is_ok_and(|e| e.is_empty()) {
+        let _ = vault.remove_dir(&folder);
+    }
+    removed
+}
+
+/// Create a new report at `dir/name` (root-relative), inside the folder and
+/// never through a link; when the name is taken, `name-2.md`, `name-3.md`…
+/// Returns the path and revision.
+///
+/// # Errors
+/// [`StoreError::BadPath`] for a name that isn't a plain `.md` file name,
+/// [`StoreError::Refused`], [`StoreError::Exists`] after 99 tries,
+/// [`StoreError::Io`].
+pub fn create(
+    root: &ReportRoot,
+    dir: &VaultPath,
+    name: &str,
+    text: &str,
+) -> Result<(VaultPath, Revision), StoreError> {
+    if name.contains(['/', '\\']) || name.starts_with('.') || !name.ends_with(".md") {
+        return Err(StoreError::BadPath(
+            name.to_string(),
+            "a report's file name must be a plain name ending in .md",
+        ));
+    }
+    if dir.is_outside() {
+        return Err(WriteRefused::Outside(dir.to_string()).into());
+    }
+    let vault = root.vault();
+    if !dir.as_str().is_empty() {
+        root.may_write(dir)?;
+        vault.create_dir_all(dir).map_err(|e| io(dir, &e))?;
+    }
+    let stem = name.trim_end_matches(".md");
+    for n in 1..100 {
+        let candidate = if n == 1 {
+            name.to_string()
+        } else {
+            format!("{stem}-{n}.md")
+        };
+        let path = dir.child(&candidate).map_err(|e| StoreError::Io {
+            path: candidate.clone(),
+            message: e.to_string(),
+        })?;
+        root.may_write(&path)?;
+        match vault.create_new_shared(&path, text.as_bytes()) {
+            Ok(revision) => return Ok((path, revision)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(io(&path, &e)),
+        }
+    }
+    Err(StoreError::Exists(
+        dir.child(name).map(|p| p.to_string()).unwrap_or_default(),
+    ))
+}
+
+/// Duplicate the report at `path` beside it, as `<stem> copy` (titled
+/// "<title> (copy)"), snapshots left out.
+///
+/// # Errors
+/// As [`open`] and [`create`], and [`StoreError::Edit`].
+pub fn duplicate(root: &ReportRoot, path: &VaultPath) -> Result<(VaultPath, Revision), StoreError> {
+    let opened = open(root, path)?;
+    let report = Report::parse(&opened.text);
+    let stem = path
+        .file_name()
+        .and_then(|n| n.strip_suffix(".md"))
+        .unwrap_or("report")
+        .to_string();
+    let title = report
+        .frontmatter
+        .title
+        .clone()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| stem.clone());
+    let text = super::create::duplicate_text(&opened.text, &format!("{title} (copy)"))?;
+    create(
+        root,
+        &path.parent().unwrap_or_default(),
+        &format!("{stem}-copy.md"),
+        &text,
+    )
+}

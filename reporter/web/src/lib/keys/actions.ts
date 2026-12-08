@@ -43,6 +43,8 @@ export const ACTIONS = [
     {id: "prev-report", label: "Previous report in the folder", group: "Go to", scope: "global", keys: ["H"]},
     {id: "next-report", label: "Next report in the folder", group: "Go to", scope: "global", keys: ["L"]},
     {id: "go-reports", label: "Go to Reports", group: "Go to", scope: "global", keys: ["g r"]},
+    // MERGE SEAM (editor): phase 5's actions.
+    {id: "new-report", label: "New report…", group: "Global", scope: "global", keys: ["mod+n"]},
     // Report
     {id: "next-block", label: "Next block", group: "Report", scope: "report", keys: ["j"]},
     {id: "prev-block", label: "Previous block", group: "Report", scope: "report", keys: ["k"]},
@@ -60,6 +62,15 @@ export const ACTIONS = [
     // Block
     {id: "expand", label: "Expand the block", group: "Block", scope: "report", keys: ["f"]},
     {id: "copy-command", label: "Copy the hledger command", group: "Block", scope: "report", keys: ["y"]},
+    // MERGE SEAM (editor): phase 5's block and report editing.
+    {id: "edit-block", label: "Edit the block", group: "Block", scope: "report", keys: ["e"]},
+    {id: "new-block", label: "New block after this one", group: "Block", scope: "report", keys: ["n"]},
+    {id: "move-block-up", label: "Move the block up", group: "Block", scope: "report", keys: ["alt+ArrowUp"]},
+    {id: "move-block-down", label: "Move the block down", group: "Block", scope: "report", keys: ["alt+ArrowDown"]},
+    {id: "delete-block", label: "Delete the block", group: "Block", scope: "report", keys: ["mod+Backspace"]},
+    {id: "edit-source", label: "Edit the report source", group: "Report", scope: "report", keys: ["E"]},
+    {id: "refresh-snapshots", label: "Refresh snapshots", group: "Report", scope: "report", keys: ["R"]},
+    {id: "duplicate-report", label: "Duplicate the report", group: "Report", scope: "report", keys: []},
     // Export
     {id: "export-menu", label: "Export…", group: "Export", scope: "report", keys: ["mod+e"], palette: false},
     {id: "export-pdf", label: "Export as PDF", group: "Export", scope: "report", keys: []},
@@ -90,14 +101,6 @@ export function menuAction(detail: unknown): ActionId | null {
  * built, not bound, not shown: listed so no phase-4 action takes their keys.
  */
 export const PLANNED_ACTIONS: readonly {id: string; label: string; phase: string; keys: readonly string[]}[] = [
-    {id: "edit-block", label: "Edit the block", phase: "5", keys: ["e"]},
-    {id: "edit-source", label: "Edit the report source", phase: "5", keys: ["E"]},
-    {id: "new-block", label: "New block after this one", phase: "5", keys: ["n"]},
-    {id: "move-block-up", label: "Move the block up", phase: "5", keys: ["alt+ArrowUp"]},
-    {id: "move-block-down", label: "Move the block down", phase: "5", keys: ["alt+ArrowDown"]},
-    {id: "delete-block", label: "Delete the block", phase: "5", keys: ["mod+Backspace"]},
-    {id: "refresh-snapshots", label: "Refresh snapshots", phase: "5", keys: ["R"]},
-    {id: "new-report", label: "New report", phase: "5", keys: ["mod+n"]},
     {id: "go-track", label: "Go to Track", phase: "6b", keys: ["g t"]},
     {id: "go-accounts", label: "Go to accounts", phase: "6b", keys: ["g a"]},
     {id: "quick-log", label: "Quick log", phase: "6b", keys: ["l", "mod+l"]},
