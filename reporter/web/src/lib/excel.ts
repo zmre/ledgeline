@@ -9,7 +9,7 @@ export function cellValue(cell: GridCell): XlsxCell {
     if (cell.quantity === undefined) return cell.text === "" ? null : cell.text;
     const value = Number(cell.quantity);
     if (!Number.isFinite(value)) return cell.text;
-    return {value, format: numberFormat(cell.commodity ?? "", cell.precision ?? 0)};
+    return {value, format: numberFormat(cell.commodity ?? "", cell.precision ?? 0, cell.precision ?? 0)};
 }
 
 /** A block's sheet name: its table's title, else its id. */

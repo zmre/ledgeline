@@ -1,6 +1,20 @@
 // The SPA's state: the open folder, the report shown, its frame, and the
 // overlays. Pages and components read it; the actions they provide call it.
-import {ensureSession, exportPdf, fetchFolder, fetchReport, openFolder, openInLedgeline, renderAll, renderBlock, setView, UnavailableError} from "./api.js";
+import {
+    ensureSession,
+    exportPdf,
+    fetchCapabilities,
+    NO_CAPABILITIES,
+    type Capabilities,
+    fetchFolder,
+    fetchReport,
+    openFolder,
+    openInLedgeline,
+    renderAll,
+    renderBlock,
+    setView,
+    UnavailableError,
+} from "./api.js";
 import {addRecent} from "./chooser.js";
 import {localTimestamp} from "./dates.js";
 import {blockSheets, coverSheet, workbookName} from "./excel.js";
@@ -35,6 +49,8 @@ export class ReporterApp {
     settingsOpen = $state(false);
     exportMenuOpen = $state(false);
     recents = $state<string[]>([]);
+    /** What the server can do; PDF, the folder dialog and Open in Ledgeline hide without it. */
+    capabilities = $state<Capabilities>(NO_CAPABILITIES);
     notice = $state<Notice | null>(null);
     busy = $state<string | null>(null);
     /** The frame's window, once its widget said `ready`. */
@@ -58,6 +74,14 @@ export class ReporterApp {
 
     say(text: string, kind: Notice["kind"] = "info"): void {
         this.notice = {kind, text};
+    }
+
+    async loadCapabilities(): Promise<void> {
+        try {
+            this.capabilities = await fetchCapabilities();
+        } catch (error) {
+            console.warn("version:", error);
+        }
     }
 
     async loadFolder(): Promise<void> {

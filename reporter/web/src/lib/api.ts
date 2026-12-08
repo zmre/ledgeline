@@ -63,6 +63,21 @@ export function resetSession(): void {
     session = null;
 }
 
+/** What this server can do (`GET /api/version`): `--server` has no dialogs or companion app. */
+export interface Capabilities {
+    pdf: boolean;
+    dialogs: boolean;
+    openLedgeline: boolean;
+}
+
+export const NO_CAPABILITIES: Capabilities = {pdf: false, dialogs: false, openLedgeline: false};
+
+export async function fetchCapabilities(): Promise<Capabilities> {
+    const body = await json<Record<string, unknown>>("GET", "/api/version", (b) => isObject(b));
+    const caps = isObject(body.capabilities) ? body.capabilities : {};
+    return {pdf: caps.pdf === true, dialogs: caps.dialogs === true, openLedgeline: caps.openLedgeline === true};
+}
+
 export const fetchFolder = (): Promise<Folder> => json<Folder>("GET", "/api/folder", isFolder);
 
 export const fetchReport = (path: string): Promise<ReportDetail> => json<ReportDetail>("GET", `/api/report?path=${encodeURIComponent(path)}`, isReportDetail);

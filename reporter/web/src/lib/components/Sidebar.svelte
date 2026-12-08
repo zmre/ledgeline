@@ -71,7 +71,12 @@
         {/each}
     {/if}
     <div class="mt-auto flex flex-wrap gap-1">
-        <ActionButton action="open-folder" class="btn btn-ghost btn-xs" />
+        {#if app.capabilities.dialogs}
+            <ActionButton action="open-folder" class="btn btn-ghost btn-xs" />
+        {/if}
+        {#if app.capabilities.openLedgeline && app.folder?.open}
+            <ActionButton action="open-in-ledgeline" class="btn btn-ghost btn-xs" />
+        {/if}
         <ActionButton action="settings" class="btn btn-ghost btn-xs">Appearance</ActionButton>
     </div>
 </nav>

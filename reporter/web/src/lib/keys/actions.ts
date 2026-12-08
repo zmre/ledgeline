@@ -39,7 +39,7 @@ export const ACTIONS = [
     {id: "chooser", label: "Find a report", group: "Global", scope: "global", keys: ["/", "mod+k"]},
     {id: "open-folder", label: "Open folder…", group: "Global", scope: "global", keys: ["mod+o"]},
     {id: "settings", label: "Appearance settings", group: "Global", scope: "global", keys: ["mod+,"]},
-    {id: "open-in-ledgeline", label: "Open in Ledgeline", group: "Global", scope: "global", keys: []},
+    {id: "open-in-ledgeline", label: "Open in Ledgeline", group: "Global", scope: "global", keys: ["mod+L"]},
     {id: "prev-report", label: "Previous report in the folder", group: "Go to", scope: "global", keys: ["H"]},
     {id: "next-report", label: "Next report in the folder", group: "Go to", scope: "global", keys: ["L"]},
     {id: "go-reports", label: "Go to Reports", group: "Go to", scope: "global", keys: ["g r"]},
@@ -67,6 +67,23 @@ export const ACTIONS = [
 ] as const satisfies readonly ActionDef[];
 
 export type ActionId = (typeof ACTIONS)[number]["id"];
+
+/**
+ * The actions the desktop app's menus run (`ledgeline-reporter:action`
+ * events, `detail` = the id), so a menu, its accelerator, the keys and the
+ * palette share one registration. The menu's accelerators are these actions'
+ * keys: mod+, settings, mod+e export (the menu exports a PDF; the SPA's key
+ * opens the export menu), mod+shift+L open in Ledgeline.
+ */
+export const MENU_ACTIONS: readonly ActionId[] = ["settings", "export-pdf", "export-xlsx", "open-in-ledgeline"];
+
+/** The menu event's name. */
+export const MENU_EVENT = "ledgeline-reporter:action";
+
+/** The action a menu event asks for, if it is one the menus may run. */
+export function menuAction(detail: unknown): ActionId | null {
+    return typeof detail === "string" && (MENU_ACTIONS as readonly string[]).includes(detail) ? (detail as ActionId) : null;
+}
 
 /**
  * Later phases' actions (plan 57 §7.1) with the keys they will take. Not

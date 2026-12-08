@@ -80,3 +80,20 @@ describe("keymap contract", () => {
         }
     });
 });
+
+describe("menu actions", () => {
+    it("are registered actions, and only those run", async () => {
+        const {MENU_ACTIONS, menuAction} = await import("./actions");
+        for (const id of MENU_ACTIONS) expect(isActionId(id), id).toBe(true);
+        expect(menuAction("settings")).toBe("settings");
+        expect(menuAction("next-block")).toBeNull();
+        expect(menuAction(42)).toBeNull();
+    });
+
+    it("match the desktop menu's accelerators", () => {
+        const keysOf = (id: string) => defs.find((d) => d.id === id)?.keys.map((k) => canonical(k, true)) ?? [];
+        expect(keysOf("settings")).toContain(canonical("mod+,", true));
+        expect(keysOf("open-in-ledgeline")).toContain(canonical("mod+L", true));
+        expect(keysOf("export-menu")).toContain(canonical("mod+e", true));
+    });
+});

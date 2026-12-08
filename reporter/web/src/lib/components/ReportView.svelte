@@ -38,7 +38,7 @@
         expand: {run: () => app.focusedBlock !== null && void app.openExpand(app.focusedBlock), enabled: () => app.focusedBlock !== null},
         "copy-command": {run: () => void app.copyCommand(), enabled: () => app.commandBlock !== null},
         "export-menu": {run: () => (app.exportMenuOpen = !app.exportMenuOpen), enabled: shown},
-        "export-pdf": {run: () => void app.exportPdf(), enabled: shown},
+        "export-pdf": {run: () => void app.exportPdf(), enabled: () => shown() && app.capabilities.pdf},
         "export-xlsx": {run: () => void app.exportXlsx(), enabled: shown},
     });
 
@@ -63,7 +63,9 @@
                     role="menu"
                     data-testid="export-menu"
                 >
-                    <ActionButton action="export-pdf" class="btn justify-start btn-ghost btn-xs">PDF…</ActionButton>
+                    {#if app.capabilities.pdf}
+                        <ActionButton action="export-pdf" class="btn justify-start btn-ghost btn-xs">PDF…</ActionButton>
+                    {/if}
                     <ActionButton action="export-xlsx" class="btn justify-start btn-ghost btn-xs">Excel</ActionButton>
                 </div>
             {/if}

@@ -20,7 +20,11 @@
     <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" data-testid="no-folder">
         <h2 class="text-lg font-semibold">No folder is open</h2>
         <p class="max-w-md text-base-content/70">Open a folder with your journals and reports (markdown files with <code>type: report</code>), or a journal.</p>
-        <ActionButton action="open-folder" class="btn btn-primary" />
+        {#if app.capabilities.dialogs}
+            <ActionButton action="open-folder" class="btn btn-primary" />
+        {:else}
+            <p class="text-sm text-base-content/60">Start <code>ledgeline-reporter --server FOLDER</code> with a folder to open it here.</p>
+        {/if}
     </div>
 {:else if app.path === null}
     <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" data-testid="no-report">

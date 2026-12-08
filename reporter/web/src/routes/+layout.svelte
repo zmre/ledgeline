@@ -13,8 +13,8 @@
     import {APP_NAME, app} from "#lib/app.svelte.js";
     import {ensureSession} from "#lib/api.js";
     import {postToFrame} from "#lib/frame.js";
-    import {REPORTER_KEY_GROUPS, scopeLayer} from "#lib/keys/actions.js";
-    import {handlerFor, provideActions} from "#lib/keys/registry.svelte.js";
+    import {MENU_EVENT, REPORTER_KEY_GROUPS, menuAction, scopeLayer} from "#lib/keys/actions.js";
+    import {handlerFor, provideActions, runAction} from "#lib/keys/registry.svelte.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
     import Chooser from "#lib/components/Chooser.svelte";
     import ExpandSheet from "#lib/components/ExpandSheet.svelte";
@@ -40,9 +40,9 @@
         help: {run: () => keymap.toggleHelp()},
         palette: {run: () => (app.paletteOpen = true), enabled: noOverlay},
         chooser: {run: () => (app.chooserOpen = true), enabled: () => noOverlay() && app.folder?.open === true},
-        "open-folder": {run: () => void app.openFolder()},
+        "open-folder": {run: () => void app.openFolder(), enabled: () => app.capabilities.dialogs},
         settings: {run: () => (app.settingsOpen = true), enabled: noOverlay},
-        "open-in-ledgeline": {run: () => void app.openInLedgeline(), enabled: () => app.folder?.open === true},
+        "open-in-ledgeline": {run: () => void app.openInLedgeline(), enabled: () => app.capabilities.openLedgeline && app.folder?.open === true},
         "prev-report": {run: () => app.step(-1), enabled: () => app.reports.length > 0},
         "next-report": {run: () => app.step(1), enabled: () => app.reports.length > 0},
         "go-reports": {run: () => (app.sidebarFocus += 1), enabled: () => app.reports.length > 0},
@@ -64,8 +64,20 @@
         return () => clearTimeout(timer);
     });
 
+    // The desktop menus run registered actions by id (one registration for
+    // the menu, its accelerator, the keys and the palette).
+    $effect(() => {
+        const onMenu = (event: Event): void => {
+            const id = menuAction((event as CustomEvent<unknown>).detail);
+            if (id !== null) runAction(id);
+        };
+        window.addEventListener(MENU_EVENT, onMenu);
+        return () => window.removeEventListener(MENU_EVENT, onMenu);
+    });
+
     onMount(() => {
         void uiPrefs.load();
+        void app.loadCapabilities();
         void app.loadFolder();
         ensureSession().catch((error: unknown) => console.warn("session:", error));
         const stop = listenForChanges({onChange: (paths) => app.onChange(paths)});
