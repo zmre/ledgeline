@@ -162,6 +162,15 @@ The single-letter keys work only when no text field has focus. `a`, `T`, `E` and
   - Ledgeline: Settings → Accounts, as today.
   - Reporter: a top-level Accounts area beside Reports and Track. Track's "New tracker" flow reuses the Tracking section.
 
+## Decisions (Patrick, 2026-12-07)
+
+- Layout B (table + inline sheet).
+- Ledgeline keeps it in Settings → Accounts; Reporter has it as its own area.
+- The editor renames accounts: a preview counts the postings and files, then writes them all or nothing, Revision-checked.
+- Tracker goals are edited only in Track; the editor shows the goal read-only with a link.
+- `closed:` tag: after its date the account is hidden from pickers and autocomplete, and a posting dated later gets a warning.
+- Every other question below takes the proposal written in it.
+
 ## Open questions for Patrick
 
 1. **Decided (Patrick, 2026-12-07): layout B.** ~~Layout A or B?~~ Or both: A as the editor, and B's table as the "Needs a look" review view?
