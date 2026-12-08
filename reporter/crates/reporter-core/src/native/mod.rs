@@ -211,6 +211,8 @@ struct Honours {
     query: bool,
     pivot: bool,
     interval: bool,
+    /// Takes `cur:` terms (only), applied to its amounts.
+    commodities: bool,
 }
 
 impl Honours {
@@ -226,6 +228,7 @@ impl Honours {
             query: filters,
             pivot: filters,
             interval: matches!(command, NativeCommand::StatementCashflow),
+            commodities: matches!(command, NativeCommand::StatementCashflow),
         }
     }
 }
@@ -272,10 +275,18 @@ impl<'a> Ctx<'a> {
                 _ => {}
             }
         }
-        if !honours.query && !terms.is_empty() {
+        let commodities_only = honours.commodities
+            && !terms.is_empty()
+            && query_of(&terms)?.is_some_and(|q| q.only_commodities());
+        if !honours.query && !terms.is_empty() && !commodities_only {
             return Err(format!(
-                "`{name}` takes no query terms or status flags (it reads the whole book); \
-                 only aging, balances, ledger and trial-balance are filtered"
+                "`{name}` takes no query terms or status flags (it reads the whole book){}; \
+                 only aging, balances, ledger and trial-balance are filtered",
+                if honours.commodities {
+                    " except `cur:` terms, which keep it to those commodities"
+                } else {
+                    ""
+                }
             ));
         }
         if !honours.pivot && pivot.is_some() {

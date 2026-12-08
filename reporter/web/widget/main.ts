@@ -214,17 +214,40 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     let focused = -1;
     function moveBlock(move: "next" | "prev" | "first" | "last"): void {
         if (views.length === 0) return;
-        focused =
-            move === "first" ? 0 : move === "last" ? views.length - 1 : move === "next" ? Math.min(views.length - 1, focused + 1) : Math.max(0, focused - 1);
-        const view = views[focused];
+        focusBlock(
+            move === "first" ? 0 : move === "last" ? views.length - 1 : move === "next" ? Math.min(views.length - 1, focused + 1) : Math.max(0, focused - 1),
+            {scroll: true, mark: true}
+        );
+    }
+
+    /**
+     * Make block `index` the one `e`/`f` act on. `mark`: show it as selected
+     * (j/k, a click); a block refocused after a write made with the mouse is
+     * focused for the keys but not marked (plan 58 D2).
+     */
+    function focusBlock(index: number, {scroll, mark}: {scroll: boolean; mark: boolean}): void {
+        const view = views[index];
+        if (view === undefined) return;
+        focused = index;
         view.root.tabIndex = -1;
-        view.root.scrollIntoView({block: "nearest", behavior: "smooth"});
+        if (scroll) view.root.scrollIntoView({block: "nearest", behavior: "smooth"});
         const svg = view.body.querySelector("svg") as unknown as HTMLElement | null;
         (svg ?? view.root).focus({preventScroll: true});
         doc.querySelectorAll(".lr-block.lr-focused").forEach((b) => b.classList.remove("lr-focused"));
-        view.root.classList.add("lr-focused");
+        if (mark) view.root.classList.add("lr-focused");
         post({lr: 1, type: "focus", id: view.id});
     }
+
+    // A click anywhere in a block selects it, so `e` and `f` work on it
+    // (its toolbar buttons and the chart's own marks do their own thing).
+    doc.addEventListener("click", (event) => {
+        const target = event.target as Element | null;
+        if (target === null || target.closest(".lr-tool, a, button, input, select, textarea") !== null) return;
+        const root = target.closest(".lr-block");
+        if (root === null) return;
+        const index = views.findIndex((v) => v.root === root);
+        if (index >= 0 && !(root.classList.contains("lr-focused") && focused === index)) focusBlock(index, {scroll: false, mark: true});
+    });
 
     // ---- scrolling the SPA asks for (MBR's reading actions, MD9) ----
     function scroll(action: ScrollAction): void {
@@ -308,10 +331,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
             case "focus-block": {
                 setNavigation(doc, message.keys === true);
                 const at = views.findIndex((v) => v.id === message.id);
-                if (at >= 0) {
-                    focused = at - 1;
-                    moveBlock("next");
-                }
+                if (at >= 0) focusBlock(at, {scroll: true, mark: message.keys === true});
                 break;
             }
         }

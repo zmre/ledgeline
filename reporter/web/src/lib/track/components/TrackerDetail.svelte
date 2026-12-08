@@ -99,7 +99,7 @@
         <h2 class="mr-auto truncate text-lg font-semibold" title={account}>{account}</h2>
         <div class="join" role="group" aria-label="Show by">
             {#each INTERVALS as i (i.id)}
-                <ActionButton action={i.action} class="btn join-item btn-sm {interval === i.id ? 'btn-active' : ''}" pressed={interval === i.id}>
+                <ActionButton action={i.action} class="btn join-item btn-sm {interval === i.id ? 'btn-primary' : ''}" pressed={interval === i.id}>
                     {i.label}
                 </ActionButton>
             {/each}

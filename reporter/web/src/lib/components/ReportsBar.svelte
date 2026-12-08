@@ -63,7 +63,7 @@
             {/if}
             <div class="join" role="group" aria-label="View">
                 {#each VIEWS as view (view)}
-                    <ActionButton action={viewActions[view]} class="btn join-item btn-xs {app.view === view ? 'btn-active' : ''}" pressed={app.view === view}>
+                    <ActionButton action={viewActions[view]} class="btn join-item btn-xs {app.view === view ? 'btn-primary' : ''}" pressed={app.view === view}>
                         {VIEW_LABELS[view]}
                     </ActionButton>
                 {/each}

@@ -256,6 +256,15 @@ fn flags_a_command_does_not_take() {
 }
 
 #[test]
+fn a_lone_currency_symbol_is_literal() {
+    assert_eq!(spec("bal cur:$").query(), ["cur:\\$"]);
+    assert_eq!(spec("bal not:cur:$").query(), ["not:cur:\\$"]);
+    assert_eq!(spec(r#"bal "cur:\\$""#).query(), ["cur:\\$"]);
+    assert_eq!(spec("bal cur:€").query(), ["cur:€"]);
+    assert_eq!(spec("bal cur:USD").query(), ["cur:USD"]);
+}
+
+#[test]
 fn query_terms() {
     let s = spec("bal expenses not:food amt:>0 'desc:a b' -- not:x");
     assert_eq!(

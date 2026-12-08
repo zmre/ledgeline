@@ -710,7 +710,7 @@ fn parse_args(
                 term: shown(word),
                 reason,
             })?;
-            query.push(word.to_string());
+            query.push(literal_symbol(word));
         } else if let Some(long) = word.strip_prefix("--") {
             let (name, inline) = match long.split_once('=') {
                 Some((name, value)) => (name, Some(value)),
@@ -1092,3 +1092,23 @@ fn shown(word: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// `cur:$` (or `not:cur:€`): a currency symbol written as the whole value
+/// means that symbol, not a regex. As a regex `$` alone matches only amounts
+/// with no commodity, which no one writing `cur:$` wants (plan 58: Patrick
+/// tried `cur:$`, `cur:\$` and `"cur:\\$"`; only the last worked). A value of
+/// one non-alphanumeric character is escaped; anything longer is a regex.
+fn literal_symbol(word: &str) -> String {
+    let (prefix, value) = match word.strip_prefix("not:") {
+        Some(rest) => ("not:cur:", rest.strip_prefix("cur:")),
+        None => ("cur:", word.strip_prefix("cur:")),
+    };
+    match value {
+        // ASCII punctuation only: `€` and `£` are literal already, and an
+        // escaped non-ASCII character is no regex.
+        Some(value) if value.len() == 1 && value.chars().all(|c| c.is_ascii_punctuation()) => {
+            format!("{prefix}\\{value}")
+        }
+        _ => word.to_string(),
+    }
+}

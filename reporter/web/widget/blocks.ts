@@ -20,9 +20,8 @@ export function mountBlocks(doc: Document, fences: readonly FenceSlot[], onActio
         root.setAttribute("aria-busy", "true");
         const bar = doc.createElement("div");
         bar.className = "lr-toolbar";
+        bar.append(button(doc, "Edit", "e", () => onAction("edit", fence.ordinal)));
         bar.append(button(doc, "Expand", "f", () => onAction("expand", fence.ordinal)));
-        // Edit is phase 5 (the block editor): the button posts `edit`, which
-        // the SPA leaves unhandled until then, so it is not shown yet.
         const body = doc.createElement("div");
         body.className = "lr-body";
         body.textContent = "Loading…";

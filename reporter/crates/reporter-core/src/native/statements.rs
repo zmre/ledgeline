@@ -125,9 +125,23 @@ pub(super) fn cashflow(ctx: &Ctx<'_>) -> Result<DataTable, String> {
             }),
         })
         .collect();
+    // `cur:` terms keep the statement to those commodities (plan 58: the
+    // builder's Commodity step); the statement itself is computed whole.
+    let shown = |amount: &_| {
+        let all = mixed(amount);
+        match &ctx.query {
+            None => all,
+            Some(query) => Mixed::new(
+                all.quantities()
+                    .iter()
+                    .filter(|q| query.admits_commodity(&q.commodity))
+                    .cloned(),
+            ),
+        }
+    };
     let line = |name: &str, label: &str, columns: &Columns| Row {
-        total: Some(Cell::amount(mixed(&columns.total))),
-        ..row(name, label, columns.values.iter().map(mixed).collect())
+        total: Some(Cell::amount(shown(&columns.total))),
+        ..row(name, label, columns.values.iter().map(shown).collect())
     };
     let mut out = empty(ctx, TableKind::Compound, "Line", columns);
     out.title = Some(format!("Statement of cash flows {from}..{to}"));

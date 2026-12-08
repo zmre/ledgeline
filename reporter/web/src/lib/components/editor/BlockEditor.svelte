@@ -64,7 +64,7 @@
                     type="button"
                     role="tab"
                     data-control
-                    class="btn join-item btn-xs {draft.tab === 'source' ? 'btn-active' : ''}"
+                    class="btn join-item btn-xs {draft.tab === 'source' ? 'btn-primary' : ''}"
                     aria-selected={draft.tab === "source"}
                     title="Source (mod+1)"
                     data-testid="tab-source"
@@ -76,7 +76,7 @@
                     type="button"
                     role="tab"
                     data-control
-                    class="btn join-item btn-xs {draft.tab === 'display' ? 'btn-active' : ''}"
+                    class="btn join-item btn-xs {draft.tab === 'display' ? 'btn-primary' : ''}"
                     aria-selected={draft.tab === "display"}
                     title="Display (mod+2)"
                     data-testid="tab-display"

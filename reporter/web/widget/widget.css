@@ -49,12 +49,44 @@ html[data-lr-theme]:root {
     font-size: 0.875rem;
 }
 
-/* Plan 58 D2: the ring is for keyboard navigation only (navigation.ts sets
-   the attribute), the same for every block; a block focused after a write
-   made with the mouse shows none. */
-html[data-lr-nav="keys"] .lr-block.lr-focused,
+/* Plan 58 D2: the selected block (j/k or a click) has the ring; a block
+   refocused after a write made with the mouse is not marked, and the
+   focus-visible ring is for keyboard navigation only. */
+.lr-block.lr-focused,
 html[data-lr-nav="keys"] .lr-block:focus-visible {
     box-shadow: 0 0 0 2px var(--color-primary, currentColor);
+}
+
+/* Hovering shows which block a click (then `e`, `f`) would select. */
+@media (hover: hover) {
+    .lr-block:not(.lr-focused):hover {
+        box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-primary, currentColor) 45%, transparent);
+    }
+}
+
+/* A block never pushes past its column (a grid area, a narrow window): a
+   wide table or chart scrolls inside it instead. Grid items default to
+   min-width: auto, which lets wide content stretch the track. */
+.lr-block,
+.lr-body {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.lr-content {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.mbr-grid > * {
+    min-width: 0;
+}
+
+.mbr-grid > * > table,
+.mbr-grid > * > pre {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
 }
 
 .lr-content svg {

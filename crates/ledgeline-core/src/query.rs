@@ -117,6 +117,34 @@ impl Query {
         self.compiled.as_ref().err().map(String::as_str)
     }
 
+    /// Whether `commodity` passes this query's `cur:` terms (each ANDed,
+    /// `not:cur:` negated), ignoring every other term. A query with no
+    /// `cur:` term, or one that can't be evaluated, passes everything: it is
+    /// for reports that filter amounts by commodity after they are computed.
+    #[must_use]
+    pub fn admits_commodity(&self, commodity: &str) -> bool {
+        let Ok(compiled) = &self.compiled else {
+            return true;
+        };
+        compiled.others.iter().all(|(negated, term)| match term {
+            Term::Cur(pattern) => pattern.is_match(commodity) != *negated,
+            _ => true,
+        })
+    }
+
+    /// Whether every term of this query is a `cur:` term (or it is empty).
+    #[must_use]
+    pub fn only_commodities(&self) -> bool {
+        self.compiled.as_ref().is_ok_and(|c| {
+            c.descriptions.is_empty()
+                && c.accounts.is_empty()
+                && c.statuses.is_empty()
+                && c.others
+                    .iter()
+                    .all(|(_, term)| matches!(term, Term::Cur(_)))
+        })
+    }
+
     /// Every posting written in `journal`'s files that this query matches,
     /// with its transaction, in file order. A `tag:` term also sees the tags
     /// each posting inherits from its account's declaration and its
@@ -397,6 +425,21 @@ fn pattern(text: &str) -> Result<Regex, String> {
 mod tests {
     use super::*;
     use crate::parse_journal;
+
+    #[test]
+    fn commodity_filter_reads_only_cur_terms() {
+        let dollars = Query::parse(r"cur:\$");
+        assert!(dollars.only_commodities());
+        assert!(dollars.admits_commodity("$"));
+        assert!(!dollars.admits_commodity("EUR"));
+        let not_eur = Query::parse("not:cur:EUR");
+        assert!(not_eur.admits_commodity("$"));
+        assert!(!not_eur.admits_commodity("EUR"));
+        let mixed = Query::parse("expenses cur:EUR");
+        assert!(!mixed.only_commodities());
+        assert!(Query::parse("").admits_commodity("anything"));
+        assert!(Query::parse("").only_commodities());
+    }
 
     /// The two transactions every case below runs against, as the hledger
     /// check that established each expectation used them.

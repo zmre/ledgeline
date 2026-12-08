@@ -78,7 +78,7 @@
                     type="button"
                     id="{uid}-tab-{step}"
                     data-control
-                    class="btn btn-xs {builderNav.step === step ? 'btn-active' : 'btn-ghost'}"
+                    class="btn btn-xs {builderNav.step === step ? 'btn-primary' : 'btn-ghost'}"
                     aria-current={builderNav.step === step ? "step" : undefined}
                     tabindex={builderNav.step === step ? 0 : -1}
                     title="{STEP_LABELS[step]} (mod+] next, mod+[ previous)"

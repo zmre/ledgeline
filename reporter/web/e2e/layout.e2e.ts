@@ -130,3 +130,19 @@ test("a new dashboard preset opens in the layout editor", async ({page}) => {
     await page.keyboard.press("Escape");
     await expect(editor).toBeHidden();
 });
+
+test("a wide table scrolls inside its grid area instead of overflowing the page", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL, "reports/wide.md");
+    await blocksRendered(page);
+    const frame = reportFrame(page);
+    // The page itself doesn't scroll sideways…
+    await expect.poll(() => frame.locator("html").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    // …the block's content does, and stays inside its area.
+    const content = frame.locator(".lr-content").first();
+    expect(await content.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    const area = await frame.locator(".mbr-grid > *").first().boundingBox();
+    const block = await frame.locator(".lr-block").first().boundingBox();
+    expect(area).not.toBeNull();
+    expect(block).not.toBeNull();
+    if (area !== null && block !== null) expect(block.x + block.width).toBeLessThanOrEqual(area.x + area.width + 1);
+});

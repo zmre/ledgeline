@@ -238,8 +238,9 @@ describe("the focus ring", () => {
         delete document.documentElement.dataset.lrNav;
     });
 
-    it("is drawn only while navigating by keyboard", () => {
-        // Every rule that draws a block's or chart's ring is scoped to keyboard navigation.
+    it("is drawn for the selected block, else only while navigating by keyboard", () => {
+        // The selected block (`.lr-focused`: j/k or a click) has the ring;
+        // every other ring (focus-visible) is scoped to keyboard navigation.
         const rules = widgetCss
             .replace(/\/\*[\s\S]*?\*\//g, "")
             .split("}")
@@ -250,7 +251,10 @@ describe("the focus ring", () => {
             const selectors = (rule.split("{")[0] ?? "").split(",").map((s) => s.trim());
             const draws = /box-shadow|outline:\s*2px/.test(rule.split("{")[1] ?? "");
             if (!draws) continue;
-            for (const selector of selectors) expect(selector, rule).toMatch(/^html\[data-lr-nav="keys"\]/);
+            for (const selector of selectors) {
+                if (selector === ".lr-block.lr-focused") continue;
+                expect(selector, rule).toMatch(/^html\[data-lr-nav="keys"\]/);
+            }
         }
     });
 

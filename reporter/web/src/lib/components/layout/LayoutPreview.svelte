@@ -21,10 +21,10 @@
 <div class="flex items-center gap-2">
     <h4 class="text-sm font-semibold">Preview</h4>
     <div class="join ml-auto" role="group" aria-label="Preview width">
-        <button type="button" data-control class="btn join-item btn-xs {narrow ? '' : 'btn-active'}" aria-pressed={!narrow} onclick={() => (narrow = false)}>
+        <button type="button" data-control class="btn join-item btn-xs {narrow ? '' : 'btn-primary'}" aria-pressed={!narrow} onclick={() => (narrow = false)}>
             Wide
         </button>
-        <button type="button" data-control class="btn join-item btn-xs {narrow ? 'btn-active' : ''}" aria-pressed={narrow} onclick={() => (narrow = true)}>
+        <button type="button" data-control class="btn join-item btn-xs {narrow ? 'btn-primary' : ''}" aria-pressed={narrow} onclick={() => (narrow = true)}>
             Narrow
         </button>
     </div>

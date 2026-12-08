@@ -76,7 +76,7 @@
                     <button
                         type="button"
                         data-control
-                        class="btn join-item btn-xs {i === draft.selected ? 'btn-active' : ''}"
+                        class="btn join-item btn-xs {i === draft.selected ? 'btn-primary' : ''}"
                         aria-pressed={i === draft.selected}
                         onclick={() => (draft.selected = i)}
                     >

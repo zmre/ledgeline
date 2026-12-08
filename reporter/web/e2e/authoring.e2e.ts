@@ -121,12 +121,30 @@ test("D2: the focus ring shows only while navigating by keyboard", async ({page}
     await expect(page.getByTestId("block-editor")).toBeHidden();
     await blocksRendered(page);
     await expect(reportFrame(page).locator("html")).not.toHaveAttribute("data-lr-nav", "keys");
-    await expect(reportFrame(page).locator(".lr-block.lr-focused")).toHaveCount(1);
-    expect(await ring()).toBe("none");
+    // Focused for the keys (`e` edits it again) but not marked.
+    await expect(reportFrame(page).locator(".lr-block.lr-focused")).toHaveCount(0);
+    await expect(reportFrame(page).locator(".lr-block").first()).toHaveCSS("box-shadow", "none");
     // Back on the keyboard, the ring is back.
     await page.keyboard.press("j");
     await expect(reportFrame(page).locator("html")).toHaveAttribute("data-lr-nav", "keys");
     await expect.poll(ring).not.toBe("none");
+});
+
+test("a click selects a block for e and f; each block has Edit and Expand buttons", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL, WALK);
+    await blocksRendered(page);
+    const block = reportFrame(page).locator(".lr-block").first();
+    await block.locator(".lr-body").click({position: {x: 5, y: 5}});
+    await expect(block).toHaveClass(/lr-focused/);
+    await page.keyboard.press("e");
+    await expect(page.getByTestId("block-editor")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("block-editor")).toBeHidden();
+    // The toolbar's Edit button opens the same editor.
+    await block.hover();
+    await block.locator(".lr-tool", {hasText: "Edit"}).click();
+    await expect(page.getByTestId("block-editor")).toBeVisible();
+    await page.keyboard.press("Escape");
 });
 
 test("expand fills the window, and Show entries lists the transactions", async ({page}) => {
