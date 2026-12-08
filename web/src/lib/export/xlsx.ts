@@ -10,21 +10,7 @@
 // 1005/1e3 is stored as 1.00499999999999989…, which Excel prints as 1.00 while
 // the screen prints 1.01.
 
-import {
-    dec,
-    displayPlaces,
-    formatDec,
-    MAX_DISPLAY_DECIMALS,
-    MAX_QUANTITY_DECIMALS,
-    mul,
-    roundTo,
-    toNumber,
-    type Dec,
-    type MixedAmount,
-} from "#lib/domain/money.js";
-import type {AmountStyle} from "#lib/domain/types.js";
-import {isNative} from "#ui/native/detect.js";
-import {share} from "#ui/native/share.js";
+import {dec, MAX_QUANTITY_DECIMALS, mul, toNumber, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {HoldingsReport} from "#lib/holdings/types.js";
 import {primaryValue} from "#lib/reports/budgetSummary.js";
 import type {
@@ -50,130 +36,12 @@ import {periodTable} from "#lib/reports/ui/periodTable.js";
 import {accountDisplaySections, DELTA, summaryHeading} from "#lib/reports/ui/accountReportRows.js";
 import {compareCells, type WindowReading} from "#lib/reports/ui/compareColumns.js";
 import type {Bridge, PeriodMetrics, RunwayBasis, SaasMonth, SaasReport} from "#lib/reports/saasTypes.js";
-import type {WireDataset} from "#ui/assistant/types.js";
 import type {Workbook, Worksheet} from "exceljs"; // type-only: erased at build time
-
-const HEADER_ARGB = "FF1E293B";
-const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
-/**
- * Commodity characters safe to embed in an Excel number-format code (SEC-13).
- *
- * Deliberately an ALLOWLIST. Commodity strings come from the journal — i.e.
- * user-controlled text — and are interpolated into `styles.xml`, but Excel's
- * number-format grammar has a large, poorly-specified metacharacter set:
- * `;` splits the code into positive/negative/zero/text sections, `\` escapes,
- * `[...]` denotes colours and conditions, `_` and `*` take a padding/repeat
- * argument, and `@` is the text placeholder. Enumerating those (a blocklist)
- * is a losing game; enumerating what a real ticker or currency symbol needs is
- * not. Empty is excluded by `+`, so it falls through to the bare format too.
- *
- * NOTE this is intentionally stricter than strictly necessary. The affix is
- * always emitted inside a quoted literal, and `"` is itself outside the
- * allowlist, so nothing can escape the quotes to reach a metacharacter in the
- * first place. The narrow set is defence in depth against Excel's handling of
- * odd characters *within* a literal, which we cannot test here.
- */
-const SAFE_COMMODITY = /^[A-Za-z0-9$€£¥.]+$/u;
-
-/**
- * Excel number format for a quantity: grouping + the Dec's decimal places
- * (capped at `maxDecimals`, the money cap by default) + commodity affix.
- *
- * A commodity outside `SAFE_COMMODITY` (or empty) yields the bare numeric
- * format with NO affix. That loses the label — e.g. a quoted hledger commodity
- * like `"MY FUND"` prints unlabelled — but a wrong-but-readable cell beats a
- * malformed `styles.xml`, which Excel reports as an unrecoverable-content
- * repair on the whole workbook.
- */
-export function numberFormat(commodity: string, places: number, maxDecimals: number = MAX_DISPLAY_DECIMALS): string {
-    const shown = Math.max(0, Math.min(places, maxDecimals));
-    const base = shown > 0 ? `#,##0.${"0".repeat(shown)}` : "#,##0";
-    if (!SAFE_COMMODITY.test(commodity)) return base;
-    // Redundant given the allowlist rejects `"`, but kept so that widening the
-    // allowlist later cannot silently reintroduce a quote break-out.
-    const quoted = `"${commodity.replace(/"/g, '""')}"`;
-    // Single-symbol commodities ($ € £ ¥) read best as prefixes; codes (USD, AAPL) as suffixes.
-    return commodity.length === 1 ? `${quoted}${base}` : `${base} ${quoted}`;
-}
-
-type Cell = ReturnType<Worksheet["getCell"]>;
-
-/** Ungrouped fixed-point style for the multi-commodity TEXT fallback; `precision` is filled in per Dec. */
-const TEXT_STYLE: Omit<AmountStyle, "precision"> = {side: "L", spaced: false, decimalPoint: ".", digitGroups: null};
-
-/**
- * Value + number format for one exact quantity.
- *
- * The Dec is rounded to its displayed places FIRST (exactly, half away from
- * zero) and the format is then pinned to those same places, so Excel has no
- * rounding left to do and cannot disagree with the screen. `maxDecimals` is the
- * money cap for money and MAX_QUANTITY_DECIMALS for unit counts.
- */
-function writeDec(cell: Cell, commodity: string, qty: Dec, maxDecimals: number): void {
-    const places = displayPlaces(qty, qty.p, maxDecimals);
-    cell.value = toNumber(roundTo(qty, places));
-    cell.numFmt = numberFormat(commodity, places, places);
-}
-
-/**
- * Commodity-labelled text for a list of exact quantities, e.g. `5 GLD, -2 TSLA`.
- *
- * Formatted from the exact Dec, never `toNumber(...).toFixed(...)` — that rounds
- * the binary double and drifts a cent off the screen's string (FE-6).
- */
-function amountsText(entries: readonly [string, Dec][]): string {
-    return entries.map(([commodity, qty]) => `${formatDec(qty, {...TEXT_STYLE, precision: qty.p})} ${commodity}`).join(", ");
-}
-
-/** A MixedAmount's commodities, sorted, so a cell's contents never depend on Map insertion order. */
-function sortedEntries(ma: MixedAmount): [string, Dec][] {
-    return [...ma.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
-/** Write a MixedAmount: single-commodity → real number + numFmt; multi → text fallback; empty → 0. */
-function setAmount(cell: Cell, ma: MixedAmount): void {
-    const entries = sortedEntries(ma);
-    if (entries.length === 1) {
-        writeDec(cell, entries[0][0], entries[0][1], MAX_DISPLAY_DECIMALS);
-    } else if (entries.length === 0) {
-        cell.value = 0;
-        cell.numFmt = "#,##0";
-    } else {
-        cell.value = amountsText(entries);
-    }
-    cell.alignment = {...cell.alignment, horizontal: "right"};
-}
-
-/** A single Dec quantity as a real number + numFmt, right-aligned (setAmount's single-commodity case, sans MixedAmount). */
-function setDec(cell: Cell, commodity: string, qty: Dec, maxDecimals: number = MAX_DISPLAY_DECIMALS): void {
-    writeDec(cell, commodity, qty, maxDecimals);
-    cell.alignment = {...cell.alignment, horizontal: "right"};
-}
-
-function addTitleRows(ws: Worksheet, meta: {title: string; params: string}, headers: string[]): void {
-    ws.getCell(1, 1).value = meta.title;
-    ws.getCell(1, 1).font = {bold: true, size: 14};
-    ws.getCell(2, 1).value = meta.params;
-    ws.getCell(2, 1).font = {italic: true, size: 10, color: {argb: "FF64748B"}};
-    // Row 3 stays blank; row 4 is the styled header row.
-    headers.forEach((header, i) => {
-        const cell = ws.getCell(4, i + 1);
-        cell.value = header;
-        cell.font = {bold: true, color: {argb: "FFFFFFFF"}};
-        cell.fill = {type: "pattern", pattern: "solid", fgColor: {argb: HEADER_ARGB}};
-        if (i > 0) cell.alignment = {horizontal: "right"};
-    });
-    ws.getColumn(1).width = 40;
-    for (let i = 2; i <= headers.length; i += 1) ws.getColumn(i).width = 16;
-}
-
-function labelCell(ws: Worksheet, rowIx: number, label: string, indent: number, bold = false): void {
-    const cell = ws.getCell(rowIx, 1);
-    cell.value = label;
-    if (indent > 0) cell.alignment = {indent};
-    if (bold) cell.font = {bold: true};
-}
+// The generic half (number formats, amounts, title rows, sheet names, the
+// assistant's dataset workbook, downloads) is shared with the other SPAs
+// (plan 57 R6); its names are re-exported for this module's importers.
+import {addTitleRows, amountsText, downloadWorkbook, labelCell, setAmount, setDec, sortedEntries, type Cell} from "#ui/export/xlsx.js";
+export {buildDatasetWorkbook, downloadWorkbook, numberFormat, sheetName, type DatasetForExport} from "#ui/export/xlsx.js";
 
 // --- Grouped balance sheet (plans/12) ---------------------------------------
 
@@ -1434,111 +1302,6 @@ export async function buildSaasWorkbook(report: SaasReport, meta: {title: string
 /** Build the startup-metrics .xlsx and trigger a browser download. */
 export async function exportSaasXlsx(report: SaasReport, meta: {title: string; params: string}, filename: string): Promise<void> {
     await downloadWorkbook(await buildSaasWorkbook(report, meta), filename);
-}
-
-// ---------------------------------------------------------------------------
-// Assistant results (plan 49 §6.3)
-// ---------------------------------------------------------------------------
-
-/** Characters Excel refuses in a sheet name. */
-const SHEET_NAME_FORBIDDEN = /[[\]:*?/\\]/g;
-
-/** A title as a sheet name: Excel's forbidden characters dropped, at most 31 characters, never empty. */
-export function sheetName(title: string, fallback = "Result"): string {
-    const name = title.replace(SHEET_NAME_FORBIDDEN, " ").replace(/\s+/g, " ").trim().slice(0, 31).trim();
-    return name === "" || name.toLowerCase() === "notes" ? fallback : name;
-}
-
-/**
- * An assistant dataset as a workbook: one sheet with the table, laid out like
- * the reports' (title, the steps that made it, the header row), and a Notes
- * sheet with the title, provenance, the hledger command and the export date.
- *
- * Amounts go through `setAmount`, the reports' own path: one commodity is a
- * real number with that commodity's format at its places, several are the
- * same text fallback a report cell uses. Whole numbers are numbers; text,
- * dates and accounts are text.
- */
-export async function buildDatasetWorkbook(dataset: DatasetForExport, meta: {exported: string}): Promise<Workbook> {
-    const {Workbook: ExcelWorkbook} = await import("exceljs");
-    const workbook = new ExcelWorkbook();
-    const ws = workbook.addWorksheet(sheetName(dataset.title));
-    addTitleRows(
-        ws,
-        {title: dataset.title, params: dataset.provenance.join(" → ")},
-        dataset.columns.map((column) => column.name)
-    );
-    ws.views = [{state: "frozen", ySplit: 4}];
-    dataset.columns.forEach((column, c) => {
-        const header = ws.getCell(4, c + 1);
-        header.alignment = {horizontal: column.kind === "amount" || column.kind === "int" ? "right" : "left"};
-    });
-    dataset.rows.forEach((row, r) => {
-        row.forEach((value, c) => {
-            const cell = ws.getCell(5 + r, c + 1);
-            if (value === null) return;
-            if (typeof value === "object") {
-                setAmount(cell, new Map(value.amounts.map(({commodity, qty}) => [commodity, qty] as [string, Dec])));
-            } else if (typeof value === "number") {
-                cell.value = value;
-                cell.numFmt = "0";
-                cell.alignment = {horizontal: "right"};
-            } else {
-                cell.value = value;
-            }
-        });
-    });
-
-    const notes = workbook.addWorksheet("Notes");
-    notes.getColumn(1).width = 18;
-    notes.getColumn(2).width = 100;
-    const note = (label: string, text: string): void => {
-        const row = notes.addRow([label, text]);
-        row.getCell(1).font = {bold: true};
-    };
-    note("Title", dataset.title);
-    dataset.provenance.forEach((step, i) => note(i === 0 ? "Made by" : `Step ${i + 1}`, step));
-    if (dataset.command !== null) note("hledger command", dataset.command);
-    note("Rows", String(dataset.rows.length));
-    if (dataset.truncated) note("Note", "The assistant cut this result short when it made it.");
-    note("Exported", meta.exported);
-    note("From", "Made by Ledgeline's assistant from your books.");
-    return workbook;
-}
-
-/** What `buildDatasetWorkbook` needs of a dataset: its rows, every one, and how it was made. */
-export interface DatasetForExport {
-    title: WireDataset["title"];
-    columns: WireDataset["columns"];
-    rows: WireDataset["rows"];
-    provenance: WireDataset["provenance"];
-    command: WireDataset["command"];
-    truncated: WireDataset["truncated"];
-}
-
-/**
- * Serialize the workbook and trigger a browser download (Blob + anchor). In
- * the iOS app (plan 42) a web view cannot complete an `<a download>`, so the
- * bytes go to the native share sheet instead.
- */
-export async function downloadWorkbook(workbook: Workbook, filename: string): Promise<void> {
-    const buffer = await workbook.xlsx.writeBuffer();
-    if (isNative()) {
-        share(filename, XLSX_MIME, buffer as ArrayBuffer);
-        return;
-    }
-    const blob = new Blob([buffer as ArrayBuffer], {type: XLSX_MIME});
-    const url = URL.createObjectURL(blob);
-    try {
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = filename;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-    } finally {
-        URL.revokeObjectURL(url);
-    }
 }
 
 /** Build the .xlsx and trigger a browser download (Blob + anchor). */
