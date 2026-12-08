@@ -117,6 +117,8 @@ test("mod+j opens the panel; run_source answers with a table from the books", as
     await expect(table).toContainText("expenses");
     await page.keyboard.press("Escape");
     await expect(results).toHaveCount(0);
+    // Closing the results brings the chat back.
+    await expect(panel).toBeVisible();
 
     // mod+j again closes the panel.
     await page.keyboard.press("ControlOrMeta+j");
@@ -136,7 +138,8 @@ test("propose_block: a block for the Health report, approved, then opened", asyn
     await expect(card).toHaveAttribute("data-kind", "block");
     await expect(card).toContainText("Proposed report block");
     const added = card.getByTestId("proposal-diff").first().locator('[data-kind="add"]');
-    await expect(added.filter({hasText: "Calendar"})).toHaveCount(1);
+    // Case-sensitive: the heading's "Routine calendar" is an added line too.
+    await expect(added.filter({hasText: /\bCalendar\b/})).toHaveCount(1);
     // Proposing wrote nothing.
     expect(read("reports/health.md")).toBe(before);
 

@@ -42,6 +42,8 @@ export interface ActionDef {
     keys: readonly string[];
     /** Listed in the command palette (default true). */
     palette?: boolean;
+    /** Also fires while typing in a field (the assistant's key closes the panel from its own input). */
+    fields?: boolean;
 }
 
 export const ACTIONS = [
@@ -62,7 +64,7 @@ export const ACTIONS = [
     {id: "go-accounts", label: "Go to accounts", group: "Go to", scope: "global", keys: ["g a"]},
     {id: "quick-log", label: "Quick log", group: "Global", scope: "global", keys: ["l", "mod+l"]},
     // MERGE SEAM (assistant): phase 8's action, promoted from PLANNED_ACTIONS.
-    {id: "assistant", label: "Open the assistant", group: "Global", scope: "global", keys: ["mod+j"]},
+    {id: "assistant", label: "Open the assistant", group: "Global", scope: "global", keys: ["mod+j"], fields: true},
     // Report
     {id: "next-block", label: "Next block", group: "Report", scope: "report", keys: ["j"]},
     {id: "prev-block", label: "Previous block", group: "Report", scope: "report", keys: ["k"]},
@@ -179,6 +181,7 @@ export function scopeLayer(scope: ActionScope, lookup: HandlerLookup): Layer {
                 label: def.label,
                 group: def.group,
                 help: index === 0,
+                ...(def.fields === true ? {fields: true} : {}),
                 enabled: () => isEnabled(lookup, id),
                 run: () => lookup(id)?.run(keys),
             });

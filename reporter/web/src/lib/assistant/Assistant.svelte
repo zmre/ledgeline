@@ -34,5 +34,12 @@
     <AssistantPanel chat={assistantChat} profile={assistantStatus.profile} profiles={assistantStatus.profiles} onOpenFullView={() => (resultsOpen = true)} />
 {/if}
 {#if resultsOpen && assistantStatus.enabled}
-    <ResultsDialog onClose={() => (resultsOpen = false)} />
+    <ResultsDialog
+        onClose={() => {
+            resultsOpen = false;
+            // The shared panel closes itself to show results (Ledgeline goes to
+            // its full view); here they are a dialog, so the chat comes back.
+            assistantChat.openPanel();
+        }}
+    />
 {/if}
