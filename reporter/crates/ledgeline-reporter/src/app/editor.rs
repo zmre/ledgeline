@@ -20,6 +20,8 @@
 //! | `POST /api/editor/new` | `{kind: preset\|gallery\|starter, id, title?, folder?, path?}`: a new report |
 //! | `POST /api/editor/duplicate` | `{path}`: a copy beside it |
 //! | `GET /api/editor/trackers?path=` | one-click blocks, one per tracker |
+//! | `GET /api/editor/pivots?path=` | `--pivot` choices: hledger's fields and the books' tags |
+//! | `POST /api/editor/snapshots` | `{path}`: run every block and embed its snapshot (`R`) |
 
 use std::collections::BTreeMap;
 
@@ -42,6 +44,7 @@ use reporter_core::edit::{self, Direction, EditError, Edited, Placement};
 use reporter_core::grammar::{hashed_id, normalise};
 use reporter_core::report::SnapshotMode;
 use reporter_core::snapshot::{self, Outcome, Request, resolve_images};
+use reporter_core::track::TagIndex;
 use reporter_core::{BlockBody, DataTable, RenderContext, Report, ThemeMode, render_block};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -69,6 +72,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/editor/new", get(new_options).post(new_report))
         .route("/api/editor/duplicate", post(duplicate))
         .route("/api/editor/trackers", get(trackers))
+        .route("/api/editor/pivots", get(pivots))
+        .route("/api/editor/snapshots", post(refresh_snapshots))
 }
 
 // ---- errors and shared steps ------------------------------------------------
@@ -492,51 +497,91 @@ fn refresh_snapshot(
     saved: &mut Saved,
 ) -> Option<String> {
     let id = id?;
+    embed_blocks(folder, engines, path, Some(id), saved)
+        .err()
+        .map(|why| format!("the block is saved, but its snapshot isn't: {why}"))
+}
+
+/// Run block `only` (or every block) and embed the snapshots, as the CLI's
+/// `embed` does; the report's new revision goes into `saved`. Whether the
+/// report changed.
+fn embed_blocks(
+    folder: &OpenFolder,
+    engines: &Engines,
+    path: &VaultPath,
+    only: Option<&str>,
+    saved: &mut Saved,
+) -> Result<bool, String> {
     let root = folder.report_root();
-    let result = (|| -> Result<(), String> {
-        let opened = store::open(root, path).map_err(|e| e.to_string())?;
-        let report = Report::parse(&opened.text);
+    let opened = store::open(root, path).map_err(|e| e.to_string())?;
+    let report = Report::parse(&opened.text);
+    let mut outcomes = BTreeMap::new();
+    for block in report
+        .blocks
+        .iter()
+        .filter(|b| only.is_none_or(|id| b.id == id))
+    {
         let outcome = match table_for(
             folder,
             engines,
             path,
             &report,
-            id,
+            &block.id,
             ThemeMode::Snapshot,
             None,
         ) {
-            Ok((table, ctx)) => {
-                let block = report.block(id).ok_or("the block is gone")?;
-                Outcome::rendered(render_block(&block.body, &table, &ctx), table)
-            }
+            Ok((table, ctx)) => Outcome::rendered(render_block(&block.body, &table, &ctx), table),
             Err(error) => Outcome::Failed(error),
         };
-        let stem = snapshot::store::report_stem(path).unwrap_or_default();
-        let now = || {
-            chrono::Local::now()
-                .format("%Y-%m-%dT%H:%M:%S%:z")
-                .to_string()
-        };
-        let embedded = snapshot::embed(
-            &report,
-            &BTreeMap::from([(id.to_string(), outcome)]),
-            &Request {
-                images: resolve_images(&report, root),
-                report_stem: &stem,
-                now: &now,
-            },
-        )
-        .map_err(|e| e.to_string())?;
-        snapshot::write(root, path, &opened.revision, &embedded, false)
-            .map_err(|e| e.to_string())?;
-        if embedded.changed {
-            saved.revision = store::open(root, path).ok().map(|o| o.revision);
-        }
-        Ok(())
-    })();
-    result
-        .err()
-        .map(|why| format!("the block is saved, but its snapshot isn't: {why}"))
+        outcomes.insert(block.id.clone(), outcome);
+    }
+    let stem = snapshot::store::report_stem(path).unwrap_or_default();
+    let now = || {
+        chrono::Local::now()
+            .format("%Y-%m-%dT%H:%M:%S%:z")
+            .to_string()
+    };
+    let embedded = snapshot::embed(
+        &report,
+        &outcomes,
+        &Request {
+            images: resolve_images(&report, root),
+            report_stem: &stem,
+            now: &now,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    snapshot::write(root, path, &opened.revision, &embedded, false).map_err(|e| e.to_string())?;
+    if embedded.changed {
+        saved.revision = store::open(root, path).ok().map(|o| o.revision);
+    }
+    Ok(embedded.changed)
+}
+
+#[derive(Deserialize)]
+struct SnapshotsBody {
+    path: String,
+}
+
+async fn refresh_snapshots(
+    State(state): State<AppState>,
+    payload: Result<Json<SnapshotsBody>, JsonRejection>,
+) -> ApiResult {
+    let SnapshotsBody { path } = body(payload)?;
+    let folder = open_folder(&state)?;
+    let path = blocks::report_path(&path)?;
+    let engines = state.engines();
+    blocking(move || {
+        let mut saved = Saved::default();
+        let changed = embed_blocks(&folder, &engines, &path, None, &mut saved)
+            .map_err(ApiError::bad_request)?;
+        Ok(no_store_json(json!({
+            "path": path.to_string(),
+            "changed": changed,
+            "revision": saved.revision.as_ref().map(ledgeline_core::vault::Revision::token),
+        })))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -648,6 +693,27 @@ async fn move_block(
 /// The books a new report (or the report at `context`) reads, and the
 /// first journal inside the folder (what `journal:` names).
 fn books(folder: &OpenFolder, context: Option<&VaultPath>) -> (Found, Option<VaultPath>) {
+    let (found, first, _) = books_and_tags(folder, context);
+    (found, first)
+}
+
+/// hledger's own `--pivot` fields, offered before the books' tags.
+const PIVOT_FIELDS: &[&str] = &[
+    "payee",
+    "description",
+    "code",
+    "status",
+    "acct",
+    "note",
+    "cur",
+];
+
+/// [`books`], and the tag names the books use (most used first), for the
+/// builder's pivot field (plan 57 §7: "pivot from the tag index").
+fn books_and_tags(
+    folder: &OpenFolder,
+    context: Option<&VaultPath>,
+) -> (Found, Option<VaultPath>, Vec<String>) {
     let root = folder.report_root();
     let journals = context
         .and_then(|path| {
@@ -669,13 +735,37 @@ fn books(folder: &OpenFolder, context: Option<&VaultPath>) -> (Found, Option<Vau
                 .map(|j| j.paths)
         })
         .unwrap_or_default();
-    let found = folder
-        .inputs(&journals)
-        .ok()
-        .and_then(|inputs| inputs.parsed().first().map(|p| Found::read(&p.journal)))
-        .unwrap_or_default();
+    let parsed = folder.inputs(&journals).ok();
+    let journal = parsed
+        .as_ref()
+        .and_then(|inputs| inputs.parsed().first().map(|p| &p.journal));
+    let found = journal.map(Found::read).unwrap_or_default();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    if let Some(journal) = journal {
+        for (_, tags) in TagIndex::build(journal).accounts() {
+            for name in &tags.names {
+                *counts.entry(name.name.clone()).or_default() += name.count;
+            }
+        }
+    }
+    let mut tags: Vec<(String, usize)> = counts.into_iter().collect();
+    tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let first = journals.into_iter().find(|j| !j.is_outside());
-    (found, first)
+    (
+        found,
+        first,
+        tags.into_iter().map(|(name, _)| name).collect(),
+    )
+}
+
+async fn pivots(State(state): State<AppState>, Query(query): Query<PathQuery>) -> ApiResult {
+    let folder = open_folder(&state)?;
+    let context = query.path.as_deref().map(blocks::report_path).transpose()?;
+    blocking(move || {
+        let (_, _, tags) = books_and_tags(&folder, context.as_ref());
+        Ok(no_store_json(json!({"fields": PIVOT_FIELDS, "tags": tags})))
+    })
+    .await
 }
 
 async fn new_options(State(state): State<AppState>, Query(query): Query<PathQuery>) -> ApiResult {

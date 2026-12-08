@@ -303,3 +303,62 @@ async fn previews_render_the_unsaved_body() {
         report["text"]
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pivots_offer_fields_and_the_books_tags() {
+    let h = harness();
+    let (status, pivots) = call(
+        &h.router,
+        "GET",
+        "/api/editor/pivots?path=reports/health.md",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        pivots["fields"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("payee"))
+    );
+    assert!(
+        pivots["tags"].as_array().unwrap().contains(&json!("type")),
+        "{pivots}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refreshing_snapshots_embeds_every_block() {
+    if std::env::var("LEDGELINE_HLEDGER").map_or(true, |v| v.is_empty()) {
+        return;
+    }
+    let h = harness();
+    let (status, done) = call(
+        &h.router,
+        "POST",
+        "/api/editor/snapshots",
+        Some(json!({"path": "reports/health.md"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["changed"], json!(true));
+    let text = std::fs::read_to_string(h.root.join("reports/health.md")).unwrap();
+    assert_eq!(text.matches("<!-- ledgeline-report:begin").count(), 5);
+    // A block saved now keeps a snapshot: its region is rewritten.
+    let report = source_of(&h, "reports/health.md").await;
+    let id = report["blocks"][0]["id"].as_str().unwrap();
+    let (status, saved) = call(
+        &h.router,
+        "PUT",
+        "/api/editor/block",
+        Some(json!({"path": "reports/health.md", "id": id, "body": "bal fitness:run -M -b 2026-10 -e 2026-12\n\nValue\n", "revision": report["revision"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["snapshot"], Value::Null, "{saved}");
+    let text = std::fs::read_to_string(h.root.join("reports/health.md")).unwrap();
+    let new_id = saved["id"].as_str().unwrap();
+    assert!(text.contains(&format!("<!-- ledgeline-report:begin {new_id} -->")));
+    assert!(!text.contains(&format!("begin {id} -->")));
+    assert_eq!(text.matches("<!-- ledgeline-report:begin").count(), 5);
+}
