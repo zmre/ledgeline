@@ -493,3 +493,49 @@ parses quick-log lines. The CLI's `log` and `trackers` use it. No UI yet.
 - Fixtures: `reporter-core/tests/fixtures/track/` (invented: run, weight,
   mood, coffee, writing, stretch, code, a goals file), shared by the unit,
   hledger and CLI tests. No existing fixture changed.
+
+### 2026-12-07 — Track core follow-ups (owner's answers to decisions 6–8)
+
+- **Goals that stack warn.** hledger's summing stays: a tracker may have
+  goals of several periods. `Goals::warning` and `GoalWritten::warning`
+  say so, naming each goal: "fitness:run has goals weekly 25 mi + monthly
+  90 mi; hledger adds them, so a budget report counts every goal that
+  falls in its period". Adding the second goal succeeds and returns it.
+  The CLI's `trackers` prints it on stderr.
+- **Quick log refuses stray words.** A word right after the number must
+  be the tracker's unit or a plain alias of its commodity (`commodity 1.0
+  km ; alias: kms`), else the line is refused naming the unit: `bike 12
+  mi` on a km tracker, like `12mi`. Any other leftover word is refused
+  too. A note goes after `;` (`3.1 run ; hill loop`); the CLI keeps
+  `--note`. hledger would take `12 mi` on that account as a second
+  commodity without a word (its `bal` shows two lines; only `check
+  commodities` or `-s` flags an undeclared one), so the check is ours.
+- **Undeclared units are reported, and declared on request.**
+  - `track::missing_commodity(&parsed, unit)` and
+    `declared_commodities(&parsed)`. Core's `Journal` doesn't keep a
+    symbol-only `commodity mi`, so the journal files' `commodity` lines
+    are read too (core's `commodity_directive_symbol`); `D` and commodity
+    aliases count as declared.
+  - `Logged::undeclared_commodity` and `Declared::missing_commodity` say
+    when the unit has none; the entry is written all the same.
+  - `track::declare_commodity(vault, main, unit, near_account, Outside)`
+    writes `commodity 1.0 mi`: in the style the commodity already has,
+    with the places the books already use (hledger 2 rounds display to
+    the declared places), at least one (hledger 2 refuses a directive
+    with no decimal mark), two for a currency symbol (`commodity $1.00`).
+    It goes after the last `commodity` directive of the first journal
+    file with one, else just above the tracker's `account` directive,
+    else at the end of the main journal. Re-parsed before writing,
+    written over the revision read, same `Outside` rule.
+  - CLI: `log` prints a hint on stderr; `log --declare-commodity` adds
+    the directive. There is no CLI for save-as-tracker, so no flag there.
+  - Checked on hledger 2.0: after declaring, `hledger commodities
+    --undeclared` lists none of the trackers' units and the values hold.
+- Decided while building (for review):
+  - **Bare numbers are never prompted for.** hledger's `check
+    commodities` also flags the empty commodity (check counts, timedot
+    hours); declaring it would change how every bare number displays, so
+    Reporter leaves it alone.
+  - **Only plain commodity aliases count as the unit** in quick log; a
+    scaling alias (`alias: 60 min`) would change the number.
+
