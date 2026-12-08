@@ -12,10 +12,10 @@ file orders the work and keeps the build log.
 | 0     | Plan, docs, spikes S1–S4                                                                      | done        |
 | 1     | R1 hledger runner into core (env scrub everywhere); reporter-core model, grammar, `DataSpec`, `DataTable`, `HledgerEngine`; CLI `query`, `check` | done |
 | 2     | SVG renderer (all types, Calendar); template blocks; snapshots; CLI `render`, `embed --check` | done (gallery approved by Patrick 2026-12-07) |
-| 3     | MBR changes → MBR release → pin bump                                                          | MBR PR #414 open; release after Patrick's security work |
+| 3     | MBR changes → MBR release → pin bump                                                          | done (MBR 0.9.0 released; pins bumped 2026-12-07) |
 | 4     | App shell, report view, widget, live updates, PDF/Excel export                                | —           |
 | 5     | Block editor, presets, gallery copy, reorder, source view, starters                          | —           |
-| 6a    | Design pause: accounts editor with Patrick (mockups: `reporter/design/accounts-editor/`)       | mockups ready for the session |
+| 6a    | Design pause: accounts editor with Patrick (mockups: `reporter/design/accounts-editor/`)       | done (Patrick chose layout B, 2026-12-07) |
 | 6b    | Shared accounts editor; Track area                                                            | —           |
 | 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (trial-balance defaults confirmed by Patrick 2026-12-07) |
 | 8     | Assistant extraction (R2) and Reporter's assistant                                           | R2 done 2026-12-07; Reporter's host waits for phase 4 |

@@ -164,7 +164,7 @@ The single-letter keys work only when no text field has focus. `a`, `T`, `E` and
 
 ## Open questions for Patrick
 
-1. **Layout A or B?** Or both: A as the editor, and B's table as the "Needs a look" review view?
+1. **Decided (Patrick, 2026-12-07): layout B.** ~~Layout A or B?~~ Or both: A as the editor, and B's table as the "Needs a look" review view?
 2. **Where does it live in Ledgeline, and what's its key?** It could stay in Settings → Accounts or become a top-level area. In Ledgeline `g a` is already Go to Assistant, while the plan gives `g a` to accounts in Reporter. Options: keep `g a` per app, or use `g A` for accounts in both.
 3. **Tracking in Ledgeline:** hidden unless relevant (as proposed), always shown, or never shown?
 4. **Subtype:** in Basics with the type (as mocked), or in Money (as the plan says)?
