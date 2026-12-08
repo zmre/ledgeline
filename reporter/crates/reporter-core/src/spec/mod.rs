@@ -138,8 +138,15 @@ impl DataSpec {
 
 /// Flags that only shape a summary (its columns, its depth): a list of
 /// transactions drops them.
-const SUMMARY_ONLY_FLAGS: [&str; 7] =
-    ["daily", "weekly", "monthly", "quarterly", "yearly", "depth", "drop"];
+const SUMMARY_ONLY_FLAGS: [&str; 7] = [
+    "daily",
+    "weekly",
+    "monthly",
+    "quarterly",
+    "yearly",
+    "depth",
+    "drop",
+];
 
 impl DataSpec {
     /// The `print` that lists the transactions behind this report (plan 58

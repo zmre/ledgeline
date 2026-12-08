@@ -482,7 +482,11 @@ impl ReportRoot {
         let chosen = match (named("all"), named("main")) {
             (Some(all), Some(main)) => {
                 let depth = |p: &VaultPath| p.as_str().matches('/').count();
-                Some(if depth(&main) < depth(&all) { main } else { all })
+                Some(if depth(&main) < depth(&all) {
+                    main
+                } else {
+                    all
+                })
             }
             (Some(one), None) | (None, Some(one)) => Some(one),
             (None, None) => match standalone {

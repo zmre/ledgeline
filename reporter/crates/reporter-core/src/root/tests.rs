@@ -526,10 +526,15 @@ fn the_main_journal_is_the_setting_then_all_or_main_then_the_only_one() {
             .with_file("main.journal", TXN)
             .with_file("x/all.journal", TXN),
     ));
-    assert_eq!(root.main_journals(), [vp("main.journal")], "the shallower one");
-    let root = ReportRoot::new(Box::new(
-        many().with_file("ledgeline.toml", "[reporter]\njournal = \"other.journal\"\n"),
-    ));
+    assert_eq!(
+        root.main_journals(),
+        [vp("main.journal")],
+        "the shallower one"
+    );
+    let root = ReportRoot::new(Box::new(many().with_file(
+        "ledgeline.toml",
+        "[reporter]\njournal = \"other.journal\"\n",
+    )));
     assert_eq!(root.main_journals(), [vp("other.journal")]);
     let root = ReportRoot::new(Box::new(MemVault::new().with_file("x.journal", TXN)));
     assert_eq!(root.main_journals(), [vp("x.journal")]);

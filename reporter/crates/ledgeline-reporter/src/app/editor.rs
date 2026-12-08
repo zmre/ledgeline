@@ -75,11 +75,13 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/editor/trackers", get(trackers))
         .route("/api/editor/pivots", get(pivots))
         .route("/api/editor/snapshots", post(refresh_snapshots))
+        // MERGE SEAM (B): plan 58's authoring routes.
+        .merge(super::authoring::routes())
 }
 
 // ---- errors and shared steps ------------------------------------------------
 
-fn store_error(error: StoreError) -> ApiError {
+pub(super) fn store_error(error: StoreError) -> ApiError {
     match error {
         StoreError::Changed(_) | StoreError::Exists(_) => {
             ApiError::status(StatusCode::CONFLICT, error.to_string())
@@ -95,13 +97,17 @@ fn store_error(error: StoreError) -> ApiError {
     }
 }
 
-fn edit_error(error: EditError) -> ApiError {
+pub(super) fn edit_error(error: EditError) -> ApiError {
     store_error(StoreError::Edit(error))
 }
 
 /// The report at `path`, read now, if it is still the revision the client
 /// read (`token`); else `409`.
-fn opened(folder: &OpenFolder, path: &VaultPath, token: &str) -> Result<Opened, ApiError> {
+pub(super) fn opened(
+    folder: &OpenFolder,
+    path: &VaultPath,
+    token: &str,
+) -> Result<Opened, ApiError> {
     let opened = store::open(folder.report_root(), path).map_err(store_error)?;
     if opened.revision.token() != token {
         return Err(store_error(StoreError::Changed(path.to_string())));
@@ -110,7 +116,7 @@ fn opened(folder: &OpenFolder, path: &VaultPath, token: &str) -> Result<Opened, 
 }
 
 /// Write an edit and answer what it did.
-fn write(
+pub(super) fn write(
     folder: &OpenFolder,
     path: &VaultPath,
     opened: &Opened,
@@ -126,7 +132,7 @@ fn write(
     .map_err(store_error)
 }
 
-fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<String>) -> Value {
+pub(super) fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<String>) -> Value {
     json!({
         "path": path.to_string(),
         "id": saved.id,
@@ -140,7 +146,7 @@ fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<String>) -> Valu
 
 /// After a write the route made itself: MBR and every listener learn of it
 /// now, not when the watcher settles (plan 58 D1).
-async fn announce((folder, path): &(Arc<OpenFolder>, VaultPath), written: bool) {
+pub(super) async fn announce((folder, path): &(Arc<OpenFolder>, VaultPath), written: bool) {
     if written {
         folder.wrote(&[path]).await;
     }
@@ -485,7 +491,7 @@ async fn save_block(
 }
 
 /// `reporter.snapshots` from the UI prefs (`off`, `on-save`, `auto`).
-fn snapshots_pref(state: &AppState) -> Option<String> {
+pub(super) fn snapshots_pref(state: &AppState) -> Option<String> {
     let prefs = prefs::current(state);
     let prefs = prefs.prefs();
     prefs
@@ -496,7 +502,7 @@ fn snapshots_pref(state: &AppState) -> Option<String> {
 }
 
 /// Whether saves write snapshots: the report's `snapshots:`, else the pref.
-fn wants_snapshots(text: &str, pref: Option<&str>) -> bool {
+pub(super) fn wants_snapshots(text: &str, pref: Option<&str>) -> bool {
     match Report::parse(text).frontmatter.snapshots {
         Some(mode) => mode != SnapshotMode::Off,
         None => matches!(pref, Some("on-save" | "auto")),
@@ -522,7 +528,7 @@ fn refresh_snapshot(
 /// Run block `only` (or every block) and embed the snapshots, as the CLI's
 /// `embed` does; the report's new revision goes into `saved`. Whether the
 /// report changed.
-fn embed_blocks(
+pub(super) fn embed_blocks(
     folder: &OpenFolder,
     engines: &Engines,
     path: &VaultPath,
@@ -739,7 +745,7 @@ const PIVOT_FIELDS: &[&str] = &[
 
 /// [`books`], and the tag names the books use (most used first), for the
 /// builder's pivot field (plan 57 §7: "pivot from the tag index").
-fn books_and_tags(
+pub(super) fn books_and_tags(
     folder: &OpenFolder,
     context: Option<&VaultPath>,
 ) -> (Found, Option<VaultPath>, Vec<String>) {
@@ -824,6 +830,21 @@ struct NewBody {
     title: Option<String>,
     folder: Option<String>,
     path: Option<String>,
+    /// MERGE SEAM (B): the journals the New report dialog ticked
+    /// (root-relative); written relative to the report. `[]` writes none.
+    journals: Option<Vec<String>>,
+    /// The file name the dialog shows (from the title, editable).
+    name: Option<String>,
+}
+
+/// A report file name as the dialog sends it: `.md` added when missing.
+fn report_file_name(name: &str) -> String {
+    let name = name.trim();
+    if name.to_ascii_lowercase().ends_with(".md") {
+        name.to_string()
+    } else {
+        format!("{name}.md")
+    }
 }
 
 async fn new_report(
@@ -836,7 +857,13 @@ async fn new_report(
         title,
         folder: dir,
         path,
+        journals: picked,
+        name: file_name,
     } = body(payload)?;
+    let picked = picked
+        .as_deref()
+        .map(super::authoring::chosen)
+        .transpose()?;
     let folder = open_folder(&state)?;
     let context = path.as_deref().map(blocks::report_path).transpose()?;
     let dir = match dir.as_deref().map(|d| d.trim_matches('/')) {
@@ -849,8 +876,20 @@ async fn new_report(
             .and_then(VaultPath::parent)
             .unwrap_or_default(),
     };
-    blocking(move || {
-        let (found, journal) = books(&folder, context.as_ref());
+    let written = Arc::clone(&folder);
+    let answer = blocking(move || {
+        let (found, journal) = match &picked {
+            // The books the author ticked (plan 58 B).
+            Some(paths) => {
+                let found = folder
+                    .inputs(paths)
+                    .ok()
+                    .and_then(|inputs| inputs.parsed().first().map(|p| Found::read(&p.journal)))
+                    .unwrap_or_default();
+                (found, None)
+            }
+            None => books(&folder, context.as_ref()),
+        };
         let entry = journal.map(|j| relative_entry(dir.as_str(), j.as_str()));
         let (text, name) = match kind.as_str() {
             "preset" => {
@@ -884,13 +923,33 @@ async fn new_report(
                 )));
             }
         };
+        let text = match &picked {
+            Some(paths) => reporter_core::edit::journal::set_entries(
+                &text,
+                &reporter_core::edit::journal::entries_for(&dir, paths),
+            )
+            .map_err(edit_error)?,
+            None => text,
+        };
+        let name = file_name
+            .as_deref()
+            .filter(|n| !n.trim().is_empty())
+            .map_or(name, report_file_name);
         let (made, revision) =
             store::create(folder.report_root(), &dir, &name, &text).map_err(store_error)?;
-        Ok(no_store_json(
-            json!({"path": made.to_string(), "revision": revision.token()}),
+        Ok((
+            made.clone(),
+            no_store_json(json!({"path": made.to_string(), "revision": revision.token()})),
         ))
     })
-    .await
+    .await;
+    match answer {
+        Ok((made, response)) => {
+            written.wrote(&[&made]).await;
+            Ok(response)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[derive(Deserialize)]

@@ -220,14 +220,18 @@ mod tests {
             &["../a.journal".to_string(), "../b, c.journal".to_string()],
         )
         .unwrap();
-        assert!(two.contains("journal: [../a.journal, '../b, c.journal']\n"), "{two}");
+        assert!(
+            two.contains("journal: [../a.journal, '../b, c.journal']\n"),
+            "{two}"
+        );
         let back = set_entries(&two, &[]).unwrap();
         assert_eq!(back, text);
     }
 
     #[test]
     fn root_based_entries_are_found_and_made_relative() {
-        let text = "---\ntype: report\njournal: [/main.journal, ../x.journal, //server/y.journal]\n---\n";
+        let text =
+            "---\ntype: report\njournal: [/main.journal, ../x.journal, //server/y.journal]\n---\n";
         let fm = Frontmatter::parse(text, &mut Vec::new());
         assert_eq!(root_based(&fm), ["/main.journal"]);
         let fixed = make_relative(text, &path("reports/q/health.md")).unwrap();
@@ -266,7 +270,10 @@ mod tests {
                 "../../out.journal"
             ]
         );
-        assert_eq!(rebase(text, &path("reports"), &path("reports")).unwrap(), text);
+        assert_eq!(
+            rebase(text, &path("reports"), &path("reports")).unwrap(),
+            text
+        );
         let to_root = rebase(
             "---\njournal: ../all.journal\n---\n",
             &path("reports"),

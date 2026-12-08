@@ -52,6 +52,9 @@ pub(crate) struct OpenFolder {
     /// Pre-flighted journals by the journal list asked for; emptied on every
     /// change the watcher reports.
     inputs: Mutex<HashMap<Vec<VaultPath>, Arc<Inputs>>>,
+    /// The folder the last export was saved in (plan 58 D6: PDF and Excel
+    /// both start there, else in the books folder). Memory only.
+    export_dir: Mutex<Option<PathBuf>>,
 }
 
 impl std::fmt::Debug for OpenFolder {
@@ -143,6 +146,7 @@ impl OpenFolder {
             views,
             changes: events::channel(),
             inputs: Mutex::new(HashMap::new()),
+            export_dir: Mutex::new(None),
         })
     }
 
@@ -183,6 +187,27 @@ impl OpenFolder {
     pub(crate) async fn rebuild_mbr(&self) {
         if let Err(error) = self.live.rebuild().await {
             eprintln!("{}: MBR not rebuilt: {error}", APP.log_prefix);
+        }
+    }
+
+    /// Where an export's save dialog starts: the folder the last export went
+    /// to, while it still exists, else the books folder (plan 58 D6).
+    pub(crate) fn export_dir(&self) -> PathBuf {
+        self.export_dir
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .filter(|dir| dir.is_dir())
+            .unwrap_or_else(|| self.root.clone())
+    }
+
+    /// Remember the folder `saved` (an exported file) is in.
+    pub(crate) fn exported_to(&self, saved: &Path) {
+        if let Some(dir) = saved.parent().filter(|d| !d.as_os_str().is_empty()) {
+            *self
+                .export_dir
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(dir.to_path_buf());
         }
     }
 
@@ -250,10 +275,7 @@ impl OpenFolder {
 
     /// [`Self::apply_changes`] for files inside the folder (root-relative).
     pub(crate) async fn wrote(&self, paths: &[&VaultPath]) {
-        let changed: Vec<PathBuf> = paths
-            .iter()
-            .map(|p| self.root.join(p.as_str()))
-            .collect();
+        let changed: Vec<PathBuf> = paths.iter().map(|p| self.root.join(p.as_str())).collect();
         self.apply_changes(&changed).await;
     }
 
@@ -456,5 +478,29 @@ mod tests {
                 .count(),
             1
         );
+    }
+}
+
+#[cfg(test)]
+mod export_dir_tests {
+    use super::*;
+
+    // Plan 58 D6: Excel and PDF start where the last export went, else in
+    // the books folder (never Downloads).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn exports_start_in_the_last_export_folder_else_the_books() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let books = dir.path().join("books");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&books).expect("books");
+        std::fs::create_dir_all(&out).expect("out");
+        let target = Target::of(&books).expect("target");
+        let folder = OpenFolder::open(&target, false, Arc::new(RwLock::new("default".into())))
+            .expect("opens");
+        assert_eq!(folder.export_dir(), target.root);
+        folder.exported_to(&out.join("health.xlsx"));
+        assert_eq!(folder.export_dir(), out);
+        std::fs::remove_dir(&out).expect("rmdir");
+        assert_eq!(folder.export_dir(), target.root, "a folder that's gone");
     }
 }

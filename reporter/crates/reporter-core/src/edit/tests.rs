@@ -678,14 +678,22 @@ mod rename {
         let opened = store::open(&root, &path).unwrap();
         let err = store::rename(&root, &path, &opened, &vp("reports/taken.md")).unwrap_err();
         assert!(matches!(err, StoreError::Exists(_)), "{err}");
-        assert_eq!(fs::read_to_string(dir.path().join("reports/taken.md")).unwrap(), "x");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("reports/taken.md")).unwrap(),
+            "x"
+        );
         // Changed on disk since it was read: refused, nothing created.
         fs::write(dir.path().join("reports/h.md"), format!("{REPORT}\nmore\n")).unwrap();
         let err = store::rename(&root, &path, &opened, &vp("reports/new.md")).unwrap_err();
         assert!(matches!(err, StoreError::Changed(_)), "{err}");
         assert!(!dir.path().join("reports/new.md").exists());
         assert!(dir.path().join("reports/h.md").exists());
-        for bad in ["reports/.hidden.md", "reports/x.txt", ".git/x.md", "reports/h.md"] {
+        for bad in [
+            "reports/.hidden.md",
+            "reports/x.txt",
+            ".git/x.md",
+            "reports/h.md",
+        ] {
             let opened = store::open(&root, &path).unwrap();
             assert!(
                 store::rename(&root, &path, &opened, &vp(bad)).is_err(),
@@ -724,9 +732,19 @@ fn the_builder_reads_accounts_with_parents_and_commodities_by_use() {
     let names: Vec<&str> = books.accounts.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(
         names,
-        ["assets", "assets:cash", "expenses", "expenses:food", "expenses:fuel"]
+        [
+            "assets",
+            "assets:cash",
+            "expenses",
+            "expenses:food",
+            "expenses:fuel"
+        ]
     );
-    let food = books.accounts.iter().find(|a| a.name == "expenses:food").unwrap();
+    let food = books
+        .accounts
+        .iter()
+        .find(|a| a.name == "expenses:food")
+        .unwrap();
     assert_eq!((food.kind, food.postings), (Some("expense"), 2));
     assert_eq!(books.commodities, ["$", "EUR"]);
 }

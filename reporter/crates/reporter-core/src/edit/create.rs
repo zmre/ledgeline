@@ -191,7 +191,8 @@ impl Books {
     #[must_use]
     pub fn read(journal: &Journal) -> Self {
         let types = AccountTypes::new(&account_decls(journal));
-        let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+        let mut counts: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
         let mut commodities: std::collections::BTreeMap<String, usize> =
             std::collections::BTreeMap::new();
         for declared in &journal.accounts {

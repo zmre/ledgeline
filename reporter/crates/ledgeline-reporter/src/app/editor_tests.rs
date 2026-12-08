@@ -381,15 +381,24 @@ async fn an_editor_write_announces_itself() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{added}");
-    let changed = changes.try_recv().expect("a change event, sent by the route");
+    let changed = changes
+        .try_recv()
+        .expect("a change event, sent by the route");
     assert_eq!(changed.paths, vec!["reports/health.md".to_string()]);
     // MBR serves the new text already: the page has the new fence.
-    let (status, source) = call(&h.router, "GET", "/api/editor/report?path=reports/health.md", None).await;
+    let (status, source) = call(
+        &h.router,
+        "GET",
+        "/api/editor/report?path=reports/health.md",
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let fences = source["blocks"].as_array().map_or(0, Vec::len);
     let page = page_html(&h, "/reports/health/").await;
     assert_eq!(
-        page.matches("data-mbr-claimed=\"ledgeline-report\"").count(),
+        page.matches("data-mbr-claimed=\"ledgeline-report\"")
+            .count(),
         fences,
         "MBR's page has every block"
     );
@@ -404,6 +413,277 @@ async fn page_html(h: &Harness, uri: &str) -> String {
         .body(Body::empty())
         .expect("request");
     let response = h.router.clone().oneshot(request).await.expect("response");
-    let bytes = response.into_body().collect().await.expect("body").to_bytes();
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes();
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+// ---- plan 58 B: authoring ----------------------------------------------------
+
+fn write_file(h: &Harness, path: &str, text: &str) {
+    let file = h.root.join(path);
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+    std::fs::write(file, text).expect("write");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn journals_are_offered_and_written_relative_to_the_report() {
+    let h = harness();
+    let (status, list) = call(
+        &h.router,
+        "GET",
+        "/api/editor/journals?path=reports/health.md",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["main"], json!(["all.journal"]));
+    assert!(
+        list["journals"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("all.journal"))
+    );
+    assert_eq!(list["entries"], json!([]));
+    let report = source_of(&h, "reports/health.md").await;
+    let (status, saved) = call(
+        &h.router,
+        "PUT",
+        "/api/editor/journals",
+        Some(json!({"path": "reports/health.md", "journals": ["all.journal", "habits.timedot"], "revision": report["revision"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let text = std::fs::read_to_string(h.root.join("reports/health.md")).unwrap();
+    assert!(
+        text.contains("journal: [../all.journal, ../habits.timedot]\n"),
+        "{text}"
+    );
+    // Not a journal of this folder: refused, nothing written.
+    let report = source_of(&h, "reports/health.md").await;
+    for bad in ["../outside.journal", "reports/money.md", "missing.journal"] {
+        let (status, _) = call(
+            &h.router,
+            "PUT",
+            "/api/editor/journals",
+            Some(json!({"path": "reports/health.md", "journals": [bad], "revision": report["revision"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(h.root.join("reports/health.md")).unwrap(),
+        text
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_root_based_journal_is_flagged_and_made_relative() {
+    let h = harness();
+    write_file(
+        &h,
+        "reports/deep/r.md",
+        "---\ntype: report\njournal: /all.journal\n---\n\n```ledgeline-report\nbal\n```\n",
+    );
+    let (status, info) = call(&h.router, "GET", "/api/report?path=reports/deep/r.md", None).await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    assert_eq!(info["rootJournals"], json!(["/all.journal"]));
+    let report = source_of(&h, "reports/deep/r.md").await;
+    let (status, saved) = call(
+        &h.router,
+        "POST",
+        "/api/editor/journals/relative",
+        Some(json!({"path": "reports/deep/r.md", "revision": report["revision"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let text = std::fs::read_to_string(h.root.join("reports/deep/r.md")).unwrap();
+    assert!(text.contains("journal: ../../all.journal\n"), "{text}");
+    let (_, info) = call(&h.router, "GET", "/api/report?path=reports/deep/r.md", None).await;
+    assert_eq!(info["rootJournals"], json!([]));
+}
+
+// Plan 58 D8: no journal is a state, not a wall of errors.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_without_a_journal_says_so_once() {
+    let h = harness();
+    std::fs::remove_file(h.root.join("ledgeline.toml")).expect("rm");
+    write_file(&h, "other.journal", "");
+    write_file(
+        &h,
+        "reports/none.md",
+        "---\ntype: report\n---\n\n```ledgeline-report\nbal\n```\n\n```ledgeline-report\nreg\n```\n",
+    );
+    let (status, info) = call(&h.router, "GET", "/api/report?path=reports/none.md", None).await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    assert_eq!(info["noJournal"], json!(true));
+    assert_eq!(info["problems"], json!([]), "no list of every journal");
+    let (status, rendered) = call(
+        &h.router,
+        "POST",
+        "/api/blocks/render-all",
+        Some(json!({"path": "reports/none.md"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{rendered}");
+    assert_eq!(rendered["problems"], json!([]));
+    for block in rendered["blocks"].as_array().unwrap() {
+        assert_eq!(block["needs"], json!("journal"));
+        assert!(
+            !block["error"].as_str().unwrap().contains("all.journal"),
+            "{block}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rename_moves_the_report_and_keeps_its_journal() {
+    let h = harness();
+    let mut changes = h.state.folder().expect("open").subscribe();
+    let report = source_of(&h, "reports/money.md").await;
+    let (status, moved) = call(
+        &h.router,
+        "POST",
+        "/api/editor/rename",
+        Some(json!({"path": "reports/money.md", "to": "archive/2026/autumn.md", "revision": report["revision"]})),
+    )
+    .await;
+    // money.md reads @../shared/spending.args: it can't leave its folder.
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{moved}");
+    assert!(
+        moved["error"].as_str().unwrap().contains("spending.args"),
+        "{moved}"
+    );
+    let report = source_of(&h, "reports/health.md").await;
+    let (status, moved) = call(
+        &h.router,
+        "POST",
+        "/api/editor/rename",
+        Some(json!({"path": "reports/health.md", "to": "archive/2026/health.md", "revision": report["revision"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["path"], json!("archive/2026/health.md"));
+    assert!(!h.root.join("reports/health.md").exists());
+    assert!(h.root.join("archive/2026/health.md").exists());
+    let mut announced = Vec::new();
+    while let Ok(changed) = changes.try_recv() {
+        announced.extend(changed.paths);
+    }
+    assert!(
+        announced.contains(&"reports/health.md".to_string()),
+        "{announced:?}"
+    );
+    assert!(
+        announced.contains(&"archive/2026/health.md".to_string()),
+        "{announced:?}"
+    );
+    // A stale revision moves nothing.
+    let (status, _) = call(
+        &h.router,
+        "POST",
+        "/api/editor/rename",
+        Some(json!({"path": "archive/2026/health.md", "to": "x.md", "revision": "stale"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn folders_books_and_new_reports_with_chosen_journals() {
+    let h = harness();
+    write_file(&h, "node_modules/x/a.md", "x");
+    let (status, folders) = call(&h.router, "GET", "/api/editor/folders", None).await;
+    assert_eq!(status, StatusCode::OK, "{folders}");
+    assert_eq!(folders["folders"], json!(["", "reports", "shared"]));
+    let (status, books) = call(
+        &h.router,
+        "GET",
+        "/api/editor/books?path=reports/money.md",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{books}");
+    let accounts = books["accounts"].as_array().unwrap();
+    assert!(accounts.iter().any(|a| a["name"] == "expenses"), "{books}");
+    assert!(
+        !books["commodities"].as_array().unwrap().is_empty(),
+        "{books}"
+    );
+    assert!(!books["trackers"].as_array().unwrap().is_empty(), "{books}");
+    let (status, made) = call(
+        &h.router,
+        "POST",
+        "/api/editor/new",
+        Some(json!({"kind": "preset", "id": "document", "title": "Quarter", "folder": "reports/q4", "journals": ["all.journal", "habits.timedot"], "name": "the-quarter"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!(made["path"], json!("reports/q4/the-quarter.md"));
+    let text = std::fs::read_to_string(h.root.join("reports/q4/the-quarter.md")).unwrap();
+    assert!(
+        text.contains("journal: [../../all.journal, ../../habits.timedot]\n"),
+        "{text}"
+    );
+    // No journals ticked: none written (the folder's fallbacks apply).
+    let (_, made) = call(
+        &h.router,
+        "POST",
+        "/api/editor/new",
+        Some(json!({"kind": "preset", "id": "document", "title": "Bare", "folder": "reports", "journals": []})),
+    )
+    .await;
+    let text = std::fs::read_to_string(h.root.join(made["path"].as_str().unwrap())).unwrap();
+    assert!(!text.contains("journal:"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn entries_run_print_for_hledger_blocks_only() {
+    let h = harness();
+    write_file(
+        &h,
+        "reports/e.md",
+        "---\ntype: report\njournal: ../all.journal\n---\n\n```ledgeline-report\naging receivable\n```\n\n```ledgeline-report\nbal expenses -M -b 2026-09 -e 2026-12\n```\n",
+    );
+    let report = source_of(&h, "reports/e.md").await;
+    let native = report["blocks"][0]["id"].clone();
+    let (status, answer) = call(
+        &h.router,
+        "POST",
+        "/api/blocks/entries",
+        Some(json!({"path": "reports/e.md", "id": native})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("computed by Reporter")
+    );
+    if std::env::var("LEDGELINE_HLEDGER").map_or(true, |v| v.is_empty()) {
+        eprintln!("skipped the hledger half: LEDGELINE_HLEDGER is not set");
+        return;
+    }
+    let id = report["blocks"][1]["id"].clone();
+    let (status, answer) = call(
+        &h.router,
+        "POST",
+        "/api/blocks/entries",
+        Some(json!({"path": "reports/e.md", "id": id})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(
+        answer["source"],
+        json!("print --begin=2026-09 --end=2026-12 expenses")
+    );
+    assert!(
+        !answer["grid"]["rows"].as_array().unwrap().is_empty(),
+        "{answer}"
+    );
 }

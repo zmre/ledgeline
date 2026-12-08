@@ -191,7 +191,10 @@ mod tests {
         let (sender, receiver) = mpsc::channel::<Vec<PathBuf>>();
         let feeder = std::thread::spawn(move || {
             for i in 0..60 {
-                if sender.send(vec![PathBuf::from(format!("/r/x{i}"))]).is_err() {
+                if sender
+                    .send(vec![PathBuf::from(format!("/r/x{i}"))])
+                    .is_err()
+                {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(50));

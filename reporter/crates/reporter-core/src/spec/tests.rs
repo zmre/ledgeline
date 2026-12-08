@@ -505,9 +505,8 @@ fn messages_escape_and_shorten_words() {
 // Plan 58 B: Show entries runs `print` with the block's query and period.
 #[test]
 fn entries_keep_the_query_and_period_and_drop_the_layout() {
-    let spec = |source: &str| {
-        DataSpec::from_words(&shlex::split(source).expect("words")).expect("valid")
-    };
+    let spec =
+        |source: &str| DataSpec::from_words(&shlex::split(source).expect("words")).expect("valid");
     let entries = spec("bal expenses -M -b 2026-01 -e 2026-04 --depth=2 -R")
         .entries()
         .expect("hledger")

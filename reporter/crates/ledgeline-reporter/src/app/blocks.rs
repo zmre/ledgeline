@@ -20,8 +20,8 @@ use ledgeline_core::vault::VaultPath;
 use reporter_core::blocks::KindId;
 use reporter_core::engine::{Engine, HledgerEngine};
 use reporter_core::{
-    Block, DataSpec, DataTable, Inputs, NativeEngine, RenderContext, Report, ThemeMode,
-    render_block,
+    Block, DataSpec, DataTable, Inputs, InputsError, NativeEngine, RenderContext, Report,
+    ThemeMode, render_block,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -278,6 +278,12 @@ pub(crate) struct ReportInfo {
     pub blocks: Vec<BlockInfo>,
     pub warnings: Vec<String>,
     pub problems: Vec<String>,
+    /// No journal is named and none can be chosen (plan 58 B): the report
+    /// shows one "Choose…" line, not the list of every candidate.
+    pub no_journal: bool,
+    /// `journal:` entries that start with `/` (they depend on the folder
+    /// opened; the problems drawer offers "Make relative").
+    pub root_journals: Vec<String>,
 }
 
 /// One report's blocks and journals.
@@ -285,8 +291,13 @@ pub(crate) fn info(folder: &OpenFolder, path: &VaultPath) -> Result<ReportInfo, 
     let report = load(folder, path)?;
     let root = folder.report_root();
     let mut problems = Vec::new();
+    let mut no_journal = false;
     let journals = match root.resolve_journals(path, &report.frontmatter) {
         Ok(journals) => journals.paths,
+        Err(InputsError::NoJournal { .. }) => {
+            no_journal = true;
+            Vec::new()
+        }
         Err(error) => {
             problems.push(error.to_string());
             Vec::new()
@@ -343,6 +354,8 @@ pub(crate) fn info(folder: &OpenFolder, path: &VaultPath) -> Result<ReportInfo, 
         blocks,
         warnings,
         problems,
+        no_journal,
+        root_journals: reporter_core::edit::journal::root_based(&report.frontmatter),
     })
 }
 
@@ -392,7 +405,14 @@ pub(crate) struct BlockResult {
     pub command: Option<String>,
     pub native: bool,
     pub error: Option<String>,
+    /// What the block is waiting for instead of failing (plan 58 D8):
+    /// `"journal"` when the report has none, so the page shows a quiet
+    /// placeholder rather than the same error on every block.
+    pub needs: Option<&'static str>,
 }
+
+/// What a block says while its report has no journal.
+pub(crate) const NEEDS_JOURNAL: &str = "This report has no journal yet.";
 
 /// `POST /api/blocks/render-all`.
 #[derive(Debug, Clone, Serialize)]
@@ -455,16 +475,30 @@ pub(crate) fn render_report(
     let (journals, inputs) = match resolved {
         Ok(resolved) => resolved,
         Err(problem) => {
+            // No journal at all is a state, not an error (plan 58 D8): one
+            // quiet line per block, and the report offers a chooser.
+            let none = matches!(
+                root.resolve_journals(path, &report.frontmatter),
+                Err(InputsError::NoJournal { .. })
+            );
+            let (problem, needs) = if none {
+                (NEEDS_JOURNAL.to_string(), Some("journal"))
+            } else {
+                (problem, None)
+            };
             let blocks = blocks
                 .iter()
-                .map(|b| failed(b, None, false, problem.clone()))
+                .map(|b| BlockResult {
+                    needs,
+                    ..failed(b, None, false, problem.clone())
+                })
                 .collect();
             return Ok(ReportRender {
                 path: path.to_string(),
                 title: title_of(path, report),
                 blocks,
                 notice: None,
-                problems: vec![problem],
+                problems: if none { Vec::new() } else { vec![problem] },
             });
         }
     };
@@ -594,6 +628,7 @@ impl Job<'_> {
             command,
             native,
             error: None,
+            needs: None,
         })
     }
 }
@@ -618,6 +653,7 @@ fn failed(block: &Block, command: Option<String>, native: bool, error: String) -
         command,
         native,
         error: Some(error),
+        needs: None,
     })
 }
 

@@ -15,6 +15,8 @@
 //! server and watcher included.
 
 pub(crate) mod api;
+// MERGE SEAM (B): plan 58's authoring routes (journals, rename, builder, entries).
+pub(crate) mod authoring;
 pub(crate) mod blocks;
 #[cfg(feature = "gui")]
 pub(crate) mod desktop;

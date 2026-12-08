@@ -12,6 +12,7 @@
 //! | `GET`/`PATCH /api/ui-prefs` | token | theme, scale, `[reporter]` ([`super::prefs`]) |
 //! | `POST /api/open` | token | `{path?}`: open a folder or a journal (no path: the dialog) |
 //! | `POST /api/export/pdf` | token | `{path, to?}`: the report as PDF (desktop) |
+//! | `POST /api/export/xlsx?name=` | token | the workbook's bytes, saved where the user picks (desktop) |
 //! | `POST /api/companion/ledgeline` | token | `{path?}`: the books in Ledgeline (desktop) |
 //! | `POST /api/blocks/render` | token or cookie | `{path, id? \| ordinal?, width?}`: one block |
 //! | `POST /api/blocks/render-all` | token or cookie | `{path, width?}`: every block |
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Query, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -122,6 +123,11 @@ pub(crate) fn token_routes() -> Router<AppState> {
         .route("/api/ui-prefs", get(ui_prefs).patch(patch_ui_prefs))
         .route("/api/open", post(open))
         .route("/api/export/pdf", post(export_pdf))
+        // MERGE SEAM (B): Excel saved through the same dialog and folder as PDF (plan 58 D6).
+        .route(
+            "/api/export/xlsx",
+            post(export_xlsx).layer(DefaultBodyLimit::max(MAX_XLSX_BYTES)),
+        )
         .route("/api/companion/ledgeline", post(open_in_ledgeline))
         // MERGE SEAM (editor): the block editor and report creation (phase 5).
         .merge(super::editor::routes())
@@ -452,7 +458,7 @@ async fn export_pdf(
                     .and_then(|n| n.rsplit_once('.').map(|(s, _)| s))
                     .unwrap_or("report")
             );
-            let start = folder.root().to_path_buf();
+            let start = folder.export_dir();
             let dialog = Arc::clone(&native);
             match blocking(move || {
                 dialog
@@ -476,11 +482,81 @@ async fn export_pdf(
     )
     .await
     .map_err(ApiError::internal)?;
+    folder.exported_to(&output);
     Ok(no_store_json(json!({
         "saved": output.display().to_string(),
         "bytes": printed.bytes,
         "warnings": printed.warnings,
     })))
+}
+
+/// The largest workbook the SPA may hand over.
+const MAX_XLSX_BYTES: usize = 64 << 20;
+
+#[derive(Deserialize)]
+struct XlsxQuery {
+    /// The file name the dialog suggests (`health.xlsx`).
+    name: Option<String>,
+}
+
+/// A suggested file name: its last path segment, `.xlsx`, no control
+/// characters; `report.xlsx` when nothing is left.
+fn xlsx_name(name: Option<&str>) -> String {
+    let base: String = name
+        .unwrap_or_default()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    let stem = base
+        .trim()
+        .trim_end_matches(".xlsx")
+        .trim_start_matches('.')
+        .to_string();
+    if stem.is_empty() {
+        "report.xlsx".to_string()
+    } else {
+        format!("{stem}.xlsx")
+    }
+}
+
+/// Plan 58 D6: Excel goes through the desktop's save dialog, starting where
+/// PDF does (the last export folder, else the books folder), not the
+/// browser's Downloads. Without the desktop (`--server`) this is `503` and
+/// the SPA downloads the workbook instead.
+async fn export_xlsx(
+    State(state): State<AppState>,
+    Query(query): Query<XlsxQuery>,
+    bytes: axum::body::Bytes,
+) -> ApiResult {
+    let folder = open_folder(&state)?;
+    let native = state
+        .native()
+        .filter(|n| n.capabilities().dialogs)
+        .ok_or_else(|| ApiError::unavailable("saving needs the desktop app"))?;
+    let name = xlsx_name(query.name.as_deref());
+    let start = folder.export_dir();
+    let chosen = blocking(move || {
+        native
+            .save_as(&start, &name, ("Excel workbook", "xlsx"))
+            .map_err(ApiError::unavailable)
+    })
+    .await?;
+    let Some(output) = chosen else {
+        return Ok(no_store_json(json!({"cancelled": true})));
+    };
+    let written = output.clone();
+    blocking(move || {
+        std::fs::write(&written, &bytes)
+            .map_err(|e| ApiError::internal(format!("{}: {e}", written.display())))
+    })
+    .await?;
+    folder.exported_to(&output);
+    Ok(no_store_json(
+        json!({"saved": output.display().to_string()}),
+    ))
 }
 
 /// A PDF's destination from a request: absolute, `.pdf`, its folder there.
@@ -544,6 +620,14 @@ pub(crate) async fn export_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workbook_names_are_plain_xlsx_names() {
+        assert_eq!(xlsx_name(Some("health.xlsx")), "health.xlsx");
+        assert_eq!(xlsx_name(Some("../../etc/x")), "x.xlsx");
+        assert_eq!(xlsx_name(Some(".xlsx")), "report.xlsx");
+        assert_eq!(xlsx_name(None), "report.xlsx");
+    }
 
     #[test]
     fn pdf_destinations_are_absolute_pdfs_in_a_folder_that_exists() {
