@@ -7,25 +7,28 @@ dev:
 
 # Run the front-end suite: BOTH vitest projects, `unit` (node) and `components`
 # (jsdom, mounted .svelte files), in web/, the shared packages/ui and
-# invoicer/web (all three have the same two projects). See web/README.md for
+# invoicer/web and reporter/web (all have the same two projects). See web/README.md for
 # which to write.
 # Run unit + component tests (vitest)
 test:
     cd web && bun run test:unit
     cd packages/ui && bun run test:unit
     cd invoicer/web && bun run test:unit
+    cd reporter/web && bun run test:unit
 
 # Run only the pure-function tests (vitest --project=unit)
 test-node:
     cd web && bun run test:node
     cd packages/ui && bun run test:node
     cd invoicer/web && bun run test:node
+    cd reporter/web && bun run test:node
 
 # Run only the mounted-component tests (vitest --project=components)
 test-components:
     cd web && bun run test:components
     cd packages/ui && bun run test:components
     cd invoicer/web && bun run test:components
+    cd reporter/web && bun run test:components
 
 # Without LEDGELINE_API_URL the *.integration.test.ts suites report as SKIPPED, so
 # plain `just test` never exercises the fixture→engine→JSON→decode→rendered-string
@@ -89,6 +92,16 @@ invoicer-e2e:
     cargo build -p ledgeline-invoicer
     cd invoicer/web && bun run test:e2e
 
+# Reporter's suite (reporter/web/e2e, plan 57): servers on 5181 (books) and
+# 5182 (live updates), each over a scratch copy under target/. The specs load
+# the SPA the server embeds, so it is built before the binary. Needs hledger
+# ($LEDGELINE_HLEDGER, else PATH). $LEDGELINE_REPORTER_BIN overrides the binary.
+# Run Reporter's e2e tests (playwright)
+reporter-e2e:
+    cd reporter/web && bun run build
+    cargo build -p ledgeline-reporter
+    cd reporter/web && bun run test:e2e
+
 # The SPA is built before the binary for the same reason as `e2e`: every docs
 # shot loads the app the engine itself embeds (same-origin, as the packaged app
 # does), so a binary compiled before the SPA would serve the placeholder page.
@@ -111,20 +124,22 @@ demo-video:
     cd web && bunx playwright test -c playwright.demo.config.ts
     scripts/demo-video.sh
 
-# Typecheck + svelte-check (web/, packages/ui and invoicer/web: svelte-check
+# Typecheck + svelte-check (web/, packages/ui, invoicer/web and reporter/web: svelte-check
 # reports only on its own directory, so each is checked in its own right)
 check:
     cd web && bun run check
     cd packages/ui && bun run check
     cd invoicer/web && bun run check
+    cd reporter/web && bun run check
 
 # CI's `spa` job runs the same three `bun run lint`s (invoicer/PLAN.md I20);
 # it is in `pre-push` below too, so a push never finds out from CI.
-# prettier --check + eslint over both SPAs and the shared UI package
+# prettier --check + eslint over the SPAs and the shared UI package
 lint:
     cd web && bun run lint
     cd packages/ui && bun run lint
     cd invoicer/web && bun run lint
+    cd reporter/web && bun run lint
 
 # Advisory scans of Cargo.lock + bun.lock, with exactly CI's ignore lists.
 # Needs the network. The lists, and why each entry is there, live in
@@ -339,6 +354,16 @@ build-invoicer:
 # reconciler writes `paid:` mirrors.
 invoicer-server JOURNAL:
     cargo run -p ledgeline-invoicer -- --server {{JOURNAL}}
+
+# Production build of Reporter's SPA and its report-page widget (reporter/web/build)
+build-reporter:
+    cd reporter/web && bun run build
+
+# For the SPA's `vite dev` on 4373, pass `--allow-origin http://127.0.0.1:4373`
+# in ARGS so the dev SPA may frame report pages.
+# Reporter's headless server (port 5180) over a folder or a journal
+reporter-server PATH *ARGS:
+    cargo run -p ledgeline-reporter -- --server {{PATH}} {{ARGS}}
 
 # The SPA is built inside Nix, so no prior `just build` is needed. The bundle
 # also carries its own `hledger` in Contents/MacOS/ (see docs/development/releasing.md).
