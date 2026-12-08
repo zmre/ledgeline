@@ -12,7 +12,9 @@
 //!   A check needs none;
 //! - **tags**: `name:value` (a word with `:` that names no tracker);
 //! - **a date**: `today`, `yesterday`, a weekday (`mon`, `monday`: the most
-//!   recent one, today included), or `YYYY-MM-DD`; today when none;
+//!   recent one, today included), a month and day (`12-03` or `12/03`: the
+//!   most recent one, today included), or `YYYY-MM-DD`; when none, the
+//!   caller's default ([`Options::date`]), else today;
 //! - **a note**: anything after a `;` (`3.1 run ; hill loop`).
 //!
 //! Any other word is an error, so a typo never slips into the books as
@@ -71,16 +73,46 @@ enum Word<'a> {
     Text(&'a str),
 }
 
+/// What [`parse_with`] is told besides the line.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options<'a> {
+    /// The tracker, already chosen (a quick-log favourite): the line then
+    /// holds only the value, tags, date and note.
+    pub tracker: Option<&'a str>,
+    /// The date when the line names none (the logger's date chip, already
+    /// read by [`date`]); today when `None`.
+    pub date: Option<&'a str>,
+}
+
 /// Read `line` against `trackers`, with `today` (`YYYY-MM-DD`) for relative
 /// dates.
+///
+/// # Errors
+/// As [`parse_with`].
+pub fn parse(line: &str, trackers: &Trackers, today: &str) -> Result<QuickLog, TrackError> {
+    parse_with(line, trackers, today, Options::default())
+}
+
+/// [`parse`], with the tracker chosen already or a default date.
 ///
 /// # Errors
 /// [`TrackError::Unknown`]/[`TrackError::Ambiguous`] for the tracker;
 /// [`TrackError::Invalid`] for a missing or unreadable value, a unit that
 /// isn't the tracker's, two values or two dates.
-pub fn parse(line: &str, trackers: &Trackers, today: &str) -> Result<QuickLog, TrackError> {
+pub fn parse_with(
+    line: &str,
+    trackers: &Trackers,
+    today: &str,
+    options: Options<'_>,
+) -> Result<QuickLog, TrackError> {
     let today_day =
         Day::parse(today).ok_or_else(|| TrackError::Invalid(format!("`{today}` is not a date")))?;
+    let default_date = match options.date {
+        Some(text) => Day::parse(text)
+            .filter(|_| text.len() == 10)
+            .ok_or_else(|| TrackError::Invalid(format!("`{text}` is not a date")))?,
+        None => today_day,
+    };
     let (words_part, note_part) = match line.split_once(';') {
         Some((words, note)) => (words, note.trim()),
         None => (line, ""),
@@ -101,8 +133,14 @@ pub fn parse(line: &str, trackers: &Trackers, today: &str) -> Result<QuickLog, T
         })
         .collect();
     let mut first_error = None;
-    let mut found: Option<(&Tracker, Vec<usize>)> = None;
+    let mut found: Option<(&Tracker, Vec<usize>)> = match options.tracker {
+        Some(name) => Some((trackers.find(name)?, Vec::new())),
+        None => None,
+    };
     'search: for start in 0..texts.len() {
+        if found.is_some() {
+            break;
+        }
         for end in (start + 1..=texts.len()).rev() {
             let run = &texts[start..end];
             // Only adjacent words make one name.
@@ -205,7 +243,7 @@ pub fn parse(line: &str, trackers: &Trackers, today: &str) -> Result<QuickLog, T
     Ok(QuickLog {
         tracker: tracker.account.clone(),
         value,
-        date: date.unwrap_or_else(|| today_day.iso()),
+        date: date.unwrap_or_else(|| default_date.iso()),
         tags,
         note,
     })
@@ -282,9 +320,10 @@ fn classify<'a>(word: &'a str, today: Day, names_tracker: &dyn Fn(&str) -> bool)
     Word::Text(word)
 }
 
-/// `today`, `yesterday`, a weekday name (the latest on or before today), or
-/// an ISO date.
-fn date_word(word: &str, today: Day) -> Option<String> {
+/// `today`, `yesterday`, a weekday name (the latest on or before today), a
+/// month and day (`12-03`, `12/3`: the latest on or before today), or an ISO
+/// date. Shared with the money parser ([`super::money`]).
+pub(crate) fn date_word(word: &str, today: Day) -> Option<String> {
     let lower = word.to_ascii_lowercase();
     match lower.as_str() {
         "today" => return Some(today.iso()),
@@ -307,10 +346,36 @@ fn date_word(word: &str, today: Day) -> Option<String> {
         let back = (i64::from(today.weekday()) - weekday as i64).rem_euclid(7);
         return Some(today.plus(-back).iso());
     }
+    if let Some(day) = month_day(word, today) {
+        return Some(day.iso());
+    }
     (word.len() == 10)
         .then(|| Day::parse(word))
         .flatten()
         .map(Day::iso)
+}
+
+/// `MM-DD` or `MM/DD` (one or two digits each): that day in today's year,
+/// else the year before when it is still to come.
+fn month_day(word: &str, today: Day) -> Option<Day> {
+    let (month, day) = word.split_once(['-', '/'])?;
+    let short =
+        |part: &str| (1..=2).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit());
+    if !short(month) || !short(day) {
+        return None;
+    }
+    let (month, day): (u32, u32) = (month.parse().ok()?, day.parse().ok()?);
+    let (year, ..) = today.ymd();
+    let at = |year: i64| {
+        let iso = format!("{year:04}-{month:02}-{day:02}");
+        // `Day::parse` refuses a day the month doesn't have.
+        Day::parse(&iso).filter(|d| d.iso() == iso)
+    };
+    match at(year)? {
+        this if this <= today => Some(this),
+        // Still to come this year: last year's, if that year has it (29 Feb).
+        _ => at(year - 1),
+    }
 }
 
 /// `H:MM-H:MM` (24-hour) as seconds after midnight.
@@ -549,6 +614,63 @@ account work:run           ; track: sum
             Some("2026-12-06")
         );
         assert_eq!(date("someday", "2026-12-07"), None);
+    }
+
+    #[test]
+    fn month_and_day_dates_are_the_latest_on_or_before_today() {
+        assert_eq!(quick("mood 4 12-03").expect("reads").date, "2026-12-03");
+        assert_eq!(quick("mood 4 12/3").expect("reads").date, "2026-12-03");
+        assert_eq!(quick("mood 4 12-07").expect("reads").date, "2026-12-07");
+        // Still to come this year: last year's.
+        assert_eq!(quick("mood 4 12-25").expect("reads").date, "2025-12-25");
+        assert_eq!(quick("mood 4 1-2").expect("reads").date, "2026-01-02");
+        // 2026 has no 29 February.
+        assert_eq!(date("02-29", "2026-12-07"), None);
+        assert_eq!(date("02-29", "2028-03-01").as_deref(), Some("2028-02-29"));
+        assert_eq!(date("13-01", "2026-12-07"), None);
+        assert_eq!(date("12-32", "2026-12-07"), None);
+        assert_eq!(date("123-1", "2026-12-07"), None);
+    }
+
+    #[test]
+    fn a_chosen_tracker_and_a_default_date() {
+        let trackers = trackers();
+        let options = Options {
+            tracker: Some("fitness:run"),
+            date: Some("2026-12-01"),
+        };
+        let log = parse_with("3.1", &trackers, "2026-12-07", options).expect("reads");
+        assert_eq!(log.tracker, "fitness:run");
+        assert_eq!(log.value, Value::Number(Dec::new(31, 1)));
+        assert_eq!(log.date, "2026-12-01");
+        // The line's own date wins over the default.
+        let log = parse_with("3.1 yesterday", &trackers, "2026-12-07", options).expect("reads");
+        assert_eq!(log.date, "2026-12-06");
+        // A chosen check needs nothing typed.
+        let check = Options {
+            tracker: Some("meditate"),
+            date: None,
+        };
+        assert_eq!(
+            parse_with("", &trackers, "2026-12-07", check)
+                .expect("reads")
+                .value,
+            Value::Check
+        );
+        // Words left over are still refused.
+        assert!(parse_with("3.1 run", &trackers, "2026-12-07", options).is_err());
+        assert!(
+            parse_with(
+                "3.1",
+                &trackers,
+                "2026-12-07",
+                Options {
+                    tracker: Some("nope"),
+                    date: None
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]
