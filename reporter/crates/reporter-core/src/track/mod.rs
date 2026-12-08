@@ -24,6 +24,8 @@
 //! | [`tags`] | [`TagIndex`]: tag names and values per account, by recency then frequency |
 //! | [`goals`] | [`goals`](goals::goals) and [`set_goal`]: `~` budget lines through core's `periodic` |
 //! | [`quick`] | [`quick::parse`]: `3.1 run type:trail yesterday` |
+//! | [`summary`] | [`summary::card`]: a Today card (period value, goal, streak, seven days); [`summary::recent`] entries |
+//! | [`report`] | [`report::report_text`]: the tracker detail's blocks as a `type: report` file |
 
 pub mod commodity;
 pub mod declare;
@@ -31,6 +33,8 @@ pub mod entry;
 pub mod goals;
 pub mod model;
 pub mod quick;
+pub mod report;
+pub mod summary;
 pub mod tags;
 
 use ledgeline_core::edit::EditError;
