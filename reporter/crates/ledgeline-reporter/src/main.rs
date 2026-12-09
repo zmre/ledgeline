@@ -21,6 +21,14 @@
 //! pre-flight), 2 for usage and I/O errors (a bad argument, an unreadable
 //! file, no hledger).
 
+// MERGE SEAM (packaging): Windows: a GUI program, as Ledgeline and the
+// invoicer are, so launching it (Start menu, Explorer) opens no console
+// window beside the app. Its output still reaches a pipe or file it is
+// redirected to (scripts, tests), but typed at a prompt it prints nothing
+// and the prompt doesn't wait: Windows gets the app, not the CLI. Headless
+// builds (no `gui`) stay console programs.
+#![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
+
 // MERGE SEAM (assistant): plan 57 §8, the assistant's host.
 #[cfg(feature = "ai")]
 mod ai;
