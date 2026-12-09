@@ -1506,3 +1506,50 @@ CLI render templates) are a parallel branch and untouched here.
   link and journal (`reports/move-me.md`); `snapshots: auto` on the live
   copy (5182, writes `reports/auto-snapshots.md`, appends to
   `money.journal`). No new fixture files.
+
+### 2026-12-08 — code review: writers and server (MERGE SEAM (core review fixes))
+
+Fixes from the 2026-12-08 review, built on `2026-12-08-review-core`. The
+security and SPA findings are parallel branches and untouched here.
+
+- **Frontmatter scalars (review 1).** `edit::frontmatter::yaml_scalar`
+  writes plain only when a 1.1/1.2 screen passes (`Spending:`, `a:<tab>b`,
+  `0x1F`, `1_000`, `1:20`, `y`/`n`/`on`, null-likes are never plain) and
+  `key: <value>` loads back with yaml-rust2 as the same string; else
+  single-quoted; else double-quoted with escapes (a line break stays on
+  the line). The assistant's propose tool uses it too. The New report API
+  folds a title onto one line; `report_file_name` writes `.MD`/`.Md` as
+  `.md` (review 26).
+- **Account rename (review 4, shared with Ledgeline).** Every declaration
+  of the renamed account is renamed in place, a later duplicate (a
+  `closed:` one) too; only a merge into a declared name removes one.
+- **Assistant tags (review 8).** `set_account_tag` edits of one declared
+  directive are gathered and written as one line edit (the later value
+  wins per tag).
+- **Track writers.** Commodity directives inside `comment … end comment`
+  neither count nor take the new line (review 11). A simple or money
+  entry whose note would read as a status or code (`! call mum`,
+  `(5k) race`) is refused, as full entries were (review 13). Use as
+  template checks the description too (`EntryAt::description`, the API's
+  optional `note`; the SPA should send the entry's note) (review 14).
+  `Logged::write` carries the bytes the write read and wrote and the
+  revision it wrote; undo uses those, never a read of its own (review 15).
+- **Announcements (review 17).** Duplicate and Track's Save as report call
+  `folder.wrote` like New report.
+- **CRLF (review 18).** `append_directives` writes the main journal's
+  dominant line ending.
+- **Rename/move (review 20–22).** A report that is a symlink is refused
+  (rename the file it points to). A case-only rename that hits the same
+  file on a case-insensitive disk goes through a temporary name. Raw HTML
+  `src=`/`href=` values in quotes are rewritten; unquoted or entity-encoded
+  ones are listed in `skipped`; HTML comments are left. A changed block's
+  `[id]: data:…` image definition is dropped (`drop_dead_snapshots`).
+- **PDF view (review 25).** An export holds a print pin
+  (`Views::printing`) that only MBR's read sees (`Views::shown`); the
+  user's pick is never set or restored. Not carried in the export link:
+  MBR reads the page through the vault by path alone, so a link can't
+  reach it; a live page reloaded during a print shows the document view.
+- **Watch set (review 7).** `OpenFolder::outside_sources` is every
+  pre-flight source (journals and includes) whose real path is outside
+  the folder (a `../` include, a link's target), and `auto_snapshots::
+  affected` compares real paths (`watch::real_path`).
