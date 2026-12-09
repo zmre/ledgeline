@@ -5,8 +5,9 @@
      quick logger's (U11). `active`: this is where `space`/`i` send the focus
      when they ask for the value field. -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import {untrack} from "svelte";
-    import {track} from "../store.svelte.js";
+    import {cardKey, track} from "../store.svelte.js";
     import {cardChips, placeholderFor, toggleChip} from "../format.js";
     import type {Tracker} from "../types.js";
 
@@ -14,8 +15,10 @@
 
     let input = $state<HTMLInputElement | null>(null);
 
-    const chosen = $derived(track.chosen[tracker.account] ?? {});
-    const busy = $derived(track.busy[tracker.account] === true);
+    // Per card: the same account tracked in two journals is two cards.
+    const key = $derived(cardKey(tracker));
+    const chosen = $derived(track.chosen[key] ?? {});
+    const busy = $derived(track.busy[key] === true);
 
     // `space` on a number tracker, or `i`, asks for the value field.
     let seen = untrack(() => track.focusInput);
@@ -27,10 +30,11 @@
     });
 
     function chip(name: string, value: string): void {
-        track.chosen = {...track.chosen, [tracker.account]: toggleChip(chosen, name, value)};
+        track.chosen = {...track.chosen, [key]: toggleChip(chosen, name, value)};
     }
 
     function onInputKey(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         if (event.key === "Enter") {
             event.preventDefault();
             void track.logTyped(tracker);
@@ -63,8 +67,8 @@
             inputmode={tracker.kind === "duration" ? "text" : "decimal"}
             placeholder={placeholderFor(tracker)}
             aria-label="Value for {tracker.account}"
-            value={track.typed[tracker.account] ?? ""}
-            oninput={(event) => (track.typed = {...track.typed, [tracker.account]: event.currentTarget.value})}
+            value={track.typed[key] ?? ""}
+            oninput={(event) => (track.typed = {...track.typed, [key]: event.currentTarget.value})}
             onkeydown={onInputKey}
             disabled={busy}
             data-testid="tracker-value"

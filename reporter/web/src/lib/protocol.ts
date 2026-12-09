@@ -57,6 +57,11 @@ const isBool = (value: unknown): value is boolean => typeof value === "boolean";
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(isString);
 const short = (value: unknown, max = 200): value is string => isString(value) && value.length <= max;
 
+/** The longest series, x or value a mark may carry (labels can be long). */
+const MARK_MAX = 1000;
+
+const isMarkRef = (mark: unknown): mark is MarkRef => isObject(mark) && short(mark.series, MARK_MAX) && short(mark.x, MARK_MAX) && short(mark.value, MARK_MAX);
+
 /** A message the widget may send, or null. */
 export function frameMessage(data: unknown): FrameMessage | null {
     if (!isObject(data) || data.lr !== 1) return null;
@@ -69,10 +74,13 @@ export function frameMessage(data: unknown): FrameMessage | null {
             return short(data.key, 40) && short(data.code, 40) && isBool(data.ctrl) && isBool(data.meta) && isBool(data.alt) && isBool(data.shift)
                 ? (data as FrameMessage)
                 : null;
-        case "expand":
+        case "expand": {
             if (!short(data.id)) return null;
-            if (data.mark !== undefined && !(isObject(data.mark) && short(data.mark.series, 1000) && short(data.mark.x) && short(data.mark.value))) return null;
-            return data as FrameMessage;
+            if (data.mark === undefined || isMarkRef(data.mark)) return data as FrameMessage;
+            // A mark it can't use (a long label, say) still opens the block,
+            // just without a mark picked.
+            return {lr: 1, type: "expand", id: data.id};
+        }
         case "edit":
             return short(data.id) ? (data as FrameMessage) : null;
         case "move":

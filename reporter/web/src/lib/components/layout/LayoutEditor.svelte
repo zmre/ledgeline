@@ -6,6 +6,7 @@
      when there are changes. A template the canvas can't draw (repeat(),
      minmax(), line names…) opens as text, with the reason. -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import "./layout.css";
     import {onMount, tick, untrack} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
@@ -116,7 +117,14 @@
             <span class="truncate text-sm text-base-content/60">{draft.path}</span>
             <span class="ml-auto"></span>
             {#if draft.mode === "canvas"}
-                <button type="button" class="btn btn-ghost btn-sm" data-control data-testid="layout-as-text" onclick={() => draft.editAsText()}>
+                <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    data-control
+                    data-testid="layout-as-text"
+                    disabled={draft.switching}
+                    onclick={() => void draft.editAsText()}
+                >
                     Edit as text
                 </button>
             {/if}
@@ -292,7 +300,7 @@
                                     aria-invalid={nameError !== null}
                                     onchange={rename}
                                     onkeydown={(e) => {
-                                        if (e.key === "Enter") {
+                                        if (e.key === "Enter" && !imeComposing(e)) {
                                             e.preventDefault();
                                             e.currentTarget.blur();
                                             document.querySelector<HTMLElement>("[data-testid='layout-canvas']")?.focus();

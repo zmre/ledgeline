@@ -2,6 +2,7 @@
      out as of today and opened. Keys: ↑/↓, j/k or Ctrl+N/P move; Enter opens;
      Esc closes. -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -32,6 +33,7 @@
     }
 
     function onkeydown(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         const count = samples?.length ?? 0;
         const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
         let delta = 0;

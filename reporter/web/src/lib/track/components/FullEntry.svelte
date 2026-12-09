@@ -13,6 +13,7 @@
      as placeholders, and `Tab` walks them. Everything from the books
      (accounts, template names and values) is shown as text. -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import {tick, untrack} from "svelte";
     import {fullEntry} from "../api.js";
     import {defaultCommodity, entryInput, insertRow, journalOf, moveRow, nextHinted, removeRow, toggleTag, type EntryDraft} from "../fullentry.js";
@@ -148,6 +149,7 @@
     }
 
     function onkeydown(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
             if (event.target instanceof HTMLButtonElement) return;
             event.preventDefault();

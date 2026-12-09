@@ -2,6 +2,7 @@
      searchable, each with its key (plan 57 §7.1); with a query, the reports
      and trackers it names come first, marked as such (plan 58 C). -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import {formatKeys} from "#ui/keys/chord.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -47,6 +48,7 @@
     }
 
     function onkeydown(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
         if (event.key === "ArrowDown" || (ctrl && event.key === "n")) {
             event.preventDefault();

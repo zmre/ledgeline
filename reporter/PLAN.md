@@ -1609,3 +1609,48 @@ security and SPA findings are parallel branches and untouched here.
   pre-flight source (journals and includes) whose real path is outside
   the folder (a `../` include, a link's target), and `auto_snapshots::
   affected` compares real paths (`watch::real_path`).
+
+
+<!-- MERGE SEAM (web review fixes) -->
+### 2026-12-08 — code review: SPA and widget fixes (MERGE SEAM (web review fixes))
+
+Built on `2026-12-08-review-web`; the server/writer and security findings
+are parallel branches.
+
+- **CRLF reports stay CRLF (5).** The source editor runs CodeMirror with
+  `EditorState.lineSeparator` "\r\n" (in a compartment, so a new value
+  brings its own ending) and hands back `sliceDoc()`; a CRLF text is
+  normalised to all-CRLF first, since that separator splits on CRLF only.
+  The textarea fallback re-applies CRLF on input
+  (`components/editor/lineEnding.ts`).
+- **Builder ⇄ source replies (6).** `BlockDraft` numbers `buildSource` and
+  `inspect` calls (`#buildSeq`, `#inspectSeq`); a builder edit cancels a
+  pending read and invalidates in-flight ones, a typed source invalidates
+  in-flight builds, and only the latest reply lands.
+- **Metrics cards (9).** Typed value, chosen chips and busy state are keyed
+  by `cardKey` (journal|account), not the account.
+- **IME (10).** `keys/ime.ts` `imeComposing()` (`isComposing`, or Safari's
+  keyCode 229) ends every Enter-committing handler early while an IME
+  composes: quick log (and its date), full entry, card value, Metrics
+  filter, chooser, palette, browse drawer, sample/add-block/new-report/
+  rename dialogs, journal checklist, builder filter, layout area name.
+  Native `<form>` submits are left to the browser.
+- **Expand sheet (12).** Renders are numbered; a reply lands only while the
+  sheet still shows that block of that report; switching blocks clears the
+  old result; `y` uses the expanded block only while the sheet is open
+  (nothing while it renders), else the focused block.
+- **Edit as text (16).** Asks the server to compact the canvas there and
+  then; a failure on a changed canvas stays on the canvas with the error;
+  on an unchanged one it falls back to the file's template. The button is
+  disabled while it waits.
+- **Stale-page reload without sessionStorage (27).** Falls back to a
+  module-level memory: at most one reload per mismatch per page. It
+  doesn't outlive the reload itself, so a permanent mismatch with storage
+  blocked can still reload once per load (open question: `history.state`
+  or `window.name` would survive the reload).
+- **Leftover requests (28).** `editAfterLoad` is the created report's path
+  (only that load opens the editor). A pending block focus belongs to its
+  report, is dropped when another report is selected, and expires after
+  10 s.
+- **Expand marks (29).** A mark the protocol can't use is dropped and the
+  expand kept; series, x and value may each be 1000 characters.

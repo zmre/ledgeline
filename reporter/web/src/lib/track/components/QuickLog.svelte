@@ -20,6 +20,7 @@
      `Tab` opens the first, prefilled. A template can be pinned (`⌘⌥P` while
      it is open) and shows in the recents once used. -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import {onMount, tick, untrack} from "svelte";
     import {IS_MAC} from "#ui/keys/chord.js";
     import {app} from "#lib/app.svelte.js";
@@ -277,6 +278,7 @@
     }
 
     function onkeydown(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         if (slotOfEvent(event) !== null || isPinEvent(event)) return;
         if (currentAsk !== null && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
             event.preventDefault();
@@ -316,6 +318,7 @@
     }
 
     function onDateKey(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         if (event.key === "Enter") {
             event.preventDefault();
             dateWord = dateDraft.trim().toLowerCase() === "today" ? "" : dateDraft.trim();

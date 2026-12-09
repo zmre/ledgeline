@@ -5,6 +5,7 @@
      takes off. Deep folders show their last segments, the whole path in the
      tooltip, and nothing is wider than the drawer. -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -51,6 +52,7 @@
     }
 
     function onkeydown(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
         if (event.key === "ArrowDown" || (ctrl && event.key === "n")) {
             event.preventDefault();

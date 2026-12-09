@@ -14,10 +14,10 @@ import {filterTrackers, nextSort, sortTrackers, type TrackerSort} from "./find.j
 import {chosenTags} from "./format.js";
 import type {EntryData, Logged, Slot, Tracker, TrackList} from "./types.js";
 
-/** An entry `mod+z` can take out, newest last. */
-
 /** A card's identity: its journal and account (the same account may be tracked in several journals). */
 export const cardKey = (t: {journal: string; account: string}): string => `${t.journal}|${t.account}`;
+
+/** An entry `mod+z` can take out, newest last. */
 export interface Undoable {
     token: string;
     label: string;
@@ -58,15 +58,15 @@ export class TrackStore {
     quickFull = $state(false);
     /** Full entry's templates and accounts, once loaded; reloaded after a write. */
     entryData = $state<EntryData | null>(null);
-    /** Tag chips chosen per tracker: account → name → value. */
+    /** Tag chips chosen per card ({@link cardKey}) → name → value. */
     chosen = $state<Record<string, Record<string, string>>>({});
-    /** The value typed per card. */
+    /** The value typed per card ({@link cardKey}). */
     typed = $state<Record<string, string>>({});
     undos = $state<Undoable[]>([]);
     quickOpen = $state(false);
     newOpen = $state(false);
     commodity = $state<CommodityQuestion | null>(null);
-    /** Cards waiting on a write, by account. */
+    /** Cards waiting on a write, by {@link cardKey}. */
     busy = $state<Record<string, boolean>>({});
     /** The tracker the detail shows (`?tracker=`), set by the page. */
     detail = $state<{journal: string; account: string} | null>(null);
@@ -203,25 +203,27 @@ export class TrackStore {
     /** Log what is typed on `tracker`'s card. */
     async logTyped(tracker: Tracker | null = this.focusedTracker): Promise<void> {
         if (tracker === null) return;
-        const value = (this.typed[tracker.account] ?? "").trim();
+        const key = cardKey(tracker);
+        const value = (this.typed[key] ?? "").trim();
         if (value === "" && tracker.kind !== "check") {
             this.focusInput += 1;
             return;
         }
         const ok = await this.log(tracker, value === "" ? undefined : value);
-        if (ok) this.typed = {...this.typed, [tracker.account]: ""};
+        if (ok) this.typed = {...this.typed, [key]: ""};
     }
 
     async log(tracker: Tracker, value: string | undefined): Promise<boolean> {
+        const key = cardKey(tracker);
         const input: LogInput = {
             journal: tracker.journal,
             tracker: tracker.account,
             value,
             date: this.date,
-            tags: chosenTags(this.chosen[tracker.account] ?? {}),
+            tags: chosenTags(this.chosen[key] ?? {}),
             today: this.today(),
         };
-        this.busy = {...this.busy, [tracker.account]: true};
+        this.busy = {...this.busy, [key]: true};
         try {
             const logged = await logEntry(input);
             this.afterLog(tracker.journal, logged, value ?? "done");
@@ -232,7 +234,7 @@ export class TrackStore {
             app.say(message(error), "error");
             return false;
         } finally {
-            this.busy = {...this.busy, [tracker.account]: false};
+            this.busy = {...this.busy, [key]: false};
         }
     }
 
