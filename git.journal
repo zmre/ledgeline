@@ -14078,3 +14078,163 @@ account github:zmre:ledgeline:loc:total:scenario
 2026-12-06 zmre | Merged PR #167: Release 0.5.0  ; pr:167, event:merged, user:zmre
     (github:zmre:ledgeline:prs:merged)   1 pr
     (github:zmre:ledgeline:prs:open)    -1 pr = 0 pr
+
+2026-12-06 github | Traffic: 109 views, 41 unique  ; event:views
+    (github:zmre:ledgeline:traffic:views)           109 view
+    (github:zmre:ledgeline:traffic:unique-viewers)   41 visitor
+
+2026-12-06 github | Traffic: 420 clones, 44 unique  ; event:clones
+    (github:zmre:ledgeline:traffic:clones)          420 clone
+    (github:zmre:ledgeline:traffic:unique-cloners)   44 visitor
+
+2026-12-06 BardenB | Opened issue #168: balance sheet line drop down different format than all the others  ; issue:168, event:opened, user:BardenB
+    (github:zmre:ledgeline:issues:opened)  1 issue
+    (github:zmre:ledgeline:issues:open)    1 issue = 1 issue
+
+2026-12-06 zmre | Counting units: commodities only ever in virtual postings are not securities  ; hash:4ff8f71a01894a0eccb290d886f5667e3a1d3658, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      6 line
+    (github:zmre:ledgeline:loc:removed:md)    1 line
+    (github:zmre:ledgeline:loc:total:md)      5 line
+    (github:zmre:ledgeline:loc:added:rs)    442 line
+    (github:zmre:ledgeline:loc:removed:rs)   30 line
+    (github:zmre:ledgeline:loc:total:rs)    412 line
+
+2026-12-06 zmre | ledgeline-repo-journal: git + GitHub activity as an hledger journal (plan 56)  ; hash:ccc7d71dbad0715a03ecd87843158de0efb9e889, user:zmre
+    (github:zmre:ledgeline:commits)                 1 commit
+    (github:zmre:ledgeline:loc:added:gitignore)     4 line
+    (github:zmre:ledgeline:loc:total:gitignore)     4 line
+    (github:zmre:ledgeline:loc:added:lock)         12 line
+    (github:zmre:ledgeline:loc:total:lock)         12 line
+    (github:zmre:ledgeline:loc:added:md)          313 line
+    (github:zmre:ledgeline:loc:total:md)          313 line
+    (github:zmre:ledgeline:loc:added:nix)          39 line
+    (github:zmre:ledgeline:loc:removed:nix)         1 line
+    (github:zmre:ledgeline:loc:total:nix)          38 line
+    (github:zmre:ledgeline:loc:added:noext)        15 line
+    (github:zmre:ledgeline:loc:removed:noext)       2 line
+    (github:zmre:ledgeline:loc:total:noext)        13 line
+    (github:zmre:ledgeline:loc:added:rs)         3635 line
+    (github:zmre:ledgeline:loc:total:rs)         3635 line
+    (github:zmre:ledgeline:loc:added:sh)            6 line
+    (github:zmre:ledgeline:loc:total:sh)            6 line
+    (github:zmre:ledgeline:loc:added:toml)         33 line
+    (github:zmre:ledgeline:loc:total:toml)         33 line
+
+2026-12-06 zmre | Reports → Accounts: commodity filter, line chart, Daily and Weekly  ; hash:b51aa5573564f0c01e2aa1c0d5b6cdc89cc78e10, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:md)         20 line
+    (github:zmre:ledgeline:loc:removed:md)        2 line
+    (github:zmre:ledgeline:loc:total:md)         18 line
+    (github:zmre:ledgeline:loc:added:svelte)    115 line
+    (github:zmre:ledgeline:loc:removed:svelte)   10 line
+    (github:zmre:ledgeline:loc:total:svelte)    105 line
+    (github:zmre:ledgeline:loc:added:ts)        575 line
+    (github:zmre:ledgeline:loc:removed:ts)        8 line
+    (github:zmre:ledgeline:loc:total:ts)        567 line
+
+2026-12-06 zmre | Merge remote-tracking branch 'origin/main' into 2026-12-06-gh-tracker  ; hash:0d79b0955ed8610408c78ee8c1ae3db5eca0d918, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-06 zmre | Cargo.lock: ledgeline-repo-journal at 0.5.0 after merging main  ; hash:94f3786d49dbb5d429c45c7ca74c8674f1a53341, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:lock)    1 line
+    (github:zmre:ledgeline:loc:removed:lock)  1 line
+
+2026-12-06 zmre | Opened PR #169: ledgeline-repo-journal, counting units, and the Accounts metrics chart (plan 56)  ; pr:169, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 1 pr
+
+2026-12-07 github | Traffic: 72 views, 36 unique  ; event:views
+    (github:zmre:ledgeline:traffic:views)           72 view
+    (github:zmre:ledgeline:traffic:unique-viewers)  36 visitor
+
+2026-12-07 github | Traffic: 229 clones, 33 unique  ; event:clones
+    (github:zmre:ledgeline:traffic:clones)          229 clone
+    (github:zmre:ledgeline:traffic:unique-cloners)   33 visitor
+
+2026-12-07 dependabot | Opened PR #170: chore(ci): bump the github-actions group with 2 updates  ; pr:170, event:opened, user:dependabot, label:dependencies, label:github_actions
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 2 pr
+
+2026-12-07 zmre | e2e(time): sum a backdated session's minutes across midnight  ; hash:7dd246e8aa0efa224289e228a873ea220c37aaf1, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:ts)    23 line
+    (github:zmre:ledgeline:loc:removed:ts)   6 line
+    (github:zmre:ledgeline:loc:total:ts)    17 line
+
+2026-12-07 zmre | Cargo.lock: serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650)  ; hash:04c735fd77bf05f487c61ad47a3c0bc824b68a32, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:lock)    3 line
+    (github:zmre:ledgeline:loc:removed:lock)  3 line
+
+2026-12-07 zmre | Merge pull request #169 from zmre/2026-12-06-gh-tracker  ; hash:5941c91e87245aefdd471b9e90a54b622097c288, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | Merged PR #169: ledgeline-repo-journal, counting units, and the Accounts metrics chart (plan 56)  ; pr:169, event:merged, user:zmre
+    (github:zmre:ledgeline:prs:merged)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 1 pr
+
+2026-12-07 zmre | docs(assistant-models): Qwen 4 35B-A3B results, Apple Intelligence test  ; hash:12653f2dffdf4ba46f720bfede19a1f06c43b98e, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:json)  4932 line
+    (github:zmre:ledgeline:loc:total:json)  4932 line
+    (github:zmre:ledgeline:loc:added:md)      55 line
+    (github:zmre:ledgeline:loc:removed:md)    35 line
+    (github:zmre:ledgeline:loc:total:md)      20 line
+
+2026-12-07 zmre | Opened PR #171: docs(assistant-models): Qwen 4 35B-A3B results, Apple Intelligence test  ; pr:171, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 2 pr
+
+2026-12-07 zmre | Merge pull request #171 from zmre/2026-12-07-qwen4-and-apple-int  ; hash:855df338c2f6919847325dc9755617ca958638f2, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | Merged PR #171: docs(assistant-models): Qwen 4 35B-A3B results, Apple Intelligence test  ; pr:171, event:merged, user:zmre
+    (github:zmre:ledgeline:prs:merged)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 1 pr
+
+2026-12-07 zmre | flake.lock: nixpkgs, crane, rust-overlay, re-pin spaNodeModules hashes  ; hash:fbe5a80032aecc2d99228704891dbdabc6206f20, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:lock)    9 line
+    (github:zmre:ledgeline:loc:removed:lock)  9 line
+    (github:zmre:ledgeline:loc:added:nix)     2 line
+    (github:zmre:ledgeline:loc:removed:nix)   2 line
+
+2026-12-07 zmre | chore(ci): cachix-action v18.0.0, determinate-nix-action v3.24.5  ; hash:62e230d91892757306dfa49c84822bd293b45324, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:yml)    28 line
+    (github:zmre:ledgeline:loc:removed:yml)  28 line
+
+2026-12-07 zmre | bun: in-range updates (kit 3.5, vite 8.4.1, layerchart 2.16, ...)  ; hash:fd1bd361e9fb09370529585654d35aa5156e5bc6, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:json)     24 line
+    (github:zmre:ledgeline:loc:removed:json)   24 line
+    (github:zmre:ledgeline:loc:added:lock)     56 line
+    (github:zmre:ledgeline:loc:removed:lock)   56 line
+    (github:zmre:ledgeline:loc:added:sh)       11 line
+    (github:zmre:ledgeline:loc:removed:sh)     34 line
+    (github:zmre:ledgeline:loc:total:sh)      -23 line
+
+2026-12-07 zmre | Cargo: semver-compatible updates, calamine 0.40, mbr 0.8.1, genai 0.7.7  ; hash:bb87ab716d937b5978e03e7153f4515828f99820, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:lock)    174 line
+    (github:zmre:ledgeline:loc:removed:lock)  150 line
+    (github:zmre:ledgeline:loc:total:lock)     24 line
+    (github:zmre:ledgeline:loc:added:toml)      5 line
+    (github:zmre:ledgeline:loc:removed:toml)    5 line
+
+2026-12-07 zmre | Opened PR #172: Dependency updates: nix, cargo, bun, actions (2026-12-07)  ; pr:172, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 2 pr
+
+2026-12-07 zmre | Closed PR #170: chore(ci): bump the github-actions group with 2 updates  ; pr:170, event:closed, user:zmre, label:dependencies, label:github_actions
+    (github:zmre:ledgeline:prs:closed)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 1 pr
+
+2026-12-07 zmre | Merge pull request #172 from zmre/2026-12-07-updates  ; hash:3f6fc3585c38c8d7c2fe3bbacb8762e9aa16de97, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | Merged PR #172: Dependency updates: nix, cargo, bun, actions (2026-12-07)  ; pr:172, event:merged, user:zmre
+    (github:zmre:ledgeline:prs:merged)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 0 pr

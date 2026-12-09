@@ -86,10 +86,6 @@
                 <span class="sr-only">Assistant</span>
             </ActionButton>
         {/if}
-        <ActionButton action="toggle-chrome" class="btn btn-circle btn-ghost btn-xs">
-            <Icon name="chevron-up" />
-            <span class="sr-only">Hide the bars</span>
-        </ActionButton>
         <span class="indicator" data-testid="problems-button">
             {#if problems.count > 0}
                 <span class="indicator-item badge badge-xs {badge} font-semibold" data-testid="problems-count">{problems.count}</span>
@@ -123,6 +119,10 @@
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
             </svg>
             <span class="sr-only">Settings</span>
+        </ActionButton>
+        <ActionButton action="toggle-chrome" class="btn btn-circle btn-ghost btn-xs">
+            <Icon name="chevron-up" />
+            <span class="sr-only">Hide the bars</span>
         </ActionButton>
         <!-- The open folder: a button that opens another one on the desktop, a name elsewhere; hidden on a narrow window. -->
         {#if app.capabilities.dialogs}
