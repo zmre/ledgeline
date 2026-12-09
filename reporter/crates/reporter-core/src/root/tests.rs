@@ -378,15 +378,20 @@ fn a_journal_entry_may_name_a_journal_outside_the_root() {
             "../home/z.journal"
         ]
     );
-    // hledger gets them by absolute path.
+    // hledger gets them by absolute path (verbatim `\\?\` on Windows, which
+    // hledger reads; compared in the plain spelling here).
+    let local: Option<Vec<PathBuf>> = inputs.local_files().map(|files| {
+        files
+            .iter()
+            .map(|f| dunce::simplified(f).to_path_buf())
+            .collect()
+    });
     assert_eq!(
-        inputs.local_files(),
-        Some(
-            &[
-                books.canonical("shared/x.journal"),
-                books.canonical("home/z.journal")
-            ][..]
-        )
+        local,
+        Some(vec![
+            books.canonical("shared/x.journal"),
+            books.canonical("home/z.journal")
+        ])
     );
     // Root-relative (`/`) still means the root; `../` from there leaves it.
     assert!(
