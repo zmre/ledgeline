@@ -260,6 +260,60 @@ fn a_book_without_lots_is_shared_untouched() {
     ));
 }
 
+/// Each thing that turns lot tracking on, alone: the cheap check that skips
+/// building lot config must still see every one (hledger's
+/// `journalHasLotFeatures`).
+#[test]
+fn every_lot_feature_alone_turns_lot_tracking_on() {
+    let plain = "2026-01-10 buy\n    assets:broker    10 AAPL @ $50\n    assets:cash\n";
+    for (why, prefix, body) in [
+        ("commodity tag", "commodity AAPL  ; lots:\n\n", plain),
+        (
+            "commodity tag, any case",
+            "commodity AAPL  ; LOTS: fifo\n\n",
+            plain,
+        ),
+        (
+            "account tag",
+            "account assets:broker  ; lots: FIFO\n\n",
+            plain,
+        ),
+        (
+            "account tag on an unused account",
+            "account assets:other  ; lots: NONE\n\n",
+            plain,
+        ),
+        (
+            "lot annotation",
+            "",
+            "2026-01-10 buy\n    assets:broker    10 AAPL {$50}\n    assets:cash  $-500\n",
+        ),
+        (
+            "lot annotation in a periodic rule",
+            "",
+            "~ monthly\n    assets:broker    1 AAPL {$50}\n    assets:cash  $-50\n",
+        ),
+    ] {
+        let journal = parse_journal(&format!("{prefix}{body}"), "lots.journal").expect("parses");
+        assert!(lots::uses_lots(&journal), "{why}");
+    }
+    for (why, text) in [
+        ("no lots", plain.to_string()),
+        (
+            "other tags only",
+            format!("commodity AAPL  ; note: x\naccount assets:broker  ; type: A\n\n{plain}"),
+        ),
+    ] {
+        let journal = std::sync::Arc::new(parse_journal(&text, "lots.journal").expect("parses"));
+        assert!(!lots::uses_lots(&journal), "{why}");
+        assert!(std::sync::Arc::ptr_eq(
+            &lots::apply_shared(&journal),
+            &journal
+        ));
+        assert_eq!(lots::apply_journal(&journal), *journal, "{why}");
+    }
+}
+
 #[test]
 fn an_assertion_on_a_multi_lot_sale_is_still_checked_and_stays_off_the_wire() {
     let text = FIFO.replace(

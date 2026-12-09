@@ -72,7 +72,7 @@ pub fn is_gain_account_name(account: &str) -> bool {
 /// it does not, [`apply_journal`] returns it unchanged.
 #[must_use]
 pub fn uses_lots(journal: &Journal) -> bool {
-    Config::new(journal).has_lot_features(journal)
+    config::has_lot_features(journal)
 }
 
 /// How each commodity's lots are tracked in a journal, for a writer that is
@@ -154,10 +154,12 @@ pub fn tracked_commodities(journal: &Journal) -> Vec<(crate::model::Commodity, &
 /// The journal with hledger 2's lot tracking applied (see the module docs).
 #[must_use]
 pub fn apply_journal(journal: &Journal) -> Journal {
-    let cfg = Config::new(journal);
-    if !cfg.has_lot_features(journal) || already_applied(journal) {
+    // The cheap checks first: most journals use no lots, and a `Config`
+    // (account types, commodity styles) costs a pass over every posting.
+    if !config::has_lot_features(journal) || already_applied(journal) {
         return journal.clone();
     }
+    let cfg = Config::new(journal);
     let mut out = journal.clone();
     let mut findings: Vec<ParseFinding> = Vec::new();
     let fail = |findings: &mut Vec<ParseFinding>, index: usize, message: String| {

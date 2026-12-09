@@ -3117,14 +3117,16 @@ pub(crate) fn is_iso_date(value: &str) -> bool {
 }
 
 pub(crate) fn normalize_date(token: &str, default_year: Option<i32>) -> Result<String, ParseError> {
-    let comps: Vec<&str> = token.split(['-', '/', '.']).collect();
-    let (year, month, day) = match comps.len() {
-        3 => (
-            parse_date_part(comps[0], token)?,
-            parse_date_part(comps[1], token)?,
-            parse_date_part(comps[2], token)?,
+    // At most four components matter (a fourth means malformed); no `Vec`.
+    let mut split = token.split(['-', '/', '.']);
+    let comps: [Option<&str>; 4] = std::array::from_fn(|_| split.next());
+    let (year, month, day) = match comps {
+        [Some(year), Some(month), Some(day), None] => (
+            parse_date_part(year, token)?,
+            parse_date_part(month, token)?,
+            parse_date_part(day, token)?,
         ),
-        2 => {
+        [Some(month), Some(day), None, None] => {
             let year = default_year.ok_or_else(|| {
                 ParseError::MalformedDate(format!(
                     "'{token}' has no year and no `Y` default-year directive is in effect"
@@ -3132,8 +3134,8 @@ pub(crate) fn normalize_date(token: &str, default_year: Option<i32>) -> Result<S
             })?;
             (
                 year,
-                parse_date_part(comps[0], token)?,
-                parse_date_part(comps[1], token)?,
+                parse_date_part(month, token)?,
+                parse_date_part(day, token)?,
             )
         }
         _ => return Err(ParseError::MalformedDate(format!("'{token}'"))),
@@ -3146,7 +3148,33 @@ pub(crate) fn normalize_date(token: &str, default_year: Option<i32>) -> Result<S
     if !(1..=12).contains(&month) || !(1..=days_in_month(year, month)).contains(&day) {
         return Err(ParseError::MalformedDate(format!("'{token}'")));
     }
-    Ok(format!("{year:04}-{month:02}-{day:02}"))
+    Ok(iso_date(year, month, day))
+}
+
+/// `YYYY-MM-DD`, exactly as `format!("{year:04}-{month:02}-{day:02}")` writes
+/// it, without the formatting machinery for the usual four-digit year: this
+/// runs for every entry and price directive a journal holds. `month` and `day`
+/// are already validated (1-12, 1-31); a year outside `0..=9999` (negative,
+/// or five digits) takes the `format!` path so its spelling is unchanged.
+fn iso_date(year: i32, month: i32, day: i32) -> String {
+    let (Ok(year @ 0..=9999), Ok(month), Ok(day)) =
+        (u16::try_from(year), u8::try_from(month), u8::try_from(day))
+    else {
+        return format!("{year:04}-{month:02}-{day:02}");
+    };
+    // `% 10` keeps each value below 10, so the narrowing never fails.
+    let digit = |value: u16| char::from(b'0' + u8::try_from(value % 10).unwrap_or(0));
+    let mut out = String::with_capacity(10);
+    for place in [1000, 100, 10, 1] {
+        out.push(digit(year / place));
+    }
+    out.push('-');
+    out.push(digit(u16::from(month) / 10));
+    out.push(digit(u16::from(month)));
+    out.push('-');
+    out.push(digit(u16::from(day) / 10));
+    out.push(digit(u16::from(day)));
+    out
 }
 
 /// The number of days in `month` (1-12) of `year`. `0` for an out-of-range
@@ -6060,6 +6088,45 @@ fn analyze_number(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `normalize_date` spells every date exactly as
+    /// `format!("{year:04}-{month:02}-{day:02}")` did: padded short years,
+    /// five-digit and negative years, yearless dates, every separator.
+    #[test]
+    fn normalize_date_spells_dates_like_format() {
+        let ok = |token: &str, default_year: Option<i32>| {
+            normalize_date(token, default_year).expect("a valid date")
+        };
+        assert_eq!(ok("2026-12-09", None), "2026-12-09");
+        assert_eq!(ok("2026/1/2", None), "2026-01-02");
+        assert_eq!(ok("2026.10.31", None), "2026-10-31");
+        assert_eq!(ok("0-1-1", None), "0000-01-01");
+        assert_eq!(ok("7-1-1", None), "0007-01-01");
+        assert_eq!(ok("999-12-31", None), "0999-12-31");
+        assert_eq!(ok("9999-12-31", None), "9999-12-31");
+        assert_eq!(ok("10000-1-1", None), "10000-01-01");
+        assert_eq!(ok("+2026-1-1", None), "2026-01-01");
+        assert_eq!(ok("2/29", Some(2024)), "2024-02-29");
+        assert_eq!(ok("12-1", Some(5)), "0005-12-01");
+        for (year, month, day) in [(-1, 1, 1), (-12345, 6, 7), (0, 12, 31), (123, 4, 5)] {
+            assert_eq!(
+                iso_date(year, month, day),
+                format!("{year:04}-{month:02}-{day:02}")
+            );
+        }
+        assert_eq!(iso_date(-5, 3, 4), "-005-03-04");
+        for bad in [
+            "2026-12",
+            "2026-1-2-3",
+            "2026",
+            "2023-02-29",
+            "2026-13-01",
+            "x-1-1",
+        ] {
+            assert!(normalize_date(bad, None).is_err(), "{bad} must be refused");
+        }
+        assert!(normalize_date("1-2", None).is_err());
+    }
 
     /// hledger's separators for an `include` glob: `/` always, `\` only on
     /// Windows, and never an escape.
