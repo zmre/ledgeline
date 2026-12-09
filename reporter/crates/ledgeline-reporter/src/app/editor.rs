@@ -1016,14 +1016,19 @@ async fn duplicate(
     let DuplicateBody { path } = body(payload)?;
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
-    blocking(move || {
+    let written = Arc::clone(&folder);
+    let (made, response) = blocking(move || {
         let (made, revision) =
             store::duplicate(folder.report_root(), &path).map_err(store_error)?;
-        Ok(no_store_json(
-            json!({"path": made.to_string(), "revision": revision.token()}),
+        Ok((
+            made.clone(),
+            no_store_json(json!({"path": made.to_string(), "revision": revision.token()})),
         ))
     })
-    .await
+    .await?;
+    // As a new report: the list and the watchers hear of it now.
+    written.wrote(&[&made]).await;
+    Ok(response)
 }
 
 async fn trackers(State(state): State<AppState>, Query(query): Query<PathQuery>) -> ApiResult {

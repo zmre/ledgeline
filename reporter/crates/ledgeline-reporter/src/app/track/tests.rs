@@ -345,11 +345,16 @@ async fn save_as_report_writes_a_new_file_and_never_overwrites() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["folders"], json!(["", "reports"]));
     let save = json!({"tracker": "fitness:run", "interval": "W", "folder": "reports"});
+    let mut changes = h.state.folder().expect("open").subscribe();
     let (status, first) = h
         .call("POST", "/api/track/save-report", Some(save.clone()))
         .await;
     assert_eq!(status, StatusCode::OK, "{first}");
     assert_eq!(first["path"], "reports/fitness-run.md");
+    assert_eq!(
+        changes.try_recv().expect("announced").paths,
+        ["reports/fitness-run.md"]
+    );
     let text = h.read("reports/fitness-run.md");
     assert!(text.starts_with("---\ntype: report\n"), "{text}");
     // Plan 58 B: relative to the report, so it works from any folder opened.

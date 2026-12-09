@@ -1736,7 +1736,8 @@ async fn save_report(
     let folder = open_folder(&state)?;
     let interval = interval_of(request.interval.as_deref())?;
     let _write = track.writes.lock().await;
-    let answer = blocking(move || {
+    let written = Arc::clone(&folder);
+    let made = blocking(move || {
         let main = pick_journal(&folder, request.journal.as_deref())?;
         let vault = books_vault(&folder);
         let parsed = parse(&*vault, &main)?;
@@ -1777,7 +1778,7 @@ async fn save_report(
             root.may_write(&path)
                 .map_err(|e| ApiError::bad_request(e.to_string()))?;
             match store.create_new_shared(&path, text.as_bytes()) {
-                Ok(_) => return Ok(serde_json::json!({ "path": path.as_str() })),
+                Ok(_) => return Ok(path),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => {
                     return Err(ApiError::internal(format!(
@@ -1793,7 +1794,9 @@ async fn save_report(
         ))
     })
     .await?;
-    Ok(no_store_json(answer))
+    // As a new report: the list and the watchers hear of it now.
+    written.wrote(&[&made]).await;
+    Ok(no_store_json(serde_json::json!({ "path": made.as_str() })))
 }
 
 #[cfg(test)]

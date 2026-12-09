@@ -213,6 +213,7 @@ async fn new_reports_from_presets_the_gallery_and_duplicates() {
     assert_eq!(status, StatusCode::OK, "{made}");
     let text = std::fs::read_to_string(h.root.join("reports/spending.md")).unwrap();
     assert!(text.contains("journal: ../all.journal\n"));
+    let mut changes = h.state.folder().expect("open").subscribe();
     let (status, copy) = call(
         &h.router,
         "POST",
@@ -222,6 +223,11 @@ async fn new_reports_from_presets_the_gallery_and_duplicates() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(copy["path"], json!("reports/health-copy.md"));
+    // Announced at once, as a new report is.
+    assert_eq!(
+        changes.try_recv().expect("announced").paths,
+        ["reports/health-copy.md"]
+    );
     let (status, _) = call(
         &h.router,
         "POST",
