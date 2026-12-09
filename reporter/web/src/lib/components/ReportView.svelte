@@ -61,6 +61,8 @@
             },
             enabled: () => shown() && app.view === "slides",
         },
+        // MERGE SEAM (app fixes): the widget plays the deck (`slide-advance:`).
+        "slides-play": {run: () => app.slides("toggle"), enabled: () => shown() && app.view === "slides"},
     });
 
     // The slides view plays at once, from slide 1 (MBR starts a deck whose URL has a `#/` slide hash).

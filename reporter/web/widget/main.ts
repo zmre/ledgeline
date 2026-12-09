@@ -8,7 +8,8 @@ import {isRenderAll, type BlockResult, type RenderAll} from "../src/lib/types";
 import {applyResult, mountBlocks, showFailure, type BlockView} from "./blocks";
 import {isExporting, renderAllSync} from "./exportMode";
 import {watchSlides} from "./slides";
-import {claimToken, forwards} from "./keys";
+import {watchSlideshow, type Slideshow} from "./slideshow";
+import {claimToken, forwards, isEditable} from "./keys";
 import {focusMark, markRef, marksOf, nextMarkIndex, tooltipText} from "./marks";
 import {setNavigation, trackNavigation} from "./navigation";
 import {findFences, pageInfo} from "./page";
@@ -106,6 +107,9 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     trackNavigation(win);
     keepHeadingsOpen(doc);
     const fitSlides = watchSlides(win);
+    // Slides that advance on their own (`slide-advance:`, the `a` key).
+    let slideshow: Slideshow | null = null;
+    watchSlideshow(win, info.slideAdvance, (show) => (slideshow = show));
     let inflight: AbortController | null = null;
     // `fill=yes` blocks (plan 58 feedback): the height each asks for, by
     // ordinal, measured from the spare room in its dashboard cell.
@@ -317,8 +321,16 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     win.addEventListener(
         "keydown",
         (event) => {
-            if (!embedded) return;
             const target = event.target as Element | null;
+            if (!embedded) {
+                // A page opened on its own: `a` still plays the slides.
+                if (event.key === "a" && !event.ctrlKey && !event.metaKey && !event.altKey && slideshow !== null && !isEditable(target)) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    slideshow.toggle();
+                }
+                return;
+            }
             const inChart = target?.closest?.(".lr-block svg") != null;
             if (!forwards(event, target, {inChart, revealActive: revealActive()})) return;
             const token = claimToken(event);
@@ -351,6 +363,11 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
                 break;
             case "claim":
                 claimed = new Set(message.keys);
+                break;
+            case "slides":
+                if (message.action === "toggle") slideshow?.toggle();
+                else if (message.action === "play") slideshow?.play();
+                else slideshow?.pause();
                 break;
             case "focus-block": {
                 setNavigation(doc, message.keys === true);

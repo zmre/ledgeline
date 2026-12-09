@@ -100,6 +100,8 @@ export const ACTIONS = [
     {id: "present", label: "Present as slides", group: "Report", scope: "report", keys: ["p"]},
     // MERGE SEAM (A): plan 58 U8, slides play at once and Escape leaves them.
     {id: "leave-slides", label: "Leave the slides", group: "Report", scope: "report", keys: ["Escape"]},
+    // MERGE SEAM (app fixes): slides advance on their own; `a` is free in Reveal (its autoslide key, unused here).
+    {id: "slides-play", label: "Play or pause the slides", group: "Report", scope: "report", keys: ["a"]},
     // Block
     {id: "expand", label: "Expand the block", group: "Block", scope: "report", keys: ["f"]},
     {id: "copy-command", label: "Copy the hledger command", group: "Block", scope: "report", keys: ["y"]},

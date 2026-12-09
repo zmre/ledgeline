@@ -49,6 +49,7 @@ The file is still a normal note. [mbr](https://github.com/zmre/mbr-markdown-brow
 | `grid-template` | A CSS grid template. It makes the dashboard the report's default view. See [Views and layout](views.md). |
 | `grid-gap` | The gap between dashboard cells, such as `1rem`. |
 | `style` | `slides` makes slides the default view. |
+| `slide-advance` | Seconds between slides (1 to 3600). The slides then play on their own; `off` or no key, they start paused. See [Slides](views.md#slides). |
 | `snapshots` | `off`, `on-save` or `auto`: whether the app writes [snapshots](snapshots.md) into this report. |
 | `snapshot-images` | `inline` or `files`: where snapshot images go. |
 | `modified` | Updated by Reporter when it writes snapshots. |

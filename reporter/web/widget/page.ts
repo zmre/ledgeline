@@ -1,6 +1,8 @@
 // What the widget reads from an MBR report page: its globals (frontmatter,
 // file path) and its claimed `ledgeline-report` fences, in document order.
 
+import {slideAdvance} from "./slideshow";
+
 export const FENCE_LANGUAGE = "ledgeline-report";
 
 export interface PageInfo {
@@ -8,6 +10,8 @@ export interface PageInfo {
     path: string;
     /** Whether the note is `type: report`. */
     isReport: boolean;
+    /** `slide-advance:` in seconds: the slides play on their own (null: they start paused). */
+    slideAdvance: number | null;
 }
 
 /**
@@ -35,7 +39,11 @@ export function pageInfo(doc: Document): PageInfo | null {
     const meta = (g.extendedMeta ?? null) as Record<string, unknown> | null;
     const path = typeof meta?.filePath === "string" ? meta.filePath : "";
     const type = frontmatter !== null && typeof frontmatter === "object" ? frontmatter.type : undefined;
-    return {path, isReport: typeof type === "string" && type.trim().toLowerCase() === "report"};
+    return {
+        path,
+        isReport: typeof type === "string" && type.trim().toLowerCase() === "report",
+        slideAdvance: slideAdvance(frontmatter?.["slide-advance"]),
+    };
 }
 
 /** One `ledgeline-report` fence and the element the widget replaces. */

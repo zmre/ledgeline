@@ -65,7 +65,7 @@ The Blocks menu on the Reports bar has the same actions, plus **Layout** for das
 ## Journals, renaming and moving
 
 - **Choose the report's journals…** (Reports bar, or the Problems drawer) shows the same checklist as New report and writes `journal:`.
-- **Rename or move the report…** renames the file, or moves it to another folder. Relative `journal:` paths are rewritten so they still point at the same files. A move to another folder is refused while a block uses a report-relative `@x.args` or template path; write those from the root (`@/shared/x.args`) first. A rename in the same folder always works.
+- **Rename or move the report…** renames the file, or moves it to another folder. A move rewrites every path written relative to the report so it still points at the same file: `journal:` entries, `@x.args` in a block, a template's `file=`, and links and images in the prose (`[notes](notes/a.md)`, `![logo](img/logo.png)`, `[ref]: ../terms.md`). Only those paths change. Paths from the folder's root (`/…`, `@/…`), web links and `#` links stay as they are. A block whose path changed gets a new id, so its snapshot is written again if the report keeps snapshots. A path Reporter can't rewrite safely, such as a link written with escapes, is left as it was, and the message after the move lists it. A rename in the same folder changes only the name.
 
 ## Expanding a block
 

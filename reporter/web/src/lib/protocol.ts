@@ -4,6 +4,7 @@
 
 export type ScrollAction = "line-down" | "line-up" | "half-down" | "half-up" | "page-down" | "page-up" | "top" | "bottom";
 export type BlockMove = "next" | "prev" | "first" | "last";
+export type SlidesAction = "toggle" | "play" | "pause";
 
 export interface KeyMessage {
     lr: 1;
@@ -42,10 +43,13 @@ export type HostMessage =
     | {lr: 1; type: "claim"; keys: string[]}
     // MERGE SEAM (editor): focus a block by id (after an edit reloads the page);
     // `keys`: the write was made from the keyboard, so the ring shows (plan 58 D2).
-    | {lr: 1; type: "focus-block"; id: string; keys?: boolean};
+    | {lr: 1; type: "focus-block"; id: string; keys?: boolean}
+    // Play or pause the slides (the `slides-play` action, `a`).
+    | {lr: 1; type: "slides"; action: SlidesAction};
 
 export const SCROLL_ACTIONS: readonly ScrollAction[] = ["line-down", "line-up", "half-down", "half-up", "page-down", "page-up", "top", "bottom"];
 export const BLOCK_MOVES: readonly BlockMove[] = ["next", "prev", "first", "last"];
+export const SLIDES_ACTIONS: readonly SlidesAction[] = ["toggle", "play", "pause"];
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const isString = (value: unknown): value is string => typeof value === "string";
@@ -98,6 +102,8 @@ export function hostMessage(data: unknown): HostMessage | null {
             return isStrings(data.keys) && data.keys.length <= 500 ? (data as HostMessage) : null;
         case "focus-block":
             return short(data.id) && (data.keys === undefined || isBool(data.keys)) ? (data as HostMessage) : null;
+        case "slides":
+            return (SLIDES_ACTIONS as readonly unknown[]).includes(data.action) ? (data as HostMessage) : null;
         default:
             return null;
     }

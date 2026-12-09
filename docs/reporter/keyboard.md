@@ -49,6 +49,7 @@ On Windows and Linux, <kbd>⌘</kbd> is <kbd>Ctrl</kbd> and <kbd>⌥</kbd> is <k
 | <kbd>v</kbd> | Next view (dashboard, document, slides) |
 | <kbd>p</kbd> | Present as slides |
 | <kbd>Escape</kbd> | Leave the slides |
+| <kbd>a</kbd> | Play or pause the slides |
 | <kbd>E</kbd> | Edit the report's markdown |
 | <kbd>R</kbd> | Refresh snapshots |
 
