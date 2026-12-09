@@ -1120,3 +1120,57 @@ fn a_pie_colours_its_largest_slices_and_names_them_on_hover() {
     );
     assert!(svg.contains("data-label=\"r20: "), "{svg}");
 }
+
+#[test]
+fn bars_and_lines_colour_what_they_show_and_only_other_is_grey() {
+    // Twenty rows, the largest last in the table: the frame alone gives rows
+    // 15–20 the grey tail colour. The eight kept get slots 1–8 in table
+    // order; only "(other)" is grey.
+    let rows: Vec<(String, Vec<i128>)> = (1..=20)
+        .map(|i| {
+            (
+                format!("r{i}"),
+                vec![i128::from(i) * 100, i128::from(i) * 90],
+            )
+        })
+        .collect();
+    let refs: Vec<(&str, &[i128])> = rows
+        .iter()
+        .map(|(n, v)| (n.as_str(), v.as_slice()))
+        .collect();
+    let t = money(&refs);
+    for text in ["Bar", "Bar stacked", "Line points"] {
+        let svg = render_text(text, &t).svg.unwrap();
+        let mark = |name: &str| {
+            let at = svg
+                .find(&format!("data-series=\"{name}\""))
+                .unwrap_or_else(|| panic!("{text}: {name} drawn\n{svg}"));
+            // The mark's group.
+            let rest = &svg[at..];
+            rest[..rest.find("</g>").unwrap()].to_string()
+        };
+        assert!(
+            mark("r13").contains("class=\"c1"),
+            "{text}: {}",
+            mark("r13")
+        );
+        assert!(
+            mark("r20").contains("class=\"c8"),
+            "{text}: {}",
+            mark("r20")
+        );
+        assert!(
+            mark("&#40;other)").contains("class=\"ot"),
+            "{text}: {}",
+            mark("&#40;other)")
+        );
+        assert!(!svg.contains("data-series=\"r12\""), "{text}: r12 folded");
+    }
+    // colors= still wins.
+    let svg = render_text("Bar\n  colors=3", &t).svg.unwrap();
+    let rest = &svg[svg.find("data-series=\"r13\"").unwrap()..];
+    assert!(
+        rest[..rest.find("</g>").unwrap()].contains("class=\"c3"),
+        "{rest}"
+    );
+}
