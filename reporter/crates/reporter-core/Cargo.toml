@@ -16,7 +16,7 @@ categories = ["finance"]
 # that a crates.io copy has no use for (as the invoicer's crates do).
 include = [
     "src/**/*",
-    "gallery/**/*",
+    "samples/**/*",
     "Cargo.toml",
 ]
 

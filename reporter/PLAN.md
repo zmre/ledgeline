@@ -1359,3 +1359,13 @@ bundle holds hledger 2.0 and its five dylibs, `Assets.car`, the icns,
 bundle id and macOS 14 in Info.plist, and both binaries run), and an
 aarch64-darwin evaluation of `linuxDist` (wrapper sets
 `LEDGELINE_HLEDGER`; the desktop entry passes `desktop-file-validate`).
+
+### 2026-12-08 — lead: phase 9 merges
+
+Docs, samples and packaging merged. The sample folders moved from
+`reporter/samples/` into `reporter/crates/reporter-core/samples/` (in the
+crate's `include`), so `ledgeline-reporter-core` can be published with the
+files it `include_str!`s; the flake keeps that path and drops the stale
+`reporter-core/gallery` clause. The logo branch waits on Patrick's review,
+and the flake and `gui.rs` need it before CI or a release.
+

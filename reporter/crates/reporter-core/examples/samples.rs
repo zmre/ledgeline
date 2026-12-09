@@ -1,7 +1,7 @@
 //! Writes the sample folders' generated journals (plan 57 §12):
 //!
 //! ```text
-//! cargo run -p ledgeline-reporter-core --example samples -- reporter/samples [--today YYYY-MM-DD]
+//! cargo run -p ledgeline-reporter-core --example samples -- reporter/crates/reporter-core/samples [--today YYYY-MM-DD]
 //! ```
 //!
 //! As of `reporter_core::samples::REFERENCE_DATE` unless `--today` says

@@ -4,9 +4,9 @@ use std::path::Path;
 use super::*;
 use crate::Report;
 
-/// `reporter/samples/`, from this crate.
+/// `samples/`, from this crate.
 fn samples_dir() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("samples")
 }
 
 #[test]

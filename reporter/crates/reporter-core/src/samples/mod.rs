@@ -1,6 +1,6 @@
 //! The sample folders and the gallery (plan 57 §12).
 //!
-//! **What they are.** `reporter/samples/` holds one folder per kind of
+//! **What they are.** `reporter/crates/reporter-core/samples/` holds one folder per kind of
 //! books: journals and `type: report` reports. "Open sample…" writes a
 //! folder out and opens it; the New report dialog's gallery is the same
 //! reports, and "From gallery" copies one into the user's folder with
@@ -14,7 +14,7 @@
 //! writes. Generation is pure and deterministic: the same day gives the
 //! same bytes, and a later day keeps the same history (see `common`).
 //!
-//! **The checked-in journals** under `reporter/samples/` are the output as
+//! **The checked-in journals** under `reporter/crates/reporter-core/samples/` are the output as
 //! of [`REFERENCE_DATE`], for reading on GitHub, for `ledgeline-reporter
 //! check` and for the gallery tests. `just reporter-samples` rewrites them
 //! (`cargo run -p ledgeline-reporter-core --example samples`), and a test
@@ -48,7 +48,7 @@ type Generator = (&'static str, fn(&str) -> String);
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SampleFolder {
-    /// Its folder name under `reporter/samples/`.
+    /// Its folder name under `reporter/crates/reporter-core/samples/`.
     pub id: &'static str,
     /// What it's called in "Open sample…".
     pub title: &'static str,
@@ -87,13 +87,7 @@ macro_rules! report {
     ($folder:literal, $id:literal) => {
         (
             concat!("reports/", $id, ".md"),
-            include_str!(concat!(
-                "../../../../samples/",
-                $folder,
-                "/reports/",
-                $id,
-                ".md"
-            )),
+            include_str!(concat!("../../samples/", $folder, "/reports/", $id, ".md")),
         )
     };
 }
@@ -118,7 +112,7 @@ pub static FOLDERS: &[SampleFolder] = &[
         authored: &[
             (
                 "ledgeline.toml",
-                include_str!("../../../../samples/money/ledgeline.toml"),
+                include_str!("../../samples/money/ledgeline.toml"),
             ),
             report!("money", "business-snapshot"),
             report!("money", "business-overview"),
@@ -194,13 +188,7 @@ macro_rules! sample {
             group: $group,
             title: $title,
             description: $description,
-            text: include_str!(concat!(
-                "../../../../samples/",
-                $folder,
-                "/reports/",
-                $id,
-                ".md"
-            )),
+            text: include_str!(concat!("../../samples/", $folder, "/reports/", $id, ".md")),
         }
     };
 }

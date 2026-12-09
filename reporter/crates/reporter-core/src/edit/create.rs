@@ -7,7 +7,7 @@
 //!   columns, a KPI row over charts, a hero over two); slides. Their blocks
 //!   come from the books ([`Found`]): money accounts when there are some,
 //!   else trackers, else repository counters, else a plain `bal`.
-//! - **Gallery**: the sample folders' reports (`reporter/samples/`, see
+//! - **Gallery**: the sample folders' reports (`reporter/crates/reporter-core/samples/`, see
 //!   [`crate::samples`]), copied with `journal:` rewritten to the user's
 //!   books.
 //! - **Starters**: what a folder with no reports is offered: a money set, one

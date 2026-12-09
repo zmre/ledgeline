@@ -116,7 +116,7 @@
           # MERGE SEAM (samples): Reporter's sample folders (reports and
           # journals `include_str!`ed by reporter-core, read by its tests) and
           # the frozen money-sample journal beside its generator.
-          || (builtins.match ".*/reporter/samples(/.*)?" path != null)
+          || (builtins.match ".*/reporter/crates/reporter-core/samples(/.*)?" path != null)
           || (lib.hasSuffix "/reporter/crates/reporter-core/src/samples/money-base.journal" path)
           || (lib.hasSuffix "/crates/ledgeline-core/src/feeds/mcc.tsv" path)
           || (builtins.match ".*/crates/ledgeline-shell/testdata(/.*)?" path != null)
@@ -125,14 +125,11 @@
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/data(/.*)?" path != null)
           # MERGE SEAM (packaging): Reporter's non-Rust compile-time inputs
           # (plan 57 phase 9). The report page template (`include_str!`ed by
-          # `page_templates.rs`), the gallery reports reporter-core
-          # `include_str!`s for "copy from gallery", and the sample folders
-          # (`reporter/samples/`, should the app embed them). Without these
+          # `page_templates.rs`); the sample folders are kept above
+          # (MERGE SEAM (samples)). Without these
           # `.#tests`, `.#clippy` and every Reporter build fail to compile
           # in the sandbox, which drops everything that is not Cargo source.
           || (builtins.match ".*/crates/ledgeline-reporter/src/app/page_templates(/.*)?" path != null)
-          || (builtins.match ".*/crates/reporter-core/gallery(/.*)?" path != null)
-          || (builtins.match ".*/reporter/samples(/.*)?" path != null)
           || (builtins.match ".*/src/(app/)?window-icon(-small)?\\.png" path != null)
           || (lib.hasSuffix "/assets" path && type == "directory")
           || (lib.hasSuffix "/assets/Info.plist.in" path)

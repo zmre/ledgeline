@@ -218,12 +218,12 @@ sample-books:
     cargo run -q -p ledgeline-invoicer --example sample_books -- crates/ledgeline-core/src
 
 # MERGE SEAM (samples): Reporter's sample folders (plan 57 §12). Writes the
-# generated journals under reporter/samples/ as of
+# generated journals under reporter/crates/reporter-core/samples/ as of
 # reporter_core::samples::REFERENCE_DATE (the reports there are hand-written);
 # a test fails until you run it after changing reporter-core/src/samples/.
-# Regenerate Reporter's sample journals (reporter/samples/)
+# Regenerate Reporter's sample journals (reporter/crates/reporter-core/samples/)
 reporter-samples:
-    cargo run -q -p ledgeline-reporter-core --example samples -- reporter/samples
+    cargo run -q -p ledgeline-reporter-core --example samples -- reporter/crates/reporter-core/samples
 
 # Regenerate golden report fixtures from fixtures/sample.journal via hledger CLI
 golden:

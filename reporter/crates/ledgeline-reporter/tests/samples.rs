@@ -1,4 +1,4 @@
-//! Every sample report (plan 57 §12, `reporter/samples/`) passes `check
+//! Every sample report (plan 57 §12, `reporter/crates/reporter-core/samples/`) passes `check
 //! --run` and renders without a block error or warning, both as checked in
 //! and as "Open sample…" writes it today. Gated on `LEDGELINE_HLEDGER` like
 //! the other CLI tests.
@@ -70,7 +70,7 @@ fn check_and_render(hledger: &str, root: &Path, today: &str) {
 #[test]
 fn the_checked_in_samples_check_and_render() {
     let Some(hledger) = hledger() else { return };
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../samples");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../reporter-core/samples");
     check_and_render(&hledger, &root, REFERENCE_DATE);
 }
 
