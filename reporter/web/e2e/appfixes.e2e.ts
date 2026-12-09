@@ -89,9 +89,11 @@ test("without slide-advance the deck opens paused, plays every 10 s, and the but
 
 test("moving a report to another folder rewrites its args, links and journal", async ({page}) => {
     const report = "reports/move-me.md";
+    // Its own args file: editor.e2e deletes shared/range.args when nothing names it.
+    writeFileSync(join(EDITOR_COPY, "shared/move-me.args"), "-b\n2026-10\n-e\n2026-12\n");
     writeFileSync(
         join(EDITOR_COPY, report),
-        "---\ntype: report\ntitle: Move me\njournal: ../all.journal\n---\n\nSee [the args report](args.md).\n\n```ledgeline-report\nbal @../shared/range.args\n\nBar\n```\n"
+        "---\ntype: report\ntitle: Move me\njournal: ../all.journal\n---\n\nSee [the args report](args.md).\n\n```ledgeline-report\nbal @../shared/move-me.args\n\nBar\n```\n"
     );
     await openApp(page, EDITOR_SERVER_URL, report);
     await blocksRendered(page);
@@ -110,7 +112,7 @@ test("moving a report to another folder rewrites its args, links and journal", a
     expect(existsSync(join(EDITOR_COPY, report))).toBe(false);
     const text = editorFile("move-me.md");
     expect(text).toContain("journal: all.journal\n");
-    expect(text).toContain("bal @shared/range.args\n");
+    expect(text).toContain("bal @shared/move-me.args\n");
     expect(text).toContain("[the args report](reports/args.md)");
     // The block still runs from its new folder.
     await blocksRendered(page);
