@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Publish ledgeline-core, ledgeline-shell, ledgeline-assistant, ledgeline,
-# ledgeline-invoicer-core and ledgeline-invoicer to crates.io.
+# ledgeline-invoicer-core, ledgeline-invoicer, ledgeline-reporter-core and
+# ledgeline-reporter to crates.io.
 #
-#   scripts/publish-crates.sh --dry-run   package and verify-build all six
+#   scripts/publish-crates.sh --dry-run   package and verify-build all eight
 #   scripts/publish-crates.sh             ...and upload them
 #
 # Used by release.yml for both: the `crates-dry-run` job (every run, dry or
@@ -17,7 +18,9 @@
 # so a `ledgeline` that failed its verify build left them on the registry
 # (yank-only, never deletable) while `cargo install ledgeline` still gave the
 # previous version. Uploads go in dependency order: core, shell, then the
-# apps (ledgeline-invoicer-core before ledgeline-invoicer).
+# apps (ledgeline-invoicer-core before ledgeline-invoicer,
+# ledgeline-reporter-core before ledgeline-reporter; Reporter also needs
+# ledgeline-assistant, already ahead of it).
 #
 # # The SPA
 #
@@ -31,8 +34,10 @@
 # by design, so cargo would otherwise refuse to package it. Run from a clean
 # checkout (CI's is a tag) so nothing else can be dirty.
 #
-# Both apps embed a SPA this way: Ledgeline's (`.#spaBuild`) and the
-# invoicer's (`.#invoicerSpaBuild`, in `invoicer/crates/ledgeline-invoicer/spa/`).
+# All three apps embed a SPA this way: Ledgeline's (`.#spaBuild`), the
+# invoicer's (`.#invoicerSpaBuild`, in `invoicer/crates/ledgeline-invoicer/spa/`)
+# and Reporter's (`.#reporterSpaBuild`, the SPA plus its report-page widget,
+# in `reporter/crates/ledgeline-reporter/spa/`).
 #
 # The FFI crates (`ledgeline-ffi`, `invoicer-ffi`) are `publish = false` and
 # are not selected here: they exist to be linked into the iOS apps.
@@ -73,6 +78,8 @@ stage() {
 
 stage spaBuild crates/ledgeline-server/spa
 stage invoicerSpaBuild invoicer/crates/ledgeline-invoicer/spa
+# MERGE SEAM (packaging): Reporter (plan 57 phase 9).
+stage reporterSpaBuild reporter/crates/ledgeline-reporter/spa
 
 # `docs-embed/`, the user docs the AI assistant searches offline, is
 # git-ignored too and is otherwise written by build.rs on the first build.
@@ -97,4 +104,5 @@ echo "==> cargo publish $mode"
 # shellcheck disable=SC2086 # $mode is empty or one word
 nix develop path:. --command cargo publish $mode \
   -p ledgeline-core -p ledgeline-shell -p ledgeline-assistant -p ledgeline \
-  -p ledgeline-invoicer-core -p ledgeline-invoicer --allow-dirty
+  -p ledgeline-invoicer-core -p ledgeline-invoicer \
+  -p ledgeline-reporter-core -p ledgeline-reporter --allow-dirty

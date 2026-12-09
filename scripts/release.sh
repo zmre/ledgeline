@@ -15,25 +15,28 @@
 # in its own way:
 #
 #   * `[workspace.dependencies] ledgeline-core.version`,
-#     `ledgeline-shell.version`, `ledgeline-assistant.version` and
-#     `ledgeline-invoicer-core.version` — REQUIRED for
+#     `ledgeline-shell.version`, `ledgeline-assistant.version`,
+#     `ledgeline-invoicer-core.version` and `ledgeline-reporter-core.version`
+#     — REQUIRED for
 #     `cargo publish` (a path dependency with no version is rejected), and cargo
 #     has no `version.workspace` inheritance for it. A stale value here does not
 #     break any local build, because `path` wins inside the workspace. It breaks
 #     the publish, at the end of a release, after the DMG is already out.
 #   * `Cargo.lock` — derived, but only if something re-resolves it. A bumped
 #     Cargo.toml with a stale lock makes `--locked` builds fail in CI.
-#   * `web/package.json` and `invoicer/web/package.json` — invisible to the
+#   * `web/package.json`, `invoicer/web/package.json` and
+#     `reporter/web/package.json` — invisible to the
 #     Rust build entirely, which is why web's was already sitting at 0.0.1
 #     against a workspace at 0.1.0 when this script was written.
 #   * `bun.lock` — the bun workspace's lockfile records each member's version,
-#     both SPAs' included. `bun install --frozen-lockfile` tolerates a stale one, but
+#     every SPA's included. `bun install --frozen-lockfile` tolerates a stale one, but
 #     the next plain `bun install` rewrites it, so it is kept in step here.
 #     (scripts/check-spa-hash.sh knows that such a diff changes no node_modules.)
 #
-# NOT listed, on purpose: both apps' Info.plists (`assets/Info.plist.in`,
-# `assets/invoicer/Info.plist.in`) and the release DMG names
-# (`Ledgeline-<v>-<arch>.dmg`, `LedgelineInvoicer-<v>-arm64.dmg`) take the
+# NOT listed, on purpose: the apps' Info.plists (`assets/Info.plist.in`,
+# `assets/invoicer/Info.plist.in`, `assets/reporter/Info.plist.in`) and the
+# release DMG names (`Ledgeline-<v>-<arch>.dmg`,
+# `LedgelineInvoicer-<v>-arm64.dmg`, `LedgelineReporter-<v>-arm64.dmg`) take the
 # version from `[workspace.package]` at build time, so there is no literal to
 # keep in step. Keep it that way: a hard-coded version there belongs here.
 #
@@ -46,8 +49,9 @@ cd "$repo_root"
 
 CARGO_TOML="Cargo.toml"
 # The SPAs' manifests, and their bun.lock workspace keys (their paths).
-PACKAGE_JSONS=("web/package.json" "invoicer/web/package.json")
-BUN_LOCK_MEMBERS=("web" "invoicer/web")
+# MERGE SEAM (packaging): reporter/web joined with plan 57 phase 9.
+PACKAGE_JSONS=("web/package.json" "invoicer/web/package.json" "reporter/web/package.json")
+BUN_LOCK_MEMBERS=("web" "invoicer/web" "reporter/web")
 BUN_LOCK="bun.lock"
 # Release notes: one `## X.Y.Z` section per version. `notes` publishes the
 # section, so `check` insists it exists (see "changelog" below).
@@ -56,8 +60,8 @@ DOCS_URL="https://zmre.github.io/ledgeline/"
 # The workspace crates whose versioned [workspace.dependencies] entry
 # (`name = { path = "...", version = "..." }`) must follow the workspace, and
 # every workspace crate Cargo.lock records.
-DEP_CRATES=("ledgeline-core:crates/ledgeline-core" "ledgeline-shell:crates/ledgeline-shell" "ledgeline-assistant:crates/ledgeline-assistant" "ledgeline-invoicer-core:invoicer/crates/invoicer-core")
-LOCK_CRATES=("ledgeline-core" "ledgeline-shell" "ledgeline-assistant" "ledgeline" "ledgeline-invoicer-core" "ledgeline-invoicer")
+DEP_CRATES=("ledgeline-core:crates/ledgeline-core" "ledgeline-shell:crates/ledgeline-shell" "ledgeline-assistant:crates/ledgeline-assistant" "ledgeline-invoicer-core:invoicer/crates/invoicer-core" "ledgeline-reporter-core:reporter/crates/reporter-core")
+LOCK_CRATES=("ledgeline-core" "ledgeline-shell" "ledgeline-assistant" "ledgeline" "ledgeline-invoicer-core" "ledgeline-invoicer" "ledgeline-reporter-core" "ledgeline-reporter")
 
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -355,16 +359,16 @@ cmd_notes() {
 
 ### Downloads
 
-| Your computer                       | Ledgeline                                    | Ledgeline Invoicer                               |
-|-------------------------------------|----------------------------------------------|--------------------------------------------------|
-| Mac with Apple silicon, macOS 14+   | \`Ledgeline-$version-arm64.dmg\`               | \`LedgelineInvoicer-$version-arm64.dmg\`           |
-| Windows PC, Intel or AMD (most PCs) | \`Ledgeline-$version-windows-x64.msi\`         | \`LedgelineInvoicer-$version-windows-x64.msi\`     |
-| Windows PC, Arm (Snapdragon)        | \`Ledgeline-$version-windows-arm64.msi\`       | \`LedgelineInvoicer-$version-windows-arm64.msi\`   |
-| Windows, portable, no install       | \`Ledgeline-$version-windows-x64-portable.zip\` | in the same zip (also \`-arm64-portable.zip\`)    |
+| Your computer                       | Ledgeline                                    | Ledgeline Invoicer                               | Ledgeline Reporter                               |
+|-------------------------------------|----------------------------------------------|--------------------------------------------------|--------------------------------------------------|
+| Mac with Apple silicon, macOS 14+   | \`Ledgeline-$version-arm64.dmg\`               | \`LedgelineInvoicer-$version-arm64.dmg\`           | \`LedgelineReporter-$version-arm64.dmg\`           |
+| Windows PC, Intel or AMD (most PCs) | \`Ledgeline-$version-windows-x64.msi\`         | \`LedgelineInvoicer-$version-windows-x64.msi\`     | \`LedgelineReporter-$version-windows-x64.msi\`     |
+| Windows PC, Arm (Snapdragon)        | \`Ledgeline-$version-windows-arm64.msi\`       | \`LedgelineInvoicer-$version-windows-arm64.msi\`   | \`LedgelineReporter-$version-windows-arm64.msi\`   |
+| Windows, portable, no install       | \`Ledgeline-$version-windows-x64-portable.zip\` | in the same zip (also \`-arm64-portable.zip\`)    | in the same zip                                  |
 
 The DMGs are signed and notarized. The Windows downloads aren't signed yet, so SmartScreen asks before the first run. \`SHA256SUMS.txt\` lists every file's checksum.
 
-On Linux or an Intel Mac, install from crates.io with \`cargo install ledgeline\` and \`cargo install ledgeline-invoicer\`. With Nix, \`nix profile install github:zmre/ledgeline\` installs both apps.
+On Linux or an Intel Mac, install from crates.io with \`cargo install ledgeline\`, \`cargo install ledgeline-invoicer\` and \`cargo install ledgeline-reporter\` (Reporter needs hledger on your PATH). With Nix, \`nix profile install github:zmre/ledgeline\` installs all three apps.
 
 [Install](${DOCS_URL}#install) covers requirements, SmartScreen, the portable zip and headless builds. Every release's notes are in the [changelog](${DOCS_URL}changelog/).
 FOOTER

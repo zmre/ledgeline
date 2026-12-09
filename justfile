@@ -415,26 +415,29 @@ version-check:
 version-set version:
     ./scripts/release.sh set {{version}}
 
-# Builds both SPAs, packages the six published crates, and proves the real
-# UIs — not build.rs's placeholders — are inside the .crates. Publishes NOTHING.
+# Builds the three SPAs, packages the eight published crates, and proves the
+# real UIs — not build.rs's placeholders — are inside the .crates. Publishes
+# NOTHING.
 #
 # `--exclude ledgeline-ffi` / `--exclude invoicer-ffi`: the iOS staticlibs are
 # `publish = false`, but `cargo package --workspace` packages unpublished
 # members anyway and then rejects their version-less path dependencies.
 # Excluding them beats adding version literals for scripts/release.sh to keep
-# in step. `ledgeline-repo-journal` (plan 56) is a nix-only CLI, not on crates.io,
-# and `ledgeline-reporter-core` and `ledgeline-reporter` (plan 57) are not
-# published yet.
+# in step. `ledgeline-repo-journal` (plan 56) is a nix-only CLI, not on crates.io.
+# MERGE SEAM (packaging): Reporter's two crates are published from plan 57
+# phase 9 on.
 # This rehearses exactly what release.yml publishes: ledgeline-core,
 # ledgeline-shell, ledgeline-assistant, ledgeline, ledgeline-invoicer-core,
-# ledgeline-invoicer.
+# ledgeline-invoicer, ledgeline-reporter-core, ledgeline-reporter.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build
     cd invoicer/web && bun run build
-    cargo package --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --exclude ledgeline-repo-journal --exclude ledgeline-reporter-core --exclude ledgeline-reporter --allow-dirty
+    cd reporter/web && bun run build
+    cargo package --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --exclude ledgeline-repo-journal --allow-dirty
     @echo "spa files in the packaged ledgeline crate: $(tar tzf target/package/ledgeline-[0-9]*.crate | grep -c '/spa/')"
     @echo "spa files in the packaged invoicer crate: $(tar tzf target/package/ledgeline-invoicer-[0-9]*.crate | grep -c '/spa/')"
+    @echo "spa files in the packaged reporter crate: $(tar tzf target/package/ledgeline-reporter-[0-9]*.crate | grep -c '/spa/')"
 
 # --- Rust engine (crates/) ---
 
