@@ -104,12 +104,15 @@ artifacts built with the same profile and the same resolved features:
 | `.#cargoArtifacts`         | `release` (fat LTO, `codegen-units = 1`)                         | what ships: `.#ledgeline`, `.#ledgelineWithSpa`, macApp/macDist, linuxDist        |
 | `.#cargoArtifactsCi`       | `ci` (release minus LTO, `codegen-units = 16`; see `Cargo.toml`) | the checks: `.#tests`, `.#clippy`                                                 |
 | `.#cargoArtifactsInvoicer` | `release`, **chained** on `.#cargoArtifacts`                     | Ledgeline Invoicer: `.#invoicerWithSpa`, `.#invoicerMacApp`, linuxDist's invoicer |
+| `.#cargoArtifactsReporter` | `release`, **chained** on `.#cargoArtifactsInvoicer`             | Ledgeline Reporter: `.#reporterWithSpa`, `.#reporterMacApp`, linuxDist's Reporter |
 
 The invoicer's layer starts from Ledgeline's and adds only what `build -p
 ledgeline-invoicer` needs beyond it (MBR and its tree, ~130 crates, and shared
 crates whose features differ). It is a third layer rather than a second pass in
 `.#cargoArtifacts` so that nothing that builds only Ledgeline compiles the
-invoicer's dependencies.
+invoicer's dependencies. Reporter's layer is chained on the invoicer's, not
+Ledgeline's, because Reporter renders with the same MBR crates; it adds the
+assistant, the keychain crates and MBR's feature differences.
 `buildDepsOnly` cannot start from another layer, so it is a `cargoBuild` over
 the same `mkDummySrc` source.
 
@@ -143,12 +146,14 @@ developers skip it entirely.
 |-------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `nix build .#ledgeline`       | The `ledgeline` binary (proves the GUI deps link: webkitgtk on Linux, system WebKit on macOS). It is `.#default` on Linux.                                                              |
 | `nix build .#clippy`          | `cargo clippy --all-targets -- -D warnings`                                                                                                                                             |
-| `nix build .#tests`           | `cargo test` over the whole workspace (`crates/*` and `invoicer/crates/*`)                                                                                                              |
+| `nix build .#tests`           | `cargo test` over the whole workspace (`crates/*`, `invoicer/crates/*` and `reporter/crates/*`)                                                                                         |
 | `nix build .#fmt`             | `cargo fmt --all --check` (crane's `cargoFmt`; `--all` is required because the workspace root has no targets of its own)                                                                      |
 | `nix build .#macApp`          | **macOS only**. Just the `result/Applications/Ledgeline.app` bundle, **real** SPA embedded (see below).                                                                                |
 | `nix build .#invoicerMacApp`  | **macOS only**. `result/Applications/Ledgeline Invoicer.app`, the invoicer's real SPA embedded (no hledger); what the release signs. `macDist` installs it.                            |
 | `nix build .#invoicerWithSpa` | The `ledgeline-invoicer` binary with its real SPA (macOS and Linux). `linuxDist` and `macDist` (each `.#default`) install it beside Ledgeline.                                          |
-| `nix build` (bare, macOS)     | **macOS only** `.#default`, the combined `result/{bin/ledgeline, bin/ledgeline-invoicer, Applications/Ledgeline.app, Applications/Ledgeline Invoicer.app}` (CLIs on PATH and both apps). |
+| `nix build .#reporterMacApp`  | **macOS only**. `result/Applications/Ledgeline Reporter.app`, Reporter's real SPA and widget embedded, hledger bundled as in Ledgeline.app; what the release signs. `macDist` installs it. |
+| `nix build .#reporterWithSpa` | The `ledgeline-reporter` binary with its real SPA (macOS and Linux). `linuxDist` and `macDist` install it; linuxDist's wrapper defaults `$LEDGELINE_HLEDGER` to the flake's hledger.  |
+| `nix build` (bare, macOS)     | **macOS only** `.#default`, the combined `result/{bin/ledgeline, bin/ledgeline-invoicer, bin/ledgeline-reporter, Applications/Ledgeline.app, Applications/Ledgeline Invoicer.app, Applications/Ledgeline Reporter.app}` (CLIs on PATH and all three apps). |
 | `nix flake check`             | Runs all of the checks above                                                                                                                                                            |
 | `nix run .`                   | **Build and run the real app** (Ledgeline only). On macOS runs `ledgelineWithSpa`; on Linux runs `linuxDist`'s wrapped `ledgeline` (see below).                                         |
 
@@ -333,11 +338,12 @@ resolves on a stock Mac. See [releasing.md](releasing.md) for how to bump the pi
 
 On macOS the **default** package, built by a bare `nix build` (or `nix profile install`),
 is the combined `result/{bin/ledgeline, Applications/Ledgeline.app}`, plus
-`bin/ledgeline-invoicer` and `Applications/Ledgeline Invoicer.app`. An
+`bin/ledgeline-invoicer`, `Applications/Ledgeline Invoicer.app`,
+`bin/ledgeline-reporter` and `Applications/Ledgeline Reporter.app`. An
 install puts the CLIs on `PATH` (through `bin/`) AND the apps where nix-darwin or
 home-manager link them (through `Applications/`). Each CLI is a link to its app's
-real-SPA binary. On Linux the default is `linuxDist`: both binaries, wrapped
-for Mesa, with their desktop entries and icons.
+real-SPA binary. On Linux the default is `linuxDist`: all three binaries,
+wrapped for Mesa, with their desktop entries and icons.
 
 Both defaults also carry `bin/ledgeline-repo-journal`, the command-line tool
 that writes a git and GitHub activity journal
@@ -468,7 +474,7 @@ nix build --json .#ledgeline | jq -r '.[].outputs | to_entries[].value' | cachix
 
 | What the user runs                  | darwin resolves to                        | linux resolves to                                       |
 |-------------------------------------|-------------------------------------------|---------------------------------------------------------|
-| `nix build` / `nix profile install` | `macDist` (→ `macApp` + `invoicerMacApp`) | `linuxDist` (→ `ledgelineWithSpa` + `invoicerWithSpa`)  |
+| `nix build` / `nix profile install` | `macDist` (→ `macApp` + `invoicerMacApp` + `reporterMacApp`) | `linuxDist` (→ `ledgelineWithSpa` + `invoicerWithSpa` + `reporterWithSpa`) |
 | `nix run`                           | `ledgelineWithSpa`                        | `linuxDist`                                             |
 
 So the `macos` job pushes `.#macDist` **and** `.#ledgelineWithSpa` (plus `.#bundledHledger` and `.#hledger2`).
@@ -491,10 +497,12 @@ uploads kept evicting the one path that saves CI time. Pushes are now explicit:
 | `.#cargoArtifactsCi` (the ci-profile deps layer) | `tests` (Linux), `macos` | pushes **and** PRs | The 45+ minute part of a cold build; a `Cargo.lock` bump lands on a PR first, and that PR's runs are the cold ones. Not pinned. |
 | `.#cargoArtifacts` (the release-profile deps layer) | `build` (Linux), `macos` | pushes **and** PRs | Same, for the shipped binaries. Not pinned. Two layers per platform is more of the 5 GB LRU than one. |
 | `.#cargoArtifactsInvoicer` (the invoicer's release delta) | `build` (Linux), `macos` | pushes **and** PRs | Same, for the invoicer; holds only what it adds to `.#cargoArtifacts`. Not pinned. |
+| `.#cargoArtifactsReporter` (Reporter's release delta) | `build` (Linux), `macos` | pushes **and** PRs | Same, for Reporter; holds only what it adds to `.#cargoArtifactsInvoicer`. Not pinned. |
 | `.#hledger2` (our hledger 2 build) | `tests` (Linux), `build` (Linux), `macos` | pushes **and** PRs | A Haskell compile that `tests`, the baked path and the apps all need. Not pinned. |
 | `.#linuxDist`, `.#ledgelineWithSpa` | `build` (Linux) | pushes to `main` | What a Linux user substitutes (linuxDist holds both apps). Pinned. |
 | `.#macDist`, `.#ledgelineWithSpa`, `.#bundledHledger`, `.#hledger2` | `macos` | pushes to `main` | What a Mac user substitutes. Pinned. |
 | `.#invoicerMacApp`, `.#invoicerWithSpa` | `macos` | pushes to `main` | `nix build …#invoicerMacApp`. Not pinned itself, but `macDist` (pinned) holds `invoicerMacApp` by symlink. |
+| `.#reporterMacApp`, `.#reporterWithSpa` | `macos` | pushes to `main` | The same, for Reporter. |
 
 Both layers are exposed under `packages` for this purpose. Push them by hand with:
 
@@ -563,9 +571,9 @@ too). The jobs are:
 | `format-check` | ubuntu    | `nix build -L .#fmt` (runs first)                                                                                                                                                                               |
 | `clippy`       | ubuntu    | `nix build -L .#clippy`                                                                                                                                                                                         |
 | `tests`        | ubuntu    | `nix build -L .#tests`, which also runs both shells' CSP tests against the real SPAs (+ pushes the Linux ci-profile deps layer)                                                                                 |
-| `build`        | ubuntu    | `nix build -L .#linuxDist` (both apps) (+ pushes the Linux release and invoicer deps layers; pushes and pins release artifacts on `main`)                                                                       |
-| `macos`        | macos-15  | one `nix build -L --no-link --keep-going .#tests .#clippy .#macDist .#invoicerMacApp` (+ pushes the three darwin deps layers; pushes and pins release artifacts on `main`)                                      |
-| `spa`          | ubuntu    | `bun install --frozen-lockfile`, then `bun run build`, `bun run test:unit`, `bun run check` and `bun run lint` in `web/` and `invoicer/web/`, and `test:unit`, `check` and `lint` in `packages/ui/`             |
+| `build`        | ubuntu    | `nix build -L .#linuxDist` (all three apps) (+ pushes the Linux release, invoicer and Reporter deps layers; pushes and pins release artifacts on `main`)                                                                       |
+| `macos`        | macos-15  | one `nix build -L --no-link --keep-going .#tests .#clippy .#macDist .#invoicerMacApp` (`macDist` includes Reporter.app) (+ pushes the four darwin deps layers; pushes and pins release artifacts on `main`)                                      |
+| `spa`          | ubuntu    | `bun install --frozen-lockfile`, then `bun run build`, `bun run test:unit`, `bun run check` and `bun run lint` in `web/`, `invoicer/web/` and `reporter/web/`, and `test:unit`, `check` and `lint` in `packages/ui/`             |
 | `e2e`          | ubuntu    | one `nix build -L .#ledgelineWithSpa .#invoicerWithSpa`, then the vitest contract suites against a live engine, `bun run test:e2e` in `web/` and `bun run test:e2e` in `invoicer/web/` (`timeout-minutes: 120`) |
 
 No job builds the placeholder-SPA `.#ledgeline`. It is a separate release-profile

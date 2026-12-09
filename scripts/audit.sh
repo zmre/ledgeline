@@ -38,6 +38,12 @@ spa_audit() {
   # Every claim below was CHECKED against the built bundle rather than
   # assumed, with `grep -r <marker> web/build/_app`.
   #
+  # Ledgeline Reporter ships the same way (reporter/web/build: the SPA and
+  # its report-page widget) and also bundles exceljs. Every marker named
+  # below was absent from `reporter/web/build` too, checked 2026-12-08 for
+  # its first release (plan 57 phase 9). Re-check all shipped bundles,
+  # web/, invoicer/web/ and reporter/web/, when this list is touched.
+  #
   #   deepmerge  GHSA-gcqx-w48m-w2h4 (low)
   #     `@sveltejs/vite-plugin-svelte > deepmerge`, a devDependency the Vite
   #     plugin uses at build time to merge its own config objects. Nothing

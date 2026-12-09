@@ -1299,3 +1299,63 @@ Decided while building (for review):
    the crate: fine while it is `publish = false`, but publishing it needs the
    samples moved into the crate or staged like `docs-embed`.
 
+||||||| 7173b486
+
+
+<!-- MERGE SEAM (packaging) -->
+### 2026-12-08 — phase 9: packaging
+
+Plan 57 §13: every Invoicer touchpoint copied for Reporter, bundle id
+`com.zmre.ledgeline.reporter`. A release now ships three DMGs, six MSIs and
+two portable zips (11 downloads) and eight crates.
+
+- **flake.nix.** `reporterSpaBuild` (SPA and widget, from the shared
+  `spaNodeModules`; reporter/web was already a workspace manifest, and the
+  aarch64-darwin pin rebuilt clean, so no re-pin). `cargoArtifactsReporter`
+  is chained on the INVOICER's layer, not Ledgeline's: Reporter renders with
+  the same MBR crates. `reporterWithSpa`; `reporterMacApp`
+  (`assets/reporter/Info.plist.in`, macOS 14 like Ledgeline because of the
+  bundled hledger; icons from the logo work's `assets/reporter/`).
+  `macDist` and `linuxDist` install it beside the other two.
+- **The source filter was missing Reporter's non-Rust inputs**
+  (`page_templates/index.html`, `reporter-core/gallery/*.md`): `.#tests`,
+  `.#clippy` and every Reporter build failed to compile under Nix. Reporter
+  had never been through the Nix CI path (it is not on main). Also kept:
+  `reporter/samples/`, in case the app embeds them.
+- **hledger.** Bundled as Ledgeline's: in the `.app` beside the binary
+  (signed by the same nested-code step), and `hledger.exe` in Reporter's MSI
+  (its own folder, so its own copy). Reporter reads no baked path (its
+  lookup is `$LEDGELINE_HLEDGER`, the sibling, `$PATH`), so `linuxDist`'s
+  wrapper sets a default `$LEDGELINE_HLEDGER`; `hledgerEnv` would do
+  nothing. `cargo install ledgeline-reporter` needs hledger on PATH.
+- **Windows.** `assets/windows/ledgeline-reporter.wxs` (per-user, no file
+  associations, new fixed GUIDs), `ledgeline-reporter.exe` in the portable
+  zip. `main.rs` gained `windows_subsystem = "windows"`, which Ledgeline and
+  the invoicer have: without it every launch opened a console window.
+- **crates.io.** `ledgeline-reporter-core` and `ledgeline-reporter` lose
+  `publish = false` and gain `include` allowlists (the gallery; the staged
+  `spa/`); reporter-core is a versioned `[workspace.dependencies]` entry.
+  `publish-crates.sh` stages `.#reporterSpaBuild` and publishes all eight;
+  `release.sh` keeps reporter/web, its bun.lock entry and both crates in
+  step and adds Reporter to the notes footer.
+- **CI.** The Reporter deps layer is rooted and pushed with the others,
+  `reporterMacApp`/`reporterWithSpa` pushed to Cachix, and the `spa` job
+  builds, unit-tests, checks and lints reporter/web. Reporter's Playwright
+  suite is NOT in CI: its assistant spec needs a `--features test-fakes`
+  binary that no flake output builds.
+- **Not done.** `ios-check app=reporter` (no reporter-ffi crate; iOS is
+  after v1). No Reporter `MimeType`/document types: journals stay
+  Ledgeline's, reports stay the editor's.
+
+Verified locally: `nix eval` of `reporterMacApp`, `macDist`,
+`cargoArtifactsReporter`, `tests` (aarch64-darwin; x86_64-linux outputs need
+a Linux builder for hledger's IFD, as before); `spaNodeModules --rebuild`;
+`release.sh check` and `notes`; `cargo package` (verify-build) of
+reporter-core and ledgeline-reporter with their local dependencies;
+`actionlint`, `shellcheck`, `plutil -lint`, `alejandra --check`. With the
+logo branch merged in temporarily (uncommitted): `nix build` of
+`reporterSpaBuild`, `.#clippy` and `reporterMacApp` from cold (26 min; the
+bundle holds hledger 2.0 and its five dylibs, `Assets.car`, the icns,
+bundle id and macOS 14 in Info.plist, and both binaries run), and an
+aarch64-darwin evaluation of `linuxDist` (wrapper sets
+`LEDGELINE_HLEDGER`; the desktop entry passes `desktop-file-validate`).

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Ledgeline Reporter.app (flake.nix `reporterMacApp`; plan 57 §13).
+     @version@ is the workspace version, substituted at build time, so
+     scripts/release.sh has nothing here to keep in step.
+     The bundle id is also `APP.bundle_id` in
+     reporter/crates/ledgeline-reporter/src/app/mod.rs. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleName</key>
+  <string>Ledgeline Reporter</string>
+  <key>CFBundleDisplayName</key>
+  <string>Ledgeline Reporter</string>
+  <key>CFBundleExecutable</key>
+  <string>ledgeline-reporter</string>
+  <!-- CFBundleIconName names the layered icon compiled into Assets.car
+       (assets/LedgelineReporter.icon, via scripts/gen-icons.sh); macOS 26+
+       uses it. Older macOS falls back to CFBundleIconFile, the flat
+       ledgeline-reporter.icns. -->
+  <key>CFBundleIconName</key>
+  <string>LedgelineReporter</string>
+  <key>CFBundleIconFile</key>
+  <string>ledgeline-reporter</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.zmre.ledgeline.reporter</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@version@</string>
+  <key>CFBundleVersion</key>
+  <string>@version@</string>
+  <key>CFBundleSupportedPlatforms</key>
+  <array>
+    <string>MacOSX</string>
+  </array>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.finance</string>
+  <!-- macOS 14, as Ledgeline.app: the bundled hledger (flake.nix
+       `bundledHledger`, our own hledger 2 build) is `minos 14.0`. -->
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © 2026 Patrick Walsh. Licensed under AGPL-3.0-or-later.</string>
+  <!-- No CFBundleDocumentTypes: journals belong to Ledgeline.app and
+       reports are Markdown files that belong to the user's editor; claiming
+       either would put another app in their Open With menus. `open -a
+       "Ledgeline Reporter" <folder>` still delivers it. -->
+</dict>
+</plist>
