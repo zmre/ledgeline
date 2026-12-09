@@ -1360,10 +1360,8 @@ impl JournalEditor {
         // In the file's own line ending, as `append_to` writes: a CRLF
         // journal gets CRLF lines.
         let eol = dominant_terminator(&candidate);
-        let added = with_line_terminator(
-            &format!("{separator}{}\n", text.replace("\r\n", "\n")),
-            eol,
-        );
+        let added =
+            with_line_terminator(&format!("{separator}{}\n", text.replace("\r\n", "\n")), eol);
         candidate.insert(candidate.len_chars(), &added);
         let expected = self.journal.transactions.len();
         self.apply(&key, candidate, expected)
