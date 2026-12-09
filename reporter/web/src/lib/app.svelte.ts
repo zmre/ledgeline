@@ -30,6 +30,9 @@ import {nextView} from "./views.js";
 
 export const APP_NAME = "Ledgeline Reporter";
 
+/** How long a block written by the editor waits for the frame to reload and take its focus. */
+const FOCUS_AFTER_RELOAD_MS = 10_000;
+
 export interface Notice {
     kind: "info" | "error";
     text: string;
@@ -74,11 +77,17 @@ export class ReporterApp {
     editHook: ((id: string | null) => void) | null = null;
     /** The editor's block move (alt+↑/↓), for the block's hover arrows. */
     moveHook: ((direction: "up" | "down") => void) | null = null;
-    #focusAfterReload: string | null = null;
+    /** A block to focus when the frame next reports ready or settled, and
+     *  the report it is in: dropped when another report is shown, or after
+     *  {@link FOCUS_AFTER_RELOAD_MS} (a later reload must not steal focus). */
+    #focusAfterReload: {path: string | null; id: string} | null = null;
+    #focusAfterReloadTimer: ReturnType<typeof setTimeout> | undefined;
     // MERGE SEAM (B): whether the last input was the keyboard (plan 58 D2):
     // a block the SPA focuses shows its ring only then.
     navigatingByKeys = false;
-    editAfterLoad = false;
+    /** The report just created whose first block's editor opens once it
+     *  loads (null: none). Only that report's load uses it. */
+    editAfterLoad: string | null = null;
     #navigate: (path: string | null) => void = () => {};
 
     get reports(): ReportSummary[] {
@@ -120,6 +129,7 @@ export class ReporterApp {
     /** Show `path` (from the URL). */
     async select(path: string | null): Promise<void> {
         if (path === this.path && (path === null || this.detail?.path === path)) return;
+        if (path !== this.path) this.#clearFocusAfterReload();
         this.path = path;
         this.detail = null;
         this.detailError = null;
@@ -185,8 +195,8 @@ export class ReporterApp {
             await ensureSession();
             const detail = await fetchReport(path);
             if (this.path === path) this.detail = detail;
-            if (this.path === path && this.editAfterLoad) {
-                this.editAfterLoad = false;
+            if (this.path === path && this.editAfterLoad === path) {
+                this.editAfterLoad = null;
                 this.editHook?.(detail.blocks[0]?.id ?? null);
             }
         } catch (error) {
@@ -229,13 +239,15 @@ export class ReporterApp {
         const msg = frameMessage(event.data);
         if (msg === null) return;
         switch (msg.type) {
-            case "ready":
+            case "ready": {
                 postToFrame(this.frame, {lr: 1, type: "claim", keys: claimedKeys()});
-                if (this.#focusAfterReload !== null && msg.blocks.some((b) => b.id === this.#focusAfterReload)) {
-                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: this.#focusAfterReload, keys: this.navigatingByKeys});
-                    this.#focusAfterReload = null;
+                const pending = this.#pendingFocus();
+                if (pending !== null && msg.blocks.some((b) => b.id === pending)) {
+                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: pending, keys: this.navigatingByKeys});
+                    this.#clearFocusAfterReload();
                 }
                 break;
+            }
             case "key":
                 this.navigatingByKeys = true; // MERGE SEAM (B)
                 handleKey(keyEventFrom(msg));
@@ -258,14 +270,16 @@ export class ReporterApp {
                 this.focusedBlock = msg.id;
                 this.moveHook?.(msg.direction);
                 break;
-            case "settled":
+            case "settled": {
                 // A write the page re-rendered in place (no reload, so no
                 // `ready`): focus the block now, with the input that made it.
-                if (this.#focusAfterReload !== null) {
-                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: this.#focusAfterReload, keys: this.navigatingByKeys});
-                    this.#focusAfterReload = null;
+                const pending = this.#pendingFocus();
+                if (pending !== null) {
+                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: pending, keys: this.navigatingByKeys});
+                    this.#clearFocusAfterReload();
                 }
                 break;
+            }
         }
     }
 
@@ -280,8 +294,21 @@ export class ReporterApp {
 
     /** Focus block `id` when the frame next says it is ready (after a write reloads it). */
     focusAfterReload(id: string): void {
-        this.#focusAfterReload = id;
+        this.#clearFocusAfterReload();
+        this.#focusAfterReload = {path: this.path, id};
+        this.#focusAfterReloadTimer = setTimeout(() => this.#clearFocusAfterReload(), FOCUS_AFTER_RELOAD_MS);
         this.focusedBlock = id;
+    }
+
+    /** The block waiting for focus, if it is in the report shown. */
+    #pendingFocus(): string | null {
+        const pending = this.#focusAfterReload;
+        return pending !== null && pending.path === this.path ? pending.id : null;
+    }
+
+    #clearFocusAfterReload(): void {
+        clearTimeout(this.#focusAfterReloadTimer);
+        this.#focusAfterReload = null;
     }
 
     // ---- views ----
@@ -312,28 +339,39 @@ export class ReporterApp {
         return id === null ? null : (this.detail?.blocks.find((b) => b.id === id) ?? null);
     }
 
+    /** Numbers the sheet's renders: only the latest one's reply is shown. */
+    #expandSeq = 0;
+
     async openExpand(id: string, mark?: MarkRef): Promise<void> {
         const path = this.path;
         if (path === null) return;
+        const seq = ++this.#expandSeq;
+        // Another block: don't show the last one's result while this renders.
+        if (this.expand?.id !== id) this.expanded = null;
         this.expand = {id, mark};
         this.expandError = null;
+        // A reply counts only if it is the latest render, for the block (and
+        // report) the sheet still shows: a closed or re-aimed sheet drops it.
+        const current = (): boolean => seq === this.#expandSeq && this.expand?.id === id && this.path === path;
         try {
             // MERGE SEAM (B): the sheet fills the window (plan 58 B).
-            this.expanded = await renderBlock(path, id, Math.max(640, Math.round(window.innerWidth - 64)));
+            const result = await renderBlock(path, id, Math.max(640, Math.round(window.innerWidth - 64)));
+            if (current()) this.expanded = result;
         } catch (error) {
-            this.expandError = message(error);
+            if (current()) this.expandError = message(error);
         }
     }
 
     closeExpand(): void {
+        this.#expandSeq++;
         this.expand = null;
         this.expanded = null;
         this.expandError = null;
     }
 
-    /** The block `y` copies from: the expanded one, else the focused one. */
+    /** The block `y` copies from: the expanded one while the sheet is open (null while it renders), else the focused one. */
     get commandBlock(): {command: string | null; native: boolean} | null {
-        if (this.expanded !== null) return {command: this.expanded.command, native: this.expanded.native};
+        if (this.expand !== null) return this.expanded === null ? null : {command: this.expanded.command, native: this.expanded.native};
         return this.blockInfo(this.focusedBlock);
     }
 

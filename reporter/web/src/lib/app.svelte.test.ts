@@ -1,0 +1,141 @@
+// The app's late replies and leftover requests (code review 2026-12-08,
+// findings 12 and 28): an old render never fills the sheet, `y` never copies
+// a closed sheet's block, and a focus or edit request waits only for its own
+// report.
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import * as api from "./api.js";
+import {ReporterApp} from "./app.svelte.js";
+import type {BlockResult, ReportDetail} from "./types.js";
+
+vi.mock("./api.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./api.js")>()),
+    ensureSession: vi.fn(async () => {}),
+    fetchReport: vi.fn(),
+    renderBlock: vi.fn(),
+}));
+
+interface Deferred<T> {
+    promise: Promise<T>;
+    resolve: (value: T) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return {promise, resolve};
+}
+
+const result = (id: string, command: string): BlockResult =>
+    ({id, ordinal: 0, generation: id, svg: null, html: null, alt: "", table: null, grid: null, command, native: false}) as unknown as BlockResult;
+
+const detail = (path: string): ReportDetail => ({
+    path,
+    title: path,
+    url: `/${path}`,
+    view: "document",
+    defaultView: "document",
+    journals: [],
+    outside: [],
+    blocks: [{id: "lr-1", ordinal: 0, title: "One", command: "hledger bal", native: false}] as unknown as ReportDetail["blocks"],
+    warnings: [],
+    problems: [],
+});
+
+let app: ReporterApp;
+beforeEach(() => {
+    vi.mocked(api.renderBlock).mockReset();
+    vi.mocked(api.fetchReport).mockReset();
+    app = new ReporterApp();
+    app.path = "a.md";
+});
+afterEach(() => vi.useRealTimers());
+
+describe("the expand sheet", () => {
+    it("shows only the latest block's render", async () => {
+        const first = deferred<BlockResult>();
+        const second = deferred<BlockResult>();
+        vi.mocked(api.renderBlock).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        const a = app.openExpand("lr-1");
+        const b = app.openExpand("lr-2");
+        second.resolve(result("lr-2", "two"));
+        await b;
+        first.resolve(result("lr-1", "one"));
+        await a;
+        expect(app.expand?.id).toBe("lr-2");
+        expect(app.expanded?.id).toBe("lr-2");
+    });
+
+    it("drops a render that lands after the sheet closed, and `y` falls back to the focused block", async () => {
+        const render = deferred<BlockResult>();
+        vi.mocked(api.renderBlock).mockReturnValueOnce(render.promise);
+        const open = app.openExpand("lr-1");
+        expect(app.commandBlock).toBeNull();
+        app.closeExpand();
+        render.resolve(result("lr-1", "closed"));
+        await open;
+        expect(app.expanded).toBeNull();
+        expect(app.commandBlock).toBeNull();
+    });
+
+    it("drops a failure that lands after the sheet closed", async () => {
+        const render = deferred<BlockResult>();
+        vi.mocked(api.renderBlock).mockReturnValueOnce(render.promise.then(() => Promise.reject(new Error("boom"))));
+        const open = app.openExpand("lr-1");
+        app.closeExpand();
+        render.resolve(result("lr-1", "x"));
+        await open;
+        expect(app.expandError).toBeNull();
+    });
+});
+
+describe("requests waiting for a report", () => {
+    it("opens the editor only for the report created", async () => {
+        const edit = vi.fn();
+        app.editHook = edit;
+        vi.mocked(api.fetchReport).mockImplementation(async (path) => detail(path));
+        app.editAfterLoad = "new.md";
+        await app.select("other.md");
+        expect(edit).not.toHaveBeenCalled();
+        await app.select("new.md");
+        expect(edit).toHaveBeenCalledWith("lr-1");
+        expect(app.editAfterLoad).toBeNull();
+    });
+
+    type Posts = {mock: {calls: unknown[][]}};
+
+    function framed(): {frame: HTMLIFrameElement; post: Posts} {
+        const frame = document.createElement("iframe");
+        document.body.append(frame);
+        app.attachFrame(frame);
+        return {frame, post: vi.spyOn(frame.contentWindow as Window, "postMessage")};
+    }
+
+    const settled = (frame: HTMLIFrameElement): MessageEvent =>
+        new MessageEvent("message", {data: {lr: 1, type: "settled", errors: 0}, origin: window.location.origin, source: frame.contentWindow});
+    const focusPosts = (post: Posts): unknown[] => post.mock.calls.filter((call) => (call[0] as {type: string}).type === "focus-block");
+
+    it("focuses the block when the same report settles", () => {
+        const {frame, post} = framed();
+        app.focusAfterReload("lr-1");
+        app.onFrameMessage(settled(frame), () => {});
+        expect(focusPosts(post)).toHaveLength(1);
+    });
+
+    it("drops a block focus when another report is shown", async () => {
+        const {frame, post} = framed();
+        vi.mocked(api.fetchReport).mockImplementation(async (path) => detail(path));
+        app.focusAfterReload("lr-1");
+        await app.select("b.md");
+        app.onFrameMessage(settled(frame), () => {});
+        expect(focusPosts(post)).toEqual([]);
+    });
+
+    it("drops a block focus the frame didn't take in time", () => {
+        vi.useFakeTimers();
+        const {frame, post} = framed();
+        app.focusAfterReload("lr-1");
+        vi.advanceTimersByTime(10_001);
+        app.onFrameMessage(settled(frame), () => {});
+        expect(focusPosts(post)).toEqual([]);
+    });
+});

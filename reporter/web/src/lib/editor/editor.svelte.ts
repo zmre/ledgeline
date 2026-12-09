@@ -427,9 +427,10 @@ export class EditorStore {
             const made = await api.createReport(body);
             this.newOpen = false;
             await app.loadFolder();
+            // Tagged with the new report's path: only its load opens the editor.
+            if (edit) app.editAfterLoad = made.path;
             app.open(made.path);
             app.say(`Created ${made.path}.`);
-            if (edit) app.editAfterLoad = true;
         } catch (error) {
             app.say(`The report wasn't created: ${message(error)}`, "error");
         }
