@@ -9,7 +9,7 @@
 import {defaultKeymap, history, historyKeymap, indentWithTab} from "@codemirror/commands";
 import {indentUnit} from "@codemirror/language";
 import {highlightSelectionMatches, search, searchKeymap} from "@codemirror/search";
-import {EditorState, RangeSetBuilder} from "@codemirror/state";
+import {Compartment, EditorState, RangeSetBuilder} from "@codemirror/state";
 import {
     Decoration,
     drawSelection,
@@ -23,6 +23,7 @@ import {
     type DecorationSet,
     type ViewUpdate,
 } from "@codemirror/view";
+import {lineEndingOf, withLineEnding, type LineEnding} from "./lineEnding";
 
 export interface CodeViewOptions {
     doc: string;
@@ -127,13 +128,30 @@ const theme = EditorView.theme({
     ".cm-lr-heading": {fontWeight: "600"},
 });
 
+/** The editor's line separator for a text: CRLF reports keep CRLF on save. */
+function separator(eol: LineEnding) {
+    return eol === "\r\n" ? EditorState.lineSeparator.of("\r\n") : [];
+}
+
+/** A text as the editor holds it: with a CRLF separator, every break as CRLF
+ * (CodeMirror then splits on CRLF only, so a stray lone LF would otherwise
+ * sit inside a line). */
+function normalised(text: string): {doc: string; eol: LineEnding} {
+    const eol = lineEndingOf(text);
+    return {doc: eol === "\r\n" ? withLineEnding(text, eol) : text, eol};
+}
+
 export function createCodeView(parent: HTMLElement, opts: CodeViewOptions): CodeView {
     let applying = false;
+    const lineSep = new Compartment();
+    const initial = normalised(opts.doc);
+    let eol = initial.eol;
     const view = new EditorView({
         parent,
         state: EditorState.create({
-            doc: opts.doc,
+            doc: initial.doc,
             extensions: [
+                lineSep.of(separator(eol)),
                 lineNumbers(),
                 highlightActiveLineGutter(),
                 highlightSpecialChars(),
@@ -157,18 +175,24 @@ export function createCodeView(parent: HTMLElement, opts: CodeViewOptions): Code
                     autocorrect: "off",
                 }),
                 EditorView.updateListener.of((update) => {
-                    if (update.docChanged && !applying) opts.onChange(update.state.doc.toString());
+                    // sliceDoc joins lines with the state's separator (CRLF for
+                    // a CRLF report); doc.toString() would always use "\n".
+                    if (update.docChanged && !applying) opts.onChange(update.state.sliceDoc());
                 }),
             ],
         }),
     });
     return {
         setValue(text) {
-            const current = view.state.doc.toString();
-            if (text === current) return;
+            if (text === view.state.sliceDoc()) return;
+            const next = normalised(text);
             applying = true;
             try {
-                view.dispatch({changes: {from: 0, to: current.length, insert: text}});
+                // The separator first: a change's text is split into lines by
+                // the separator of the state it applies to.
+                if (next.eol !== eol) view.dispatch({effects: lineSep.reconfigure(separator(next.eol))});
+                eol = next.eol;
+                view.dispatch({changes: {from: 0, to: view.state.doc.length, insert: next.doc}});
             } finally {
                 applying = false;
             }

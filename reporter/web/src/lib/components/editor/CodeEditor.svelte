@@ -5,6 +5,7 @@
 <script lang="ts">
     import {onMount} from "svelte";
     import type {CodeView} from "./codeView";
+    import {lineEndingOf, withLineEnding} from "./lineEnding";
 
     let {value = $bindable(""), label, testid = "source-editor"}: {value?: string; label: string; testid?: string} = $props();
 
@@ -36,10 +37,17 @@
         const text = value;
         view?.setValue(text);
     });
+
+    // The fallback textarea hands back "\n"-only text (the browser normalises
+    // its value); a CRLF report keeps CRLF on save. The ending follows the
+    // current value, so a report swapped in from outside brings its own.
+    const setFallback = (text: string): void => {
+        value = lineEndingOf(value) === "\r\n" ? withLineEnding(text, "\r\n") : text;
+    };
 </script>
 
 {#if failed}
-    <textarea class="textarea h-full w-full font-mono text-sm" aria-label={label} data-testid="{testid}-text" bind:value></textarea>
+    <textarea class="textarea h-full w-full font-mono text-sm" aria-label={label} data-testid="{testid}-text" bind:value={() => value, setFallback}></textarea>
 {:else}
     <div class="h-full min-h-0 overflow-hidden rounded border border-base-300 font-mono text-sm" bind:this={host} data-testid={testid}></div>
 {/if}
