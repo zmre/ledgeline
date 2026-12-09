@@ -417,3 +417,205 @@ test("g a opens Settings → Accounts, and a tag saves to the journal", async ({
     await expect(sheet.getByTestId("accounts-saved")).toBeVisible();
     expect(books("main.journal")).toMatch(/account expenses:coffee +; type: X, kpi: treat/);
 });
+
+// ---------------------------------------------------------------------------
+// Plan 59: full entry and entry templates. Last in the file: these add
+// trackers (reading:*, fitness:lift:*) the card counts above don't expect.
+// ---------------------------------------------------------------------------
+
+/** Full entry's rows, and one row's field. */
+function rows(page: Page) {
+    return page.getByTestId("full-entry-row");
+}
+
+function field(page: Page, row: number, name: "account" | "amount" | "commodity" | "comment") {
+    return rows(page).nth(row).getByTestId(`full-entry-${name}`);
+}
+
+async function fillRow(page: Page, row: number, account: string, amount: string, commodity: string): Promise<void> {
+    await field(page, row, "account").fill(account);
+    await field(page, row, "amount").fill(amount);
+    await field(page, row, "commodity").fill(commodity);
+}
+
+test("full entry: a book of two rows is one transaction, and shows on its card", async ({page}) => {
+    await openTrack(page);
+    await toCards(page);
+    await page.keyboard.press("Q");
+    const box = page.getByTestId("quick-log");
+    await expect(box.getByTestId("full-entry")).toBeVisible();
+    await expect(box.getByTestId("full-entry-description")).toBeFocused();
+    await box.getByTestId("full-entry-description").fill("The Left Hand of Darkness");
+    await box.getByTestId("full-entry-tags").fill("author:Le Guin, format:audio");
+    await fillRow(page, 0, "reading:books", "1", "book");
+    // mod+Enter adds a row after the focused one, and focuses its account.
+    await field(page, 0, "commodity").press("ControlOrMeta+Enter");
+    await expect(rows(page)).toHaveCount(2);
+    await expect(field(page, 1, "account")).toBeFocused();
+    await fillRow(page, 1, "reading:minutes", "540", "min");
+
+    const text = box.getByTestId("full-entry-text");
+    await expect(text).toContainText("2026-12-07 The Left Hand of Darkness  ; author:Le Guin, format:audio");
+    await expect(text).toContainText("(reading:minutes)  540 min");
+    await field(page, 1, "amount").press("Enter");
+    await expect(box).toBeHidden();
+    await expect
+        .poll(() => books("main.journal"))
+        .toMatch(/2026-12-07 The Left Hand of Darkness {2}; author:Le Guin, format:audio\n {4}\(reading:books\) +1 book\n {4}\(reading:minutes\) +540 min\n/);
+    await expect(card(page, "reading:books")).toBeVisible();
+    await expect(card(page, "reading:minutes")).toContainText("540");
+});
+
+test("full entry: a lift with a level row; rows move with alt+arrows and go with mod+Backspace", async ({page}) => {
+    await openTrack(page);
+    await toCards(page);
+    await page.keyboard.press("q");
+    const box = page.getByTestId("quick-log");
+    // Tab from an empty line opens full entry.
+    await box.getByTestId("quick-log-input").press("Tab");
+    await expect(box.getByTestId("full-entry")).toBeVisible();
+    await box.getByTestId("full-entry-description").fill("Lift");
+    await box.getByTestId("full-entry-tags").fill("session:A");
+    await fillRow(page, 0, "fitness:lift:squat:weight", "225", "lb");
+    await rows(page).nth(0).getByTestId("full-entry-level").check();
+    await field(page, 0, "account").press("ControlOrMeta+Enter");
+    await fillRow(page, 1, "fitness:lift:squat:reps", "15", "rep");
+    await field(page, 1, "account").press("ControlOrMeta+Enter");
+    await fillRow(page, 2, "fitness:lift:squat:volume", "3375", "lb");
+    await field(page, 2, "comment").fill("3x5");
+
+    // The weight row goes last: alt+↓ twice from its account.
+    await field(page, 0, "account").focus();
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.keyboard.press("Alt+ArrowDown");
+    await expect(field(page, 2, "account")).toHaveValue("fitness:lift:squat:weight");
+    await expect(field(page, 2, "account")).toBeFocused();
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect(field(page, 1, "account")).toHaveValue("fitness:lift:squat:weight");
+    await page.keyboard.press("Alt+ArrowDown");
+    // A stray row, removed with mod+Backspace.
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(rows(page)).toHaveCount(4);
+    await page.keyboard.press("ControlOrMeta+Backspace");
+    await expect(rows(page)).toHaveCount(3);
+
+    const text = box.getByTestId("full-entry-text");
+    await expect(text).toContainText("(fitness:lift:squat:weight)  = 225 lb");
+    await field(page, 0, "amount").press("Enter");
+    await expect(box).toBeHidden();
+    await expect
+        .poll(() => books("main.journal"))
+        .toMatch(
+            /2026-12-07 Lift {2}; session:A\n {4}\(fitness:lift:squat:reps\) +15 rep\n {4}\(fitness:lift:squat:volume\) +3375 lb {2}; 3x5\n {4}\(fitness:lift:squat:weight\) += 225 lb\n/
+        );
+});
+
+test("full entry: save as template, the template prefills, pin it to ⌘⌥1", async ({page}) => {
+    await openTrack(page);
+    await toCards(page);
+    await page.keyboard.press("Q");
+    const box = page.getByTestId("quick-log");
+    await box.getByTestId("full-entry-description").fill("Novel");
+    await box.getByTestId("full-entry-tags").fill("format:paper");
+    await fillRow(page, 0, "reading:books", "1", "book");
+    await field(page, 0, "commodity").press("ControlOrMeta+Enter");
+    await fillRow(page, 1, "reading:pages", "300", "page");
+    await box.getByTestId("full-entry-save").check();
+    await box.getByTestId("full-entry-save-name").fill("Novel");
+    await expect(box.getByTestId("full-entry-text")).toContainText("template:Novel");
+    await field(page, 1, "amount").press("Enter");
+    await expect(box).toBeHidden();
+    await expect.poll(() => count("main.journal", "template:Novel")).toBe(1);
+
+    // The quick line finds it by name; Tab opens it prefilled, amounts as hints.
+    await page.keyboard.press("q");
+    await box.getByTestId("quick-log-input").fill("nov");
+    await expect(box.locator('[data-testid="quick-log-template"][data-name="Novel"]')).toBeVisible();
+    await box.getByTestId("quick-log-input").press("Tab");
+    await expect(box.getByTestId("full-entry-title")).toHaveText("From the template Novel");
+    await expect(box.getByTestId("full-entry-description")).toHaveValue("Novel");
+    await expect(box.getByTestId("full-entry-tags")).toHaveValue("format:paper");
+    await expect(field(page, 1, "account")).toHaveValue("reading:pages");
+    await expect(field(page, 1, "amount")).toHaveValue("");
+    await expect(field(page, 1, "amount")).toHaveAttribute("placeholder", "300");
+    // The first amount has the keys; Tab walks to the next.
+    await expect(field(page, 0, "amount")).toBeFocused();
+    await page.keyboard.type("1");
+    await page.keyboard.press("Tab");
+    await expect(field(page, 1, "amount")).toBeFocused();
+
+    await page.keyboard.press(PIN);
+    await expect(page.getByTestId("notice")).toContainText("Pinned Novel (template) as ⌘⌥1");
+    await page.keyboard.press("Escape");
+    await expect(box).toBeHidden();
+
+    // ⌘⌥1 from the page opens it; the entry made from it doesn't carry the tag.
+    await page.keyboard.press(slot(1));
+    await expect(box.getByTestId("full-entry-title")).toHaveText("From the template Novel");
+    await expect(field(page, 0, "amount")).toBeFocused();
+    await page.keyboard.type("1");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("120");
+    await expect(box.getByTestId("full-entry-text")).toContainText("120 page");
+    await expect(box.getByTestId("full-entry-text")).not.toContainText("template:");
+    await page.keyboard.press("Enter");
+    await expect(box).toBeHidden();
+    await expect.poll(() => count("main.journal", "(reading:pages)  120 page")).toBe(1);
+    expect(count("main.journal", "template:Novel")).toBe(1);
+
+    // Unpin, so the favourites start empty for anything after.
+    await page.keyboard.press(slot(1));
+    await expect(box.getByTestId("full-entry-title")).toHaveText("From the template Novel");
+    await page.keyboard.press(PIN);
+    await expect(page.getByTestId("notice")).toContainText("Unpinned Novel (template)");
+    await page.keyboard.press("Escape");
+});
+
+test("Use as template… makes an existing entry a template", async ({page}) => {
+    await openTrack(page, "?tracker=fitness%3Arun&journal=main.journal&interval=W");
+    const detail = page.getByTestId("tracker-detail");
+    await expect(detail.getByTestId("entries")).toBeVisible();
+    await page.keyboard.press("T");
+    const dialog = page.getByTestId("use-template");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("use-template-name")).toBeFocused();
+    await page.keyboard.type("Run");
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("notice")).toContainText("is the template Run now");
+    await expect.poll(() => count("log.journal", "template:Run")).toBe(1);
+
+    // It is offered by the quick line now.
+    await page.keyboard.press("q");
+    const box = page.getByTestId("quick-log");
+    await box.getByTestId("quick-log-input").fill("Run");
+    await expect(box.locator('[data-testid="quick-log-template"][data-name="Run"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+});
+
+test("full entry: real rows that don't balance are refused, and the logger says why", async ({page}) => {
+    await openTrack(page);
+    await toCards(page);
+    await page.keyboard.press("Q");
+    const box = page.getByTestId("quick-log");
+    await box.getByTestId("full-entry-description").fill("Bookshop");
+    await fillRow(page, 0, "expenses:coffee", "18", "$");
+    await rows(page).nth(0).getByTestId("full-entry-real").check();
+    await field(page, 0, "commodity").press("ControlOrMeta+Enter");
+    await fillRow(page, 1, "assets:cash", "-15", "$");
+    await rows(page).nth(1).getByTestId("full-entry-real").check();
+
+    const error = box.getByTestId("full-entry-error");
+    await expect(error).toContainText("don't balance: they add up to 3 $");
+    await field(page, 1, "amount").press("Enter");
+    await expect(box).toBeVisible();
+    await expect(error).toContainText("don't balance");
+    expect(count("main.journal", "Bookshop") + count("log.journal", "Bookshop")).toBe(0);
+
+    // Leaving the paying row empty balances it.
+    await field(page, 1, "amount").fill("");
+    await expect(box.getByTestId("full-entry-text")).toContainText("assets:cash");
+    await expect(error).toBeHidden();
+    await page.keyboard.press("Escape");
+    expect(count("main.journal", "Bookshop") + count("log.journal", "Bookshop")).toBe(0);
+});

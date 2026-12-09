@@ -477,7 +477,7 @@
                                 data-testid="quick-log-template"
                                 data-name={template.name}
                             >
-                                {#if i === 0}<kbd class="kbd kbd-xs">Tab</kbd>{/if}
+                                {#if i === 0 && suggestions.length === 0}<kbd class="kbd kbd-xs">Tab</kbd>{/if}
                                 <span class="truncate">{template.name}</span>
                                 <span class="truncate text-base-content/60">
                                     template · {template.rows.length}

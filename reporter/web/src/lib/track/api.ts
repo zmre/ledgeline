@@ -92,8 +92,13 @@ export const quickLog = (input: QuickInput): Promise<QuickAnswer> => request("PO
 
 export const fetchSlots = async (): Promise<Slot[]> => (await request<{slots: Slot[]}>("GET", "/api/track/favourites", undefined, isSlots)).slots;
 
-export const savePinned = async (pinned: Favourite[]): Promise<Slot[]> =>
-    (await request<{slots: Slot[]}>("PUT", "/api/track/favourites", {pinned}, isSlots)).slots;
+/** Save the pinned favourites: a template as `{template}` alone, the rest as `{account, from, commodity}`. */
+export const savePinned = async (pinned: Favourite[]): Promise<Slot[]> => {
+    const wire = pinned.map((f) =>
+        f.template !== null && f.template !== undefined ? {template: f.template} : {account: f.account, from: f.from, commodity: f.commodity}
+    );
+    return (await request<{slots: Slot[]}>("PUT", "/api/track/favourites", {pinned: wire}, isSlots)).slots;
+};
 
 export const fetchEntryData = (): Promise<EntryData> => request("GET", "/api/track/templates", undefined, isEntryData);
 

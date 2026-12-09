@@ -539,7 +539,13 @@ impl Favourite {
         from: Option<&str>,
         template: Option<&str>,
     ) -> Result<Self, &'static str> {
-        match (template, account, commodity, from) {
+        // An empty member is no member (a client may send `account: ""`).
+        match (
+            given(template),
+            given(account),
+            given(commodity),
+            given(from),
+        ) {
             (Some(name), None, None, None) => Self::template(name),
             (Some(_), ..) => Err("has a template entry with other members"),
             (None, Some(account), ..) => Self::new(account, commodity, from),
@@ -566,6 +572,11 @@ impl Favourite {
         }
         toml_edit::Value::InlineTable(table)
     }
+}
+
+/// `text` unless it is empty or blank: an empty member is no member.
+fn given(text: Option<&str>) -> Option<&str> {
+    text.filter(|t| !t.trim().is_empty())
 }
 
 /// `favourites` once each, in first-seen order.
@@ -3017,7 +3028,7 @@ unknownKey = { deep = [1, 2] }
             .check_json(&serde_json::json!([
                 {"account": "fitness:run", "commodity": "mi"},
                 {"template": " Lift "},
-                {"template": "Lift", "account": null},
+                {"template": "Lift", "account": "", "from": null},
             ]))
             .expect("favourites");
         let PrefValue::Favourites(list) = &ok else {
