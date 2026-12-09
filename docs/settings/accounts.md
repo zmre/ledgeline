@@ -13,6 +13,18 @@ Settings → Accounts edits your chart of accounts: the `account` directives in 
 account assets:bank:checking  ; type: C, bsgroup: Cash and cash equivalents, opened 2019
 ```
 
+The comment can continue on indented `;` lines directly under the directive. Ledgeline reads tags there exactly as hledger does:
+
+```journal
+account expenses:food  ; type: X
+  ; budget: monthly
+  ; groceries and eating out, track: sum
+```
+
+- Only `;` lines count, indented by at least one space or a tab. The first line that isn't one ends the comment: a blank line, a line at the left edge, an indented `#` or `*` comment, or a subdirective such as `alias groceries` or `note …`. Tags after that are not the account's, in hledger or in Ledgeline.
+- A tag's value runs to the next comma or the end of its line.
+- A tag written twice keeps both values (`tag:dup=one` and `tag:dup=two` both match). Where only one value can count, such as `type:`, the first one wins.
+
 Ledgeline's reports read several of those tags. This tab puts each one in a labelled field, so you don't have to remember the spelling or the allowed values. It can also rename an account, tag several accounts at once, and close one.
 
 ![Settings → Accounts with assets:bank:checking open in the editor](images/accounts.png)
@@ -93,7 +105,8 @@ Tick the box on each row, or press <kbd>space</kbd> on the row under the cursor.
 A few things to know:
 
 - Renaming into an account that already exists merges the two. The preview says so, and the merge can't be undone from here.
-- In a merge, the old `account` line goes, but what it said moves onto the existing account's line: any tag that account doesn't have yet, and the comment's text. The preview lists the tags that move. If both accounts have the same tag with different values (`type: A` and `type: L`, say), Ledgeline refuses the merge and says which tag; change one first. A comment too long to fit on the line is listed in the preview, and goes with the old line.
+- In a merge, the old `account` line goes, with its indented comment lines, but what it said moves onto the existing account's line: any tag that account doesn't have yet (tags on its indented `;` lines included), and the comment's text. The preview lists the tags that move. If both accounts have the same tag with different values (`type: A` and `type: L`, say), Ledgeline refuses the merge and says which tag; change one first. A comment too long to fit on the line, or an indented `#` comment that hledger ignores, is listed in the preview and goes with the old line.
+- If the old `account` line has `alias` lines (or another subdirective, such as `note`) under it, the merge keeps that line and its subdirectives, and the preview warns you. Its postings still move and its other tags still move onto the existing account. Remove the old line by hand once you no longer need its aliases.
 - Budget goals (`~`) and automatic posting rules (`=`) that name the old account are left as written. The preview counts them, so you can change them by hand.
 - A rename is your own edit, so it writes through to included files outside your journal's folder. The preview lists them. Any new `account` line it adds goes into your journal's folder.
 
@@ -113,11 +126,11 @@ Saving an existing account rewrites only that line's comment, from the `;` to th
 account assets:brokerage:vti  ; type: A, holdings: stock, yahoo: VTI, bought through work
 ```
 
-This means hand formatting inside a comment, such as extra spaces or a different tag order, is normalised the first time you save that account from here. Lines you don't touch are left byte for byte.
+This means hand formatting inside a comment, such as extra spaces or a different tag order, is normalised the first time you save that account from here. A comment that continues on indented `;` lines is folded onto the `account` line, since all its tags are written there. Lines you don't touch are left byte for byte. Changing one tag from Ledgeline Reporter's Track or from the assistant is different: it edits the tag on whichever line holds it and leaves the other lines alone.
 
 Saving an undeclared account adds a new `account` line. It goes right after the last `account` line in the target file, or at the end of the file if that file has none.
 
-**Remove declaration** (<kbd>⌘⌫</kbd>, on the Advanced tab) deletes the declaration line when you save. The save doesn't touch transactions that use the account, so the account goes back to being undeclared.
+**Remove declaration** (<kbd>⌘⌫</kbd>, on the Advanced tab) deletes the declaration line, and the indented lines under it, when you save. The save doesn't touch transactions that use the account, so the account goes back to being undeclared.
 
 ## Where declarations live
 
