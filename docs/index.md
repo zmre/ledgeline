@@ -35,7 +35,7 @@ Ledgeline reads the journal itself and reproduces hledger's numbers exactly, wit
 nix run --accept-flake-config github:zmre/ledgeline -- ~/finance/2026.journal
 ```
 
-`--accept-flake-config` lets Nix download prebuilt binaries from the project's cache instead of compiling. On macOS, `nix build github:zmre/ledgeline` produces `result/Applications/Ledgeline.app`, which you can open or copy to Applications. The Nix package holds both apps, so `nix build` also gives you `Ledgeline Invoicer.app`, and `nix profile install` installs both. See [Getting it](invoicer/index.md#getting-it) for running the invoicer.
+`--accept-flake-config` lets Nix download prebuilt binaries from the project's cache instead of compiling. On macOS, `nix build github:zmre/ledgeline` produces `result/Applications/Ledgeline.app`, which you can open or copy to Applications. The Nix package holds all three apps, so `nix build` also gives you `Ledgeline Invoicer.app` and `Ledgeline Reporter.app`, and `nix profile install` installs all three. See [Getting it](invoicer/index.md#getting-it) for running the invoicer and [Ledgeline Reporter](reporter/index.md) for Reporter.
 
 **Cargo (Linux, Intel Macs).** Without Nix, install from crates.io (on Windows this needs [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the C++ workload):
 

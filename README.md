@@ -182,7 +182,7 @@ The default package puts `ledgeline` and `ledgeline-invoicer` in `bin/`, with a 
 The window opens with **no title bar and no menu bar**. The app draws its own header, and an in-window GTK menu bar is out of place under a tiling Wayland
 compositor. Press <kbd>F10</kbd> to show both (and again to hide them). You need the menu bar to open a file with the mouse. Otherwise, use <kbd>Ctrl</kbd>+<kbd>O</kbd> to pick a ledger file to open.
 
-The Linux package wraps both binaries so that nixpkgs' Mesa is available as a **last-resort** EGL driver, appended to the search path and never substituted for it, so your host driver still wins wherever there is one. Without it, WebKitGTK aborts its web process on any non-NixOS host and you get a blank window. This is also why `.#ledgeline` and `.#invoicerWithSpa` (the bare, unwrapped binaries) are not the things to install.
+The Linux package wraps all three app binaries so that nixpkgs' Mesa is available as a **last-resort** EGL driver, appended to the search path and never substituted for it, so your host driver still wins wherever there is one. Without it, WebKitGTK aborts its web process on any non-NixOS host and you get a blank window. This is also why `.#ledgeline` and `.#invoicerWithSpa` (the bare, unwrapped binaries) are not the things to install.
 
 ### Mac Nix notes
 
@@ -192,9 +192,10 @@ The Linux package wraps both binaries so that nixpkgs' Mesa is available as a **
 nix build github:zmre/ledgeline                    # or, in a local checkout: nix build
 open result/Applications/Ledgeline.app             # macOS — real UI embedded
 open "result/Applications/Ledgeline Invoicer.app"
+open "result/Applications/Ledgeline Reporter.app"
 ```
 
-The same build also links the command-line entry points, `result/bin/ledgeline` and `result/bin/ledgeline-invoicer`.
+The same build also links the command-line entry points, `result/bin/ledgeline`, `result/bin/ledgeline-invoicer` and `result/bin/ledgeline-reporter`.
 
 ### Nix binary cache (skip the build)
 
@@ -215,7 +216,7 @@ or, on NixOS / nix-darwin, the equivalent `nix.settings.{extra-substituters,extr
 > `ignoring untrusted flake configuration setting 'extra-substituters'` and builds from source,
 > which is fine, but slower.
 
-CI pushes the Linux and macOS `ledgeline` binaries, the macOS distributable (`.#macDist`, which holds `Ledgeline.app` and `Ledgeline Invoicer.app`) and the crane dependency layer. Coverage is best-effort. Cachix garbage-collects, so it eventually evicts older revisions.
+CI pushes the Linux and macOS `ledgeline` binaries, the macOS distributable (`.#macDist`, which holds `Ledgeline.app`, `Ledgeline Invoicer.app` and `Ledgeline Reporter.app`) and the crane dependency layer. Coverage is best-effort. Cachix garbage-collects, so it eventually evicts older revisions.
 
 ## Development (or if you don't have nix)
 

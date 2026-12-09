@@ -1583,10 +1583,11 @@
         # SPA-in-Nix pieces they are assembled from. Guarded so `nix flake check`
         # / builds on Linux never force the platform-specific (aarch64-darwin) SPA
         # node_modules FOD. On darwin `default` is OVERRIDDEN to `macDist` —
-        # `result/bin/{ledgeline,ledgeline-invoicer}` (CLIs, real SPAs) +
-        # `result/Applications/{Ledgeline.app,Ledgeline Invoicer.app}` — so a
-        # bare `nix build` (or a profile install) puts BOTH binaries on PATH and
-        # both apps where nix-darwin / home-manager pick them up. `.#macApp` is
+        # `result/bin/{ledgeline,ledgeline-invoicer,ledgeline-reporter}` (CLIs,
+        # real SPAs) + `result/Applications/{Ledgeline.app,Ledgeline
+        # Invoicer.app,Ledgeline Reporter.app}` — so a bare `nix build` (or a
+        # profile install) puts all three binaries on PATH and all three apps
+        # where nix-darwin / home-manager pick them up. `.#macApp` is
         # the Ledgeline bundle alone. On Linux `default` is `linuxDist` (above).
         # `.#ledgeline` remains the bare binary on every system (CI).
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.isDarwin && hasRealSpa) {
