@@ -18,7 +18,7 @@
 use super::book::{SeedAccount, TimeConfig};
 use super::model::is_under;
 use super::{TagRole, TimeError, check_account, is_tag_name, line_spans};
-use crate::parse::{parse_tags, split_account_name};
+use crate::parse::{account_block_line, account_comment_line, parse_tags, split_account_name};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
@@ -35,10 +35,17 @@ pub struct Declaration {
     pub name: String,
     /// The comment after `;`, trimmed (empty when none).
     pub comment: String,
-    /// Its tags.
+    /// Its tags: the directive line's, then those on the indented `;` lines
+    /// under it, which hledger reads as the rest of its comment
+    /// ([`crate::parse::account_comment_line`]).
     pub tags: Vec<(String, String)>,
     start: usize,
     end: usize,
+    /// Each of those indented `;` lines, as `(start, end)` of its content.
+    comment_lines: Vec<(usize, usize)>,
+    /// Index of the last line of the directive's indented block (its own
+    /// line when it has none): a new line never goes inside the block.
+    last: usize,
 }
 
 /// A parsed accounts file.
@@ -53,10 +60,12 @@ impl AccountsDoc {
     /// Parse the file's `account` lines (everything else is kept, unread).
     #[must_use]
     pub fn parse(text: &str) -> Self {
-        let declarations = line_spans(text)
-            .into_iter()
+        let spans = line_spans(text);
+        let content = |at: usize| &text[spans[at].0..spans[at].1];
+        let declarations = spans
+            .iter()
             .enumerate()
-            .filter_map(|(line, (start, end, _))| {
+            .filter_map(|(line, &(start, end, _))| {
                 let body = text[start..end].strip_prefix("account")?;
                 if !body.starts_with([' ', '\t']) {
                     return None;
@@ -64,13 +73,28 @@ impl AccountsDoc {
                 let (name, comment, _) = split_account_name(body.trim_start())?;
                 // `split_account_name` hands back the comment after its `;`.
                 let comment = comment.map(str::trim).unwrap_or("").to_string();
+                let mut tags = parse_tags(&comment);
+                let mut comment_lines = Vec::new();
+                for &(from, to, _) in &spans[line + 1..] {
+                    let Some(more) = account_comment_line(&text[from..to]) else {
+                        break;
+                    };
+                    tags.extend(parse_tags(more));
+                    comment_lines.push((from, to));
+                }
+                let last = (line + 1..spans.len())
+                    .take_while(|&at| account_block_line(content(at)))
+                    .last()
+                    .unwrap_or(line);
                 Some(Declaration {
                     line,
-                    tags: parse_tags(&comment),
+                    tags,
                     name,
                     comment,
                     start,
                     end,
+                    comment_lines,
+                    last,
                 })
             })
             .collect();
@@ -155,9 +179,29 @@ impl AccountsDoc {
                 None => Err(TimeError::NotFound(format!("{name} is not declared"))),
             };
         };
-        let comment = super::with_tag(&decl.comment, tag, value);
-        let line = render_line(name, &comment, self.comment_column());
-        let text = splice(&self.text, decl.start..decl.end, &line);
+        // A tag already on one of the indented `;` lines (and not on the
+        // directive's own) is changed there, never written twice.
+        let below = decl.comment_lines.iter().find(|&&(start, end)| {
+            !crate::accounts::tags::has_tag(&decl.comment, tag)
+                && crate::accounts::tags::has_tag(&self.text[start..end], tag)
+        });
+        let text = match below {
+            Some(&(start, end)) => {
+                let line = &self.text[start..end];
+                let marker = line.find(';').unwrap_or(0);
+                let rest = crate::edit::upsert_tag(&line[marker + 1..], tag, value);
+                splice(
+                    &self.text,
+                    start..end,
+                    &format!("{}{rest}", &line[..=marker]),
+                )
+            }
+            None => {
+                let comment = super::with_tag(&decl.comment, tag, value);
+                let line = render_line(name, &comment, self.comment_column());
+                splice(&self.text, decl.start..decl.end, &line)
+            }
+        };
         let want = self
             .expected()
             .into_iter()
@@ -266,7 +310,7 @@ impl AccountsDoc {
                 .rev()
                 .find(|d| by_segment(&d.name, name) == Ordering::Less)
             {
-                Some(before) => line_next(before.line),
+                Some(before) => line_next(before.last),
                 None => line_start(block[0].line),
             };
             return insert_at(&self.text, at, &format!("{line}{nl}"), nl);
@@ -455,6 +499,37 @@ mod tests {
              account internal:admin\n"
             ),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn tags_on_indented_comment_lines_are_read_and_edited_where_they_are() {
+        let text =
+            "account clients:acme  ; customer: Acme Corp\n  ; item: ARCH\naccount clients:beta\n";
+        let doc = AccountsDoc::parse(text);
+        let acme = doc.declaration("clients:acme").expect("declared");
+        assert_eq!(
+            acme.tags,
+            tags(&[("customer", "Acme Corp"), ("item", "ARCH")])
+        );
+        // The parser agrees.
+        let journal = crate::parse_journal(text, "t.journal").expect("parses");
+        assert_eq!(journal.accounts[0].tags, acme.tags);
+        // Setting it edits the indented line, not a second `item:`.
+        let set = doc
+            .set_tag("clients:acme", "item", Some("TAX"))
+            .expect("set");
+        assert_eq!(
+            set,
+            "account clients:acme  ; customer: Acme Corp\n  ; item: TAX\naccount clients:beta\n"
+        );
+        // A new line goes after the block, never inside it.
+        let declared = doc.declare("clients:acme:x", &[]).expect("declare");
+        assert!(
+            declared.starts_with(
+                "account clients:acme  ; customer: Acme Corp\n  ; item: ARCH\naccount clients:acme:x\n"
+            ),
+            "{declared}"
         );
     }
 
