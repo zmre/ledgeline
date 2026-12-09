@@ -127,6 +127,13 @@ html[data-lr-nav="keys"] .lr-content g.mark:focus-visible {
     outline-offset: 2px;
 }
 
+/* A block selected with j/k focuses its chart (for the arrow keys) and
+   already has the block's ring: no second ring inside it. A mark the
+   arrows reach still gets its own. */
+html[data-lr-nav="keys"] .lr-block.lr-focused .lr-content svg:focus-visible {
+    outline: none;
+}
+
 .lr-content svg:focus,
 .lr-content g.mark:focus {
     outline: none;

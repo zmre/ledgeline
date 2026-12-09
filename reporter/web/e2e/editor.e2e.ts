@@ -221,3 +221,15 @@ test("Remember the last viewed report: off by default, saved in ledgeline.toml, 
     await openApp(page, EDITOR_SERVER_URL);
     await expect(page.getByTestId("no-report")).toBeVisible();
 });
+
+test("one ring: j/k selects a block without a second ring on its chart, and the editor's tabs draw none", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL, "reports/spans.md");
+    await focusBlock(page, 1);
+    const svg = reportFrame(page).locator(".lr-block.lr-focused svg").first();
+    await expect.poll(() => svg.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    expect(await svg.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
+    await page.keyboard.press("e");
+    const tab = page.getByTestId("tab-source");
+    await expect(tab).toBeVisible();
+    expect(await tab.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
+});

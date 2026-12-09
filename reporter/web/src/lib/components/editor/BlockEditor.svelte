@@ -64,7 +64,7 @@
                     type="button"
                     role="tab"
                     data-control
-                    class="btn join-item btn-xs {draft.tab === 'source' ? 'btn-primary' : ''}"
+                    class="btn join-item btn-xs focus-visible:outline-none {draft.tab === 'source' ? 'btn-primary' : ''}"
                     aria-selected={draft.tab === "source"}
                     title="Data: where the numbers come from (mod+1)"
                     data-testid="tab-source"
@@ -76,7 +76,7 @@
                     type="button"
                     role="tab"
                     data-control
-                    class="btn join-item btn-xs {draft.tab === 'display' ? 'btn-primary' : ''}"
+                    class="btn join-item btn-xs focus-visible:outline-none {draft.tab === 'display' ? 'btn-primary' : ''}"
                     aria-selected={draft.tab === "display"}
                     title="Display (mod+2)"
                     data-testid="tab-display"
