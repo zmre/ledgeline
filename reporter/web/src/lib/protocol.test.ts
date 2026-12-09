@@ -16,7 +16,15 @@ describe("frame messages", () => {
         expect(frameMessage({lr: 1, type: "nope"})).toBeNull();
         expect(frameMessage({lr: 1, type: "key", key: "j"})).toBeNull();
         expect(frameMessage({lr: 1, type: "expand", id: "x".repeat(500)})).toBeNull();
-        expect(frameMessage({lr: 1, type: "expand", id: "x", mark: "bad"})).toBeNull();
+    });
+
+    // Code review 2026-12-08, finding 29: a mark it can't use is dropped;
+    // the block still expands. Labels up to 1000 characters are kept.
+    it("expand a block without a mark it can't use", () => {
+        expect(frameMessage({lr: 1, type: "expand", id: "x", mark: "bad"})).toEqual({lr: 1, type: "expand", id: "x"});
+        expect(frameMessage({lr: 1, type: "expand", id: "x", mark: {series: "a", x: "x".repeat(1001), value: "3"}})).toEqual({lr: 1, type: "expand", id: "x"});
+        const long = {series: "s".repeat(1000), x: "x".repeat(1000), value: "v".repeat(1000)};
+        expect(frameMessage({lr: 1, type: "expand", id: "x", mark: long})).toEqual({lr: 1, type: "expand", id: "x", mark: long});
     });
 });
 
