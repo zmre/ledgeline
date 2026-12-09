@@ -577,3 +577,81 @@ fn remember_last_report_is_off_until_turned_on_and_keeps_the_rest_of_the_file() 
     root.set_remember_last_report(false).expect("writes");
     assert!(!root.remember_last_report_setting());
 }
+
+// Plan 57 §1: a hand-set `[reporter] journals` narrows Track's journals;
+// each entry that isn't one of the folder's own journals is a warning.
+#[test]
+fn track_journals_narrow_to_the_folders_own_and_say_what_was_left_out() {
+    let root = ReportRoot::new(Box::new(books()));
+    assert_eq!(root.track_journals_setting(), None, "no ledgeline.toml");
+    let root = ReportRoot::new(Box::new(
+        books().with_file("ledgeline.toml", "[reporter]\njournal = \"all.journal\"\n"),
+    ));
+    assert_eq!(root.track_journals_setting(), None, "no `journals` key");
+
+    let root = ReportRoot::new(Box::new(books().with_file(
+        "ledgeline.toml",
+        "[reporter]\njournals = [\"habits/days.timedot\", \"/money.journal\", \"money.journal\", \
+         \"missing.journal\", \"../out.journal\", \"shared/x.args\"]\n",
+    )));
+    let read = root.track_journals_setting().expect("set");
+    assert_eq!(
+        read.journals,
+        [vp("habits/days.timedot"), vp("money.journal")],
+        "in order, without repeats"
+    );
+    assert_eq!(read.warnings.len(), 3, "{:?}", read.warnings);
+    assert!(
+        read.warnings[0].contains("missing.journal"),
+        "{:?}",
+        read.warnings
+    );
+    assert!(
+        read.warnings
+            .iter()
+            .all(|w| w.contains("[reporter] journals"))
+    );
+    assert!(read.warnings.iter().any(|w| w.contains("../out.journal")));
+    assert!(read.warnings.iter().any(|w| w.contains("x.args")));
+
+    let root = ReportRoot::new(Box::new(books().with_file(
+        "ledgeline.toml",
+        "[reporter]\njournals = \"money.journal\"\n",
+    )));
+    assert_eq!(
+        root.track_journals_setting().expect("set").journals,
+        [vp("money.journal")]
+    );
+    let root = ReportRoot::new(Box::new(
+        books().with_file("ledgeline.toml", "[reporter]\njournals = 3\n"),
+    ));
+    let read = root.track_journals_setting().expect("set");
+    assert!(read.journals.is_empty());
+    assert!(
+        read.warnings[0].contains("should be a path or a list"),
+        "{read:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_track_journal_through_a_link_out_is_left_out() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let outside = dir.path().join("outside");
+    let books = dir.path().join("books");
+    std::fs::create_dir_all(&outside).expect("mkdir");
+    std::fs::create_dir_all(&books).expect("mkdir");
+    std::fs::write(outside.join("far.journal"), TXN).expect("write");
+    std::fs::write(books.join("main.journal"), TXN).expect("write");
+    std::os::unix::fs::symlink(outside.join("far.journal"), books.join("far.journal"))
+        .expect("link");
+    std::fs::write(
+        books.join("ledgeline.toml"),
+        "[reporter]\njournals = [\"main.journal\", \"far.journal\"]\n",
+    )
+    .expect("write");
+    let root = ReportRoot::local(&books.canonicalize().expect("canonical"));
+    let read = root.track_journals_setting().expect("set");
+    assert_eq!(read.journals, [vp("main.journal")]);
+    assert!(read.warnings[0].contains("outside the folder"), "{read:?}");
+}

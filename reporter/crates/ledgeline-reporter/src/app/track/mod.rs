@@ -24,8 +24,12 @@
 //!
 //! **Which books.** Track reads the folder's default journals: a hand-made
 //! `[reporter] journal` in `ledgeline.toml`, else the only standalone
-//! journal, else every standalone journal (plan 57 §1). A request names one
-//! with `journal` (root-relative); the first is the default.
+//! journal, else every standalone journal (plan 57 §1). A hand-made
+//! `[reporter] journals` narrows that to the journals it lists, inside the
+//! folder only; an entry it can't use is a warning in the list (the
+//! Problems drawer), and when none is usable the usual journals apply. A
+//! request names one with `journal` (root-relative); the first is the
+//! default.
 //!
 //! **Writes.** Every entry, goal and directive is the user's own, so it may
 //! write through a link out of the folder (`Outside::WriteThrough`); nothing
@@ -174,14 +178,33 @@ impl From<TrackError> for ApiError {
 
 /// The journals Track reads (see the [module docs](self)).
 pub(crate) fn track_journals(folder: &OpenFolder) -> Result<Vec<VaultPath>, ApiError> {
+    track_books(folder).map(|(journals, _)| journals)
+}
+
+/// [`track_journals`] and what `[reporter] journals` left out (for the
+/// Problems drawer, through the list's `warnings`).
+pub(crate) fn track_books(folder: &OpenFolder) -> Result<(Vec<VaultPath>, Vec<String>), ApiError> {
     let root = folder.report_root();
-    match root.resolve_journals(&VaultPath::root(), &Frontmatter::default()) {
-        Ok(journals) => Ok(journals.paths),
-        Err(InputsError::NoJournal { .. }) if !root.standalone_journals().is_empty() => {
-            Ok(root.standalone_journals().to_vec())
+    let mut warnings = Vec::new();
+    if let Some(narrowed) = root.track_journals_setting() {
+        warnings = narrowed.warnings;
+        if !narrowed.journals.is_empty() {
+            return Ok((narrowed.journals, warnings));
         }
-        Err(error) => Err(ApiError::status(StatusCode::CONFLICT, error.to_string())),
+        warnings.push(format!(
+            "`[reporter] {}` in ledgeline.toml names no journal Track can read, so it reads the \
+             folder's usual journals",
+            reporter_core::root::TRACK_JOURNALS
+        ));
     }
+    let journals = match root.resolve_journals(&VaultPath::root(), &Frontmatter::default()) {
+        Ok(journals) => journals.paths,
+        Err(InputsError::NoJournal { .. }) if !root.standalone_journals().is_empty() => {
+            root.standalone_journals().to_vec()
+        }
+        Err(error) => return Err(ApiError::status(StatusCode::CONFLICT, error.to_string())),
+    };
+    Ok((journals, warnings))
 }
 
 /// One of Track's journals: `name` (root-relative), else the first.
@@ -306,10 +329,9 @@ async fn list(State(state): State<AppState>, Query(query): Query<ListQuery>) -> 
         blocking(move || Ok(auto_sort(&state))).await?
     };
     let body = blocking(move || {
-        let journals = track_journals(&folder)?;
+        let (journals, mut warnings) = track_books(&folder)?;
         let vault = books_vault(&folder);
         let mut trackers = Vec::new();
-        let mut warnings = Vec::new();
         for journal in &journals {
             match parse_books(&*vault, journal) {
                 Ok(parsed) => {

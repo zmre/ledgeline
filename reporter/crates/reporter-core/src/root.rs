@@ -47,6 +47,11 @@
 //!    parse decides, so it is the include graph hledger would follow).
 //! 4. Otherwise an error asking the author to choose ([`InputsError::NoJournal`]).
 //!
+//! The Track and Metrics area reads the same journals as a report with no
+//! `journal:` (or every standalone journal when there are several), unless
+//! a hand-made `[reporter] journals` narrows it
+//! ([`ReportRoot::track_journals_setting`]): journals inside the folder only.
+//!
 //! # The pre-flight gate
 //!
 //! hledger follows every `include`, wherever it points. So before it runs,
@@ -68,6 +73,18 @@ use ledgeline_core::ledger_file::{self, LEDGER_FILE, LedgerFile};
 
 /// `[reporter] remember-last-report`: reopen the last viewed report.
 pub const REMEMBER_LAST_REPORT: &str = "remember-last-report";
+
+/// The `[reporter]` key that narrows the journals Track reads.
+pub const TRACK_JOURNALS: &str = "journals";
+
+/// `[reporter] journals`, read ([`ReportRoot::track_journals_setting`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TrackJournals {
+    /// The journals Track reads, in the order listed, root-relative.
+    pub journals: Vec<VaultPath>,
+    /// One line per entry left out, for the Problems drawer.
+    pub warnings: Vec<String>,
+}
 
 /// The top of a `ledgeline.toml` Reporter creates (only when the user turns
 /// on "Remember the last viewed report").
@@ -734,6 +751,65 @@ impl ReportRoot {
             }
             LedgerFile::Missing | LedgerFile::Unusable(_) => None,
         }
+    }
+
+    /// `[reporter] journals` from a hand-made `ledgeline.toml` at the root
+    /// (plan 57 §1: "a hand-set `[reporter] journals` can narrow" what the
+    /// Track and Metrics area reads). Only read, never written.
+    ///
+    /// `None` when there is no file or no such key. Otherwise the entries
+    /// that name a journal inside the folder (root-relative, or with a
+    /// leading `/`, judged as `[reporter] journal` is), in order, without
+    /// repeats, and a warning for each entry that doesn't: missing, not a
+    /// journal, outside the folder or through a link out of it (Track
+    /// writes entries into these files, so it keeps to the folder's own).
+    /// A value that isn't a path or a list of paths is one warning and no
+    /// journals; the caller falls back to its usual journals then.
+    #[must_use]
+    pub fn track_journals_setting(&self) -> Option<TrackJournals> {
+        let path = VaultPath::root().child(LEDGER_FILE).ok()?;
+        let LedgerFile::Present { document, .. } = ledger_file::read(self.vault(), &path) else {
+            return None;
+        };
+        let item = document.get("reporter")?.get(TRACK_JOURNALS)?;
+        let mut out = TrackJournals::default();
+        let entries: Vec<String> = if let Some(one) = item.as_str() {
+            vec![one.to_string()]
+        } else if let Some(list) = item.as_array().and_then(|list| {
+            list.iter()
+                .map(|v| v.as_str().map(str::to_string))
+                .collect()
+        }) {
+            list
+        } else {
+            out.warnings.push(format!(
+                "`[reporter] {TRACK_JOURNALS}` in ledgeline.toml should be a path or a list of paths; \
+                 it is ignored"
+            ));
+            return Some(out);
+        };
+        for entry in entries {
+            let shown = entry.escape_debug().to_string();
+            let warn = |why: &str| {
+                format!(
+                    "`[reporter] {TRACK_JOURNALS}` in ledgeline.toml: {shown} {why}, so Track leaves it out"
+                )
+            };
+            match self.resolve_entry(&VaultPath::root(), &entry) {
+                Ok(journal) if journal.is_outside() || self.may_write(&journal).is_err() => {
+                    out.warnings.push(warn(
+                        "is outside the folder (Track reads only the folder's own journals)",
+                    ));
+                }
+                Ok(journal) => {
+                    if !out.journals.contains(&journal) {
+                        out.journals.push(journal);
+                    }
+                }
+                Err((why, _)) => out.warnings.push(warn(&format!("can't be read ({why})"))),
+            }
+        }
+        Some(out)
     }
 
     /// `[reporter] remember-last-report` in the root's `ledgeline.toml`:
