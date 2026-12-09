@@ -407,9 +407,12 @@ fn a_journal_entry_may_name_a_journal_outside_the_root() {
         why("../../.hidden/x.journal").1,
         Some(IncludeRefusal::Hidden)
     );
-    let (text, refused) = why(&format!("{}etc/hosts.journal", "../".repeat(40)));
-    assert_eq!(refused, Some(IncludeRefusal::System), "{text}");
-    assert!(text.contains("system folder"), "{text}");
+    // `/etc` is a system folder only on Unix (on Windows it's C:\etc).
+    if cfg!(unix) {
+        let (text, refused) = why(&format!("{}etc/hosts.journal", "../".repeat(40)));
+        assert_eq!(refused, Some(IncludeRefusal::System), "{text}");
+        assert!(text.contains("system folder"), "{text}");
+    }
     assert_eq!(
         why("//server/share/x.journal").1,
         Some(IncludeRefusal::Network)
