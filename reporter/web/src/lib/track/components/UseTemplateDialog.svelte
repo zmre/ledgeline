@@ -4,6 +4,7 @@
      field has the keys, `Enter` saves, `Escape` cancels. Entries in time
      files can't be templates. The name is checked again by the server. -->
 <script lang="ts">
+    import {onMount, tick, untrack} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
@@ -18,9 +19,13 @@
     registerKeys({id: "track-use-template", priority: PRIORITY.overlay, modal: true, bindings: []});
 
     const isTimeFile = (file: string): boolean => /\.(timedot|timeclock)$/i.test(file);
-    // The entry picked when the dialog opened is only a starting value.
-    // svelte-ignore state_referenced_locally
-    let selected = $state(Math.max(0, Math.min(start, entries.length - 1)));
+    // The name field takes the keys when the dialog opens (`autofocus`
+    // loses to the trap's own first focus and to a click's focus).
+    let nameField = $state<HTMLInputElement | null>(null);
+    onMount(() => void tick().then(() => nameField?.focus()));
+
+    // The row it opened on; the choice is the dialog's own after that.
+    let selected = $state(untrack(() => Math.max(0, Math.min(start, entries.length - 1))));
     let name = $state("");
     let error = $state<string | null>(null);
     let saving = $state(false);
@@ -90,8 +95,15 @@
         </ul>
         <label class="flex flex-col gap-1 text-sm">
             Template name
-            <!-- svelte-ignore a11y_autofocus -->
-            <input class="input input-sm" bind:value={name} placeholder="Lift" autocomplete="off" autofocus {onkeydown} data-testid="use-template-name" />
+            <input
+                class="input input-sm"
+                bind:this={nameField}
+                bind:value={name}
+                placeholder="Lift"
+                autocomplete="off"
+                {onkeydown}
+                data-testid="use-template-name"
+            />
         </label>
         <p class="text-xs text-base-content/60">
             <kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd> choose the entry · <kbd class="kbd kbd-xs">Enter</kbd> saves
