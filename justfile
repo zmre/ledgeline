@@ -293,6 +293,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_WRITER_CHECK=1 cargo test -p ledgeline-core --test writer_roundtrip
     LEDGELINE_HLEDGER_LOTS_CHECK=1 cargo test -p ledgeline-core --test lots_corpus
     LEDGELINE_HLEDGER_BARE_CHECK=1 cargo test -p ledgeline-core --test bare_number_parsing
+    LEDGELINE_HLEDGER_ACCOUNT_TAGS_CHECK=1 cargo test -p ledgeline-core --test account_directive_tags
 
 # Snapshot raw hledger-web JSON API responses into fixtures/api/vVERSION/
 snapshot-api:
