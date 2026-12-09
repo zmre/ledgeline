@@ -24,7 +24,7 @@ the build log are in [PLAN.md](PLAN.md).
 
 | Path                                   | Role                                                              |
 | -------------------------------------- | ----------------------------------------------------------------- |
-| `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature; `NativeEngine` for Reporter's own commands), the SVG/HTML renderer for every built-in display, template blocks, snapshots, the Track core (`track`: trackers, entries, tag index, goals, quick log), the editor's writers (`edit`) |
+| `reporter/crates/reporter-core`        | built: report model, block grammar, `DataSpec`, `DataTable`, report root (journal resolution, pre-flight), engines (`hledger` feature; `NativeEngine` for Reporter's own commands), the SVG/HTML renderer for every built-in display, template blocks, snapshots, the Track core (`track`: trackers, entries, full entries and templates, tag index, goals, quick log), the editor's writers (`edit`) |
 | `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`, `embed`, `log`, `trackers`, `export --pdf`; the app (server, MBR embedding, watcher, GUI) |
 | `reporter/web`                         | built: SvelteKit SPA (`/app`): top bar with the Reports and Metrics tabs, options bars, Browse and Problems drawers, Settings page, report frame, chooser, palette, expand, export, block editor, source view, new report |
 | `reporter/web/widget`                  | built: script injected into MBR report pages                      |
@@ -742,6 +742,55 @@ every Track write ──▶ announce(file) ──▶ SSE changed (before the wat
   cleared filter remounts sees the request.
 - **Problems.** `TrackStore.publishProblems` owns the `trackers` source:
   the load error and the list's warnings.
+
+### As built: plan 59 (full entry and entry templates)
+
+```
+QuickLog ──Tab / toggle / Q──▶ FullEntry (draft: description, tags, note, rows, saveAs)
+   ▲  templates by name (Tab), ⌘⌥N template slots          │ debounced
+   │                                                       ▼
+GET /api/track/templates ◀── Templates::read + entry_accounts      POST /api/track/entry {…, log}
+                                                           ├─ plan_full: check_rows (balance), full_transaction (read back), full_target
+                                                           └─ log: with_undo(log_full ─▶ write_transaction)
+TrackerDetail "Use as template…" / T ──▶ POST /api/track/template ──▶ mark_template (set_txn_tag, revision-checked)
+```
+
+- **Core** (`track::full`, `track::template`). A `FullEntry` is rows of
+  `Row { account, amount?, commodity?, level, real, comment }`. Rows are
+  `(virtual)` unless real; a level row writes `= AMOUNT` and must be
+  virtual. `check_rows` refuses in words (row number and account): real
+  rows that don't sum to zero per commodity unless exactly one is empty,
+  a virtual row without an amount, a level on a real row. The text is
+  built, read back with the books' styles, and compared with what was
+  asked (description, tags, accounts, kinds, amounts), so a description
+  like `* done` is refused rather than written as a status. The header
+  comment is the note then the tags (`; felt strong, session:A`).
+- **Which file.** A template's own file (when one of the journal's
+  journal files), else the first row's account: a tracker by
+  `entry::target_fitting` (the tracker rules, journal files only), else
+  its latest posting's file, its declaration's, the main journal.
+- **Templates** are transactions whose own tags hold `template:`; nothing
+  is configured or cached. A template has its description, tags (not
+  `template:` or `_…`), rows (account, its amount as a hint, commodity,
+  level, real), file and line, and `last_used`: the latest other
+  transaction with its description and account set (the recents read it;
+  entries made from a template carry no marker). Two of a name: the latest
+  by date wins, and a warning joins `GET /api/track`'s warnings (the
+  Problems drawer). Untrusted (F10): names trimmed, ≤ 64 characters, no
+  `,` `;` or control characters; descriptions, tag values and accounts
+  bounded; ≤ 200 templates and 40 rows; the SPA shows them as text.
+- **Use as template** finds the transaction by file and header line and
+  checks its date (a stale listing is `TrackError::Changed`, 409), then
+  `set_txn_tag(index, "template", name)`: one header-comment edit.
+- **Favourites.** `Favourite.template` (core `ui_prefs`) is a pinned
+  template, `{template = "Lift"}`; the slots carry `template`, and a
+  template's slot opens full entry prefilled. Recents mix trackers (latest
+  entry) and templates (`last_used`).
+- **Keys.** Global `Q` opens full entry. In the logger's modal layer, while
+  the form shows: `mod+Enter`, `mod+Backspace`, `alt+↑`, `alt+↓`
+  (`fields: true`, in `?` help). `Enter` writes the entry shown; `Tab` in a
+  template's amount goes to the next hinted amount. Track scope `T`: Use as
+  template….
 
 ### As built (phase 8): Reporter's assistant
 

@@ -19,6 +19,7 @@ file orders the work and keeps the build log.
 | 6b    | Shared accounts editor; Track area                                                            | done 2026-12-08: shared accounts editor (R5), Track core, Track UI, Reporter Accounts area |
 | 7     | Report commands (aging, balances, statement, ledger, trial balance, unbilled)                | done (trial-balance defaults confirmed by Patrick 2026-12-07) |
 | 8     | Assistant extraction (R2) and Reporter's assistant                                           | done 2026-12-08: R2 + Reporter host, prompt, tools, panel |
+| 59    | Full entry and entry templates (`plans/59-reporter-full-entry.md`), before phase 9          | built 2026-12-08 (e2e written, not yet run) |
 | 9     | Samples, logo, packaging, docs → first release (desktop, hledger)                            | —           |
 | Later | Native engine to parity → native everywhere; iOS; script plugins; importers                  | own plan    |
 
@@ -1119,3 +1120,86 @@ raw fallback, MBR parity); `src/lib/layout/model.test.ts` and
 `LayoutEditor.svelte.test.ts` (drawing by keyboard, overlap, Tab, Enter to
 rename, the raw form). e2e `e2e/layout.e2e.ts` (written, not yet run) on
 the editor fixture's new `reports/layout.md`.
+
+### 2026-12-08 — plan 59: full entry and entry templates
+
+See ARCHITECTURE "As built: plan 59". Branch `2026-12-08-full-entry`.
+
+- **F1 full entry.** `Tab` from an empty quick line (or one that names no
+  tracker to complete), the logger's Full entry / Quick line toggle, or `Q`
+  from anywhere turns the quick logger into `FullEntry.svelte`: the date
+  chip, description, tags (`name:value, …` with the first row's chips), a
+  note, and rows. The quick line's reading carries over (a tracker's row,
+  or a money pair's two real rows with the paying one empty).
+- **F2 rows.** Account (a datalist of declared and used accounts), amount,
+  commodity (starts as the account's `unit:`, own or inherited, else its
+  last commodity), Level (a balance assignment), Real, and a posting
+  comment (`3x5`, the modelling notes' set detail). `mod+Enter`,
+  `mod+Backspace` and `alt+↑/↓` are bindings on the logger's own modal key
+  layer (`fields: true`, enabled only while the form shows), so they are in
+  `?` help. Real rows must balance, or exactly one is left empty; the
+  server's reason shows before anything is written.
+- **F3 one transaction** through the quick entry's writer
+  (`write_transaction`: date-ordered, `autoSortJournal`, revision-checked),
+  undoable. The file: the template's (`Why::Template`), else the first
+  row's tracker by the tracker file rules (journal files only), else its
+  latest posting's, declaration's, main.
+- **F4 templates** are read on every request (`Templates::read`): ties go
+  to the latest by date (then file order) with a warning in
+  `GET /api/track`'s `warnings`, so the Problems drawer shows them.
+- **F5** "Save as template named …" in the form; **Use as template…** on
+  the detail's recent entries (a row button, or `T` with `↑/↓` to choose),
+  through core's `set_txn_tag` (one header edit, revision-checked; a
+  stale listing is a 409).
+- **F6** a template prefills description, tags (not `template:`), rows'
+  accounts, commodities, level and real; amounts are empty with the
+  template's as placeholders; `Tab` walks them.
+- **F7** templates matching the quick line list under it (`Tab` or `Enter`
+  opens the first); `⌘⌥P` in an open template pins it (`{template =
+  "Lift"}` in `reporter.favourites`); recents include templates.
+- **F8** nothing derived. **F9** keys above; new actions `full-entry` (`Q`,
+  global) and `track-use-template` (`T`, track). **F10** names and texts
+  from journals are trimmed, bounded (name 64, texts 200, 40 rows, 200
+  templates, 5000 accounts), control characters refused, and the SPA
+  renders them as text only.
+
+Decided while building (for review):
+
+1. **A level row is always virtual.** A real balance assignment has an
+   amount hledger computes from the running balance, so the real rows'
+   balance couldn't be checked before writing; it is refused with that
+   reason.
+2. **A note can't hold `:`** (hledger would read a tag); it goes in the
+   header comment ahead of the tags. A virtual row needs an amount; an
+   amount of 0 is refused, as for quick entries.
+3. **A taken template name is refused** both when saving from full entry
+   and in Use as template…, rather than making a tie on purpose; ties come
+   only from hand edits. Marking an entry already tagged with that name is
+   a no-op; with another name it is renamed.
+4. **"Last used" is read from the books, not stored:** the latest other
+   transaction with the template's description and set of accounts. No
+   marker tag goes into entries made from a template.
+5. **Templates with `[balanced virtual]` postings, several amounts or a
+   cost** are left out with a warning: full entry doesn't write them.
+6. **The favourite stays one struct**: `Favourite` gains `template:
+   Option<String>`, with an empty `account`; older values parse as before,
+   and an empty member counts as absent (`{template, account: ""}`).
+7. **Tab on the quick line**: a tracker-name completion first, then the
+   first matching template, then an empty (or carried-over) full entry.
+8. **Use as template… on an entry in a time file** is not offered (the
+   server refuses it too); an entry in a file outside the folder is listed
+   by file name only and so answers 409.
+
+Tests: `track::full_tests` (10: rows as written, level and comment,
+file-tag and template targets, balance reasons, read-back refusals, save
+as template and taken names, entry accounts' units, templates' shape, ties
+and left-out ones, last use, Use as template's one-line edit and its
+refusals); `track_hledger::full_entries_and_templates_read_back_in_hledger`
+(`check`, balances, `tag:template`); `ui_prefs` template favourites; four
+route tests (preview/write/undo, unbalanced refusal and bad numbers,
+templates listed/pinned/recent and their file, Use as template with a
+stale listing). TS: `fullentry.test.ts`, `quicklog.test.ts` (template
+favourites). e2e (written, not run), last in `track.e2e.ts`: a two-row
+book on its card; a lift with a level row and the row keys; save as
+template, prefill, pin to ⌘⌥1; Use as template…; an unbalanced real entry
+refused.
