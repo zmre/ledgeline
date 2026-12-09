@@ -22,6 +22,11 @@
 //! | `GET /api/editor/trackers?path=` | one-click blocks, one per tracker |
 //! | `GET /api/editor/pivots?path=` | `--pivot` choices: hledger's fields and the books' tags |
 //! | `POST /api/editor/snapshots` | `{path}`: run every block and embed its snapshot (`R`) |
+//! | `POST /api/editor/args/delete` | `{path}`: delete an args file a save reported `unused` (checked again) |
+//!
+//! A save never deletes an args file: its answer lists the ones it stopped
+//! using that nothing else in the folder names (`unused`), and the user
+//! deletes them, or not, with `args/delete`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -75,6 +80,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/editor/trackers", get(trackers))
         .route("/api/editor/pivots", get(pivots))
         .route("/api/editor/snapshots", post(refresh_snapshots))
+        .route("/api/editor/args/delete", post(delete_args))
         // MERGE SEAM (B): plan 58's authoring routes.
         .merge(super::authoring::routes())
 }
@@ -85,7 +91,7 @@ pub(crate) fn routes() -> Router<AppState> {
 
 pub(super) fn store_error(error: StoreError) -> ApiError {
     match error {
-        StoreError::Changed(_) | StoreError::Exists(_) => {
+        StoreError::Changed(_) | StoreError::Exists(_) | StoreError::InUse(..) => {
             ApiError::status(StatusCode::CONFLICT, error.to_string())
         }
         StoreError::Edit(EditError::NoBlock(_)) => {
@@ -138,8 +144,7 @@ pub(super) fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<Strin
         "id": saved.id,
         "revision": saved.revision.as_ref().map(ledgeline_core::vault::Revision::token),
         "snapshotsRemoved": saved.snapshots_removed.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        "argsRemoved": saved.args_removed.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        "argsKept": saved.args_kept.iter().map(|(p, why)| json!({"path": p, "why": why})).collect::<Vec<_>>(),
+        "unused": saved.args_unused.iter().map(ToString::to_string).collect::<Vec<_>>(),
         "snapshot": snapshot,
     })
 }
@@ -645,6 +650,30 @@ async fn refresh_snapshots(
     .await;
     announce(&written, answer.is_ok()).await;
     answer
+}
+
+#[derive(Deserialize)]
+struct ArgsDeleteBody {
+    path: String,
+}
+
+/// The user's Delete on a save's "no longer used" notice: the args file goes
+/// only if it is still an `.args` regular file inside the folder, reached
+/// through no link, that nothing in the folder names (`409` with the reason
+/// otherwise).
+async fn delete_args(
+    State(state): State<AppState>,
+    payload: Result<Json<ArgsDeleteBody>, JsonRejection>,
+) -> ApiResult {
+    let ArgsDeleteBody { path } = body(payload)?;
+    let folder = open_folder(&state)?;
+    let removed = blocking({
+        let folder = Arc::clone(&folder);
+        move || store::remove_unused_args(folder.report_root(), &path).map_err(store_error)
+    })
+    .await?;
+    folder.wrote(&[&removed]).await;
+    Ok(no_store_json(json!({ "removed": removed.to_string() })))
 }
 
 #[derive(Deserialize)]

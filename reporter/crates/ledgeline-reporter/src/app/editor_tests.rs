@@ -107,7 +107,7 @@ async fn source_of(h: &Harness, path: &str) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn saving_a_block_is_revision_checked_and_cleans_up_its_args_file() {
+async fn saving_a_block_is_revision_checked_and_reports_its_unused_args_file() {
     let h = harness();
     let report = source_of(&h, "reports/money.md").await;
     let block = &report["blocks"][1];
@@ -129,11 +129,56 @@ async fn saving_a_block_is_revision_checked_and_cleans_up_its_args_file() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{saved}");
-    assert_eq!(saved["argsRemoved"], json!(["shared/spending.args"]));
-    assert!(!h.root.join("shared/spending.args").exists());
+    // Reported, never deleted by the save.
+    assert_eq!(saved["unused"], json!(["shared/spending.args"]));
+    assert!(h.root.join("shared/spending.args").exists());
     let text = std::fs::read_to_string(h.root.join("reports/money.md")).unwrap();
     assert!(text.contains("bal expenses -M -T\n\nBar\n  stacked\n```"));
     assert_ne!(saved["id"], json!(id));
+    // The notice's Delete: refused for anything but an args file, then done.
+    for bad in ["reports/money.md", "../outside.args"] {
+        let (status, _) = call(
+            &h.router,
+            "POST",
+            "/api/editor/args/delete",
+            Some(json!({"path": bad})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let (status, removed) = call(
+        &h.router,
+        "POST",
+        "/api/editor/args/delete",
+        Some(json!({"path": "shared/spending.args"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    assert_eq!(removed["removed"], json!("shared/spending.args"));
+    assert!(!h.root.join("shared/spending.args").exists());
+    // Gone now: a second Delete says so.
+    let (status, _) = call(
+        &h.router,
+        "POST",
+        "/api/editor/args/delete",
+        Some(json!({"path": "shared/spending.args"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_args_a_report_still_names_is_refused() {
+    let h = harness();
+    let (status, body) = call(
+        &h.router,
+        "POST",
+        "/api/editor/args/delete",
+        Some(json!({"path": "shared/spending.args"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(h.root.join("shared/spending.args").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

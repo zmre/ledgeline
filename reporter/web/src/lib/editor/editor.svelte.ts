@@ -231,6 +231,9 @@ export class EditorStore {
     schema = $state<Schema | null>(null);
     pivots = $state<Pivots | null>(null);
     loading = $state<string | null>(null);
+    /** Args files writes stopped using that nothing else names: kept until
+     *  the user deletes them (Delete) or keeps them (×). Never deleted by a save. */
+    unusedArgs = $state<string[]>([]);
 
     get open(): boolean {
         return (
@@ -336,12 +339,28 @@ export class EditorStore {
     /** Tell the user what a write did, and refocus its block once the page reloads. */
     afterWrite(saved: Saved, done: string): void {
         const notes = [done];
-        if (saved.argsRemoved.length > 0) notes.push(`Removed ${saved.argsRemoved.join(", ")}: nothing else used it.`);
-        for (const kept of saved.argsKept) notes.push(`Kept ${kept.path}: ${kept.why}.`);
         if (saved.snapshot !== null) notes.push(saved.snapshot);
+        this.unusedArgs = [...this.unusedArgs, ...saved.unused.filter((p) => !this.unusedArgs.includes(p))];
         app.say(notes.join(" "), saved.snapshot !== null ? "error" : "info");
         if (saved.id !== null) app.focusAfterReload(saved.id);
         void app.loadDetail();
+    }
+
+    /** The unused-args notice's Delete: the server deletes the file only if
+     *  it is still an args file in the folder that nothing names. */
+    async deleteUnusedArgs(path: string): Promise<void> {
+        try {
+            const done = await api.deleteArgs(path);
+            app.say(`Deleted ${done.removed}.`);
+        } catch (error) {
+            app.say(`${path} wasn't deleted: ${message(error)}`, "error");
+        }
+        this.keepUnusedArgs(path);
+    }
+
+    /** The notice's ×: keep the file and stop asking. */
+    keepUnusedArgs(path: string): void {
+        this.unusedArgs = this.unusedArgs.filter((p) => p !== path);
     }
 
     /** The current revision and run `write` with it (moves, deletes, adds from a list). */

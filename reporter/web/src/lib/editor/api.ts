@@ -107,6 +107,15 @@ export const fetchJournals = (path: string | null): Promise<JournalChoices> =>
 export const setJournals = (path: string, journals: string[], revision: string): Promise<Saved> =>
     requestJson("PUT", "/api/editor/journals", isSaved, {path, journals, revision});
 
+/** Delete an args file a write reported unused (the server checks again that nothing names it). */
+export const deleteArgs = (path: string): Promise<{removed: string}> =>
+    requestJson(
+        "POST",
+        "/api/editor/args/delete",
+        (v: unknown) => typeof v === "object" && v !== null && typeof (v as {removed?: unknown}).removed === "string",
+        {path}
+    );
+
 export const makeRelative = (path: string, revision: string): Promise<Saved> => requestJson("POST", "/api/editor/journals/relative", isSaved, {path, revision});
 
 export const renameReport = (path: string, to: string, revision: string): Promise<Moved> =>

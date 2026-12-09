@@ -14,12 +14,14 @@
 //!   block's `<stem>.snapshots/lr-<id>.svg`) are deleted, under the snapshot
 //!   writer's own rules: only `lr-*.svg` regular files in the report's own
 //!   folder, never through a link; the folder goes once empty.
-//! - **Args files** an edit stopped using (`@x.args` words that were in the
-//!   old text and aren't in the new) are deleted only when Reporter can show
-//!   that nothing else names them: the file is a regular file inside the
-//!   folder (no link anywhere on its way), the folder's scan was complete,
-//!   and no other file in the folder (reports, journals, notes, scripts…)
-//!   contains its file name. Anything else keeps it, with the reason.
+//! - **Args files are never deleted by an edit.** One an edit stopped using
+//!   (`@x.args` words that were in the old text and aren't in the new) is
+//!   reported in [`Saved::args_unused`] when Reporter can show that nothing
+//!   else names it: the file is a regular file inside the folder (no link
+//!   anywhere on its way), the folder's scan was complete, and no other file
+//!   in the folder (reports, journals, notes, scripts…) contains its file
+//!   name. The user deletes it, or not, with [`remove_unused_args`], which
+//!   checks all of that again.
 
 use std::collections::BTreeSet;
 
@@ -91,6 +93,10 @@ pub enum StoreError {
     /// A file already has that name.
     #[error("{0} already exists")]
     Exists(String),
+    /// An args file can't be deleted: it is gone, not a file, or something
+    /// still names it.
+    #[error("{0} was kept: {1}")]
+    InUse(String, String),
     /// Not a report path.
     #[error("{0}: {1}")]
     BadPath(String, &'static str),
@@ -148,10 +154,9 @@ pub struct Saved {
     pub id: Option<String>,
     /// Snapshot files deleted.
     pub snapshots_removed: Vec<VaultPath>,
-    /// Args files deleted (nothing else named them).
-    pub args_removed: Vec<VaultPath>,
-    /// Args files the edit stopped using but that were kept, and why.
-    pub args_kept: Vec<(String, String)>,
+    /// Args files the edit stopped using that nothing else in the folder
+    /// names. Never deleted here: the user may ([`remove_unused_args`]).
+    pub args_unused: Vec<VaultPath>,
 }
 
 /// Write `edited` over the report at `path`, read as `opened`, then clean up
@@ -203,18 +208,36 @@ pub fn save(
         .difference(&args_used(&new, &report_dir))
         .cloned()
         .collect();
-    for args in dropped {
-        match unused_args_file(root, &args) {
-            Ok(file) => match root.vault().remove_file(&file) {
-                Ok(()) => saved.args_removed.push(file),
-                Err(e) => saved
-                    .args_kept
-                    .push((args, std::io::Error::from(e.kind()).to_string())),
-            },
-            Err(why) => saved.args_kept.push((args, why)),
-        }
-    }
+    saved.args_unused = dropped
+        .iter()
+        .filter_map(|args| unused_args_file(root, args).ok())
+        .collect();
     Ok(saved)
+}
+
+/// Delete the args file at `args` (root-relative), the user's explicit
+/// action after a save reported it unused: only an `.args` regular file
+/// inside the folder, never through a link, that nothing else in the folder
+/// names (checked again now, as [`save`] checks it).
+///
+/// # Errors
+/// [`StoreError::BadPath`] for a path that isn't an args file;
+/// [`StoreError::Refused`] outside the folder or through a link;
+/// [`StoreError::InUse`] when it is gone, not a file, or still named (with
+/// the reason); [`StoreError::Io`].
+pub fn remove_unused_args(root: &ReportRoot, args: &str) -> Result<VaultPath, StoreError> {
+    let normal = ArgsPath::resolve(args.trim_start_matches('/'), "")
+        .map_err(|_| StoreError::BadPath(args.to_string(), "not an args file in the folder"))?;
+    let file = VaultPath::new(normal.as_str())
+        .map_err(|_| StoreError::BadPath(args.to_string(), "not an args file in the folder"))?;
+    if file.is_outside() {
+        return Err(WriteRefused::Outside(file.to_string()).into());
+    }
+    root.may_write(&file)?;
+    let file = unused_args_file(root, file.as_str())
+        .map_err(|why| StoreError::InUse(file.to_string(), why))?;
+    root.vault().remove_file(&file).map_err(|e| io(&file, &e))?;
+    Ok(file)
 }
 
 /// Rewrite block `id` of the report at `path` with `body`, Revision-checked:

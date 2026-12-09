@@ -18,6 +18,7 @@
     import NewReportDialog from "./NewReportDialog.svelte";
     import RenameDialog from "./RenameDialog.svelte";
     import SourceView from "./SourceView.svelte";
+    import UnusedArgs from "./UnusedArgs.svelte";
 
     $effect(() => {
         app.editHook = (id) => void (id === null ? editor.openSource() : editor.openBlock(id));
@@ -91,4 +92,5 @@
 {#if editor.renameOpen}<RenameDialog />{/if}
 {#if editor.journalsOpen}<JournalChooser />{/if}
 {#if editor.confirmDelete !== null}<ConfirmDelete />{/if}
+<UnusedArgs />
 {#if editor.loading !== null}<div class="toast toast-start" role="status"><div class="alert">{editor.loading}</div></div>{/if}

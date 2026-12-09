@@ -148,7 +148,7 @@ test("a gallery report is copied into the folder and opens in the editor", async
     await expect(page.getByTestId("block-editor")).toBeHidden();
 });
 
-test("a block that stops using an args file removes it when nothing else names it", async ({page}) => {
+test("a block that stops using an args file keeps it and offers Delete when nothing else names it", async ({page}) => {
     await openApp(page, EDITOR_SERVER_URL, "reports/args.md");
     expect(existsSync(join(EDITOR_COPY, "shared/range.args"))).toBe(true);
     await focusBlock(page, 1);
@@ -160,9 +160,17 @@ test("a block that stops using an args file removes it when nothing else names i
     await interval.selectOption("weekly");
     await expect(page.getByTestId("raw-source")).toHaveValue("bal expenses -W -b 2026-10 -e 2026-12");
     await page.keyboard.press(`${mod}+s`);
-    await expect(page.getByTestId("notice")).toContainText("Removed shared/range.args");
-    expect(existsSync(join(EDITOR_COPY, "shared/range.args"))).toBe(false);
+    // The save never deletes it: a notice says it is no longer used.
+    const notice = page.getByTestId("unused-args-notice");
+    await expect(notice).toContainText("shared/range.args is no longer used");
+    expect(existsSync(join(EDITOR_COPY, "shared/range.args"))).toBe(true);
     expect(file("reports/args.md")).toContain("bal expenses -W -b 2026-10 -e 2026-12\n\nBar\n  stacked\n```");
+    // Delete, by keyboard: the file goes and the notice with it.
+    await notice.getByTestId("unused-args-delete").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("notice")).toContainText("Deleted shared/range.args");
+    await expect(notice).toBeHidden();
+    expect(existsSync(join(EDITOR_COPY, "shared/range.args"))).toBe(false);
 });
 
 test("E opens the report source; mod+s saves it", async ({page}) => {

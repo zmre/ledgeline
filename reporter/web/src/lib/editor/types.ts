@@ -110,8 +110,8 @@ export interface Saved {
     id: string | null;
     revision: string | null;
     snapshotsRemoved: string[];
-    argsRemoved: string[];
-    argsKept: {path: string; why: string}[];
+    /** Args files the write stopped using that nothing else in the folder names. Never deleted by the write. */
+    unused: string[];
     snapshot: string | null;
 }
 
@@ -215,7 +215,7 @@ export const isSchema = (v: unknown): v is Schema => isObject(v) && Array.isArra
 export const isInspected = (v: unknown): v is Inspected => isObject(v) && isString(v.source) && Array.isArray(v.displays) && Array.isArray(v.warnings);
 export const isBuilt = (v: unknown): v is Built => isObject(v) && isString(v.source);
 export const isReportSource = (v: unknown): v is ReportSource => isObject(v) && isString(v.text) && isString(v.revision) && Array.isArray(v.blocks);
-export const isSaved = (v: unknown): v is Saved => isObject(v) && isString(v.path) && Array.isArray(v.argsRemoved);
+export const isSaved = (v: unknown): v is Saved => isObject(v) && isString(v.path) && Array.isArray(v.unused) && v.unused.every(isString);
 export const isThumbnails = (v: unknown): v is Thumbnails => isObject(v) && Array.isArray(v.kinds);
 export const isNewOptions = (v: unknown): v is NewOptions => isObject(v) && Array.isArray(v.presets) && Array.isArray(v.gallery);
 export const isCreated = (v: unknown): v is {path: string; revision: string} => isObject(v) && isString(v.path);

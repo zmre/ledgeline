@@ -536,7 +536,7 @@ SPA drawer ──inspect / source / preview / thumbnails──▶ /api/editor/* 
    │                                                         │
    └──PUT block {revision}──▶ store::save ──▶ Vault::replace (Revision) ──▶ watcher ─▶ SSE changed
                                    ├─ snapshot files the text stopped linking
-                                   └─ args files nothing else names
+                                   └─ reports (never deletes) args files nothing else names
 ```
 
 **Text writers** (`reporter_core::edit`). Each is a minimal edit that is
@@ -579,8 +579,10 @@ SEAM (samples)), and `gallery_copy`;
 
 **Files** (`edit::store`). `open` (text and `Revision`), `save` (replace over
 the revision read; then delete snapshot files the old text linked and the
-new doesn't, and args files the report stopped using that nothing in the
-folder names), `save_block`, `create` (inside the folder, never through a
+new doesn't; args files the report stopped using that nothing in the
+folder names are reported in `args_unused`, never deleted (decisions
+2026-12-09)), `remove_unused_args` (the user's Delete: an `.args` regular
+file inside the folder, no link, still named by nothing), `save_block`, `create` (inside the folder, never through a
 link, `-2`… when taken), `duplicate`.
 
 **Routes** (`app/editor.rs`, merged into the token routes): schema, report

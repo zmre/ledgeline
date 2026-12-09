@@ -2,7 +2,7 @@
 // `ledgeline-reporter` under /app, so every request is same-origin and
 // relative. The token comes from packages/ui's client (injected by the
 // window, or adopted from the `#token=` launch fragment).
-import {ApiShapeError, ApiUnreachableError, authHeaders} from "#ui/api/client.js";
+import {ApiShapeError, ApiUnreachableError, ConflictError, authHeaders} from "#ui/api/client.js";
 import {isFolder, isRenderAll, isReportDetail, isBlockResult, type BlockResult, type Folder, type RenderAll, type ReportDetail, type View} from "./types.js";
 
 /** Thrown for a 503: the feature needs the desktop app (PDF, Open folder…). */
@@ -33,6 +33,8 @@ async function call(method: string, path: string, body?: unknown): Promise<Respo
         throw new ApiUnreachableError(`${method} ${path}: ${String(error)}`, {cause: error});
     }
     if (response.status === 503) throw new UnavailableError(await failureMessage(method, path, response));
+    // A stale revision (the file changed since it was read): the editors re-read and rebase, or say so.
+    if (response.status === 409) throw new ConflictError(await failureMessage(method, path, response));
     if (!response.ok) throw new ApiUnreachableError(await failureMessage(method, path, response));
     return response;
 }
