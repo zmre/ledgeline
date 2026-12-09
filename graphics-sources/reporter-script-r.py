@@ -4,7 +4,7 @@ Adapted from invoicer-script-i.py (the same pen model, kept in step by hand):
 each stroke is a cubic-Bezier centreline swept by a pen, an elliptical broad
 nib at 35 degrees ("brush", "bold") or a round pen ("sans", "italic").
 
-    python3 graphics-sources/reporter-script-r.py sans [CX BASE XH]
+    python3 graphics-sources/reporter-script-r.py sans-light [CX BASE XH]
 
 prints the `d` of the "r" (variant, then optionally stem x, baseline y and
 x-height in the logo's 1140.47 viewBox units; each variant's LOGO_ARGS is
@@ -12,8 +12,9 @@ its default place in the logo). Paste the output into
 graphics-sources/ledgeline-reporter-logo-no-word{,-no-bg}.svg and
 assets/LedgelineReporter.icon/Assets/r.svg, then run `just icons`.
 
-The logo uses "sans" (Patrick, 2026-12-08: the script "r" read as a lambda
-or an "x" at 16-32px). The other variants are the review's candidates:
+The logo uses "sans-light" (Patrick, 2026-12-08: the script "r" read as a
+lambda or an "x" at 16-32px; "sans" at full weight looked heavier than the
+"i"). The other variants are the review's candidates: "sans" (the heavier pen),
 "italic" (spur and drop terminal), "bold" (heavy brush nib, cut terminal)
 and "brush" (the first draft, script with a curled foot and ball).
 """
@@ -134,9 +135,10 @@ if V == "brush":      # the first draft: broad-nib script, curled foot, ball
                outline(sample(arm,90), pen, 0.30, 0)]
     ball = [ellipse((0.49,0.86), 0.13, 0.11, 35)]
     slant = 14; LOGO_ARGS = (790, 884, 230)
-elif V == "sans":     # upright monoline: round pen, plain stem, open arm
-    pen = lambda phi: 0.36
-    stem  = [[(0.0,1.0),(0.0,0.70),(0.0,0.45),(0.0,0.18)]]
+elif V in ("sans", "sans-light"):  # upright monoline: round pen, plain stem, open arm
+    w = 0.36 if V == "sans" else 0.28   # sans-light: ~22% lighter, near the "i"'s weight
+    pen = lambda phi: w
+    stem  = [[(0.0,1.0),(0.0,0.70),(0.0,0.45),(0.0,w/2)]]
     arm   = [[(0.0,0.58),(0.05,0.88),(0.22,1.0),(0.42,1.0)],
              [(0.42,1.0),(0.52,1.0),(0.60,0.97),(0.66,0.91)]]
     strokes = [outline(sample(stem,90), pen, 0, 0), outline(sample(arm,90), pen, 0, 0)]
@@ -160,7 +162,7 @@ elif V == "bold":     # the brush pen made heavy: no entry, a brush-cut terminal
     strokes = [outline(sample(stem,90), pen, 0, 0), outline(sample(arm,90), pen, 0, 0)]
     slant = 10; LOGO_ARGS = (735, 880, 255)
 else:
-    sys.exit(f"unknown variant {V!r}: brush, sans, italic or bold")
+    sys.exit(f"unknown variant {V!r}: brush, sans, sans-light, italic or bold")
 cx, base, xh = [float(a) for a in sys.argv[2:5]] if len(sys.argv) >= 5 else LOGO_ARGS
 t = math.tan(math.radians(slant))
 xform = lambda p: (cx + (p[0] + p[1]*t)*xh, base - p[1]*xh)
