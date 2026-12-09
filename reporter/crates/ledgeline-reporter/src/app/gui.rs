@@ -41,11 +41,13 @@ use super::serve::plan_security;
 use super::{APP, AppState, SPA_BASE, prefs, router};
 use crate::AppCli;
 
-/// The window icon (Windows and Linux): Ledgeline's until Reporter's own
-/// "r" logo lands (plan 57 phase 9).
+/// Reporter's window icon (Windows and Linux), cut from
+/// `assets/reporter/ledgeline-reporter{,-small}.png` by
+/// `scripts/gen-icons.sh`. Beside the source because only `src/` is
+/// published with the crate.
 const WINDOW_ICON: shell::WindowIcon = shell::WindowIcon {
-    large: include_bytes!("../../../../../assets/ledgeline.png"),
-    small: include_bytes!("../../../../../assets/ledgeline-small.png"),
+    large: include_bytes!("window-icon.png"),
+    small: include_bytes!("window-icon-small.png"),
 };
 
 /// How many recent books File → Open Recent shows.
