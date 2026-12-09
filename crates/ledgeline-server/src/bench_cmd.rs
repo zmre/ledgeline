@@ -26,13 +26,14 @@
 
 use clap::{Args, ValueEnum};
 use ledgeline_core::assertions::posting_order;
-use ledgeline_core::display::format_amount;
+use ledgeline_core::display::{format_amount, write_amount};
 use ledgeline_core::journal_meta::report_styles;
 use ledgeline_core::model::{AmountStyle, Commodity, Journal};
 use ledgeline_core::reports::{MixedAmount, PostingFilter, account_totals};
 use ledgeline_core::view::wire::default_style;
-use ledgeline_core::{DecError, EditError, JournalEditor, format_transaction};
+use ledgeline_core::{Dec, DecError, EditError, JournalEditor, format_transaction};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -258,23 +259,38 @@ impl Styles {
         styles
     }
 
+    fn style(&self, commodity: &Commodity) -> &AmountStyle {
+        self.by_commodity.get(commodity).unwrap_or(&self.fallback)
+    }
+
     /// One amount at its commodity's full display precision (no cap).
-    fn amount(&self, commodity: &Commodity, qty: ledgeline_core::Dec) -> String {
-        let style = self.by_commodity.get(commodity).unwrap_or(&self.fallback);
-        format_amount(&commodity.0, qty, style, u32::MAX)
+    fn amount(&self, commodity: &Commodity, qty: Dec) -> String {
+        format_amount(&commodity.0, qty, self.style(commodity), u32::MAX)
+    }
+
+    /// [`Self::amount`] appended to `out`.
+    fn write_amount(&self, out: &mut String, commodity: &Commodity, qty: Dec) {
+        write_amount(out, &commodity.0, qty, self.style(commodity), u32::MAX);
     }
 
     /// A mixed amount's non-zero parts joined by `, `; `0` when none.
     fn mixed(&self, amount: &MixedAmount) -> String {
-        let parts: Vec<String> = amount
-            .iter()
-            .filter(|(_, qty)| !qty.is_zero())
-            .map(|(commodity, qty)| self.amount(commodity, *qty))
-            .collect();
-        if parts.is_empty() {
-            "0".to_string()
-        } else {
-            parts.join(", ")
+        let mut out = String::new();
+        self.write_mixed(&mut out, amount);
+        out
+    }
+
+    /// [`Self::mixed`] appended to `out`.
+    fn write_mixed(&self, out: &mut String, amount: &MixedAmount) {
+        let start = out.len();
+        for (commodity, qty) in amount.iter().filter(|(_, qty)| !qty.is_zero()) {
+            if out.len() > start {
+                out.push_str(", ");
+            }
+            self.write_amount(out, commodity, *qty);
+        }
+        if out.len() == start {
+            out.push('0');
         }
     }
 }
@@ -354,27 +370,131 @@ fn print(raw: &Journal, out: &mut impl Write) -> Result<(), BenchError> {
 
 /// One line per posting in posting-date order: date, description, account,
 /// amount, running total of every posting so far (`hledger register`).
+///
+/// The running total is a [`RunningTotal`]: only the commodity a posting moved
+/// is rendered again, and every line is assembled in one reused buffer.
 fn register(journal: &Journal, out: &mut impl Write) -> Result<(), BenchError> {
     let styles = Styles::of(journal);
-    let mut running = MixedAmount::new();
+    let mut running = RunningTotal::default();
+    let mut change = String::new();
+    let mut line = String::new();
     for at in posting_order(journal) {
         let (txn, posting) = at.resolve(journal);
-        let mut change = MixedAmount::new();
-        for amount in &posting.amounts {
-            change.accumulate(&amount.commodity, amount.quantity)?;
-            running.accumulate(&amount.commodity, amount.quantity)?;
+        change.clear();
+        match posting.amounts.as_slice() {
+            // Nearly every posting: one amount, rendered as `mixed` would.
+            [amount] if amount.quantity.is_zero() => change.push('0'),
+            [amount] => styles.write_amount(&mut change, &amount.commodity, amount.quantity),
+            amounts => {
+                let mut sum = MixedAmount::new();
+                for amount in amounts {
+                    sum.accumulate(&amount.commodity, amount.quantity)?;
+                }
+                styles.write_mixed(&mut change, &sum);
+            }
         }
-        writeln!(
-            out,
+        for amount in &posting.amounts {
+            running.add(&styles, &amount.commodity, amount.quantity)?;
+        }
+        line.clear();
+        // `fmt::Write` into a `String` cannot fail.
+        let _ = writeln!(
+            line,
             "{} {:<30} {:<30} {:>14} {:>14}",
             at.date(journal),
             txn.description,
             posting.account.0,
-            styles.mixed(&change),
-            styles.mixed(&running),
-        )?;
+            change,
+            running.shown(),
+        );
+        out.write_all(line.as_bytes())?;
     }
     Ok(())
+}
+
+/// One commodity of a [`RunningTotal`].
+struct Slot<'j> {
+    commodity: &'j Commodity,
+    qty: Dec,
+    /// `qty` rendered; empty while `qty` is zero (a zero part is not shown).
+    shown: String,
+}
+
+/// `hledger register`'s running total, kept rendered between rows.
+///
+/// Rendering every commodity on every row was three quarters of a register
+/// over hledger's benchmark journal, where a row moves one commodity and the
+/// total shows 26. Each commodity's rendering is kept and only the one a
+/// posting moved is rendered again; the total is joined from the kept parts.
+///
+/// Byte-identical to `Styles::mixed` over a `MixedAmount` accumulated the
+/// same way: the slots are in the same (lexical) order, each quantity is the
+/// same sequence of [`Dec::add`]s (first amount kept as written), and zero
+/// parts are left out, `0` when none is left.
+#[derive(Default)]
+struct RunningTotal<'j> {
+    /// Sorted by commodity, as `MixedAmount` iterates.
+    slots: Vec<Slot<'j>>,
+    /// The total as last rendered.
+    shown: String,
+    /// A slot changed since `shown` was rendered (empty `shown`: never
+    /// rendered).
+    stale: bool,
+}
+
+impl<'j> RunningTotal<'j> {
+    /// Add `qty` of `commodity` and render that commodity again.
+    fn add(&mut self, styles: &Styles, commodity: &'j Commodity, qty: Dec) -> Result<(), DecError> {
+        let slot = match self
+            .slots
+            .binary_search_by(|slot| slot.commodity.cmp(commodity))
+        {
+            Ok(at) => {
+                let slot = &mut self.slots[at];
+                slot.qty = slot.qty.add(qty)?;
+                slot
+            }
+            Err(at) => {
+                self.slots.insert(
+                    at,
+                    Slot {
+                        commodity,
+                        qty,
+                        shown: String::new(),
+                    },
+                );
+                &mut self.slots[at]
+            }
+        };
+        slot.shown.clear();
+        if !slot.qty.is_zero() {
+            styles.write_amount(&mut slot.shown, commodity, slot.qty);
+        }
+        self.stale = true;
+        Ok(())
+    }
+
+    /// The non-zero parts joined by `, `; `0` when none.
+    fn shown(&mut self) -> &str {
+        // Empty only before the first `add`: never rendered yet.
+        if self.stale || self.shown.is_empty() {
+            self.shown.clear();
+            for part in self.slots.iter().map(|slot| &slot.shown) {
+                if part.is_empty() {
+                    continue;
+                }
+                if !self.shown.is_empty() {
+                    self.shown.push_str(", ");
+                }
+                self.shown.push_str(part);
+            }
+            if self.shown.is_empty() {
+                self.shown.push('0');
+            }
+            self.stale = false;
+        }
+        &self.shown
+    }
 }
 
 /// The counts `hledger stats` reports, plus this engine's load time.
