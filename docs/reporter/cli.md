@@ -58,7 +58,7 @@ ledgeline-reporter render FILE.md [--block ID] [-o OUT.svg | --dir DIR] [--width
 
 Writes each block's chart as SVG: one file with `-o`, or `ID.svg` for every chart into `--dir`. Tables have no chart and are skipped with a note. `--width` is the layout width in pixels (default 640). `--today` pins the date that streaks, pace and calendars count from. By default the SVGs carry their own light and dark colours, like snapshots; `--live` writes the theme's CSS variables instead, for inlining in a page that defines them.
 
-`render` doesn't load [template blocks](templates.md) yet; it shows their table with a warning. `embed` renders them.
+`render` reads [template blocks](templates.md) as `embed` and the app do. A template is HTML, not a chart, so it writes no SVG and says so with a note; a template that can't be read or rendered warns why and falls back to the table.
 
 ## embed
 

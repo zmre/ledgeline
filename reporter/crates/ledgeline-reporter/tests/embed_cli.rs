@@ -294,6 +294,28 @@ fn template_blocks_embed_their_html_from_the_blocks_folder() {
 }
 
 #[test]
+fn render_loads_template_blocks_as_embed_does() {
+    let Some(hledger) = hledger() else { return };
+    let (_dir, root) = books();
+    fs::create_dir_all(root.join("blocks")).unwrap();
+    fs::write(root.join("blocks/kpi.html"), "<p>{{ rows | length }}</p>").unwrap();
+    let report = "---\ntype: report\n---\n\n```ledgeline-report\nbal expenses -b 2026-09 -e 2026-12\n\nTemplate file=/blocks/kpi.html\n```\n\n```ledgeline-report\nbal expenses -b 2026-09 -e 2026-12\n\nTemplate file=/blocks/missing.html\n```\n";
+    let file = root.join("reports/kpi.md");
+    fs::write(&file, report).unwrap();
+    let (code, stdout, stderr) = reporter(
+        &["render", file.to_str().unwrap(), "--today", "2026-12-07"],
+        &hledger,
+    );
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    // The good template is read (no "wasn't loaded" fallback); the missing
+    // one says why it falls back to the table.
+    assert!(!stderr.contains("wasn't loaded"), "{stderr}");
+    assert!(stderr.contains("a template (HTML), no SVG"), "{stderr}");
+    assert!(stderr.contains("missing.html"), "{stderr}");
+    assert!(stderr.contains("showing the table"), "{stderr}");
+}
+
+#[test]
 fn account_tags_set_direction_and_target_in_render_and_embed() {
     let Some(hledger) = hledger() else { return };
     let (_dir, root) = books();

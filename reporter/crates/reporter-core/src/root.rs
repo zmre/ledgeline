@@ -57,7 +57,7 @@
 //! parse read comes back with its content fingerprint ([`Inputs::sources`]),
 //! which is what the engine's cache keys on.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -85,7 +85,8 @@ use ledgeline_core::vault::{
 };
 use thiserror::Error;
 
-use crate::grammar::{ArgsPath, ArgsResolver};
+use crate::blocks::KindId;
+use crate::grammar::{ArgsPath, ArgsResolver, BlockBody};
 use crate::redact::Redactor;
 use crate::report::{Frontmatter, Report, SnapshotImages};
 use crate::template::{MAX_TEMPLATE_BYTES, TemplateError, TemplatePath};
@@ -715,6 +716,31 @@ impl ReportRoot {
         let vault_path = VaultPath::new(path.as_str()).map_err(|e| read(e.to_string()))?;
         self.read_text(&vault_path, MAX_TEMPLATE_BYTES)
             .map_err(read)
+    }
+
+    /// Every template the `Template` displays of `body` name with `file=`,
+    /// read as [`Self::template_source`] reads them, keyed by the `file=`
+    /// text: what [`crate::RenderContext::templates`] holds. Each failure is
+    /// kept as its message, so the display falls back to the table with a
+    /// warning saying why. The app, `embed` and `render` all load them so.
+    #[must_use]
+    pub fn block_templates(
+        &self,
+        report: &VaultPath,
+        body: &BlockBody,
+    ) -> BTreeMap<String, Result<String, String>> {
+        body.displays
+            .iter()
+            .filter(|d| d.kind.is_some_and(|k| k.id == KindId::Template))
+            .filter_map(|d| d.option("file"))
+            .map(|file| {
+                (
+                    file.to_string(),
+                    self.template_source(report, file)
+                        .map_err(|e| e.to_string()),
+                )
+            })
+            .collect()
     }
 
     /// `[reporter] snapshot-images` from a hand-made `ledgeline.toml` at the
