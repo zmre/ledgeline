@@ -10,6 +10,7 @@
      (yet) is left out. -->
 <script lang="ts">
     import {dismissible} from "#ui/keys/dismissible.js";
+    import {keyHintsShown} from "#ui/keys/hint.svelte.js";
     import ActionButton from "./ActionButton.svelte";
     import Icon from "./Icon.svelte";
     import {app} from "#lib/app.svelte.js";
@@ -81,12 +82,21 @@
     </div>
 
     {#if app.path !== null}
-        <div class="join" role="group" aria-label="View">
-            {#each VIEWS as view (view)}
-                <ActionButton action={viewActions[view]} class="btn join-item btn-xs {app.view === view ? 'btn-primary' : ''}" pressed={app.view === view}>
-                    {VIEW_LABELS[view]}
-                </ActionButton>
-            {/each}
+        <div class="flex items-center gap-1.5">
+            <div class="join" role="group" aria-label="View">
+                {#each VIEWS as view (view)}
+                    <ActionButton
+                        action={viewActions[view]}
+                        class="btn join-item btn-xs {app.view === view ? 'btn-primary' : ''}"
+                        pressed={app.view === view}
+                        hintKeys="v"
+                        hintNote="cycles the views"
+                    >
+                        {VIEW_LABELS[view]}
+                    </ActionButton>
+                {/each}
+            </div>
+            {#if keyHintsShown()}<kbd class="kbd kbd-xs opacity-60" title="v cycles the views" data-testid="view-key-hint">v</kbd>{/if}
         </div>
 
         <div class="flex flex-1 flex-wrap items-center justify-end gap-1">
@@ -107,7 +117,7 @@
                         onclick={() => (app.blocksMenuOpen = false)}
                     >
                         <!-- MERGE SEAM (E): the dashboard layout editor (plan 58 E). -->
-                        <ActionButton action="new-block" class={item}>Add block</ActionButton>
+                        <ActionButton action="new-block" class={item} showKeys>Add block</ActionButton>
                         <ActionButton action="report.layout" class={item}>Layout</ActionButton>
                         {#if blocks.length > 0}
                             <hr class="my-1 border-base-300" />
@@ -126,7 +136,7 @@
                             {/each}
                         {/if}
                         <hr class="my-1 border-base-300" />
-                        <ActionButton action="edit-source" class={item}>Edit markdown</ActionButton>
+                        <ActionButton action="edit-source" class={item} showKeys>Edit markdown</ActionButton>
                     </div>
                 {/if}
             </div>

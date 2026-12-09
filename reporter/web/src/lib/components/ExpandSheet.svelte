@@ -95,7 +95,7 @@
                     Show entries
                 </label>
             {/if}
-            <button type="button" class="btn btn-sm" data-control onclick={() => app.closeExpand()}>Close</button>
+            <button type="button" class="btn btn-sm" data-control title="Close (Escape)" onclick={() => app.closeExpand()}>Close</button>
         </div>
         {#if app.expandError !== null}
             <p class="text-error" role="alert">{app.expandError}</p>

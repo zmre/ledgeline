@@ -82,7 +82,7 @@
     <aside class="relative z-10 flex h-full w-80 max-w-[85vw] min-w-0 flex-col gap-2 overflow-hidden bg-base-200 p-3 shadow-xl">
         <div class="flex items-center gap-2">
             <h2 class="mr-auto text-base font-semibold">Browse</h2>
-            <button type="button" class="btn btn-circle btn-ghost btn-xs" data-control aria-label="Close" onclick={close}>✕</button>
+            <button type="button" class="btn btn-circle btn-ghost btn-xs" data-control aria-label="Close" title="Close (Escape)" onclick={close}>✕</button>
         </div>
         <div class="flex min-w-0 items-center gap-2 rounded-field border border-base-300 bg-base-100 px-2">
             {#if folder !== ""}

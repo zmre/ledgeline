@@ -228,3 +228,13 @@ test("mod+. hides the bars and the + button; the corner chevron brings them back
     await page.keyboard.press("ControlOrMeta+.");
     await expect(page.getByTestId("top-bar")).toBeVisible();
 });
+
+test("key hints: the view buttons say v cycles them, the Blocks menu shows its keys", async ({page}) => {
+    await openApp(page, SHELL_SERVER_URL, "reports/ok.md");
+    await expect(page.locator('[data-action="view-dashboard"]')).toHaveAttribute("title", "Show as a dashboard (v cycles the views)");
+    await expect(page.getByTestId("view-key-hint")).toHaveText("v");
+    await page.locator('[data-action="blocks-menu"]').click();
+    const menu = page.getByTestId("blocks-menu");
+    await expect(menu.locator('[data-action="new-block"] kbd')).toHaveText("n");
+    await expect(menu.locator('[data-action="edit-source"] kbd')).toHaveText(/E/);
+});

@@ -53,7 +53,7 @@
         <header class="flex items-center gap-2">
             <h2 class="mr-auto text-base font-semibold">Problems</h2>
             <span class="text-sm text-base-content/60">{problems.count === 1 ? "1 problem" : `${problems.count} problems`}</span>
-            <button type="button" class="btn btn-circle btn-ghost btn-xs" data-control aria-label="Close" onclick={close}>✕</button>
+            <button type="button" class="btn btn-circle btn-ghost btn-xs" data-control aria-label="Close" title="Close (Escape)" onclick={close}>✕</button>
         </header>
         {#each groups as group (group.source)}
             <section aria-label={LABELS[group.source] ?? group.source} data-testid="problems-group" data-source={group.source}>

@@ -18,6 +18,16 @@ describe("UNIT chordToken", () => {
         expect(chordToken(press("G", {shiftKey: true}))).toBe("G");
     });
 
+    it("reads Cmd/Ctrl+Shift+letter as the upper-case letter, as WebKit and Chromium both mean it", () => {
+        // WebKit sends Cmd+Shift+P as "p"; Chromium as "P". Both are `meta+P`.
+        expect(chordToken(press("p", {metaKey: true, shiftKey: true, code: "KeyP"}))).toBe("meta+P");
+        expect(chordToken(press("P", {metaKey: true, shiftKey: true, code: "KeyP"}))).toBe("meta+P");
+        expect(chordToken(press("P", {ctrlKey: true, shiftKey: true, code: "KeyP"}))).toBe("ctrl+P");
+        expect(chordToken(press("p", {metaKey: true, code: "KeyP"}))).toBe("meta+p");
+        // AZERTY: the letter comes from `key`, not the physical key.
+        expect(chordToken(press("a", {metaKey: true, code: "KeyQ"}))).toBe("meta+a");
+    });
+
     it("does emit shift+ for a named key", () => {
         expect(chordToken(press("Tab", {shiftKey: true}))).toBe("shift+Tab");
     });

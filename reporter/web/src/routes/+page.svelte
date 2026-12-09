@@ -71,10 +71,10 @@
         <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" data-testid="no-report">
             <p class="text-base-content/70">Browse the folder's reports, find one by name, or start a new one.</p>
             <div class="flex gap-2">
-                <ActionButton action="browse" class="btn">Browse</ActionButton>
-                <ActionButton action="chooser" class="btn" />
+                <ActionButton action="browse" class="btn" showKeys>Browse</ActionButton>
+                <ActionButton action="chooser" class="btn" showKeys />
                 <!-- MERGE SEAM (B): plan 58 B's New report beside Find. -->
-                <ActionButton action="new-report" class="btn btn-primary">New report</ActionButton>
+                <ActionButton action="new-report" class="btn btn-primary" showKeys>New report</ActionButton>
             </div>
             <RememberLastReport class="mt-4 text-base-content/70" />
         </div>
