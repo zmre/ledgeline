@@ -104,7 +104,8 @@
 //! `$LEDGELINE_HLEDGER`, a path baked in by Nix, the binary shipped beside its
 //! own executable — see `ledgeline::hledger`), so [`Hledger::resolve`] takes an
 //! ordered list of explicit candidates and owns only the mechanics: stat-check
-//! each one ([`check_executable`]), append the bare `hledger` `$PATH` lookup,
+//! each one ([`check_executable`]), append the `hledger` found in `$PATH`'s
+//! absolute entries,
 //! probe the first that answers, and apply the [`MIN_HLEDGER`] floor.
 //! [`sibling_hledger`] is here because both apps ship that layout.
 //!
@@ -133,8 +134,9 @@ pub const MIN_HLEDGER: Version = Version {
     minor: 40,
 };
 
-/// Bare name looked up on `$PATH` (the last resolution step), and — because
-/// they are the same file name — what a bundled sibling is called.
+/// The file name looked up in `$PATH`'s absolute entries (the last
+/// resolution step), and — because they are the same file name — what a
+/// bundled sibling is called.
 const PATH_LOOKUP: &str = "hledger";
 
 /// An `hledger` shipped alongside our own executable: the one inside
@@ -150,17 +152,55 @@ const PATH_LOOKUP: &str = "hledger";
 /// The result is NOT stat-checked here; [`Hledger::resolve`] runs
 /// [`check_executable`] over it as over every explicit candidate, so a bundle
 /// without a sibling falls through to `$PATH`.
+///
+/// On macOS `current_exe()` answers with the path the program was started
+/// by, so for a symbolic link to the binary (a Nix profile's
+/// `bin/ledgeline-reporter`) the sibling is beside the link, not the binary.
+/// So when there is no sibling beside the path as answered, the one beside
+/// the canonical path is offered instead; a sibling beside the answered path
+/// is used exactly as before.
 #[must_use]
 pub fn sibling_hledger() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    Some(exe.parent()?.join(sibling_name()))
+    sibling_of(&std::env::current_exe().ok()?)
+}
+
+/// The sibling `hledger` path for the program at `exe`: beside `exe` when
+/// there is a file there, else beside its canonical path when there is one
+/// there, else beside `exe` ([`sibling_hledger`]).
+fn sibling_of(exe: &Path) -> Option<PathBuf> {
+    let beside = exe.parent()?.join(sibling_name());
+    if beside.exists() {
+        return Some(beside);
+    }
+    let real = std::fs::canonicalize(exe)
+        .ok()
+        .and_then(|real| Some(real.parent()?.join(sibling_name())))
+        .filter(|sibling| sibling.exists());
+    Some(real.unwrap_or(beside))
+}
+
+/// The first `hledger` (`hledger.exe` on Windows) in an **absolute** `PATH`
+/// entry that passes [`check_executable`], as an absolute path; `None` when
+/// there is none.
+///
+/// This is the resolver's last step. It used to hand the bare name to the OS
+/// loader, which searches `PATH` as the child would — including any relative
+/// entry (`.`, an empty entry) against the child's working directory, which
+/// for a report is the folder being reported on. A folder (a repository
+/// someone else wrote) could then ship its own `hledger`. Searching here, once,
+/// and skipping relative entries closes that, and the binary that runs is the
+/// one [`Hledger::path`] names.
+fn path_hledger(path_var: Option<&OsStr>) -> Option<PathBuf> {
+    std::env::split_paths(path_var?)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(sibling_name()))
+        .find(|candidate| check_executable(candidate).is_ok())
 }
 
 /// The bundled sibling's file name: `hledger.exe` on Windows (where the MSI
-/// installs it beside `ledgeline.exe`), `hledger` elsewhere. [`PATH_LOOKUP`]
-/// needs no suffix — `Command::new` adds `.exe` itself when searching `PATH` —
-/// but a stat of a joined path is literal, and [`check_executable`] would drop
-/// a suffix-less sibling as missing.
+/// installs it beside `ledgeline.exe`), `hledger` elsewhere — for the
+/// sibling and the `PATH` search alike: a stat of a joined path is literal,
+/// and [`check_executable`] would drop a suffix-less file as missing.
 fn sibling_name() -> String {
     format!("{PATH_LOOKUP}{}", std::env::consts::EXE_SUFFIX)
 }
@@ -394,8 +434,8 @@ enum Probe {
 
 impl Hledger {
     /// Find a usable `hledger`: the first of `explicit` that passes
-    /// [`check_executable`], then the bare name `hledger` on `$PATH`, probed in
-    /// that order until one answers.
+    /// [`check_executable`], then the first `hledger` in an absolute `$PATH`
+    /// entry ([`path_hledger`]), probed in that order until one answers.
     ///
     /// `explicit` is the host's ordered list (Ledgeline:
     /// `ledgeline::hledger::resolve`). Empty paths are skipped. The explicit
@@ -404,9 +444,9 @@ impl Hledger {
     /// FIFO is dropped before `Command` ever sees it. That fall-through is
     /// deliberate: a Nix garbage-collect can delete the binary a preference
     /// names, and silently using a working `hledger` beats refusing to import.
-    /// The `$PATH` fallback is a bare name by definition and cannot be checked
-    /// without reimplementing the loader's search, so it is always offered and
-    /// allowed to fail at spawn.
+    /// The `$PATH` fallback is searched here, over absolute entries only, so
+    /// the resolved path is always absolute and never depends on the working
+    /// directory a command later runs in.
     ///
     /// # Errors
     /// [`HledgerError::Disabled`] without the `process` feature;
@@ -432,7 +472,7 @@ impl Hledger {
             .into_iter()
             .filter(|path| !path.as_os_str().is_empty())
             .filter(|path| check_executable(path).is_ok())
-            .chain(std::iter::once(PathBuf::from(PATH_LOOKUP)))
+            .chain(path_hledger(std::env::var_os("PATH").as_deref()))
             .map(|path| {
                 let probe = probe_version(&path);
                 (path, probe)
@@ -531,8 +571,8 @@ impl Hledger {
         }
     }
 
-    /// The resolved binary. Absolute unless it came from the `$PATH` fallback,
-    /// in which case it is the bare name the OS loader will search for.
+    /// The resolved binary, always an absolute path (the `$PATH` fallback is
+    /// searched by the resolver, not left to the OS loader).
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
@@ -1470,6 +1510,76 @@ mod output_tests {
         assert_eq!(read(b"abcd", None).expect("no cap"), b"abcd");
         assert_eq!(read(b"", Some(0)).expect("empty"), b"");
         assert!(matches!(read(b"a", Some(0)), Err(DrainError::TooLarge)));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod path_search_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fn executable(dir: &Path) -> PathBuf {
+        std::fs::create_dir_all(dir).expect("mkdir");
+        let file = dir.join("hledger");
+        std::fs::write(&file, "#!/bin/sh\n").expect("write");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        file
+    }
+
+    // Security finding 9: the `PATH` fallback is resolved here, to an
+    // absolute path, skipping relative entries (`.`, empty), which the OS
+    // loader would have searched against the working directory a report
+    // runs in — the folder being reported on.
+    #[test]
+    fn the_path_search_skips_relative_entries_and_answers_absolute() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let first = dir.path().join("first");
+        std::fs::create_dir_all(&first).expect("mkdir");
+        let found = executable(&dir.path().join("second"));
+        let not_executable = dir.path().join("third");
+        std::fs::create_dir_all(&not_executable).expect("mkdir");
+        std::fs::write(not_executable.join("hledger"), "").expect("write");
+        let path = std::env::join_paths([
+            PathBuf::from("."),
+            PathBuf::from("relative/bin"),
+            PathBuf::new(),
+            first,
+            not_executable,
+            dir.path().join("second"),
+        ])
+        .expect("PATH");
+        assert_eq!(path_hledger(Some(&path)), Some(found));
+        let only_relative = std::env::join_paths([".", "bin"]).expect("PATH");
+        assert_eq!(path_hledger(Some(&only_relative)), None);
+        assert_eq!(path_hledger(None), None);
+    }
+
+    // Code review 30: a link to the binary finds the sibling beside the
+    // binary, not beside the link (the canonicalization `sibling_hledger`
+    // applies to `current_exe()`).
+    #[test]
+    fn the_sibling_is_looked_for_beside_the_real_binary() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical");
+        let real = executable(&root.join("store/app/bin")).with_file_name("ledgeline-reporter");
+        std::fs::write(&real, "").expect("write");
+        let profile = root.join("profile/bin");
+        std::fs::create_dir_all(&profile).expect("mkdir");
+        let link = profile.join("ledgeline-reporter");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        assert_eq!(
+            sibling_of(&link),
+            Some(root.join("store/app/bin/hledger")),
+            "beside the binary, not the link"
+        );
+        // One beside the link itself is used as before.
+        let beside = executable(&profile);
+        assert_eq!(sibling_of(&link), Some(beside));
+        // A path that can't be canonicalized is used as it is.
+        assert_eq!(
+            sibling_of(&root.join("gone/app")),
+            Some(root.join("gone/hledger"))
+        );
     }
 }
 

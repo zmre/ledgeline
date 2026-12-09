@@ -26,6 +26,7 @@ Reporter then writes every flag in its long form, `--long=value`, so hledger can
 - Directly, with a list of arguments, never through a shell.
 - With a cleared environment, except `PATH`, `HOME` and the locale variables. Ledgeline runs hledger the same way.
 - In the folder you opened, for at most 30 seconds, with at most 8 MB of output, and at most four at a time.
+- By its full path, found once: `LEDGELINE_HLEDGER`, the copy shipped beside Reporter (beside the real program when Reporter was started through a link), or the first `hledger` in a `PATH` folder given as a full path. A relative `PATH` entry such as `.` is skipped, so an `hledger` inside the folder you opened never runs.
 - With file paths in its error messages shortened, so an error doesn't show where your files live.
 
 A result over 5,000 cells is refused, and the block asks you to narrow the query.
