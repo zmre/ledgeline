@@ -1369,3 +1369,42 @@ files it `include_str!`s; the flake keeps that path and drops the stale
 `reporter-core/gallery` clause. The logo branch waits on Patrick's review,
 and the flake and `gui.rs` need it before CI or a release.
 
+||||||| 7173b486
+
+
+<!-- MERGE SEAM (logo) -->
+### 2026-12-08 — phase 9: the logo
+
+Plan 57 §13, built the way Invoicer's icon was (`scripts/gen-icons.sh`,
+`just icons`; macOS with Xcode 26 for `actool`/`ictool`).
+
+- **Colour.** Ledgeline's indigo `#524ED2` is OKLCH L 0.508, C 0.197,
+  H 278°. At hue 25° with L and C kept it is `#BC1423`, inside sRGB, so
+  nothing was clamped (Invoicer's green at 150° had to lose chroma).
+- **The "r".** `graphics-sources/reporter-script-r.py`, the Invoicer
+  script's pen model with new strokes. Patrick turned down the first,
+  calligraphic "r" (it read as a lambda or an "x" at 16–32px), so the logo
+  uses `sans-light`: an upright round-pen "r", an open arm sprung from the
+  stem, no foot, in the "i"'s corner. Its pen (0.28 x-height, 22% lighter
+  than the first `sans`) is about as wide as the "i"'s thick stroke; stem
+  and arm still part at 32px. The review's other candidates stay in the
+  script: `sans` (heavier), `italic` (spur, drop terminal), `bold` (heavy
+  brush nib) and `brush` (the first draft); switching is
+  `reporter-script-r.py <name>`, paste, `just icons`.
+- **Sources.** `graphics-sources/ledgeline-reporter-logo-no-word{,-no-bg}.svg`
+  and `assets/LedgelineReporter.icon/` (Ledgeline's layers plus
+  `Assets/r.svg`; fill and the dark mountain fill swapped to the red).
+- **Generated.** `assets/reporter/Assets.car` (CFBundleIconName
+  `LedgelineReporter`), `assets/reporter/ledgeline-reporter{,-small}.png`
+  (1024² flattened; "-small" is a copy, as Invoicer's), the window icons
+  `reporter/crates/ledgeline-reporter/src/app/window-icon{,-small}.png`,
+  `reporter/web/static/ledgeline-reporter-icon{,-small}.svg`, and
+  `assets/windows/ledgeline-reporter.ico`. The script now writes all three
+  `.ico`s (the two existing ones come out byte-identical).
+- **In the app.** The window icon is Reporter's own (no longer reaching
+  into `assets/`); the top bar shows the logo where the placeholder bar
+  chart was, as Ledgeline's header does; the SPA has its favicon. Report
+  pages are framed, so MBR's favicon never shows.
+- **Left to packaging:** a `reporterIcon` pair in `flake.nix` (icns and
+  hicolor from `assets/reporter/`), `Assets.car` into the bundle, and the
+  `.ico` in the WiX file and portable zip.

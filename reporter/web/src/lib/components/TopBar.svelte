@@ -5,7 +5,7 @@
      each has a key (`g m`, `g r`, `mod+j`, `g p`, `mod+,`, `mod+o`). -->
 <script lang="ts">
     import {page} from "$app/state";
-    import {resolve} from "$app/paths";
+    import {asset, resolve} from "$app/paths";
     import {app} from "#lib/app.svelte.js";
     import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
     import ActionButton from "./ActionButton.svelte";
@@ -30,17 +30,8 @@
 <header class="navbar min-h-12 shrink-0 gap-2 bg-base-200 px-2 shadow-sm" data-testid="top-bar">
     <div class="navbar-start min-w-0">
         <a href={href("reports")} class="btn gap-2 btn-ghost px-2 text-lg font-semibold tracking-tight" aria-label="Ledgeline Reporter">
-            <!-- A placeholder mark until the logo (plan 57 phase 9). -->
-            <svg
-                viewBox="0 0 24 24"
-                class="h-7 w-7 rounded bg-primary p-1 text-primary-content"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
-            >
-                <path stroke-linecap="round" stroke-linejoin="round" d="M4 19h16M7 15v-4M12 15V7M17 15v-6" />
-            </svg>
+            <!-- The logo, as Ledgeline's header shows its own (scripts/gen-icons.sh). -->
+            <img src={asset("ledgeline-reporter-icon-small.svg")} alt="" class="h-7 w-7 rounded" />
             <span class="hidden sm:inline">Reporter</span>
         </a>
     </div>

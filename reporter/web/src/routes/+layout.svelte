@@ -2,7 +2,7 @@
     import "../app.css";
     import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
-    import {resolve} from "$app/paths";
+    import {asset, resolve} from "$app/paths";
     import {page} from "$app/state";
     import ChordIndicator from "#ui/keys/ChordIndicator.svelte";
     import KeyHelp from "#ui/keys/KeyHelp.svelte";
@@ -148,6 +148,7 @@
 
 <svelte:head>
     <title>{app.detail?.title ? `${app.detail.title} — ${APP_NAME}` : APP_NAME}</title>
+    <link rel="icon" type="image/svg+xml" href={asset("ledgeline-reporter-icon-small.svg")} />
 </svelte:head>
 
 <svelte:window onkeydown={keymap.handle} onblur={keymap.disarm} onmessage={(event) => app.onFrameMessage(event, keymap.handle)} />
