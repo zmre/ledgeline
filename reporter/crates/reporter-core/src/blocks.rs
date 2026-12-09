@@ -167,6 +167,9 @@ pub fn option_help(name: &str) -> Option<&'static str> {
         "show" => "The change as an amount, a percentage or both",
         "totals" => "Add a totals row",
         "transpose" => "Swap rows and columns",
+        "group" => {
+            "Group a register's or print's rows by account, payee, description, date, month, year or code, with subtotals"
+        }
         "goal-line" => "Draw a line at this value",
         "cumulative" => "Add up the periods as it goes (a running total)",
         _ => return None,

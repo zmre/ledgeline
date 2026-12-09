@@ -297,3 +297,16 @@ pub fn render_block(body: &BlockBody, table: &DataTable, ctx: &RenderContext) ->
         alt_text,
     }
 }
+
+/// The table `body`'s first `Table group=` display groups (plan 57 §2), for
+/// a snapshot's markdown to show what the display shows; `None` when no
+/// table display groups, or the table can't be grouped (the display warns).
+#[must_use]
+pub fn grouped_table(body: &BlockBody, table: &DataTable) -> Option<DataTable> {
+    let group = body
+        .displays
+        .iter()
+        .filter(|d| d.kind.is_some_and(|k| k.id == KindId::Table))
+        .find_map(|d| d.option("group"))?;
+    table.grouped(group).ok()
+}

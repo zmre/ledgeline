@@ -8,7 +8,14 @@ use crate::grammar::DisplayOption;
 use crate::table::DataTable;
 use crate::template::{TemplateError, TemplateInput, render_template};
 
-pub(super) fn draw(table: &DataTable, o: TableOptions, common: &Common) -> Drawn {
+pub(super) fn draw(
+    table: &DataTable,
+    o: &TableOptions,
+    common: &Common,
+    warnings: &mut Vec<Warning>,
+) -> Drawn {
+    let grouped = shown(table, o.group.as_deref(), warnings);
+    let table = grouped.as_ref().unwrap_or(table);
     let rows = table.rows.len();
     let columns = table.columns.len();
     Drawn {
@@ -20,6 +27,23 @@ pub(super) fn draw(table: &DataTable, o: TableOptions, common: &Common) -> Drawn
             if rows == 1 { "" } else { "s" },
             if columns == 1 { "" } else { "s" }
         ),
+    }
+}
+
+/// The table `group=` asks for, when it can be grouped; `None` (with a
+/// warning when grouping was asked for and can't be done) for the table as
+/// it is.
+pub(in super::super) fn shown(
+    table: &DataTable,
+    group: Option<&str>,
+    warnings: &mut Vec<Warning>,
+) -> Option<DataTable> {
+    match table.grouped(group?) {
+        Ok(grouped) => Some(grouped),
+        Err(why) => {
+            warnings.push(Warning::new(None, why));
+            None
+        }
     }
 }
 
@@ -66,11 +90,13 @@ pub(super) fn template(
             warnings.push(Warning::new(None, format!("{why}; showing the table")));
             draw(
                 table,
-                TableOptions {
+                &TableOptions {
                     totals: true,
                     transpose: false,
+                    group: None,
                 },
                 common,
+                warnings,
             )
         }
     }

@@ -361,6 +361,10 @@ fn region(
             if hidden {
                 lines.push(DATA_BEGIN.to_string());
             }
+            // MERGE SEAM (render fixes): a `Table group=` display's markdown
+            // is grouped as its HTML is.
+            let grouped = crate::render::grouped_table(&block.body, table);
+            let table = grouped.as_ref().unwrap_or(table);
             lines.extend(table.to_markdown().lines().map(str::to_string));
             lines.push(String::new());
             if hidden {
