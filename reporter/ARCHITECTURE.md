@@ -572,8 +572,9 @@ books' expense and revenue roots by declared type, trackers, repo-journal
 prefixes; a plain `bal` when there is nothing); `starters` and
 `starter_text` (money, trackers, repo); `tracker_block` per kind (sum: Bar;
 level: ValueChange + Line; check: Streak + Calendar; duration: Bar in
-hours; score: Line of the register; money: monthly Bar); `GALLERY`, ten
-reports embedded from `reporter-core/gallery/`, and `gallery_copy`;
+hours; score: Line of the register; money: monthly Bar); `GALLERY` (re-exported
+from `reporter_core::samples`: every sample folder's report, phase 9; MERGE
+SEAM (samples)), and `gallery_copy`;
 `duplicate_text`; `file_name_for`.
 
 **Files** (`edit::store`). `open` (text and `Revision`), `save` (replace over

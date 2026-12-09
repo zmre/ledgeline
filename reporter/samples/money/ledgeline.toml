@@ -1,0 +1,6 @@
+# Hand-made for the money sample (Reporter never writes this file): the
+# folder has three standalone journals (the money books, the studio's hours
+# and its repository), so this names the one Track and new reports use.
+# Every sample report names its own journals. Invented data.
+[reporter]
+journal = "money.journal"

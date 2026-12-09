@@ -10,6 +10,7 @@ import {
     fetchFolder,
     fetchReport,
     openFolder,
+    openSample,
     renderAll,
     renderBlock,
     saveWorkbook,
@@ -49,6 +50,8 @@ export class ReporterApp {
     expandError = $state<string | null>(null);
     chooserOpen = $state(false);
     paletteOpen = $state(false);
+    /** MERGE SEAM (samples): the Open sample… dialog. */
+    sampleOpen = $state(false);
     // MERGE SEAM (A): Settings is a page now (plan 58 U2); this stays false
     // and is kept only for the overlay checks that still read it.
     settingsOpen = $state(false);
@@ -355,6 +358,22 @@ export class ReporterApp {
             this.open(null);
         } catch (error) {
             this.say(error instanceof UnavailableError ? "Open folder needs the desktop app." : `The folder didn't open: ${message(error)}`, "error");
+        }
+    }
+
+    // MERGE SEAM (samples): Open sample… writes a sample folder as of today
+    // and opens it on its own first report (plan 57 §12).
+    async openSample(id: string, opens: string): Promise<void> {
+        this.sampleOpen = false;
+        this.busy = "Writing the sample…";
+        try {
+            this.folder = await openSample(id);
+            this.#remembered = null;
+            this.open(opens);
+        } catch (error) {
+            this.say(`The sample didn't open: ${message(error)}`, "error");
+        } finally {
+            this.busy = null;
         }
     }
 

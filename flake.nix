@@ -113,6 +113,11 @@
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample.journal" path)
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample-projection.journal" path)
           || (builtins.match ".*/crates/ledgeline-core/src/sample_books(/.*)?" path != null)
+          # MERGE SEAM (samples): Reporter's sample folders (reports and
+          # journals `include_str!`ed by reporter-core, read by its tests) and
+          # the frozen money-sample journal beside its generator.
+          || (builtins.match ".*/reporter/samples(/.*)?" path != null)
+          || (lib.hasSuffix "/reporter/crates/reporter-core/src/samples/money-base.journal" path)
           || (lib.hasSuffix "/crates/ledgeline-core/src/feeds/mcc.tsv" path)
           || (builtins.match ".*/crates/ledgeline-shell/testdata(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/snapshots(/.*)?" path != null)

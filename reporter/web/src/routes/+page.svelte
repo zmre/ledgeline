@@ -60,6 +60,8 @@
         {:else}
             <p class="text-sm text-base-content/60">Start <code>ledgeline-reporter --server FOLDER</code> with a folder to open it here.</p>
         {/if}
+        <!-- MERGE SEAM (samples): try Reporter on invented books (plan 57 §12). -->
+        <ActionButton action="open-sample" class="btn btn-ghost btn-sm" />
     </div>
 {:else if tab === "metrics"}
     <MetricsTab />

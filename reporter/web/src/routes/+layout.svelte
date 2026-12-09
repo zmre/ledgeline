@@ -20,6 +20,7 @@
     import Chooser from "#lib/components/Chooser.svelte";
     import ExpandSheet from "#lib/components/ExpandSheet.svelte";
     import Palette from "#lib/components/Palette.svelte";
+    import SampleDialog from "#lib/components/SampleDialog.svelte"; // MERGE SEAM (samples)
     // MERGE SEAM (A): the shell (plan 58 A): top bar, drawers, tabs, problems.
     import BrowseDrawer from "#lib/components/BrowseDrawer.svelte";
     import ProblemsDrawer from "#lib/components/ProblemsDrawer.svelte";
@@ -69,6 +70,8 @@
         palette: {run: () => (app.paletteOpen = true), enabled: () => noOverlay() && !app.paletteOpen},
         chooser: {run: () => (app.chooserOpen = true), enabled: () => noOverlay() && folderOpen()},
         "open-folder": {run: () => void app.openFolder(), enabled: () => app.capabilities.dialogs},
+        // MERGE SEAM (samples): Open sample… (plan 57 §12).
+        "open-sample": {run: () => (app.sampleOpen = true), enabled: noOverlay},
         // MERGE SEAM (A): Settings is a page; Browse and Problems are drawers; the tabs (plan 58 U1, U2, U4, U14).
         settings: {run: () => goSettings(), enabled: noOverlay},
         browse: {run: () => shell.openBrowse(), enabled: () => noOverlay() && folderOpen()},
@@ -171,6 +174,7 @@
 
 {#if app.chooserOpen}<Chooser />{/if}
 {#if app.paletteOpen}<Palette />{/if}
+{#if app.sampleOpen}<SampleDialog />{/if}
 {#if shell.browse !== null}<BrowseDrawer />{/if}
 {#if shell.problemsOpen}<ProblemsDrawer />{/if}
 {#if app.expand !== null}<ExpandSheet />{/if}

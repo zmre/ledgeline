@@ -7,9 +7,9 @@
 //!   columns, a KPI row over charts, a hero over two); slides. Their blocks
 //!   come from the books ([`Found`]): money accounts when there are some,
 //!   else trackers, else repository counters, else a plain `bal`.
-//! - **Gallery**: sample reports embedded in the binary
-//!   (`reporter-core/gallery/`), copied with `journal:` rewritten to the
-//!   user's books. Phase 9 adds the sample folders they come from.
+//! - **Gallery**: the sample folders' reports (`reporter/samples/`, see
+//!   [`crate::samples`]), copied with `journal:` rewritten to the user's
+//!   books.
 //! - **Starters**: what a folder with no reports is offered: a money set, one
 //!   card per tracker, a repository set when `github:` accounts exist.
 
@@ -612,105 +612,9 @@ pub fn starter_text(id: &str, journal: Option<&str>, found: &Found) -> Option<St
     }
 }
 
-/// A sample in the bundled gallery.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Sample {
-    /// Its id (its file name without `.md`).
-    pub id: &'static str,
-    /// Its group (plan 57 §12).
-    pub group: &'static str,
-    /// Its title.
-    pub title: &'static str,
-    /// What it shows.
-    pub description: &'static str,
-    /// The report.
-    #[serde(skip)]
-    pub text: &'static str,
-}
-
-macro_rules! sample {
-    ($id:literal, $group:literal, $title:literal, $description:literal) => {
-        Sample {
-            id: $id,
-            group: $group,
-            title: $title,
-            description: $description,
-            text: include_str!(concat!("../../gallery/", $id, ".md")),
-        }
-    };
-}
-
-/// The bundled gallery (seeded from the phase 2 and phase 7 reports; phase
-/// 9 adds the sample folders).
-pub static GALLERY: &[Sample] = &[
-    sample!(
-        "business-overview",
-        "Business overview",
-        "Business overview",
-        "Profit and loss, cash flows, balance sheet and insights"
-    ),
-    sample!(
-        "who-owes-you",
-        "Who owes you",
-        "Who owes you",
-        "A/R aging summary and detail, customer balances, collections"
-    ),
-    sample!(
-        "what-you-owe",
-        "What you owe",
-        "What you owe",
-        "A/P aging, unpaid bills, vendor balances"
-    ),
-    sample!(
-        "for-my-accountant",
-        "For my accountant",
-        "For my accountant",
-        "Trial balance, general ledger and journal"
-    ),
-    sample!(
-        "spending",
-        "Personal finance",
-        "Spending",
-        "Spending by category and month, top payees, subscriptions"
-    ),
-    sample!(
-        "net-worth",
-        "Personal finance",
-        "Net worth",
-        "Net worth now, its change and its trend"
-    ),
-    sample!(
-        "fitness",
-        "Health",
-        "Fitness",
-        "Miles toward a goal, weight, runs per week"
-    ),
-    sample!(
-        "habits",
-        "Habits",
-        "Habits",
-        "Streaks, a calendar and days a week"
-    ),
-    sample!(
-        "repository",
-        "GitHub",
-        "Repository activity",
-        "Commits, open issues and merged pull requests"
-    ),
-    sample!(
-        "weekly-standup",
-        "Slides",
-        "Weekly standup",
-        "A slide deck mixing money and commits"
-    ),
-];
-
-/// The gallery sample with this id.
-#[must_use]
-pub fn sample(id: &str) -> Option<&'static Sample> {
-    GALLERY.iter().find(|s| s.id == id)
-}
+/// The gallery is the sample folders' reports (plan 57 §12, phase 9):
+/// [`crate::samples`].
+pub use crate::samples::{GALLERY, Sample, sample};
 
 /// A gallery sample as copied into the user's folder: `journal:` set to
 /// `journal` (relative to where the copy goes), or removed when there is

@@ -1,0 +1,1124 @@
+; Health: runs, lifting and weight.
+; Invented sample data for Ledgeline Reporter (plan 57 §12): no real
+; people, accounts or numbers. Written by reporter_core::samples as of
+; 2026-12-08; `just reporter-samples` rewrites the checked-in copy.
+
+commodity 1.0 mi
+commodity 1.0 lb
+commodity 1. rep
+
+account fitness:run                 ; track: sum, unit: mi, tags: type, better: up
+account body:weight                 ; track: level, unit: lb, better: down, target: 172
+account fitness:lift:squat             ; muscle: legs
+account fitness:lift:squat:reps    ; track: sum, unit: rep
+account fitness:lift:squat:volume  ; track: sum, unit: lb
+account fitness:lift:squat:weight  ; track: level, unit: lb, better: up
+account fitness:lift:bench             ; muscle: chest
+account fitness:lift:bench:reps    ; track: sum, unit: rep
+account fitness:lift:bench:volume  ; track: sum, unit: lb
+account fitness:lift:bench:weight  ; track: level, unit: lb, better: up
+account fitness:lift:deadlift          ; muscle: back
+account fitness:lift:deadlift:reps    ; track: sum, unit: rep
+account fitness:lift:deadlift:volume  ; track: sum, unit: lb
+account fitness:lift:deadlift:weight  ; track: level, unit: lb, better: up
+account fitness:lift:press             ; muscle: shoulders
+account fitness:lift:press:reps    ; track: sum, unit: rep
+account fitness:lift:press:volume  ; track: sum, unit: lb
+account fitness:lift:press:weight  ; track: level, unit: lb, better: up
+
+; The goal: 15 miles a week (an hledger budget).
+~ weekly from 2026-06-10
+    (fitness:run)  15.0 mi
+
+2026-06-10 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     2775 lb
+    (fitness:lift:squat:weight)     = 185 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1125 lb
+    (fitness:lift:deadlift:weight)  = 225 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1275 lb
+    (fitness:lift:press:weight)     = 85 lb
+
+2026-06-11 Run  ; type:easy
+    (fitness:run)  3.3 mi
+
+2026-06-12 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2475 lb
+    (fitness:lift:squat:weight)  = 165 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2025 lb
+    (fitness:lift:bench:weight)  = 135 lb
+
+2026-06-13 Weigh-in
+    (body:weight)  = 187.1 lb
+
+2026-06-13 Run  ; type:long
+    (fitness:run)  8.1 mi
+
+2026-06-15 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2775 lb
+    (fitness:lift:squat:weight)  = 185 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2025 lb
+    (fitness:lift:bench:weight)  = 135 lb
+
+2026-06-16 Weigh-in
+    (body:weight)  = 184.6 lb
+
+2026-06-16 Run  ; type:easy
+    (fitness:run)  4.3 mi
+
+2026-06-17 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     2775 lb
+    (fitness:lift:squat:weight)     = 185 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1125 lb
+    (fitness:lift:deadlift:weight)  = 225 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1275 lb
+    (fitness:lift:press:weight)     = 85 lb
+
+2026-06-18 Weigh-in
+    (body:weight)  = 186.1 lb
+
+2026-06-18 Run  ; type:tempo
+    (fitness:run)  4.0 mi
+
+2026-06-19 Weigh-in
+    (body:weight)  = 184.6 lb
+
+2026-06-19 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2475 lb
+    (fitness:lift:squat:weight)  = 165 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2025 lb
+    (fitness:lift:bench:weight)  = 135 lb
+
+2026-06-20 Weigh-in
+    (body:weight)  = 186.4 lb
+
+2026-06-22 Weigh-in
+    (body:weight)  = 186.4 lb
+
+2026-06-22 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2775 lb
+    (fitness:lift:squat:weight)  = 185 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2025 lb
+    (fitness:lift:bench:weight)  = 135 lb
+
+2026-06-23 Weigh-in
+    (body:weight)  = 184.8 lb
+
+2026-06-23 Run  ; type:easy
+    (fitness:run)  4.4 mi
+
+2026-06-24 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     2850 lb
+    (fitness:lift:squat:weight)     = 190 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1150 lb
+    (fitness:lift:deadlift:weight)  = 230 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1350 lb
+    (fitness:lift:press:weight)     = 90 lb
+
+2026-06-25 Run  ; type:easy
+    (fitness:run)  3.0 mi
+
+2026-06-26 Weigh-in
+    (body:weight)  = 186.2 lb
+
+2026-06-26 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2850 lb
+    (fitness:lift:squat:weight)  = 190 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  1800 lb
+    (fitness:lift:bench:weight)  = 120 lb
+
+2026-06-27 Weigh-in
+    (body:weight)  = 186.2 lb
+
+2026-06-27 Run  ; type:long
+    (fitness:run)  6.9 mi
+
+2026-06-28 Weigh-in
+    (body:weight)  = 184.2 lb
+
+2026-06-30 Weigh-in
+    (body:weight)  = 185.6 lb
+
+2026-06-30 Run  ; type:easy
+    (fitness:run)  4.0 mi
+
+2026-07-01 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     2850 lb
+    (fitness:lift:squat:weight)     = 190 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1150 lb
+    (fitness:lift:deadlift:weight)  = 230 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1050 lb
+    (fitness:lift:press:weight)     = 70 lb
+
+2026-07-02 Weigh-in
+    (body:weight)  = 184.3 lb
+
+2026-07-02 Run  ; type:tempo
+    (fitness:run)  4.4 mi
+
+2026-07-03 Weigh-in
+    (body:weight)  = 184.6 lb
+
+2026-07-03 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2850 lb
+    (fitness:lift:squat:weight)  = 190 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2100 lb
+    (fitness:lift:bench:weight)  = 140 lb
+
+2026-07-04 Run  ; type:long
+    (fitness:run)  8.1 mi
+
+2026-07-05 Weigh-in
+    (body:weight)  = 183.8 lb
+
+2026-07-06 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2850 lb
+    (fitness:lift:squat:weight)  = 190 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2100 lb
+    (fitness:lift:bench:weight)  = 140 lb
+
+2026-07-07 Weigh-in
+    (body:weight)  = 183.9 lb
+
+2026-07-07 Run  ; type:easy
+    (fitness:run)  3.6 mi
+
+2026-07-08 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     2925 lb
+    (fitness:lift:squat:weight)     = 195 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1075 lb
+    (fitness:lift:deadlift:weight)  = 215 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1425 lb
+    (fitness:lift:press:weight)     = 95 lb
+
+2026-07-09 Weigh-in
+    (body:weight)  = 185.6 lb
+
+2026-07-09 Run  ; type:easy
+    (fitness:run)  4.4 mi
+
+2026-07-10 Weigh-in
+    (body:weight)  = 185.3 lb
+
+2026-07-10 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2925 lb
+    (fitness:lift:squat:weight)  = 195 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2175 lb
+    (fitness:lift:bench:weight)  = 145 lb
+
+2026-07-11 Run  ; type:trail
+    (fitness:run)  7.3 mi
+
+2026-07-13 Weigh-in
+    (body:weight)  = 184.2 lb
+
+2026-07-13 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2925 lb
+    (fitness:lift:squat:weight)  = 195 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2175 lb
+    (fitness:lift:bench:weight)  = 145 lb
+
+2026-07-14 Weigh-in
+    (body:weight)  = 183.9 lb
+
+2026-07-14 Run  ; type:easy
+    (fitness:run)  3.8 mi
+
+2026-07-15 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     2925 lb
+    (fitness:lift:squat:weight)     = 195 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1175 lb
+    (fitness:lift:deadlift:weight)  = 235 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1425 lb
+    (fitness:lift:press:weight)     = 95 lb
+
+2026-07-16 Run  ; type:easy
+    (fitness:run)  4.0 mi
+
+2026-07-17 Weigh-in
+    (body:weight)  = 185.1 lb
+
+2026-07-17 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2925 lb
+    (fitness:lift:squat:weight)  = 195 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2175 lb
+    (fitness:lift:bench:weight)  = 145 lb
+
+2026-07-18 Run  ; type:trail
+    (fitness:run)  6.0 mi
+
+2026-07-19 Weigh-in
+    (body:weight)  = 184.1 lb
+
+2026-07-20 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2925 lb
+    (fitness:lift:squat:weight)  = 195 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2175 lb
+    (fitness:lift:bench:weight)  = 145 lb
+
+2026-07-21 Run  ; type:tempo
+    (fitness:run)  4.0 mi
+
+2026-07-22 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3000 lb
+    (fitness:lift:squat:weight)     = 200 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1100 lb
+    (fitness:lift:deadlift:weight)  = 220 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1500 lb
+    (fitness:lift:press:weight)     = 100 lb
+
+2026-07-23 Weigh-in
+    (body:weight)  = 182.8 lb
+
+2026-07-24 Weigh-in
+    (body:weight)  = 182.9 lb
+
+2026-07-24 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3000 lb
+    (fitness:lift:squat:weight)  = 200 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2250 lb
+    (fitness:lift:bench:weight)  = 150 lb
+
+2026-07-25 Weigh-in
+    (body:weight)  = 182.4 lb
+
+2026-07-25 Run  ; type:trail
+    (fitness:run)  5.5 mi
+
+2026-07-26 Weigh-in
+    (body:weight)  = 183.4 lb
+
+2026-07-27 Weigh-in
+    (body:weight)  = 183.5 lb
+
+2026-07-27 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3000 lb
+    (fitness:lift:squat:weight)  = 200 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2250 lb
+    (fitness:lift:bench:weight)  = 150 lb
+
+2026-07-28 Run  ; type:easy
+    (fitness:run)  3.4 mi
+
+2026-07-30 Weigh-in
+    (body:weight)  = 182.8 lb
+
+2026-07-30 Run  ; type:tempo
+    (fitness:run)  4.1 mi
+
+2026-07-31 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3000 lb
+    (fitness:lift:squat:weight)  = 200 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2250 lb
+    (fitness:lift:bench:weight)  = 150 lb
+
+2026-08-01 Weigh-in
+    (body:weight)  = 183.8 lb
+
+2026-08-02 Weigh-in
+    (body:weight)  = 181.9 lb
+
+2026-08-03 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3000 lb
+    (fitness:lift:squat:weight)  = 200 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2250 lb
+    (fitness:lift:bench:weight)  = 150 lb
+
+2026-08-04 Weigh-in
+    (body:weight)  = 182.0 lb
+
+2026-08-04 Run  ; type:easy
+    (fitness:run)  3.9 mi
+
+2026-08-05 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     2775 lb
+    (fitness:lift:squat:weight)     = 185 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1125 lb
+    (fitness:lift:deadlift:weight)  = 225 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1575 lb
+    (fitness:lift:press:weight)     = 105 lb
+
+2026-08-06 Weigh-in
+    (body:weight)  = 182.9 lb
+
+2026-08-06 Run  ; type:tempo
+    (fitness:run)  5.1 mi
+
+2026-08-07 Weigh-in
+    (body:weight)  = 182.5 lb
+
+2026-08-07 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2775 lb
+    (fitness:lift:squat:weight)  = 185 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2325 lb
+    (fitness:lift:bench:weight)  = 155 lb
+
+2026-08-08 Weigh-in
+    (body:weight)  = 183.5 lb
+
+2026-08-08 Run  ; type:long
+    (fitness:run)  8.6 mi
+
+2026-08-09 Weigh-in
+    (body:weight)  = 182.1 lb
+
+2026-08-10 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3075 lb
+    (fitness:lift:squat:weight)  = 205 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2325 lb
+    (fitness:lift:bench:weight)  = 155 lb
+
+2026-08-12 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3075 lb
+    (fitness:lift:squat:weight)     = 205 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1225 lb
+    (fitness:lift:deadlift:weight)  = 245 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1575 lb
+    (fitness:lift:press:weight)     = 105 lb
+
+2026-08-13 Weigh-in
+    (body:weight)  = 182.0 lb
+
+2026-08-13 Run  ; type:easy
+    (fitness:run)  3.3 mi
+
+2026-08-14 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  2775 lb
+    (fitness:lift:squat:weight)  = 185 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2325 lb
+    (fitness:lift:bench:weight)  = 155 lb
+
+2026-08-15 Weigh-in
+    (body:weight)  = 182.7 lb
+
+2026-08-16 Weigh-in
+    (body:weight)  = 181.3 lb
+
+2026-08-17 Weigh-in
+    (body:weight)  = 182.6 lb
+
+2026-08-17 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3075 lb
+    (fitness:lift:squat:weight)  = 205 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2325 lb
+    (fitness:lift:bench:weight)  = 155 lb
+
+2026-08-18 Weigh-in
+    (body:weight)  = 181.6 lb
+
+2026-08-18 Run  ; type:easy
+    (fitness:run)  3.6 mi
+
+2026-08-19 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3150 lb
+    (fitness:lift:squat:weight)     = 210 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1250 lb
+    (fitness:lift:deadlift:weight)  = 250 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1650 lb
+    (fitness:lift:press:weight)     = 110 lb
+
+2026-08-20 Weigh-in
+    (body:weight)  = 182.7 lb
+
+2026-08-20 Run  ; type:easy
+    (fitness:run)  4.4 mi
+
+2026-08-21 Weigh-in
+    (body:weight)  = 181.7 lb
+
+2026-08-21 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3150 lb
+    (fitness:lift:squat:weight)  = 210 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2400 lb
+    (fitness:lift:bench:weight)  = 160 lb
+
+2026-08-22 Run  ; type:long
+    (fitness:run)  6.8 mi
+
+2026-08-23 Weigh-in
+    (body:weight)  = 181.9 lb
+
+2026-08-25 Weigh-in
+    (body:weight)  = 183.1 lb
+
+2026-08-25 Run  ; type:easy
+    (fitness:run)  3.7 mi
+
+2026-08-26 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3150 lb
+    (fitness:lift:squat:weight)     = 210 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1250 lb
+    (fitness:lift:deadlift:weight)  = 250 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1650 lb
+    (fitness:lift:press:weight)     = 110 lb
+
+2026-08-27 Weigh-in
+    (body:weight)  = 180.8 lb
+
+2026-08-27 Run  ; type:easy
+    (fitness:run)  4.2 mi
+
+2026-08-28 Weigh-in
+    (body:weight)  = 182.1 lb
+
+2026-08-28 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3150 lb
+    (fitness:lift:squat:weight)  = 210 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2400 lb
+    (fitness:lift:bench:weight)  = 160 lb
+
+2026-08-29 Weigh-in
+    (body:weight)  = 182.1 lb
+
+2026-08-29 Run  ; type:long
+    (fitness:run)  8.3 mi
+
+2026-08-30 Weigh-in
+    (body:weight)  = 181.5 lb
+
+2026-08-31 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3150 lb
+    (fitness:lift:squat:weight)  = 210 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2400 lb
+    (fitness:lift:bench:weight)  = 160 lb
+
+2026-09-01 Weigh-in
+    (body:weight)  = 180.7 lb
+
+2026-09-02 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3225 lb
+    (fitness:lift:squat:weight)     = 215 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1275 lb
+    (fitness:lift:deadlift:weight)  = 255 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1725 lb
+    (fitness:lift:press:weight)     = 115 lb
+
+2026-09-03 Weigh-in
+    (body:weight)  = 181.8 lb
+
+2026-09-03 Run  ; type:tempo
+    (fitness:run)  4.2 mi
+
+2026-09-04 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3225 lb
+    (fitness:lift:squat:weight)  = 215 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2475 lb
+    (fitness:lift:bench:weight)  = 165 lb
+
+2026-09-05 Run  ; type:long
+    (fitness:run)  6.8 mi
+
+2026-09-06 Weigh-in
+    (body:weight)  = 180.9 lb
+
+2026-09-08 Run  ; type:easy
+    (fitness:run)  4.2 mi
+
+2026-09-09 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     2925 lb
+    (fitness:lift:squat:weight)     = 195 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1275 lb
+    (fitness:lift:deadlift:weight)  = 255 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1725 lb
+    (fitness:lift:press:weight)     = 115 lb
+
+2026-09-10 Weigh-in
+    (body:weight)  = 181.1 lb
+
+2026-09-11 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3225 lb
+    (fitness:lift:squat:weight)  = 215 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2475 lb
+    (fitness:lift:bench:weight)  = 165 lb
+
+2026-09-12 Run  ; type:long
+    (fitness:run)  7.2 mi
+
+2026-09-13 Weigh-in
+    (body:weight)  = 181.8 lb
+
+2026-09-15 Weigh-in
+    (body:weight)  = 180.5 lb
+
+2026-09-15 Run  ; type:tempo
+    (fitness:run)  4.7 mi
+
+2026-09-16 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3300 lb
+    (fitness:lift:squat:weight)     = 220 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1300 lb
+    (fitness:lift:deadlift:weight)  = 260 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1800 lb
+    (fitness:lift:press:weight)     = 120 lb
+
+2026-09-17 Weigh-in
+    (body:weight)  = 179.7 lb
+
+2026-09-17 Run  ; type:easy
+    (fitness:run)  4.4 mi
+
+2026-09-19 Weigh-in
+    (body:weight)  = 179.3 lb
+
+2026-09-19 Run  ; type:long
+    (fitness:run)  9.7 mi
+
+2026-09-21 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3300 lb
+    (fitness:lift:squat:weight)  = 220 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2550 lb
+    (fitness:lift:bench:weight)  = 170 lb
+
+2026-09-22 Weigh-in
+    (body:weight)  = 180.7 lb
+
+2026-09-23 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3300 lb
+    (fitness:lift:squat:weight)     = 220 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1300 lb
+    (fitness:lift:deadlift:weight)  = 260 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1800 lb
+    (fitness:lift:press:weight)     = 120 lb
+
+2026-09-24 Run  ; type:tempo
+    (fitness:run)  5.0 mi
+
+2026-09-25 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3300 lb
+    (fitness:lift:squat:weight)  = 220 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2550 lb
+    (fitness:lift:bench:weight)  = 170 lb
+
+2026-09-26 Weigh-in
+    (body:weight)  = 181.0 lb
+
+2026-09-26 Run  ; type:long
+    (fitness:run)  9.2 mi
+
+2026-09-28 Weigh-in
+    (body:weight)  = 179.2 lb
+
+2026-09-28 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3300 lb
+    (fitness:lift:squat:weight)  = 220 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2550 lb
+    (fitness:lift:bench:weight)  = 170 lb
+
+2026-09-29 Weigh-in
+    (body:weight)  = 178.8 lb
+
+2026-09-30 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3375 lb
+    (fitness:lift:squat:weight)     = 225 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1325 lb
+    (fitness:lift:deadlift:weight)  = 265 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1875 lb
+    (fitness:lift:press:weight)     = 125 lb
+
+2026-10-01 Weigh-in
+    (body:weight)  = 178.9 lb
+
+2026-10-01 Run  ; type:tempo
+    (fitness:run)  4.2 mi
+
+2026-10-02 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3375 lb
+    (fitness:lift:squat:weight)  = 225 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2625 lb
+    (fitness:lift:bench:weight)  = 175 lb
+
+2026-10-03 Weigh-in
+    (body:weight)  = 180.7 lb
+
+2026-10-03 Run  ; type:long
+    (fitness:run)  6.5 mi
+
+2026-10-04 Weigh-in
+    (body:weight)  = 180.9 lb
+
+2026-10-06 Weigh-in
+    (body:weight)  = 179.5 lb
+
+2026-10-06 Run  ; type:easy
+    (fitness:run)  4.2 mi
+
+2026-10-08 Weigh-in
+    (body:weight)  = 179.1 lb
+
+2026-10-08 Run  ; type:easy
+    (fitness:run)  3.2 mi
+
+2026-10-09 Weigh-in
+    (body:weight)  = 180.1 lb
+
+2026-10-09 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3375 lb
+    (fitness:lift:squat:weight)  = 225 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2625 lb
+    (fitness:lift:bench:weight)  = 175 lb
+
+2026-10-10 Run  ; type:trail
+    (fitness:run)  5.6 mi
+
+2026-10-11 Weigh-in
+    (body:weight)  = 179.1 lb
+
+2026-10-12 Weigh-in
+    (body:weight)  = 180.3 lb
+
+2026-10-12 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3375 lb
+    (fitness:lift:squat:weight)  = 225 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2625 lb
+    (fitness:lift:bench:weight)  = 175 lb
+
+2026-10-13 Weigh-in
+    (body:weight)  = 178.6 lb
+
+2026-10-13 Run  ; type:easy
+    (fitness:run)  4.3 mi
+
+2026-10-15 Weigh-in
+    (body:weight)  = 180.1 lb
+
+2026-10-15 Run  ; type:easy
+    (fitness:run)  3.7 mi
+
+2026-10-16 Weigh-in
+    (body:weight)  = 179.6 lb
+
+2026-10-16 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3450 lb
+    (fitness:lift:squat:weight)  = 230 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2700 lb
+    (fitness:lift:bench:weight)  = 180 lb
+
+2026-10-18 Weigh-in
+    (body:weight)  = 178.6 lb
+
+2026-10-19 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3450 lb
+    (fitness:lift:squat:weight)  = 230 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2700 lb
+    (fitness:lift:bench:weight)  = 180 lb
+
+2026-10-20 Run  ; type:tempo
+    (fitness:run)  4.1 mi
+
+2026-10-22 Weigh-in
+    (body:weight)  = 177.5 lb
+
+2026-10-22 Run  ; type:tempo
+    (fitness:run)  5.2 mi
+
+2026-10-23 Weigh-in
+    (body:weight)  = 177.5 lb
+
+2026-10-23 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3450 lb
+    (fitness:lift:squat:weight)  = 230 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2700 lb
+    (fitness:lift:bench:weight)  = 180 lb
+
+2026-10-24 Weigh-in
+    (body:weight)  = 179.2 lb
+
+2026-10-24 Run  ; type:long
+    (fitness:run)  7.3 mi
+
+2026-10-26 Weigh-in
+    (body:weight)  = 179.3 lb
+
+2026-10-26 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3450 lb
+    (fitness:lift:squat:weight)  = 230 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2700 lb
+    (fitness:lift:bench:weight)  = 180 lb
+
+2026-10-27 Weigh-in
+    (body:weight)  = 178.8 lb
+
+2026-10-27 Run  ; type:easy
+    (fitness:run)  4.3 mi
+
+2026-10-28 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3525 lb
+    (fitness:lift:squat:weight)     = 235 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1275 lb
+    (fitness:lift:deadlift:weight)  = 255 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     2025 lb
+    (fitness:lift:press:weight)     = 135 lb
+
+2026-10-29 Run  ; type:tempo
+    (fitness:run)  4.3 mi
+
+2026-10-30 Weigh-in
+    (body:weight)  = 177.3 lb
+
+2026-10-30 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3525 lb
+    (fitness:lift:squat:weight)  = 235 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2775 lb
+    (fitness:lift:bench:weight)  = 185 lb
+
+2026-10-31 Run  ; type:long
+    (fitness:run)  8.2 mi
+
+2026-11-01 Weigh-in
+    (body:weight)  = 176.9 lb
+
+2026-11-02 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3525 lb
+    (fitness:lift:squat:weight)  = 235 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2775 lb
+    (fitness:lift:bench:weight)  = 185 lb
+
+2026-11-04 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3525 lb
+    (fitness:lift:squat:weight)     = 235 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1375 lb
+    (fitness:lift:deadlift:weight)  = 275 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     2025 lb
+    (fitness:lift:press:weight)     = 135 lb
+
+2026-11-05 Run  ; type:tempo
+    (fitness:run)  4.2 mi
+
+2026-11-06 Weigh-in
+    (body:weight)  = 177.7 lb
+
+2026-11-06 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3525 lb
+    (fitness:lift:squat:weight)  = 235 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2775 lb
+    (fitness:lift:bench:weight)  = 185 lb
+
+2026-11-07 Run  ; type:trail
+    (fitness:run)  7.3 mi
+
+2026-11-09 Weigh-in
+    (body:weight)  = 177.8 lb
+
+2026-11-09 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3525 lb
+    (fitness:lift:squat:weight)  = 235 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2775 lb
+    (fitness:lift:bench:weight)  = 185 lb
+
+2026-11-10 Weigh-in
+    (body:weight)  = 177.0 lb
+
+2026-11-10 Run  ; type:easy
+    (fitness:run)  3.5 mi
+
+2026-11-11 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3600 lb
+    (fitness:lift:squat:weight)     = 240 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1300 lb
+    (fitness:lift:deadlift:weight)  = 260 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     2100 lb
+    (fitness:lift:press:weight)     = 140 lb
+
+2026-11-12 Run  ; type:easy
+    (fitness:run)  3.9 mi
+
+2026-11-13 Weigh-in
+    (body:weight)  = 178.7 lb
+
+2026-11-13 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3600 lb
+    (fitness:lift:squat:weight)  = 240 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2850 lb
+    (fitness:lift:bench:weight)  = 190 lb
+
+2026-11-14 Run  ; type:long
+    (fitness:run)  7.4 mi
+
+2026-11-15 Weigh-in
+    (body:weight)  = 178.2 lb
+
+2026-11-16 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3600 lb
+    (fitness:lift:squat:weight)  = 240 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2850 lb
+    (fitness:lift:bench:weight)  = 190 lb
+
+2026-11-17 Run  ; type:tempo
+    (fitness:run)  4.4 mi
+
+2026-11-18 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3600 lb
+    (fitness:lift:squat:weight)     = 240 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1400 lb
+    (fitness:lift:deadlift:weight)  = 280 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     1800 lb
+    (fitness:lift:press:weight)     = 120 lb
+
+2026-11-19 Run  ; type:easy
+    (fitness:run)  4.5 mi
+
+2026-11-20 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3600 lb
+    (fitness:lift:squat:weight)  = 240 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2850 lb
+    (fitness:lift:bench:weight)  = 190 lb
+
+2026-11-21 Weigh-in
+    (body:weight)  = 177.1 lb
+
+2026-11-22 Weigh-in
+    (body:weight)  = 176.7 lb
+
+2026-11-23 Weigh-in
+    (body:weight)  = 175.7 lb
+
+2026-11-23 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3600 lb
+    (fitness:lift:squat:weight)  = 240 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2850 lb
+    (fitness:lift:bench:weight)  = 190 lb
+
+2026-11-24 Weigh-in
+    (body:weight)  = 175.8 lb
+
+2026-11-24 Run  ; type:tempo
+    (fitness:run)  4.5 mi
+
+2026-11-25 Lift  ; session:B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3675 lb
+    (fitness:lift:squat:weight)     = 245 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1425 lb
+    (fitness:lift:deadlift:weight)  = 285 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     2175 lb
+    (fitness:lift:press:weight)     = 145 lb
+
+2026-11-26 Weigh-in
+    (body:weight)  = 175.8 lb
+
+2026-11-26 Run  ; type:easy
+    (fitness:run)  4.4 mi
+
+2026-11-27 Weigh-in
+    (body:weight)  = 175.9 lb
+
+2026-11-27 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3675 lb
+    (fitness:lift:squat:weight)  = 245 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2925 lb
+    (fitness:lift:bench:weight)  = 195 lb
+
+2026-11-28 Weigh-in
+    (body:weight)  = 177.6 lb
+
+2026-11-28 Run  ; type:long
+    (fitness:run)  9.8 mi
+
+2026-11-29 Weigh-in
+    (body:weight)  = 176.2 lb
+
+2026-11-30 Weigh-in
+    (body:weight)  = 176.1 lb
+
+2026-11-30 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3675 lb
+    (fitness:lift:squat:weight)  = 245 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2625 lb
+    (fitness:lift:bench:weight)  = 175 lb
+
+2026-12-01 Run  ; type:easy
+    (fitness:run)  3.1 mi
+
+2026-12-02 Lift  ; session:B, template:Lift B
+    (fitness:lift:squat:reps)       15 rep  ; 3×5
+    (fitness:lift:squat:volume)     3675 lb
+    (fitness:lift:squat:weight)     = 245 lb
+    (fitness:lift:deadlift:reps)    5 rep  ; 1×5
+    (fitness:lift:deadlift:volume)  1325 lb
+    (fitness:lift:deadlift:weight)  = 265 lb
+    (fitness:lift:press:reps)       15 rep  ; 3×5
+    (fitness:lift:press:volume)     2175 lb
+    (fitness:lift:press:weight)     = 145 lb
+
+2026-12-03 Run  ; type:tempo
+    (fitness:run)  4.0 mi
+
+2026-12-04 Weigh-in
+    (body:weight)  = 176.1 lb
+
+2026-12-04 Lift  ; session:A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3675 lb
+    (fitness:lift:squat:weight)  = 245 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2625 lb
+    (fitness:lift:bench:weight)  = 175 lb
+
+2026-12-05 Run  ; type:long
+    (fitness:run)  6.5 mi
+
+2026-12-06 Weigh-in
+    (body:weight)  = 176.5 lb
+
+2026-12-07 Weigh-in
+    (body:weight)  = 175.7 lb
+
+2026-12-07 Lift  ; session:A, template:Lift A
+    (fitness:lift:squat:reps)    15 rep  ; 3×5
+    (fitness:lift:squat:volume)  3675 lb
+    (fitness:lift:squat:weight)  = 245 lb
+    (fitness:lift:bench:reps)    15 rep  ; 3×5
+    (fitness:lift:bench:volume)  2925 lb
+    (fitness:lift:bench:weight)  = 195 lb
+
+2026-12-08 Weigh-in
+    (body:weight)  = 176.8 lb
