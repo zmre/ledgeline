@@ -317,6 +317,15 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
 
     // ---- keys: Reporter owns them in a frame (§7.1) ----
     let claimed = new Set<string>();
+    // Moving through the deck by hand pauses a playing slideshow. Caught
+    // first (capture), before Reveal's own key handling can stop the event.
+    win.addEventListener(
+        "keydown",
+        (event) => {
+            if (slideshow?.playing === true && !event.ctrlKey && !event.metaKey && !event.altKey && DECK_KEYS.has(event.key)) slideshow.pause();
+        },
+        true
+    );
     const revealActive = (): boolean => doc.querySelector(".reveal.ready, .reveal-viewport") !== null;
     win.addEventListener(
         "keydown",
@@ -389,6 +398,9 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
  * so the clicks and keys stop here, before MBR's own listener on the
  * heading sees them; a permalink inside the heading still works.
  */
+/** Keys that move a Reveal deck by hand. */
+const DECK_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "PageUp", "PageDown", "Home", "End", "n", "p", "h", "j", "k", "l"]);
+
 export function keepHeadingsOpen(doc: Document): void {
     const heading = (event: Event): Element | null => {
         const target = event.target instanceof Element ? event.target : null;

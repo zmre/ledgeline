@@ -56,7 +56,8 @@ export function watchSlides(win: Window): () => void {
         return true;
     };
     // Reveal may start after the widget does.
-    if (doc.querySelector(".reveal") !== null && !hook()) {
+    // MBR builds the deck after the widget starts: wait for Reveal.
+    if (!hook()) {
         let tries = 0;
         const timer = win.setInterval(() => {
             if (hook() || ++tries > 40) win.clearInterval(timer);

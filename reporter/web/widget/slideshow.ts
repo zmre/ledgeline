@@ -140,7 +140,8 @@ export function slideshowButton(doc: Document, show: Slideshow): HTMLButtonEleme
  */
 export function watchSlideshow(win: Window, seconds: number | null, ready: (show: Slideshow) => void): void {
     const doc = win.document;
-    if (doc.querySelector(".reveal") === null) return;
+    // MBR builds the deck (`.reveal`) after the widget starts, so this
+    // waits for it rather than looking once.
     const timers: Timers = {set: (run, ms) => win.setTimeout(run, ms), clear: (h) => win.clearTimeout(h)};
     const tryStart = (): boolean => {
         const deck = (win as unknown as {Reveal?: RevealDeck}).Reveal;

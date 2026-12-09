@@ -45,8 +45,10 @@ test("slide-advance plays the deck, loops, pauses on the user's own move, and a 
     await expect.poll(() => slideIndex(page), {timeout: 5_000}).toBe(1);
     await expect.poll(() => slideIndex(page), {timeout: 5_000}).toBe(2);
     await expect.poll(() => slideIndex(page), {timeout: 5_000}).toBe(0);
-    // The user's own move pauses it.
-    await frame.locator("body").press("ArrowRight");
+    // The user's own move pauses it (keys reach the deck once the page has
+    // the focus: a click on the slide).
+    await frame.locator(".reveal").click({position: {x: 20, y: 20}});
+    await page.keyboard.press("ArrowRight");
     await expect(button).toHaveAttribute("aria-pressed", "false");
     const at = await slideIndex(page);
     await page.waitForTimeout(2_000);
