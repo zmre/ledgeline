@@ -651,3 +651,219 @@ async fn a_write_is_announced_at_once() {
         ["log.journal"]
     );
 }
+
+// ---------------------------------------------------------------------------
+// Plan 59: full entry and templates
+// ---------------------------------------------------------------------------
+
+fn book(log: bool) -> Value {
+    json!({
+        "date": "today",
+        "description": "The Left Hand of Darkness",
+        "tags": [{"name": "author", "value": "Le Guin"}, {"name": "format", "value": "audio"}],
+        "rows": [
+            {"account": "reading:books", "amount": "1", "commodity": "book"},
+            {"account": "reading:minutes", "amount": "540", "commodity": "min"},
+        ],
+        "today": TODAY,
+        "log": log,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_entry_previews_writes_and_undoes_like_a_quick_one() {
+    let h = harness();
+    let before = h.read("main.journal");
+    let (status, read) = h.call("POST", "/api/track/entry", Some(book(false))).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(read["preview"]["file"], "main.journal");
+    assert_eq!(
+        read["preview"]["text"],
+        "2026-12-07 The Left Hand of Darkness  ; author:Le Guin, format:audio\n    \
+         (reading:books)    1 book\n    (reading:minutes)  540 min\n"
+    );
+    assert_eq!(h.read("main.journal"), before, "a preview writes nothing");
+
+    let (status, written) = h.call("POST", "/api/track/entry", Some(book(true))).await;
+    assert_eq!(status, StatusCode::OK, "{written}");
+    let undo = written["logged"]["undo"]
+        .as_str()
+        .expect("undoable")
+        .to_string();
+    assert!(
+        h.read("main.journal")
+            .contains("(reading:minutes)  540 min")
+    );
+    // The new account is a tracker now (inferred), with its card.
+    assert_eq!(h.tracker("reading:books").await["kind"], "check");
+
+    let (status, _) = h
+        .call("POST", "/api/track/undo", Some(json!({"undo": undo})))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(h.read("main.journal"), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unbalanced_real_entry_is_refused_with_the_reason() {
+    let h = harness();
+    let before = h.read("log.journal");
+    let entry = json!({
+        "description": "Bookshop",
+        "rows": [
+            {"account": "expenses:coffee", "amount": "18", "commodity": "$", "real": true},
+            {"account": "assets:cash", "amount": "-15", "commodity": "$", "real": true},
+        ],
+        "today": TODAY,
+        "log": true,
+    });
+    let (status, body) = h.call("POST", "/api/track/entry", Some(entry)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let error = body.to_string();
+    assert!(
+        error.contains("don't balance: they add up to 3 $"),
+        "{error}"
+    );
+    let (status, body) = h
+        .call(
+            "POST",
+            "/api/track/entry",
+            Some(json!({"rows": [{"account": "reading:books", "amount": "x"}], "today": TODAY})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body.to_string().contains("row 1: `x` is not a number"),
+        "{body}"
+    );
+    assert_eq!(h.read("log.journal"), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_template_is_listed_pinned_and_writes_to_its_file() {
+    let h = harness();
+    let lift = json!({
+        "date": "2026-12-06",
+        "description": "Lift",
+        "tags": [{"name": "session", "value": "A"}],
+        "rows": [
+            {"account": "fitness:lift:squat:reps", "amount": "15", "commodity": "rep"},
+            {"account": "fitness:lift:squat:weight", "amount": "225", "commodity": "lb", "level": true},
+        ],
+        "saveAs": "Lift",
+        "today": TODAY,
+        "log": true,
+    });
+    let (status, body) = h.call("POST", "/api/track/entry", Some(lift.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        h.read("main.journal")
+            .contains("2026-12-06 Lift  ; session:A, template:Lift\n")
+    );
+    // The name is taken now.
+    let (status, body) = h.call("POST", "/api/track/entry", Some(lift)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("already called `Lift`"), "{body}");
+
+    let (status, body) = h.call("GET", "/api/track/templates", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let template = &body["templates"][0];
+    assert_eq!(template["name"], "Lift");
+    assert_eq!(template["file"], "main.journal");
+    assert_eq!(template["tags"], json!([{"name": "session", "value": "A"}]));
+    assert_eq!(template["rows"][1]["level"], true);
+    assert_eq!(template["rows"][1]["amount"], "225");
+    assert_eq!(template["lastUsed"], Value::Null);
+    let weight = body["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["account"] == "body:weight")
+        .cloned()
+        .expect("accounts");
+    assert_eq!(weight["unit"], "lb");
+
+    // Pinned by name; a slot says which journal has it.
+    let (status, body) = h
+        .call(
+            "PUT",
+            "/api/track/favourites",
+            Some(json!({"pinned": [{"template": "Lift"}, {"template": "Gone"}]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["slots"][0]["template"], "Lift");
+    assert_eq!(body["slots"][0]["journal"], "main.journal");
+    assert_eq!(body["slots"][1]["missing"], true);
+    let global = std::fs::read_to_string(h.config.join("ui-prefs.toml")).expect("global file");
+    assert!(global.contains("template = \"Lift\""), "{global}");
+
+    // Used: the entry goes to the template's file, without the tag, and an
+    // unpinned template shows in the recents.
+    let next = json!({
+        "date": "2026-12-08",
+        "description": "Lift",
+        "tags": [{"name": "session", "value": "B"}],
+        "rows": [
+            {"account": "fitness:lift:squat:reps", "amount": "15", "commodity": "rep"},
+            {"account": "fitness:lift:squat:weight", "amount": "230", "commodity": "lb", "level": true},
+        ],
+        "template": "Lift",
+        "today": TODAY,
+        "log": true,
+    });
+    let (status, body) = h.call("POST", "/api/track/entry", Some(next)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["logged"]["why"], "its template");
+    assert!(
+        !body["logged"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("template:")
+    );
+    let (_, body) = h
+        .call("PUT", "/api/track/favourites", Some(json!({"pinned": []})))
+        .await;
+    assert_eq!(body["slots"][0]["template"], "Lift", "{body}");
+    assert_eq!(body["slots"][0]["kind"], "recent");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn use_as_template_tags_the_listed_entry_only() {
+    let h = harness();
+    let before = h.read("log.journal");
+    let (status, detail) = h
+        .call(
+            "GET",
+            &format!("/api/track/detail?tracker=fitness:run&interval=W&today={TODAY}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    let entry = detail["entries"][0].clone();
+    assert_eq!(entry["date"], "2026-12-02");
+    let mark = |date: &str| {
+        json!({
+            "file": entry["file"],
+            "line": entry["line"],
+            "date": date,
+            "name": "Run",
+        })
+    };
+    // A stale listing (the date no longer matches) is a conflict.
+    let (status, _) = h
+        .call("POST", "/api/track/template", Some(mark("2026-12-01")))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, body) = h
+        .call("POST", "/api/track/template", Some(mark("2026-12-02")))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        h.read("log.journal"),
+        before.replace(
+            "2026-12-02 run  ; type:trail\n",
+            "2026-12-02 run  ; type:trail, template:Run\n"
+        )
+    );
+}

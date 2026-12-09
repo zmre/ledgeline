@@ -51,7 +51,7 @@ pub use commodity::{
 };
 pub use declare::save_as_tracker;
 pub use entry::{Format, LogOptions, LogRequest, Logged, Outside, Value, log, log_money};
-pub use full::{EntryAccount, FullEntry, Row, entry_accounts, log_full};
+pub use full::{EntryAccount, FullEntry, Row, entry_accounts, log_full, plan_full};
 pub use goals::{Goal, GoalPeriod, GoalWritten, Goals, set_goal};
 pub use model::{Evidence, Kind, Scale, Source, Tracker, Trackers, Usage};
 pub use quick::QuickLog;

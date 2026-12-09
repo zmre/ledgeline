@@ -437,14 +437,34 @@ pub fn full_target(
     }))
 }
 
-/// Log `entry` into the journal whose main file is `main` in `vault`: one
-/// transaction, in the file [`full_target`] picks (`template`: the source
-/// file of the template it was made from), through the quick entry's
-/// writer. A `save_as` name must not be a template already.
+/// What [`log_full`] would write, and where, without writing: the logger's
+/// preview. `template` names the template the entry was made from; a
+/// `save_as` name must not be a template already.
 ///
 /// # Errors
-/// As [`full_transaction`]; [`TrackError::Invalid`] for a template name
-/// already taken; [`TrackError::Outside`], [`TrackError::Changed`],
+/// As [`full_transaction`] and [`full_target`]; [`TrackError::Invalid`] for
+/// a template name already taken.
+pub fn plan_full(
+    editor: &JournalEditor,
+    entry: &FullEntry,
+    template: Option<&str>,
+) -> Result<(Target, Transaction), TrackError> {
+    let templates = super::template::Templates::read(editor.journal());
+    if let Some(name) = &entry.save_as {
+        super::template::check_free(&templates, &super::template::check_name(name)?)?;
+    }
+    let txn = full_transaction(editor.journal(), entry)?;
+    let from = template.and_then(|name| templates.get(name));
+    let target = full_target(editor, entry, from.map(|t| t.file.as_path()))?;
+    Ok((target, txn))
+}
+
+/// Log `entry` into the journal whose main file is `main` in `vault`: one
+/// transaction, in the file [`full_target`] picks (`template`: the name of
+/// the template it was made from), through the quick entry's writer.
+///
+/// # Errors
+/// As [`plan_full`]; [`TrackError::Outside`], [`TrackError::Changed`],
 /// [`TrackError::Edit`] or [`TrackError::Write`] as [`log`](super::log).
 /// Nothing is written on any error.
 pub fn log_full(
@@ -455,16 +475,10 @@ pub fn log_full(
     options: &LogOptions,
 ) -> Result<Logged, TrackError> {
     let mut editor = JournalEditor::open_in(vault, main.clone())?;
-    let templates = super::template::Templates::read(editor.journal());
-    if let Some(name) = &entry.save_as {
-        super::template::check_free(&templates, &super::template::check_name(name)?)?;
-    }
-    let from = template.and_then(|name| templates.get(name));
-    let target = full_target(&editor, entry, from.map(|t| t.file.as_path()))?;
+    let (target, txn) = plan_full(&editor, entry, template)?;
     if options.outside == Outside::Refuse && editor.is_outside_folder(&target.file) {
         return Err(TrackError::Outside(target.file.to_string()));
     }
-    let txn = full_transaction(editor.journal(), entry)?;
     let (text, moved) = write_transaction(&mut editor, &txn, &target.file, options)?;
     Ok(Logged {
         account: entry
