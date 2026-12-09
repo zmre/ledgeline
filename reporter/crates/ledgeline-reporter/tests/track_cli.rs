@@ -254,3 +254,80 @@ fn trackers_warns_when_goals_stack() {
         "{stderr}"
     );
 }
+
+/// Decisions 2026-12-09 (item 4): a write through to a file outside the
+/// folder still happens, and stderr names that file; one inside says nothing.
+#[test]
+fn log_names_a_file_outside_the_folder_it_wrote_to() {
+    let scratch = tempfile::tempdir().expect("scratch");
+    let books_dir = scratch.path().join("books");
+    std::fs::create_dir(&books_dir).expect("mkdir");
+    for entry in std::fs::read_dir(books()).expect("fixtures") {
+        let entry = entry.expect("entry");
+        if entry.file_type().expect("type").is_file() {
+            std::fs::copy(entry.path(), books_dir.join(entry.file_name())).expect("copied");
+        }
+    }
+    // Inside: no note.
+    let (code, _, stderr) = run(reporter(&books_dir)
+        .args(["log", "mood", "4"])
+        .args(["--today", "2026-12-07"]));
+    assert_eq!(code, 0, "{stderr}");
+    assert!(!stderr.contains("outside"), "{stderr}");
+
+    // log.journal moves out of the folder; the main journal includes it by `../`.
+    std::fs::rename(
+        books_dir.join("log.journal"),
+        scratch.path().join("log.journal"),
+    )
+    .expect("moved");
+    let main =
+        read(&books_dir, "main.journal").replace("include log.journal", "include ../log.journal");
+    std::fs::write(books_dir.join("main.journal"), main).expect("main");
+    let (code, stdout, stderr) = run(reporter(&books_dir)
+        .args(["log", "run", "3.1"])
+        .args(["--today", "2026-12-07"]));
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("../log.journal"), "{stdout}");
+    let real = std::fs::canonicalize(scratch.path().join("log.journal")).expect("real");
+    assert!(
+        stderr.contains(&format!("note: wrote to {}, outside", real.display())),
+        "{stderr}"
+    );
+    assert!(read(scratch.path(), "log.journal").contains("(fitness:run)  3.1 mi"));
+}
+
+/// The same through a link in the folder that points out of it.
+#[cfg(unix)]
+#[test]
+fn log_names_the_real_file_behind_a_link_out() {
+    let scratch = tempfile::tempdir().expect("scratch");
+    let books_dir = scratch.path().join("books");
+    std::fs::create_dir(&books_dir).expect("mkdir");
+    for entry in std::fs::read_dir(books()).expect("fixtures") {
+        let entry = entry.expect("entry");
+        if entry.file_type().expect("type").is_file() {
+            std::fs::copy(entry.path(), books_dir.join(entry.file_name())).expect("copied");
+        }
+    }
+    std::fs::rename(
+        books_dir.join("log.journal"),
+        scratch.path().join("log.journal"),
+    )
+    .expect("moved");
+    std::os::unix::fs::symlink(
+        scratch.path().join("log.journal"),
+        books_dir.join("log.journal"),
+    )
+    .expect("link");
+    let (code, _, stderr) = run(reporter(&books_dir)
+        .args(["log", "run", "3.1"])
+        .args(["--today", "2026-12-07"]));
+    assert_eq!(code, 0, "{stderr}");
+    let real = std::fs::canonicalize(scratch.path().join("log.journal")).expect("real");
+    assert!(
+        stderr.contains(&format!("note: wrote to {}, outside", real.display())),
+        "{stderr}"
+    );
+    assert!(read(scratch.path(), "log.journal").contains("(fitness:run)  3.1 mi"));
+}

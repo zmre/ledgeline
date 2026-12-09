@@ -66,7 +66,7 @@ An entry goes into the first of these that can hold it:
 
 Entries are inserted in date order. If Ledgeline's **Keep in date order** setting (Settings → Journal, `autoSortJournal`) is on, Reporter sorts the file afterwards, as Ledgeline does. A level never goes into a timedot file, and a plain duration never goes into a timeclock file, which needs a start and an end.
 
-Your own entries may write through to a journal outside the folder, as Ledgeline's do. Nothing Reporter writes on its own ever does.
+Your own entries may write through to a journal outside the folder, as Ledgeline's do. Nothing Reporter writes on its own ever does. On the command line, `ledgeline-reporter log` says so on stderr when it writes to a file outside the folder (a `../` include, or a link out), naming the real file.
 
 If an entry's unit has no `commodity` directive, Reporter writes the entry and then asks whether to declare it (`commodity 1.0 mi`). hledger accepts an undeclared unit silently, but it then can't tell `12 mi` from a typo.
 

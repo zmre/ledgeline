@@ -87,6 +87,33 @@ struct Books {
 struct Opened {
     vault: Arc<dyn Vault>,
     main: VaultPath,
+    /// The folder, canonical, and the same vault typed: to say when a write
+    /// went to a file outside it.
+    dir: PathBuf,
+    local: Arc<LocalVault>,
+}
+
+impl Opened {
+    /// The real file `file` names, when it is outside the folder (a `../`
+    /// include, or a link out of the folder the write went through).
+    fn outside(&self, file: &VaultPath) -> Option<PathBuf> {
+        let native = self.local.native(file);
+        let real = std::fs::canonicalize(&native).unwrap_or(native);
+        (file.is_outside() || !real.starts_with(&self.dir)).then_some(real)
+    }
+
+    /// Tell stderr, when a write went to a file outside the folder: the
+    /// write goes through (a user's own entry, as in the app), but never
+    /// silently (decisions 2026-12-09).
+    fn notice_outside(&self, file: &VaultPath) {
+        if let Some(real) = self.outside(file) {
+            eprintln!(
+                "ledgeline-reporter: note: wrote to {}, outside {}",
+                real.display(),
+                self.dir.display()
+            );
+        }
+    }
 }
 
 pub fn log(args: &LogArgs) -> ExitCode {
@@ -140,6 +167,7 @@ pub fn log(args: &LogArgs) -> ExitCode {
     match result {
         Ok(logged) => {
             out(&describe(&logged));
+            opened.notice_outside(&logged.target.file);
             match &logged.undeclared_commodity {
                 Some(unit) if args.declare_commodity => {
                     match reporter_core::track::declare_commodity(
@@ -151,6 +179,9 @@ pub fn log(args: &LogArgs) -> ExitCode {
                     ) {
                         Ok(declared) => {
                             out(&format!("{} → {}\n", declared.line, declared.file));
+                            if declared.changed {
+                                opened.notice_outside(&declared.file);
+                            }
                         }
                         Err(error) => return problem(&error),
                     }
@@ -229,9 +260,12 @@ fn open(root: Option<&Path>, journal: Option<&Path>) -> Result<Opened, String> {
             }
         }
     };
+    let local = Arc::new(LocalVault::new(&dir).following_links_out());
     Ok(Opened {
-        vault: Arc::new(LocalVault::new(&dir).following_links_out()),
+        vault: Arc::clone(&local) as Arc<dyn Vault>,
         main,
+        dir,
+        local,
     })
 }
 
