@@ -41,7 +41,7 @@ toml_edit = "0.25"
 # The LLM wire protocols. An exact pin, upgraded deliberately (plan 49 §2.4).
 # Only `provider.rs` sees its types. It switches on
 # `serde_json/preserve_order` and tokio `test-util` for the whole build.
-genai = { version = "=0.7.6", default-features = false, features = ["rustls-tls"] }
+genai = { version = "=0.7.7", default-features = false, features = ["rustls-tls"] }
 # The read tools call the host's own routes in-process (`Router::oneshot`).
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
