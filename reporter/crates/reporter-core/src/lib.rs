@@ -21,6 +21,7 @@
 //! | [`template`] | §11 | template blocks: sandboxed Tera over a block's table, sanitised HTML |
 //! | [`snapshot`] | §5 | snapshots embedded in a report: the text edit, image files, cleanup, orphans |
 //! | [`edit`] | §7 | the editor's writers: rewrite, insert, delete and move blocks and sections, presets, gallery copies, duplicates, the source builder |
+//! | [`samples`] | §12 | the sample folders (journals generated back from a day, hand-written reports) and the gallery |
 //! | [`track`] | §6 | trackers from account tags (or inferred), the entry each kind writes, the tag index, goals as budgets, quick log |
 //!
 //! Reports travel in repos, so everything that reads one treats it as
@@ -39,6 +40,8 @@ pub mod redact;
 pub mod render;
 pub mod report;
 pub mod root;
+// Plan 57 §12 (phase 9): the sample folders and the gallery.
+pub mod samples;
 pub mod snapshot;
 pub mod spec;
 pub mod table;

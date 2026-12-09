@@ -1,13 +1,13 @@
 ---
 type: report
 title: Who owes you
-journal: ../all.journal
+journal: ../money.journal
 ---
 
 # Who owes you
 
-Open invoices as of today. Reporter computes these itself: hledger has no
-open items.
+Open invoices as of today. Reporter computes these itself: payments are
+matched to invoices by their `invoice:` tag, then first in, first out.
 
 ## A/R aging summary
 
@@ -18,7 +18,7 @@ Bar
   stacked
 ```
 
-## A/R aging detail
+## Open invoices
 
 ```ledgeline-report
 aging receivable --detail -e tomorrow
@@ -35,5 +35,5 @@ Pie
 ## Collections: a month late or more
 
 ```ledgeline-report
-aging receivable --buckets=30 -e tomorrow
+aging receivable --buckets=30 --detail -e tomorrow
 ```

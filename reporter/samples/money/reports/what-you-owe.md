@@ -1,12 +1,12 @@
 ---
 type: report
 title: What you owe
-journal: ../all.journal
+journal: ../money.journal
 ---
 
 # What you owe
 
-Unpaid bills as of today.
+Unpaid bills as of today, matched to payments by their `bill:` tag.
 
 ## A/P aging summary
 
@@ -27,4 +27,14 @@ aging payable --detail -e tomorrow
 
 ```ledgeline-report
 balances payable -e tomorrow
+```
+
+## 1099 contractors this year
+
+Bills tagged `1099: yes`, by vendor.
+
+```ledgeline-report
+bal expenses tag:1099 --pivot vendor -b "this year"
+
+Top
 ```

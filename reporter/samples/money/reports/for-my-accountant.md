@@ -1,7 +1,7 @@
 ---
 type: report
 title: For my accountant
-journal: ../all.journal
+journal: ../money.journal
 ---
 
 # For my accountant
@@ -22,6 +22,12 @@ trial-balance -p "last year"
 
 ```ledgeline-report
 ledger -p "last month"
+```
+
+## Transaction detail: checking, last month
+
+```ledgeline-report
+ledger assets:bank:checking -p "last month"
 ```
 
 ## Journal, last month

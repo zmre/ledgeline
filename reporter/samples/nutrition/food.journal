@@ -1,0 +1,1020 @@
+; Nutrition: meals in grams, priced in calories (`-X kcal`).
+; Invented sample data for Ledgeline Reporter (plan 57 §12): no real
+; people, accounts or numbers. Written by reporter_core::samples as of
+; 2026-12-08; `just reporter-samples` rewrites the checked-in copy.
+
+commodity 1. g_protein
+commodity 1. g_carbs
+commodity 1. g_fat
+commodity 1. kcal
+
+account food              ; tags: meal
+account food:protein      ; track: sum, unit: g_protein, better: up
+account food:carbs        ; track: sum, unit: g_carbs
+account food:fat          ; track: sum, unit: g_fat
+
+; Conversions, not money: a gram of protein or carbohydrate is 4 kcal,
+; a gram of fat 9 kcal. `bal food -X kcal` adds them up as energy.
+P 2026-10-14 g_protein 4 kcal
+P 2026-10-14 g_carbs 4 kcal
+P 2026-10-14 g_fat 9 kcal
+
+2026-10-14 Banana smoothie  ; meal:breakfast
+    (food:protein)  21 g_protein
+    (food:carbs)    57 g_carbs
+    (food:fat)      6 g_fat
+
+2026-10-14 Lentil soup and bread  ; meal:lunch
+    (food:protein)  33 g_protein
+    (food:carbs)    102 g_carbs
+    (food:fat)      13 g_fat
+
+2026-10-14 Bean chili  ; meal:dinner
+    (food:protein)  50 g_protein
+    (food:carbs)    108 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-14 Trail mix  ; meal:snack
+    (food:protein)  9 g_protein
+    (food:carbs)    30 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-15 Banana smoothie  ; meal:breakfast
+    (food:protein)  32 g_protein
+    (food:carbs)    86 g_carbs
+    (food:fat)      9 g_fat
+
+2026-10-15 Leftover pasta  ; meal:lunch
+    (food:protein)  24 g_protein
+    (food:carbs)    84 g_carbs
+    (food:fat)      18 g_fat
+
+2026-10-15 Mushroom risotto  ; meal:dinner
+    (food:protein)  19 g_protein
+    (food:carbs)    96 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-15 Protein bar  ; meal:snack
+    (food:protein)  24 g_protein
+    (food:carbs)    26 g_carbs
+    (food:fat)      9 g_fat
+
+2026-10-16 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-10-16 Leftover pasta  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    126 g_carbs
+    (food:fat)      27 g_fat
+
+2026-10-16 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  69 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      30 g_fat
+
+2026-10-16 Apple and peanut butter  ; meal:snack
+    (food:protein)  10 g_protein
+    (food:carbs)    42 g_carbs
+    (food:fat)      24 g_fat
+
+2026-10-17 Eggs on toast  ; meal:breakfast
+    (food:protein)  24 g_protein
+    (food:carbs)    36 g_carbs
+    (food:fat)      16 g_fat
+
+2026-10-17 Lentil soup and bread  ; meal:lunch
+    (food:protein)  33 g_protein
+    (food:carbs)    102 g_carbs
+    (food:fat)      13 g_fat
+
+2026-10-17 Mushroom risotto  ; meal:dinner
+    (food:protein)  24 g_protein
+    (food:carbs)    120 g_carbs
+    (food:fat)      27 g_fat
+
+2026-10-17 Protein bar  ; meal:snack
+    (food:protein)  24 g_protein
+    (food:carbs)    26 g_carbs
+    (food:fat)      9 g_fat
+
+2026-10-18 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-10-18 Lentil soup and bread  ; meal:lunch
+    (food:protein)  39 g_protein
+    (food:carbs)    122 g_carbs
+    (food:fat)      16 g_fat
+
+2026-10-18 Salmon, potatoes and greens  ; meal:dinner
+    (food:protein)  60 g_protein
+    (food:carbs)    67 g_carbs
+    (food:fat)      33 g_fat
+
+2026-10-19 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-10-19 Leftover pasta  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    126 g_carbs
+    (food:fat)      27 g_fat
+
+2026-10-19 Trail mix  ; meal:snack
+    (food:protein)  9 g_protein
+    (food:carbs)    30 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-20 Eggs on toast  ; meal:breakfast
+    (food:protein)  30 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-20 Rice bowl with tofu  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    117 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-20 Mushroom risotto  ; meal:dinner
+    (food:protein)  28 g_protein
+    (food:carbs)    144 g_carbs
+    (food:fat)      32 g_fat
+
+2026-10-20 Apple and peanut butter  ; meal:snack
+    (food:protein)  12 g_protein
+    (food:carbs)    50 g_carbs
+    (food:fat)      28 g_fat
+
+2026-10-21 Banana smoothie  ; meal:breakfast
+    (food:protein)  27 g_protein
+    (food:carbs)    72 g_carbs
+    (food:fat)      7 g_fat
+
+2026-10-21 Leftover pasta  ; meal:lunch
+    (food:protein)  30 g_protein
+    (food:carbs)    105 g_carbs
+    (food:fat)      22 g_fat
+
+2026-10-21 Mushroom risotto  ; meal:dinner
+    (food:protein)  24 g_protein
+    (food:carbs)    120 g_carbs
+    (food:fat)      27 g_fat
+
+2026-10-21 Cheese and crackers  ; meal:snack
+    (food:protein)  15 g_protein
+    (food:carbs)    27 g_carbs
+    (food:fat)      18 g_fat
+
+2026-10-22 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-10-22 Rice bowl with tofu  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    117 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-22 Stir-fry with noodles  ; meal:dinner
+    (food:protein)  54 g_protein
+    (food:carbs)    129 g_carbs
+    (food:fat)      32 g_fat
+
+2026-10-22 Protein bar  ; meal:snack
+    (food:protein)  24 g_protein
+    (food:carbs)    26 g_carbs
+    (food:fat)      9 g_fat
+
+2026-10-23 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-10-23 Chicken salad wrap  ; meal:lunch
+    (food:protein)  51 g_protein
+    (food:carbs)    63 g_carbs
+    (food:fat)      24 g_fat
+
+2026-10-23 Bean chili  ; meal:dinner
+    (food:protein)  42 g_protein
+    (food:carbs)    90 g_carbs
+    (food:fat)      18 g_fat
+
+2026-10-23 Trail mix  ; meal:snack
+    (food:protein)  9 g_protein
+    (food:carbs)    30 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-24 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-10-24 Rice bowl with tofu  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    117 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-24 Salmon, potatoes and greens  ; meal:dinner
+    (food:protein)  48 g_protein
+    (food:carbs)    54 g_carbs
+    (food:fat)      26 g_fat
+
+2026-10-24 Apple and peanut butter  ; meal:snack
+    (food:protein)  10 g_protein
+    (food:carbs)    42 g_carbs
+    (food:fat)      24 g_fat
+
+2026-10-25 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-10-25 Rice bowl with tofu  ; meal:lunch
+    (food:protein)  28 g_protein
+    (food:carbs)    93 g_carbs
+    (food:fat)      16 g_fat
+
+2026-10-25 Stir-fry with noodles  ; meal:dinner
+    (food:protein)  54 g_protein
+    (food:carbs)    129 g_carbs
+    (food:fat)      32 g_fat
+
+2026-10-25 Cheese and crackers  ; meal:snack
+    (food:protein)  15 g_protein
+    (food:carbs)    27 g_carbs
+    (food:fat)      18 g_fat
+
+2026-10-26 Banana smoothie  ; meal:breakfast
+    (food:protein)  21 g_protein
+    (food:carbs)    57 g_carbs
+    (food:fat)      6 g_fat
+
+2026-10-26 Chicken salad wrap  ; meal:lunch
+    (food:protein)  61 g_protein
+    (food:carbs)    75 g_carbs
+    (food:fat)      28 g_fat
+
+2026-10-26 Mushroom risotto  ; meal:dinner
+    (food:protein)  24 g_protein
+    (food:carbs)    120 g_carbs
+    (food:fat)      27 g_fat
+
+2026-10-26 Protein bar  ; meal:snack
+    (food:protein)  30 g_protein
+    (food:carbs)    33 g_carbs
+    (food:fat)      12 g_fat
+
+2026-10-27 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  28 g_protein
+    (food:carbs)    48 g_carbs
+    (food:fat)      10 g_fat
+
+2026-10-27 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  55 g_protein
+    (food:carbs)    36 g_carbs
+    (food:fat)      24 g_fat
+
+2026-10-27 Protein bar  ; meal:snack
+    (food:protein)  36 g_protein
+    (food:carbs)    39 g_carbs
+    (food:fat)      14 g_fat
+
+2026-10-28 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-10-28 Tuna sandwich  ; meal:lunch
+    (food:protein)  45 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      18 g_fat
+
+2026-10-28 Bean chili  ; meal:dinner
+    (food:protein)  50 g_protein
+    (food:carbs)    108 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-28 Cheese and crackers  ; meal:snack
+    (food:protein)  15 g_protein
+    (food:carbs)    27 g_carbs
+    (food:fat)      18 g_fat
+
+2026-10-29 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  28 g_protein
+    (food:carbs)    48 g_carbs
+    (food:fat)      10 g_fat
+
+2026-10-29 Rice bowl with tofu  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    117 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-29 Stir-fry with noodles  ; meal:dinner
+    (food:protein)  36 g_protein
+    (food:carbs)    86 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-29 Apple and peanut butter  ; meal:snack
+    (food:protein)  8 g_protein
+    (food:carbs)    33 g_carbs
+    (food:fat)      19 g_fat
+
+2026-10-30 Banana smoothie  ; meal:breakfast
+    (food:protein)  27 g_protein
+    (food:carbs)    72 g_carbs
+    (food:fat)      7 g_fat
+
+2026-10-30 Chicken salad wrap  ; meal:lunch
+    (food:protein)  61 g_protein
+    (food:carbs)    75 g_carbs
+    (food:fat)      28 g_fat
+
+2026-10-30 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  69 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      30 g_fat
+
+2026-10-30 Protein bar  ; meal:snack
+    (food:protein)  24 g_protein
+    (food:carbs)    26 g_carbs
+    (food:fat)      9 g_fat
+
+2026-10-31 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  43 g_protein
+    (food:carbs)    72 g_carbs
+    (food:fat)      16 g_fat
+
+2026-10-31 Rice bowl with tofu  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    117 g_carbs
+    (food:fat)      21 g_fat
+
+2026-10-31 Mushroom risotto  ; meal:dinner
+    (food:protein)  24 g_protein
+    (food:carbs)    120 g_carbs
+    (food:fat)      27 g_fat
+
+2026-10-31 Trail mix  ; meal:snack
+    (food:protein)  7 g_protein
+    (food:carbs)    24 g_carbs
+    (food:fat)      16 g_fat
+
+2026-11-01 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-11-01 Leftover pasta  ; meal:lunch
+    (food:protein)  24 g_protein
+    (food:carbs)    84 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-01 Bean chili  ; meal:dinner
+    (food:protein)  42 g_protein
+    (food:carbs)    90 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-02 Eggs on toast  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    54 g_carbs
+    (food:fat)      25 g_fat
+
+2026-11-02 Salmon, potatoes and greens  ; meal:dinner
+    (food:protein)  60 g_protein
+    (food:carbs)    67 g_carbs
+    (food:fat)      33 g_fat
+
+2026-11-03 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-03 Tuna sandwich  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    48 g_carbs
+    (food:fat)      14 g_fat
+
+2026-11-03 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  69 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      30 g_fat
+
+2026-11-03 Protein bar  ; meal:snack
+    (food:protein)  24 g_protein
+    (food:carbs)    26 g_carbs
+    (food:fat)      9 g_fat
+
+2026-11-04 Banana smoothie  ; meal:breakfast
+    (food:protein)  21 g_protein
+    (food:carbs)    57 g_carbs
+    (food:fat)      6 g_fat
+
+2026-11-04 Chicken salad wrap  ; meal:lunch
+    (food:protein)  51 g_protein
+    (food:carbs)    63 g_carbs
+    (food:fat)      24 g_fat
+
+2026-11-04 Mushroom risotto  ; meal:dinner
+    (food:protein)  24 g_protein
+    (food:carbs)    120 g_carbs
+    (food:fat)      27 g_fat
+
+2026-11-04 Cheese and crackers  ; meal:snack
+    (food:protein)  15 g_protein
+    (food:carbs)    27 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-05 Banana smoothie  ; meal:breakfast
+    (food:protein)  32 g_protein
+    (food:carbs)    86 g_carbs
+    (food:fat)      9 g_fat
+
+2026-11-05 Tuna sandwich  ; meal:lunch
+    (food:protein)  45 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-05 Bean chili  ; meal:dinner
+    (food:protein)  42 g_protein
+    (food:carbs)    90 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-05 Apple and peanut butter  ; meal:snack
+    (food:protein)  10 g_protein
+    (food:carbs)    42 g_carbs
+    (food:fat)      24 g_fat
+
+2026-11-06 Banana smoothie  ; meal:breakfast
+    (food:protein)  27 g_protein
+    (food:carbs)    72 g_carbs
+    (food:fat)      7 g_fat
+
+2026-11-06 Leftover pasta  ; meal:lunch
+    (food:protein)  30 g_protein
+    (food:carbs)    105 g_carbs
+    (food:fat)      22 g_fat
+
+2026-11-06 Mushroom risotto  ; meal:dinner
+    (food:protein)  24 g_protein
+    (food:carbs)    120 g_carbs
+    (food:fat)      27 g_fat
+
+2026-11-06 Apple and peanut butter  ; meal:snack
+    (food:protein)  8 g_protein
+    (food:carbs)    33 g_carbs
+    (food:fat)      19 g_fat
+
+2026-11-07 Rice bowl with tofu  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    117 g_carbs
+    (food:fat)      21 g_fat
+
+2026-11-07 Bean chili  ; meal:dinner
+    (food:protein)  42 g_protein
+    (food:carbs)    90 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-08 Banana smoothie  ; meal:breakfast
+    (food:protein)  27 g_protein
+    (food:carbs)    72 g_carbs
+    (food:fat)      7 g_fat
+
+2026-11-08 Tuna sandwich  ; meal:lunch
+    (food:protein)  45 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-08 Mushroom risotto  ; meal:dinner
+    (food:protein)  24 g_protein
+    (food:carbs)    120 g_carbs
+    (food:fat)      27 g_fat
+
+2026-11-08 Protein bar  ; meal:snack
+    (food:protein)  36 g_protein
+    (food:carbs)    39 g_carbs
+    (food:fat)      14 g_fat
+
+2026-11-09 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  21 g_protein
+    (food:carbs)    97 g_carbs
+    (food:fat)      10 g_fat
+
+2026-11-09 Lentil soup and bread  ; meal:lunch
+    (food:protein)  33 g_protein
+    (food:carbs)    102 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-09 Mushroom risotto  ; meal:dinner
+    (food:protein)  19 g_protein
+    (food:carbs)    96 g_carbs
+    (food:fat)      21 g_fat
+
+2026-11-09 Apple and peanut butter  ; meal:snack
+    (food:protein)  10 g_protein
+    (food:carbs)    42 g_carbs
+    (food:fat)      24 g_fat
+
+2026-11-10 Eggs on toast  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    54 g_carbs
+    (food:fat)      25 g_fat
+
+2026-11-10 Lentil soup and bread  ; meal:lunch
+    (food:protein)  39 g_protein
+    (food:carbs)    122 g_carbs
+    (food:fat)      16 g_fat
+
+2026-11-10 Salmon, potatoes and greens  ; meal:dinner
+    (food:protein)  48 g_protein
+    (food:carbs)    54 g_carbs
+    (food:fat)      26 g_fat
+
+2026-11-11 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-11 Leftover pasta  ; meal:lunch
+    (food:protein)  24 g_protein
+    (food:carbs)    84 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-11 Mushroom risotto  ; meal:dinner
+    (food:protein)  24 g_protein
+    (food:carbs)    120 g_carbs
+    (food:fat)      27 g_fat
+
+2026-11-11 Protein bar  ; meal:snack
+    (food:protein)  30 g_protein
+    (food:carbs)    33 g_carbs
+    (food:fat)      12 g_fat
+
+2026-11-12 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-12 Tuna sandwich  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    48 g_carbs
+    (food:fat)      14 g_fat
+
+2026-11-12 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  69 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      30 g_fat
+
+2026-11-12 Apple and peanut butter  ; meal:snack
+    (food:protein)  10 g_protein
+    (food:carbs)    42 g_carbs
+    (food:fat)      24 g_fat
+
+2026-11-13 Banana smoothie  ; meal:breakfast
+    (food:protein)  32 g_protein
+    (food:carbs)    86 g_carbs
+    (food:fat)      9 g_fat
+
+2026-11-13 Rice bowl with tofu  ; meal:lunch
+    (food:protein)  43 g_protein
+    (food:carbs)    140 g_carbs
+    (food:fat)      25 g_fat
+
+2026-11-13 Salmon, potatoes and greens  ; meal:dinner
+    (food:protein)  72 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      39 g_fat
+
+2026-11-14 Banana smoothie  ; meal:breakfast
+    (food:protein)  27 g_protein
+    (food:carbs)    72 g_carbs
+    (food:fat)      7 g_fat
+
+2026-11-14 Rice bowl with tofu  ; meal:lunch
+    (food:protein)  28 g_protein
+    (food:carbs)    93 g_carbs
+    (food:fat)      16 g_fat
+
+2026-11-14 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  69 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      30 g_fat
+
+2026-11-14 Trail mix  ; meal:snack
+    (food:protein)  7 g_protein
+    (food:carbs)    24 g_carbs
+    (food:fat)      16 g_fat
+
+2026-11-15 Banana smoothie  ; meal:breakfast
+    (food:protein)  32 g_protein
+    (food:carbs)    86 g_carbs
+    (food:fat)      9 g_fat
+
+2026-11-15 Lentil soup and bread  ; meal:lunch
+    (food:protein)  26 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      10 g_fat
+
+2026-11-15 Bean chili  ; meal:dinner
+    (food:protein)  42 g_protein
+    (food:carbs)    90 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-15 Apple and peanut butter  ; meal:snack
+    (food:protein)  10 g_protein
+    (food:carbs)    42 g_carbs
+    (food:fat)      24 g_fat
+
+2026-11-16 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-11-16 Chicken salad wrap  ; meal:lunch
+    (food:protein)  40 g_protein
+    (food:carbs)    50 g_carbs
+    (food:fat)      19 g_fat
+
+2026-11-16 Bean chili  ; meal:dinner
+    (food:protein)  42 g_protein
+    (food:carbs)    90 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-16 Protein bar  ; meal:snack
+    (food:protein)  30 g_protein
+    (food:carbs)    33 g_carbs
+    (food:fat)      12 g_fat
+
+2026-11-17 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-17 Leftover pasta  ; meal:lunch
+    (food:protein)  30 g_protein
+    (food:carbs)    105 g_carbs
+    (food:fat)      22 g_fat
+
+2026-11-17 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  55 g_protein
+    (food:carbs)    36 g_carbs
+    (food:fat)      24 g_fat
+
+2026-11-17 Cheese and crackers  ; meal:snack
+    (food:protein)  18 g_protein
+    (food:carbs)    32 g_carbs
+    (food:fat)      21 g_fat
+
+2026-11-18 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-18 Rice bowl with tofu  ; meal:lunch
+    (food:protein)  28 g_protein
+    (food:carbs)    93 g_carbs
+    (food:fat)      16 g_fat
+
+2026-11-18 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  55 g_protein
+    (food:carbs)    36 g_carbs
+    (food:fat)      24 g_fat
+
+2026-11-18 Trail mix  ; meal:snack
+    (food:protein)  7 g_protein
+    (food:carbs)    24 g_carbs
+    (food:fat)      16 g_fat
+
+2026-11-19 Banana smoothie  ; meal:breakfast
+    (food:protein)  21 g_protein
+    (food:carbs)    57 g_carbs
+    (food:fat)      6 g_fat
+
+2026-11-19 Tuna sandwich  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    48 g_carbs
+    (food:fat)      14 g_fat
+
+2026-11-19 Mushroom risotto  ; meal:dinner
+    (food:protein)  28 g_protein
+    (food:carbs)    144 g_carbs
+    (food:fat)      32 g_fat
+
+2026-11-20 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-20 Rice bowl with tofu  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    117 g_carbs
+    (food:fat)      21 g_fat
+
+2026-11-20 Stir-fry with noodles  ; meal:dinner
+    (food:protein)  45 g_protein
+    (food:carbs)    108 g_carbs
+    (food:fat)      27 g_fat
+
+2026-11-20 Protein bar  ; meal:snack
+    (food:protein)  36 g_protein
+    (food:carbs)    39 g_carbs
+    (food:fat)      14 g_fat
+
+2026-11-21 Lentil soup and bread  ; meal:lunch
+    (food:protein)  33 g_protein
+    (food:carbs)    102 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-21 Mushroom risotto  ; meal:dinner
+    (food:protein)  28 g_protein
+    (food:carbs)    144 g_carbs
+    (food:fat)      32 g_fat
+
+2026-11-22 Leftover pasta  ; meal:lunch
+    (food:protein)  30 g_protein
+    (food:carbs)    105 g_carbs
+    (food:fat)      22 g_fat
+
+2026-11-22 Bean chili  ; meal:dinner
+    (food:protein)  42 g_protein
+    (food:carbs)    90 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-23 Eggs on toast  ; meal:breakfast
+    (food:protein)  30 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      21 g_fat
+
+2026-11-23 Chicken salad wrap  ; meal:lunch
+    (food:protein)  51 g_protein
+    (food:carbs)    63 g_carbs
+    (food:fat)      24 g_fat
+
+2026-11-23 Salmon, potatoes and greens  ; meal:dinner
+    (food:protein)  60 g_protein
+    (food:carbs)    67 g_carbs
+    (food:fat)      33 g_fat
+
+2026-11-23 Protein bar  ; meal:snack
+    (food:protein)  30 g_protein
+    (food:carbs)    33 g_carbs
+    (food:fat)      12 g_fat
+
+2026-11-24 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-24 Chicken salad wrap  ; meal:lunch
+    (food:protein)  51 g_protein
+    (food:carbs)    63 g_carbs
+    (food:fat)      24 g_fat
+
+2026-11-24 Salmon, potatoes and greens  ; meal:dinner
+    (food:protein)  60 g_protein
+    (food:carbs)    67 g_carbs
+    (food:fat)      33 g_fat
+
+2026-11-25 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-25 Tuna sandwich  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    48 g_carbs
+    (food:fat)      14 g_fat
+
+2026-11-25 Salmon, potatoes and greens  ; meal:dinner
+    (food:protein)  60 g_protein
+    (food:carbs)    67 g_carbs
+    (food:fat)      33 g_fat
+
+2026-11-25 Protein bar  ; meal:snack
+    (food:protein)  30 g_protein
+    (food:carbs)    33 g_carbs
+    (food:fat)      12 g_fat
+
+2026-11-26 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-26 Leftover pasta  ; meal:lunch
+    (food:protein)  30 g_protein
+    (food:carbs)    105 g_carbs
+    (food:fat)      22 g_fat
+
+2026-11-26 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  69 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      30 g_fat
+
+2026-11-27 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-11-27 Tuna sandwich  ; meal:lunch
+    (food:protein)  45 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      18 g_fat
+
+2026-11-27 Stir-fry with noodles  ; meal:dinner
+    (food:protein)  54 g_protein
+    (food:carbs)    129 g_carbs
+    (food:fat)      32 g_fat
+
+2026-11-28 Eggs on toast  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    54 g_carbs
+    (food:fat)      25 g_fat
+
+2026-11-28 Chicken salad wrap  ; meal:lunch
+    (food:protein)  61 g_protein
+    (food:carbs)    75 g_carbs
+    (food:fat)      28 g_fat
+
+2026-11-28 Mushroom risotto  ; meal:dinner
+    (food:protein)  24 g_protein
+    (food:carbs)    120 g_carbs
+    (food:fat)      27 g_fat
+
+2026-11-29 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-11-29 Chicken salad wrap  ; meal:lunch
+    (food:protein)  51 g_protein
+    (food:carbs)    63 g_carbs
+    (food:fat)      24 g_fat
+
+2026-11-29 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  69 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      30 g_fat
+
+2026-11-29 Protein bar  ; meal:snack
+    (food:protein)  36 g_protein
+    (food:carbs)    39 g_carbs
+    (food:fat)      14 g_fat
+
+2026-11-30 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-11-30 Leftover pasta  ; meal:lunch
+    (food:protein)  30 g_protein
+    (food:carbs)    105 g_carbs
+    (food:fat)      22 g_fat
+
+2026-11-30 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  55 g_protein
+    (food:carbs)    36 g_carbs
+    (food:fat)      24 g_fat
+
+2026-11-30 Protein bar  ; meal:snack
+    (food:protein)  30 g_protein
+    (food:carbs)    33 g_carbs
+    (food:fat)      12 g_fat
+
+2026-12-01 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-12-01 Lentil soup and bread  ; meal:lunch
+    (food:protein)  33 g_protein
+    (food:carbs)    102 g_carbs
+    (food:fat)      13 g_fat
+
+2026-12-01 Stir-fry with noodles  ; meal:dinner
+    (food:protein)  45 g_protein
+    (food:carbs)    108 g_carbs
+    (food:fat)      27 g_fat
+
+2026-12-01 Trail mix  ; meal:snack
+    (food:protein)  9 g_protein
+    (food:carbs)    30 g_carbs
+    (food:fat)      21 g_fat
+
+2026-12-02 Eggs on toast  ; meal:breakfast
+    (food:protein)  30 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      21 g_fat
+
+2026-12-02 Chicken salad wrap  ; meal:lunch
+    (food:protein)  51 g_protein
+    (food:carbs)    63 g_carbs
+    (food:fat)      24 g_fat
+
+2026-12-02 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  82 g_protein
+    (food:carbs)    54 g_carbs
+    (food:fat)      36 g_fat
+
+2026-12-02 Cheese and crackers  ; meal:snack
+    (food:protein)  12 g_protein
+    (food:carbs)    21 g_carbs
+    (food:fat)      14 g_fat
+
+2026-12-03 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  14 g_protein
+    (food:carbs)    64 g_carbs
+    (food:fat)      7 g_fat
+
+2026-12-03 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  82 g_protein
+    (food:carbs)    54 g_carbs
+    (food:fat)      36 g_fat
+
+2026-12-04 Eggs on toast  ; meal:breakfast
+    (food:protein)  30 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      21 g_fat
+
+2026-12-04 Chicken salad wrap  ; meal:lunch
+    (food:protein)  40 g_protein
+    (food:carbs)    50 g_carbs
+    (food:fat)      19 g_fat
+
+2026-12-04 Stir-fry with noodles  ; meal:dinner
+    (food:protein)  36 g_protein
+    (food:carbs)    86 g_carbs
+    (food:fat)      21 g_fat
+
+2026-12-04 Trail mix  ; meal:snack
+    (food:protein)  7 g_protein
+    (food:carbs)    24 g_carbs
+    (food:fat)      16 g_fat
+
+2026-12-05 Banana smoothie  ; meal:breakfast
+    (food:protein)  27 g_protein
+    (food:carbs)    72 g_carbs
+    (food:fat)      7 g_fat
+
+2026-12-05 Chicken salad wrap  ; meal:lunch
+    (food:protein)  51 g_protein
+    (food:carbs)    63 g_carbs
+    (food:fat)      24 g_fat
+
+2026-12-05 Roast chicken and vegetables  ; meal:dinner
+    (food:protein)  69 g_protein
+    (food:carbs)    45 g_carbs
+    (food:fat)      30 g_fat
+
+2026-12-05 Protein bar  ; meal:snack
+    (food:protein)  24 g_protein
+    (food:carbs)    26 g_carbs
+    (food:fat)      9 g_fat
+
+2026-12-06 Oatmeal with berries  ; meal:breakfast
+    (food:protein)  18 g_protein
+    (food:carbs)    81 g_carbs
+    (food:fat)      9 g_fat
+
+2026-12-06 Tuna sandwich  ; meal:lunch
+    (food:protein)  45 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      18 g_fat
+
+2026-12-06 Stir-fry with noodles  ; meal:dinner
+    (food:protein)  54 g_protein
+    (food:carbs)    129 g_carbs
+    (food:fat)      32 g_fat
+
+2026-12-07 Greek yogurt and granola  ; meal:breakfast
+    (food:protein)  36 g_protein
+    (food:carbs)    60 g_carbs
+    (food:fat)      13 g_fat
+
+2026-12-07 Leftover pasta  ; meal:lunch
+    (food:protein)  30 g_protein
+    (food:carbs)    105 g_carbs
+    (food:fat)      22 g_fat
+
+2026-12-07 Mushroom risotto  ; meal:dinner
+    (food:protein)  28 g_protein
+    (food:carbs)    144 g_carbs
+    (food:fat)      32 g_fat
+
+2026-12-08 Eggs on toast  ; meal:breakfast
+    (food:protein)  24 g_protein
+    (food:carbs)    36 g_carbs
+    (food:fat)      16 g_fat
+
+2026-12-08 Leftover pasta  ; meal:lunch
+    (food:protein)  36 g_protein
+    (food:carbs)    126 g_carbs
+    (food:fat)      27 g_fat
+
+2026-12-08 Protein bar  ; meal:snack
+    (food:protein)  30 g_protein
+    (food:carbs)    33 g_carbs
+    (food:fat)      12 g_fat

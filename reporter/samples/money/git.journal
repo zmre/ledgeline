@@ -1,0 +1,1110 @@
+; Activity of github.com/juniper-studio/shopfront, an invented repository, in the
+; shape ledgeline-repo-journal writes (plan 56): counters, not money.
+; Every posting is an unbalanced virtual posting, and the accounts carry
+; no type. Invented sample data for Ledgeline Reporter (plan 57 §12),
+; written by reporter_core::samples as of 2026-12-08; `just reporter-samples`
+; rewrites the checked-in copy.
+
+commodity 1. issue
+commodity 1. pr
+commodity 1. commit
+commodity 1. line
+commodity 1. star
+commodity 1. fork
+commodity 1. watcher
+commodity 1. view
+commodity 1. clone
+commodity 1. visitor
+
+account github:juniper-studio:shopfront:issues:opened
+account github:juniper-studio:shopfront:issues:open
+account github:juniper-studio:shopfront:issues:closed:completed
+account github:juniper-studio:shopfront:issues:closed:not-planned
+account github:juniper-studio:shopfront:issues:closed:duplicate
+account github:juniper-studio:shopfront:prs:opened
+account github:juniper-studio:shopfront:prs:open
+account github:juniper-studio:shopfront:prs:merged
+account github:juniper-studio:shopfront:prs:closed
+account github:juniper-studio:shopfront:commits
+account github:juniper-studio:shopfront:merges
+account github:juniper-studio:shopfront:stars
+account github:juniper-studio:shopfront:forks
+account github:juniper-studio:shopfront:watchers
+account github:juniper-studio:shopfront:traffic:views
+account github:juniper-studio:shopfront:traffic:unique-viewers
+account github:juniper-studio:shopfront:traffic:clones
+account github:juniper-studio:shopfront:traffic:unique-cloners
+account github:juniper-studio:shopfront:loc:added:ts
+account github:juniper-studio:shopfront:loc:removed:ts
+account github:juniper-studio:shopfront:loc:total:ts
+account github:juniper-studio:shopfront:loc:added:svelte
+account github:juniper-studio:shopfront:loc:removed:svelte
+account github:juniper-studio:shopfront:loc:total:svelte
+account github:juniper-studio:shopfront:loc:added:css
+account github:juniper-studio:shopfront:loc:removed:css
+account github:juniper-studio:shopfront:loc:total:css
+account github:juniper-studio:shopfront:loc:added:md
+account github:juniper-studio:shopfront:loc:removed:md
+account github:juniper-studio:shopfront:loc:total:md
+
+2026-10-14 github | Counts when the journal was started  ; event:start
+    (github:juniper-studio:shopfront:issues:open)       5 issue = 5 issue
+    (github:juniper-studio:shopfront:prs:open)          2 pr = 2 pr
+    (github:juniper-studio:shopfront:stars)             42 star = 42 star
+    (github:juniper-studio:shopfront:loc:total:ts)      4200 line = 4200 line
+    (github:juniper-studio:shopfront:loc:total:svelte)  2900 line = 2900 line
+    (github:juniper-studio:shopfront:loc:total:css)     1100 line = 1100 line
+    (github:juniper-studio:shopfront:loc:total:md)      380 line = 380 line
+
+2026-10-14 stargazer-618 | Starred  ; event:starred, user:stargazer-618
+    (github:juniper-studio:shopfront:stars)  1 star = 43 star
+
+2026-10-14 github | Traffic: 42 views, 14 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           42 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  14 visitor
+
+2026-10-14 github | Traffic: 10 clones, 5 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          10 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  5 visitor
+
+2026-10-15 juniper-dev | Fix the price rounding in the cart  ; hash:323ff1f, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)    37 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  11 line
+    (github:juniper-studio:shopfront:loc:total:ts)    26 line
+
+2026-10-15 riley-chen | Bakery menu page  ; hash:fe2951e, user:riley-chen
+    (github:juniper-studio:shopfront:commits)          1 commit
+    (github:juniper-studio:shopfront:loc:added:css)    154 line
+    (github:juniper-studio:shopfront:loc:removed:css)  34 line
+    (github:juniper-studio:shopfront:loc:total:css)    120 line
+    (github:juniper-studio:shopfront:loc:added:md)     52 line
+    (github:juniper-studio:shopfront:loc:removed:md)   3 line
+    (github:juniper-studio:shopfront:loc:total:md)     49 line
+
+2026-10-15 riley-chen | Opened issue #115  ; issue:115, event:opened, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 6 issue
+
+2026-10-15 github | Traffic: 67 views, 13 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           67 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  13 visitor
+
+2026-10-15 github | Traffic: 4 clones, 2 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          4 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  2 visitor
+
+2026-10-16 github | Traffic: 84 views, 21 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           84 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  21 visitor
+
+2026-10-16 github | Traffic: 2 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          2 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-10-17 riley-chen | Opened issue #116  ; issue:116, event:opened, user:riley-chen, label:docs
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 7 issue
+
+2026-10-17 juniper-dev | Opened pr #117  ; pr:117, event:opened, user:juniper-dev, label:question
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 3 pr
+
+2026-10-17 github | Traffic: 31 views, 6 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           31 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  6 visitor
+
+2026-10-17 github | Traffic: 11 clones, 5 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          11 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  5 visitor
+
+2026-10-18 github | Traffic: 49 views, 9 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           49 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  9 visitor
+
+2026-10-18 github | Traffic: 6 clones, 3 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          6 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  3 visitor
+
+2026-10-19 juniper-dev | Image sizes for the gallery  ; hash:9ca8e4e, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)    94 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  10 line
+    (github:juniper-studio:shopfront:loc:total:ts)    84 line
+
+2026-10-19 juniper-dev | Checkout: remember the delivery address  ; hash:2abcb9f, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:svelte)    102 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  23 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    79 line
+    (github:juniper-studio:shopfront:loc:added:ts)        10 line
+    (github:juniper-studio:shopfront:loc:removed:ts)      6 line
+    (github:juniper-studio:shopfront:loc:total:ts)        4 line
+
+2026-10-19 github | Traffic: 43 views, 8 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           43 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  8 visitor
+
+2026-10-19 github | Traffic: 11 clones, 5 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          11 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  5 visitor
+
+2026-10-20 riley-chen | Product grid on narrow screens  ; hash:465e963, user:riley-chen, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)    83 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  29 line
+    (github:juniper-studio:shopfront:loc:total:ts)    54 line
+
+2026-10-20 juniper-dev | Merged pr #117  ; pr:117, event:merged, user:juniper-dev, label:question
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 2 pr
+
+2026-10-20 github | Traffic: 81 views, 16 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           81 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  16 visitor
+
+2026-10-20 github | Traffic: 8 clones, 4 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          8 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  4 visitor
+
+2026-10-21 github | Traffic: 84 views, 28 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           84 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  28 visitor
+
+2026-10-21 github | Traffic: 12 clones, 6 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          12 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  6 visitor
+
+2026-10-22 juniper-dev | Copy edits from the client  ; hash:1f06650, user:juniper-dev, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:md)        124 line
+    (github:juniper-studio:shopfront:loc:removed:md)      68 line
+    (github:juniper-studio:shopfront:loc:total:md)        56 line
+    (github:juniper-studio:shopfront:loc:added:svelte)    81 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  27 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    54 line
+    (github:juniper-studio:shopfront:loc:added:ts)        103 line
+    (github:juniper-studio:shopfront:loc:removed:ts)      49 line
+    (github:juniper-studio:shopfront:loc:total:ts)        54 line
+
+2026-10-22 github | Traffic: 30 views, 10 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           30 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  10 visitor
+
+2026-10-22 github | Traffic: 9 clones, 4 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          9 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  4 visitor
+
+2026-10-23 github | Traffic: 31 views, 7 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           31 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  7 visitor
+
+2026-10-23 github | Traffic: 3 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          3 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-10-24 juniper-dev | Bakery menu page  ; hash:02c59b2, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:css)       54 line
+    (github:juniper-studio:shopfront:loc:removed:css)     31 line
+    (github:juniper-studio:shopfront:loc:total:css)       23 line
+    (github:juniper-studio:shopfront:loc:added:svelte)    154 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  42 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    112 line
+
+2026-10-24 github | Traffic: 31 views, 6 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           31 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  6 visitor
+
+2026-10-24 github | Traffic: 9 clones, 4 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          9 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  4 visitor
+
+2026-10-25 riley-chen | Opened issue #118  ; issue:118, event:opened, user:riley-chen, label:enhancement
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 8 issue
+
+2026-10-25 github | Traffic: 24 views, 4 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           24 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  4 visitor
+
+2026-10-25 github | Traffic: 7 clones, 3 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          7 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  3 visitor
+
+2026-10-26 riley-chen | Fix the price rounding in the cart  ; hash:1869a89, user:riley-chen
+    (github:juniper-studio:shopfront:commits)       1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)  15 line
+    (github:juniper-studio:shopfront:loc:total:ts)  15 line
+
+2026-10-26 juniper-dev | Closed issue #116  ; issue:116, event:closed, user:juniper-dev, label:docs
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 7 issue
+
+2026-10-26 github | Traffic: 79 views, 15 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           79 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  15 visitor
+
+2026-10-26 github | Traffic: 8 clones, 4 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          8 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  4 visitor
+
+2026-10-27 juniper-dev | Fix the price rounding in the cart  ; hash:72bad8a, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:css)       147 line
+    (github:juniper-studio:shopfront:loc:removed:css)     50 line
+    (github:juniper-studio:shopfront:loc:total:css)       97 line
+    (github:juniper-studio:shopfront:loc:added:svelte)    76 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  30 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    46 line
+
+2026-10-27 juniper-dev | Opened issue #119  ; issue:119, event:opened, user:juniper-dev, label:enhancement
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 8 issue
+
+2026-10-27 github | Traffic: 60 views, 15 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           60 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  15 visitor
+
+2026-10-27 github | Traffic: 4 clones, 2 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          4 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  2 visitor
+
+2026-10-28 riley-chen | Copy edits from the client  ; hash:c121d7d, user:riley-chen
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)    151 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  22 line
+    (github:juniper-studio:shopfront:loc:total:ts)    129 line
+
+2026-10-28 riley-chen | Product grid on narrow screens  ; hash:203368e, user:riley-chen
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)    53 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  35 line
+    (github:juniper-studio:shopfront:loc:total:ts)    18 line
+
+2026-10-28 stargazer-620 | Starred  ; event:starred, user:stargazer-620
+    (github:juniper-studio:shopfront:stars)  1 star = 44 star
+
+2026-10-28 github | Traffic: 42 views, 14 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           42 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  14 visitor
+
+2026-10-28 github | Traffic: 10 clones, 5 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          10 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  5 visitor
+
+2026-10-29 juniper-dev | Closed issue #115  ; issue:115, event:closed, user:juniper-dev, label:bug
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 7 issue
+
+2026-10-29 juniper-dev | Opened pr #120  ; pr:120, event:opened, user:juniper-dev, label:docs
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 3 pr
+
+2026-10-29 stargazer-168 | Starred  ; event:starred, user:stargazer-168
+    (github:juniper-studio:shopfront:stars)  1 star = 45 star
+
+2026-10-29 github | Traffic: 43 views, 8 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           43 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  8 visitor
+
+2026-10-29 github | Traffic: 10 clones, 5 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          10 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  5 visitor
+
+2026-10-30 riley-chen | Opened issue #121  ; issue:121, event:opened, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 8 issue
+
+2026-10-30 github | Traffic: 78 views, 26 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           78 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  26 visitor
+
+2026-10-30 github | Traffic: 8 clones, 4 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          8 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  4 visitor
+
+2026-10-31 juniper-dev | Closed issue #119  ; issue:119, event:closed, user:juniper-dev, label:enhancement
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 7 issue
+
+2026-10-31 juniper-dev | Opened pr #122  ; pr:122, event:opened, user:juniper-dev, label:docs
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 4 pr
+
+2026-10-31 github | Traffic: 42 views, 14 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           42 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  14 visitor
+
+2026-10-31 github | Traffic: 5 clones, 2 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          5 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  2 visitor
+
+2026-11-01 juniper-dev | Merged pr #55  ; pr:55, event:merged, user:juniper-dev, label:bug
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 3 pr
+
+2026-11-01 riley-chen | Opened issue #123  ; issue:123, event:opened, user:riley-chen, label:enhancement
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 8 issue
+
+2026-11-01 github | Traffic: 23 views, 7 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           23 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  7 visitor
+
+2026-11-01 github | Traffic: 2 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          2 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-11-02 juniper-dev | Fix the price rounding in the cart  ; hash:11b6a7b, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:svelte)    43 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  7 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    36 line
+    (github:juniper-studio:shopfront:loc:added:ts)        93 line
+    (github:juniper-studio:shopfront:loc:removed:ts)      44 line
+    (github:juniper-studio:shopfront:loc:total:ts)        49 line
+
+2026-11-02 riley-chen | Copy edits from the client  ; hash:36f6378, user:riley-chen
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:svelte)    11 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  3 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    8 line
+
+2026-11-02 riley-chen | Merged pr #120  ; pr:120, event:merged, user:riley-chen, label:docs
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 2 pr
+
+2026-11-02 riley-chen | Opened issue #124  ; issue:124, event:opened, user:riley-chen, label:enhancement
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 9 issue
+
+2026-11-02 juniper-dev | Opened pr #125  ; pr:125, event:opened, user:juniper-dev, label:bug
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 3 pr
+
+2026-11-02 github | Traffic: 55 views, 13 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           55 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  13 visitor
+
+2026-11-02 github | Traffic: 9 clones, 4 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          9 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  4 visitor
+
+2026-11-03 riley-chen | Product grid on narrow screens  ; hash:6f8351b, user:riley-chen
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:md)    126 line
+    (github:juniper-studio:shopfront:loc:removed:md)  61 line
+    (github:juniper-studio:shopfront:loc:total:md)    65 line
+    (github:juniper-studio:shopfront:loc:added:ts)    149 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  58 line
+    (github:juniper-studio:shopfront:loc:total:ts)    91 line
+
+2026-11-03 riley-chen | Image sizes for the gallery  ; hash:e8d8a47, user:riley-chen
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:css)       114 line
+    (github:juniper-studio:shopfront:loc:removed:css)     20 line
+    (github:juniper-studio:shopfront:loc:total:css)       94 line
+    (github:juniper-studio:shopfront:loc:added:md)        34 line
+    (github:juniper-studio:shopfront:loc:removed:md)      6 line
+    (github:juniper-studio:shopfront:loc:total:md)        28 line
+    (github:juniper-studio:shopfront:loc:added:svelte)    156 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  95 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    61 line
+
+2026-11-03 riley-chen | Closed issue #118  ; issue:118, event:closed, user:riley-chen, label:enhancement
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 8 issue
+
+2026-11-03 juniper-dev | Closed pr #125  ; pr:125, event:closed, user:juniper-dev, label:bug
+    (github:juniper-studio:shopfront:prs:closed)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 2 pr
+
+2026-11-03 github | Traffic: 43 views, 10 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           43 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  10 visitor
+
+2026-11-03 github | Traffic: 3 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          3 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-11-04 riley-chen | Opened issue #126  ; issue:126, event:opened, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 9 issue
+
+2026-11-04 github | Traffic: 31 views, 7 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           31 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  7 visitor
+
+2026-11-04 github | Traffic: 2 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          2 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-11-05 juniper-dev | Bakery menu page  ; hash:5056759, user:juniper-dev, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:md)        9 line
+    (github:juniper-studio:shopfront:loc:removed:md)      3 line
+    (github:juniper-studio:shopfront:loc:total:md)        6 line
+    (github:juniper-studio:shopfront:loc:added:svelte)    150 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  25 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    125 line
+
+2026-11-05 riley-chen | Merged pr #122  ; pr:122, event:merged, user:riley-chen, label:docs
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 1 pr
+
+2026-11-05 riley-chen | Opened pr #127  ; pr:127, event:opened, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 2 pr
+
+2026-11-05 github | Traffic: 33 views, 8 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           33 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  8 visitor
+
+2026-11-05 github | Traffic: 8 clones, 4 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          8 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  4 visitor
+
+2026-11-06 juniper-dev | Copy edits from the client  ; hash:eb1aa21, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)          1 commit
+    (github:juniper-studio:shopfront:loc:added:css)    130 line
+    (github:juniper-studio:shopfront:loc:removed:css)  82 line
+    (github:juniper-studio:shopfront:loc:total:css)    48 line
+
+2026-11-06 juniper-dev | Opened issue #128  ; issue:128, event:opened, user:juniper-dev, label:bug
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 10 issue
+
+2026-11-06 github | Traffic: 43 views, 14 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           43 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  14 visitor
+
+2026-11-06 github | Traffic: 8 clones, 4 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          8 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  4 visitor
+
+2026-11-07 juniper-dev | Fix the price rounding in the cart  ; hash:f3ec7a9, user:juniper-dev, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:md)        15 line
+    (github:juniper-studio:shopfront:loc:removed:md)      8 line
+    (github:juniper-studio:shopfront:loc:total:md)        7 line
+    (github:juniper-studio:shopfront:loc:added:svelte)    98 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  51 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    47 line
+
+2026-11-07 riley-chen | Opened pr #129  ; pr:129, event:opened, user:riley-chen, label:docs
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 3 pr
+
+2026-11-07 github | Traffic: 52 views, 17 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           52 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  17 visitor
+
+2026-11-07 github | Traffic: 10 clones, 5 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          10 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  5 visitor
+
+2026-11-08 juniper-dev | Checkout: remember the delivery address  ; hash:d9f8888, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)    25 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  5 line
+    (github:juniper-studio:shopfront:loc:total:ts)    20 line
+
+2026-11-08 github | Traffic: 38 views, 12 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           38 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  12 visitor
+
+2026-11-08 github | Traffic: 5 clones, 2 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          5 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  2 visitor
+
+2026-11-09 juniper-dev | Merged pr #129  ; pr:129, event:merged, user:juniper-dev, label:docs
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 2 pr
+
+2026-11-09 juniper-dev | Opened issue #130  ; issue:130, event:opened, user:juniper-dev, label:docs
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 11 issue
+
+2026-11-09 github | Traffic: 57 views, 11 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           57 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  11 visitor
+
+2026-11-09 github | Traffic: 6 clones, 3 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          6 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  3 visitor
+
+2026-11-10 juniper-dev | Product grid on narrow screens  ; hash:6a39d89, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:svelte)    67 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  20 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    47 line
+    (github:juniper-studio:shopfront:loc:added:ts)        66 line
+    (github:juniper-studio:shopfront:loc:removed:ts)      8 line
+    (github:juniper-studio:shopfront:loc:total:ts)        58 line
+
+2026-11-10 riley-chen | Merged pr #127  ; pr:127, event:merged, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 1 pr
+
+2026-11-10 juniper-dev | Opened issue #131  ; issue:131, event:opened, user:juniper-dev, label:question
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 12 issue
+
+2026-11-10 riley-chen | Opened pr #132  ; pr:132, event:opened, user:riley-chen, label:enhancement
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 2 pr
+
+2026-11-10 github | Traffic: 87 views, 17 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           87 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  17 visitor
+
+2026-11-10 github | Traffic: 3 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          3 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-11-11 riley-chen | Opened issue #133  ; issue:133, event:opened, user:riley-chen, label:question
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 13 issue
+
+2026-11-11 github | Traffic: 66 views, 13 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           66 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  13 visitor
+
+2026-11-11 github | Traffic: 10 clones, 5 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          10 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  5 visitor
+
+2026-11-12 juniper-dev | Opened issue #134  ; issue:134, event:opened, user:juniper-dev, label:docs
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 14 issue
+
+2026-11-12 github | Traffic: 31 views, 10 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           31 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  10 visitor
+
+2026-11-12 github | Traffic: 2 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          2 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-11-13 juniper-dev | Product grid on narrow screens  ; hash:9b06742, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:md)        7 line
+    (github:juniper-studio:shopfront:loc:removed:md)      2 line
+    (github:juniper-studio:shopfront:loc:total:md)        5 line
+    (github:juniper-studio:shopfront:loc:added:svelte)    141 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  53 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    88 line
+
+2026-11-13 riley-chen | Product grid on narrow screens  ; hash:9a24ba7, user:riley-chen
+    (github:juniper-studio:shopfront:commits)          1 commit
+    (github:juniper-studio:shopfront:loc:added:css)    155 line
+    (github:juniper-studio:shopfront:loc:removed:css)  45 line
+    (github:juniper-studio:shopfront:loc:total:css)    110 line
+
+2026-11-13 stargazer-559 | Unstarred  ; event:unstarred, user:stargazer-559
+    (github:juniper-studio:shopfront:stars)  -1 star = 44 star
+
+2026-11-13 github | Traffic: 76 views, 15 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           76 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  15 visitor
+
+2026-11-13 github | Traffic: 6 clones, 3 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          6 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  3 visitor
+
+2026-11-14 riley-chen | Opened pr #135  ; pr:135, event:opened, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 3 pr
+
+2026-11-14 github | Traffic: 22 views, 7 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           22 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  7 visitor
+
+2026-11-14 github | Traffic: 6 clones, 3 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          6 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  3 visitor
+
+2026-11-15 riley-chen | Copy edits from the client  ; hash:f62758f, user:riley-chen, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:svelte)    16 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  7 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    9 line
+
+2026-11-15 juniper-dev | Merged pr #132  ; pr:132, event:merged, user:juniper-dev, label:enhancement
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 2 pr
+
+2026-11-15 riley-chen | Opened pr #136  ; pr:136, event:opened, user:riley-chen, label:question
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 3 pr
+
+2026-11-15 github | Traffic: 41 views, 10 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           41 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  10 visitor
+
+2026-11-15 github | Traffic: 3 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          3 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-11-16 juniper-dev | Checkout: remember the delivery address  ; hash:4458910, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)    139 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  86 line
+    (github:juniper-studio:shopfront:loc:total:ts)    53 line
+
+2026-11-16 github | Traffic: 48 views, 12 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           48 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  12 visitor
+
+2026-11-16 github | Traffic: 5 clones, 2 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          5 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  2 visitor
+
+2026-11-17 riley-chen | Product grid on narrow screens  ; hash:39d5e1b, user:riley-chen
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)    79 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  23 line
+    (github:juniper-studio:shopfront:loc:total:ts)    56 line
+
+2026-11-17 riley-chen | Merged pr #135  ; pr:135, event:merged, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 2 pr
+
+2026-11-17 riley-chen | Opened issue #137  ; issue:137, event:opened, user:riley-chen, label:enhancement
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 15 issue
+
+2026-11-17 juniper-dev | Opened pr #138  ; pr:138, event:opened, user:juniper-dev, label:question
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 3 pr
+
+2026-11-17 github | Traffic: 72 views, 18 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           72 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  18 visitor
+
+2026-11-17 github | Traffic: 2 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          2 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-11-18 riley-chen | Fix the price rounding in the cart  ; hash:70ce5db, user:riley-chen, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:svelte)    63 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  18 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    45 line
+    (github:juniper-studio:shopfront:loc:added:ts)        30 line
+    (github:juniper-studio:shopfront:loc:removed:ts)      3 line
+    (github:juniper-studio:shopfront:loc:total:ts)        27 line
+
+2026-11-18 riley-chen | Copy edits from the client  ; hash:0201ff4, user:riley-chen
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:md)        65 line
+    (github:juniper-studio:shopfront:loc:removed:md)      38 line
+    (github:juniper-studio:shopfront:loc:total:md)        27 line
+    (github:juniper-studio:shopfront:loc:added:svelte)    79 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  4 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    75 line
+
+2026-11-18 riley-chen | Merged pr #58  ; pr:58, event:merged, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 2 pr
+
+2026-11-18 github | Traffic: 78 views, 26 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           78 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  26 visitor
+
+2026-11-18 github | Traffic: 3 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          3 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-11-19 riley-chen | Opened issue #139  ; issue:139, event:opened, user:riley-chen, label:docs
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 16 issue
+
+2026-11-19 github | Traffic: 76 views, 15 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           76 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  15 visitor
+
+2026-11-19 github | Traffic: 10 clones, 5 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          10 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  5 visitor
+
+2026-11-20 riley-chen | Copy edits from the client  ; hash:6d3fa80, user:riley-chen, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:svelte)    38 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  8 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    30 line
+
+2026-11-20 juniper-dev | Merged pr #136  ; pr:136, event:merged, user:juniper-dev, label:question
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 1 pr
+
+2026-11-20 juniper-dev | Opened issue #140  ; issue:140, event:opened, user:juniper-dev, label:enhancement
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 17 issue
+
+2026-11-20 stargazer-706 | Starred  ; event:starred, user:stargazer-706
+    (github:juniper-studio:shopfront:stars)  1 star = 45 star
+
+2026-11-20 github | Traffic: 39 views, 7 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           39 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  7 visitor
+
+2026-11-20 github | Traffic: 12 clones, 6 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          12 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  6 visitor
+
+2026-11-21 riley-chen | Checkout: remember the delivery address  ; hash:d3bc65e, user:riley-chen
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:md)    87 line
+    (github:juniper-studio:shopfront:loc:removed:md)  18 line
+    (github:juniper-studio:shopfront:loc:total:md)    69 line
+    (github:juniper-studio:shopfront:loc:added:ts)    106 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  60 line
+    (github:juniper-studio:shopfront:loc:total:ts)    46 line
+
+2026-11-21 github | Traffic: 46 views, 15 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           46 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  15 visitor
+
+2026-11-21 github | Traffic: 12 clones, 6 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          12 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  6 visitor
+
+2026-11-22 juniper-dev | Closed issue #123  ; issue:123, event:closed, user:juniper-dev, label:enhancement
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 16 issue
+
+2026-11-22 juniper-dev | Merged pr #138  ; pr:138, event:merged, user:juniper-dev, label:question
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 0 pr
+
+2026-11-22 github | Traffic: 35 views, 11 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           35 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  11 visitor
+
+2026-11-22 github | Traffic: 3 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          3 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-11-23 riley-chen | Bakery menu page  ; hash:1d63090, user:riley-chen
+    (github:juniper-studio:shopfront:commits)          1 commit
+    (github:juniper-studio:shopfront:loc:added:css)    127 line
+    (github:juniper-studio:shopfront:loc:removed:css)  58 line
+    (github:juniper-studio:shopfront:loc:total:css)    69 line
+    (github:juniper-studio:shopfront:loc:added:ts)     109 line
+    (github:juniper-studio:shopfront:loc:removed:ts)   8 line
+    (github:juniper-studio:shopfront:loc:total:ts)     101 line
+
+2026-11-23 riley-chen | Opened pr #141  ; pr:141, event:opened, user:riley-chen, label:enhancement
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 1 pr
+
+2026-11-23 github | Traffic: 72 views, 18 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           72 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  18 visitor
+
+2026-11-23 github | Traffic: 5 clones, 2 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          5 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  2 visitor
+
+2026-11-24 riley-chen | Image sizes for the gallery  ; hash:b92c3ef, user:riley-chen, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)          1 commit
+    (github:juniper-studio:shopfront:loc:added:css)    149 line
+    (github:juniper-studio:shopfront:loc:removed:css)  5 line
+    (github:juniper-studio:shopfront:loc:total:css)    144 line
+    (github:juniper-studio:shopfront:loc:added:ts)     22 line
+    (github:juniper-studio:shopfront:loc:removed:ts)   11 line
+    (github:juniper-studio:shopfront:loc:total:ts)     11 line
+
+2026-11-24 juniper-dev | Merged pr #141  ; pr:141, event:merged, user:juniper-dev, label:enhancement
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 0 pr
+
+2026-11-24 juniper-dev | Opened pr #142  ; pr:142, event:opened, user:juniper-dev, label:enhancement
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 1 pr
+
+2026-11-24 github | Traffic: 49 views, 9 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           49 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  9 visitor
+
+2026-11-24 github | Traffic: 12 clones, 6 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          12 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  6 visitor
+
+2026-11-25 riley-chen | Fix the price rounding in the cart  ; hash:d3af7f4, user:riley-chen
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:svelte)    144 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  9 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    135 line
+
+2026-11-25 juniper-dev | Product grid on narrow screens  ; hash:6caafa0, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)       1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)  40 line
+    (github:juniper-studio:shopfront:loc:total:ts)  40 line
+
+2026-11-25 riley-chen | Closed issue #133  ; issue:133, event:closed, user:riley-chen, label:question
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 15 issue
+
+2026-11-25 github | Traffic: 52 views, 10 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           52 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  10 visitor
+
+2026-11-25 github | Traffic: 9 clones, 4 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          9 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  4 visitor
+
+2026-11-26 riley-chen | Checkout: remember the delivery address  ; hash:0bc9402, user:riley-chen
+    (github:juniper-studio:shopfront:commits)          1 commit
+    (github:juniper-studio:shopfront:loc:added:css)    146 line
+    (github:juniper-studio:shopfront:loc:removed:css)  28 line
+    (github:juniper-studio:shopfront:loc:total:css)    118 line
+
+2026-11-26 juniper-dev | Bakery menu page  ; hash:d5cba13, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:md)        49 line
+    (github:juniper-studio:shopfront:loc:removed:md)      16 line
+    (github:juniper-studio:shopfront:loc:total:md)        33 line
+    (github:juniper-studio:shopfront:loc:added:svelte)    30 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  13 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    17 line
+    (github:juniper-studio:shopfront:loc:added:ts)        135 line
+    (github:juniper-studio:shopfront:loc:removed:ts)      13 line
+    (github:juniper-studio:shopfront:loc:total:ts)        122 line
+
+2026-11-26 github | Traffic: 55 views, 13 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           55 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  13 visitor
+
+2026-11-26 github | Traffic: 3 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          3 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-11-27 juniper-dev | Fix the price rounding in the cart  ; hash:7a70e65, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:svelte)    65 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  32 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    33 line
+
+2026-11-27 riley-chen | Merged pr #142  ; pr:142, event:merged, user:riley-chen, label:enhancement
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 0 pr
+
+2026-11-27 riley-chen | Opened issue #143  ; issue:143, event:opened, user:riley-chen, label:enhancement
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 16 issue
+
+2026-11-27 stargazer-974 | Starred  ; event:starred, user:stargazer-974
+    (github:juniper-studio:shopfront:stars)  1 star = 46 star
+
+2026-11-27 github | Traffic: 75 views, 18 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           75 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  18 visitor
+
+2026-11-27 github | Traffic: 4 clones, 2 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          4 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  2 visitor
+
+2026-11-28 riley-chen | Closed issue #134  ; issue:134, event:closed, user:riley-chen, label:docs
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 15 issue
+
+2026-11-28 riley-chen | Opened pr #144  ; pr:144, event:opened, user:riley-chen, label:docs
+    (github:juniper-studio:shopfront:prs:opened)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    1 pr = 1 pr
+
+2026-11-28 github | Traffic: 56 views, 18 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           56 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  18 visitor
+
+2026-11-28 github | Traffic: 6 clones, 3 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          6 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  3 visitor
+
+2026-11-29 riley-chen | Copy edits from the client  ; hash:1b59f16, user:riley-chen, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)    130 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  17 line
+    (github:juniper-studio:shopfront:loc:total:ts)    113 line
+
+2026-11-29 github | Traffic: 37 views, 9 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           37 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  9 visitor
+
+2026-11-29 github | Traffic: 6 clones, 3 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          6 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  3 visitor
+
+2026-11-30 juniper-dev | Checkout: remember the delivery address  ; hash:1fe6db4, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:md)    90 line
+    (github:juniper-studio:shopfront:loc:removed:md)  47 line
+    (github:juniper-studio:shopfront:loc:total:md)    43 line
+
+2026-11-30 riley-chen | Fix the price rounding in the cart  ; hash:1dd1afa, user:riley-chen, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:md)    119 line
+    (github:juniper-studio:shopfront:loc:removed:md)  24 line
+    (github:juniper-studio:shopfront:loc:total:md)    95 line
+
+2026-11-30 juniper-dev | Closed issue #139  ; issue:139, event:closed, user:juniper-dev, label:docs
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 14 issue
+
+2026-11-30 github | Traffic: 31 views, 6 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           31 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  6 visitor
+
+2026-11-30 github | Traffic: 4 clones, 2 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          4 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  2 visitor
+
+2026-12-01 riley-chen | Bakery menu page  ; hash:8ba5452, user:riley-chen, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:md)    142 line
+    (github:juniper-studio:shopfront:loc:removed:md)  60 line
+    (github:juniper-studio:shopfront:loc:total:md)    82 line
+    (github:juniper-studio:shopfront:loc:added:ts)    133 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  58 line
+    (github:juniper-studio:shopfront:loc:total:ts)    75 line
+
+2026-12-01 riley-chen | Closed issue #121  ; issue:121, event:closed, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 13 issue
+
+2026-12-01 riley-chen | Merged pr #144  ; pr:144, event:merged, user:riley-chen, label:docs
+    (github:juniper-studio:shopfront:prs:merged)  1 pr
+    (github:juniper-studio:shopfront:prs:open)    -1 pr = 0 pr
+
+2026-12-01 stargazer-762 | Starred  ; event:starred, user:stargazer-762
+    (github:juniper-studio:shopfront:stars)  1 star = 47 star
+
+2026-12-01 github | Traffic: 51 views, 12 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           51 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  12 visitor
+
+2026-12-01 github | Traffic: 8 clones, 4 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          8 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  4 visitor
+
+2026-12-02 riley-chen | Image sizes for the gallery  ; hash:d99ad69, user:riley-chen
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:ts)    116 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  62 line
+    (github:juniper-studio:shopfront:loc:total:ts)    54 line
+
+2026-12-02 stargazer-128 | Starred  ; event:starred, user:stargazer-128
+    (github:juniper-studio:shopfront:stars)  1 star = 48 star
+
+2026-12-02 github | Traffic: 73 views, 14 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           73 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  14 visitor
+
+2026-12-02 github | Traffic: 8 clones, 4 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          8 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  4 visitor
+
+2026-12-03 github | Traffic: 85 views, 28 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           85 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  28 visitor
+
+2026-12-03 github | Traffic: 2 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          2 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-12-04 riley-chen | Opened issue #145  ; issue:145, event:opened, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 14 issue
+
+2026-12-04 stargazer-540 | Starred  ; event:starred, user:stargazer-540
+    (github:juniper-studio:shopfront:stars)  1 star = 49 star
+
+2026-12-04 github | Traffic: 79 views, 15 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           79 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  15 visitor
+
+2026-12-04 github | Traffic: 3 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          3 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-12-05 riley-chen | Bakery menu page  ; hash:ae3e3f6, user:riley-chen, coauthor:Claude
+    (github:juniper-studio:shopfront:commits)         1 commit
+    (github:juniper-studio:shopfront:loc:added:md)    21 line
+    (github:juniper-studio:shopfront:loc:removed:md)  9 line
+    (github:juniper-studio:shopfront:loc:total:md)    12 line
+    (github:juniper-studio:shopfront:loc:added:ts)    125 line
+    (github:juniper-studio:shopfront:loc:removed:ts)  57 line
+    (github:juniper-studio:shopfront:loc:total:ts)    68 line
+
+2026-12-05 juniper-dev | Opened issue #146  ; issue:146, event:opened, user:juniper-dev, label:question
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 15 issue
+
+2026-12-05 stargazer-341 | Starred  ; event:starred, user:stargazer-341
+    (github:juniper-studio:shopfront:stars)  1 star = 50 star
+
+2026-12-05 github | Traffic: 55 views, 11 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           55 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  11 visitor
+
+2026-12-05 github | Traffic: 2 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          2 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-12-06 juniper-dev | Checkout: remember the delivery address  ; hash:b013cab, user:juniper-dev
+    (github:juniper-studio:shopfront:commits)             1 commit
+    (github:juniper-studio:shopfront:loc:added:css)       134 line
+    (github:juniper-studio:shopfront:loc:removed:css)     73 line
+    (github:juniper-studio:shopfront:loc:total:css)       61 line
+    (github:juniper-studio:shopfront:loc:added:svelte)    28 line
+    (github:juniper-studio:shopfront:loc:removed:svelte)  4 line
+    (github:juniper-studio:shopfront:loc:total:svelte)    24 line
+    (github:juniper-studio:shopfront:loc:added:ts)        108 line
+    (github:juniper-studio:shopfront:loc:removed:ts)      57 line
+    (github:juniper-studio:shopfront:loc:total:ts)        51 line
+
+2026-12-06 github | Traffic: 42 views, 10 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           42 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  10 visitor
+
+2026-12-06 github | Traffic: 3 clones, 1 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          3 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  1 visitor
+
+2026-12-07 riley-chen | Closed issue #43  ; issue:43, event:closed, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 14 issue
+
+2026-12-07 juniper-dev | Opened issue #147  ; issue:147, event:opened, user:juniper-dev, label:docs
+    (github:juniper-studio:shopfront:issues:opened)  1 issue
+    (github:juniper-studio:shopfront:issues:open)    1 issue = 15 issue
+
+2026-12-07 github | Traffic: 78 views, 26 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           78 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  26 visitor
+
+2026-12-07 github | Traffic: 4 clones, 2 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          4 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  2 visitor
+
+2026-12-08 riley-chen | Closed issue #128  ; issue:128, event:closed, user:riley-chen, label:bug
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 14 issue
+
+2026-12-08 riley-chen | Closed issue #130  ; issue:130, event:closed, user:riley-chen, label:docs
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 13 issue
+
+2026-12-08 juniper-dev | Closed issue #140  ; issue:140, event:closed, user:juniper-dev, label:enhancement
+    (github:juniper-studio:shopfront:issues:closed:completed)  1 issue
+    (github:juniper-studio:shopfront:issues:open)              -1 issue = 12 issue
+
+2026-12-08 github | Traffic: 40 views, 10 unique  ; event:views
+    (github:juniper-studio:shopfront:traffic:views)           40 view
+    (github:juniper-studio:shopfront:traffic:unique-viewers)  10 visitor
+
+2026-12-08 github | Traffic: 4 clones, 2 unique  ; event:clones
+    (github:juniper-studio:shopfront:traffic:clones)          4 clone
+    (github:juniper-studio:shopfront:traffic:unique-cloners)  2 visitor
