@@ -1203,3 +1203,36 @@ favourites). e2e (written, not run), last in `track.e2e.ts`: a two-row
 book on its card; a lift with a level row and the row keys; save as
 template, prefill, pin to ⌘⌥1; Use as template…; an unbalanced real entry
 refused.
+
+<!-- MERGE SEAM (logo) -->
+### 2026-12-08 — phase 9: the logo
+
+Plan 57 §13, built the way Invoicer's icon was (`scripts/gen-icons.sh`,
+`just icons`; macOS with Xcode 26 for `actool`/`ictool`).
+
+- **Colour.** Ledgeline's indigo `#524ED2` is OKLCH L 0.508, C 0.197,
+  H 278°. At hue 25° with L and C kept it is `#BC1423`, inside sRGB, so
+  nothing was clamped (Invoicer's green at 150° had to lose chroma).
+- **The "r".** `graphics-sources/reporter-script-r.py`, the Invoicer
+  script's pen model with new strokes: the "i"'s hairline entry, a heavy
+  stem whose foot curls like the "i"'s tail, and a shoulder from mid-stem
+  that arches right and ends in a ball. `brush 790 884 230` keeps it in
+  the "i"'s corner, clear of the squircle mask. A `mono` variant is kept
+  for experiments, as Invoicer's script keeps its own.
+- **Sources.** `graphics-sources/ledgeline-reporter-logo-no-word{,-no-bg}.svg`
+  and `assets/LedgelineReporter.icon/` (Ledgeline's layers plus
+  `Assets/r.svg`; fill and the dark mountain fill swapped to the red).
+- **Generated.** `assets/reporter/Assets.car` (CFBundleIconName
+  `LedgelineReporter`), `assets/reporter/ledgeline-reporter{,-small}.png`
+  (1024² flattened; "-small" is a copy, as Invoicer's), the window icons
+  `reporter/crates/ledgeline-reporter/src/app/window-icon{,-small}.png`,
+  `reporter/web/static/ledgeline-reporter-icon{,-small}.svg`, and
+  `assets/windows/ledgeline-reporter.ico`. The script now writes all three
+  `.ico`s (the two existing ones come out byte-identical).
+- **In the app.** The window icon is Reporter's own (no longer reaching
+  into `assets/`); the top bar shows the logo where the placeholder bar
+  chart was, as Ledgeline's header does; the SPA has its favicon. Report
+  pages are framed, so MBR's favicon never shows.
+- **Left to packaging:** a `reporterIcon` pair in `flake.nix` (icns and
+  hicolor from `assets/reporter/`), `Assets.car` into the bundle, and the
+  `.ico` in the WiX file and portable zip.
