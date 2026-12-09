@@ -55,6 +55,13 @@ export const SHELL_SERVER_URL = "http://127.0.0.1:5188";
 export const SHELL_COPY = "../../target/e2e-reporter-shell";
 const SHELL_FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/shell";
 
+// MERGE SEAM (samples): Open sample… writes under the cache dir, so this
+// server gets its own HOME (macOS and Linux caches live under it) and never
+// touches the real one. It starts on the shell fixture and opens samples.
+export const SAMPLES_SERVER_URL = "http://127.0.0.1:5189";
+export const SAMPLES_COPY = "../../target/e2e-reporter-samples";
+export const SAMPLES_HOME = fileURLToPath(new URL("../../target/e2e-reporter-samples-home", import.meta.url));
+
 const BIN = process.env.LEDGELINE_REPORTER_BIN ?? "../../target/debug/ledgeline-reporter";
 
 const SERVER_ENV: Record<string, string> = {
@@ -77,6 +84,13 @@ export default defineConfig({
         {command: stage(AI_COPY, 5185), env: {...SERVER_ENV, LEDGELINE_AI_FAKE: AI_SCRIPT}, url: `${AI_SERVER_URL}/app/`, reuseExistingServer: false},
         // MERGE SEAM (A)
         {command: stage(SHELL_COPY, 5188, SHELL_FIXTURE), env: SERVER_ENV, url: `${SHELL_SERVER_URL}/app/`, reuseExistingServer: false},
+        // MERGE SEAM (samples)
+        {
+            command: `rm -rf ${SAMPLES_HOME} && ${stage(SAMPLES_COPY, 5189, SHELL_FIXTURE)}`,
+            env: {...SERVER_ENV, HOME: SAMPLES_HOME, XDG_CACHE_HOME: `${SAMPLES_HOME}/.cache`},
+            url: `${SAMPLES_SERVER_URL}/app/`,
+            reuseExistingServer: false,
+        },
     ],
     use: {baseURL: SERVER_URL, timezoneId: "America/Denver", colorScheme: "dark", permissions: ["clipboard-read", "clipboard-write"]},
     testDir: "e2e",

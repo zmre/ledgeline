@@ -135,6 +135,8 @@ export interface TrackerBlock {
 
 export interface Sample {
     id: string;
+    /** The sample folder it comes from (plan 57 §12). */
+    folder: string;
     group: string;
     title: string;
     description: string;

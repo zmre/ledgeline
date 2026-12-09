@@ -150,10 +150,12 @@ fn show_open_error(path: &Path, error: &str) {
 
 /// The app's own menu items: each dispatches one SPA action. (Open in
 /// Ledgeline is gone for now, plan 58 U12.)
-const ACTIONS: [(&str, &str, &str); 3] = [
+const ACTIONS: [(&str, &str, &str); 4] = [
     ("settings", "&Settings…", "settings"),
     ("export-pdf", "Export as &PDF…", "export-pdf"),
     ("export-xlsx", "Export as &Excel…", "export-xlsx"),
+    // MERGE SEAM (samples): File → Open Sample… (plan 57 §12).
+    ("open-sample", "Open &Sample…", "open-sample"),
 ];
 
 /// The script that runs SPA action `action` (one of [`ACTIONS`]' names,
@@ -202,12 +204,12 @@ fn build_menu() -> (AppMenu, Vec<MenuItem>) {
             .map_or(&items[0] as &dyn IsMenuItem, |item| item as &dyn IsMenuItem)
     };
     let file: Vec<&dyn IsMenuItem> = if cfg!(target_os = "macos") {
-        ["export-pdf", "export-xlsx"]
+        ["open-sample", "export-pdf", "export-xlsx"]
             .into_iter()
             .map(by_id)
             .collect()
     } else {
-        ["export-pdf", "export-xlsx", "settings"]
+        ["open-sample", "export-pdf", "export-xlsx", "settings"]
             .into_iter()
             .map(by_id)
             .collect()

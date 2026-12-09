@@ -105,6 +105,36 @@ export async function openFolder(path?: string): Promise<Folder | null> {
     return body;
 }
 
+// MERGE SEAM (samples): Open sample… (plan 57 §12).
+/** A sample folder "Open sample…" can write and open. */
+export interface SampleFolder {
+    id: string;
+    title: string;
+    description: string;
+    /** The report it opens on, relative to the folder. */
+    opens: string;
+}
+
+export const isSampleFolder = (s: unknown): s is SampleFolder =>
+    isObject(s) && typeof s.id === "string" && typeof s.title === "string" && typeof s.description === "string" && typeof s.opens === "string";
+
+/** `GET /api/samples`: the sample folders. */
+export async function fetchSamples(): Promise<SampleFolder[]> {
+    const body = await json<{samples: SampleFolder[]}>(
+        "GET",
+        "/api/samples",
+        (b) => isObject(b) && Array.isArray(b.samples) && b.samples.every(isSampleFolder)
+    );
+    return body.samples;
+}
+
+/** `POST /api/samples/open`: writes the sample as of today and opens it (the answer is `/api/open`'s). */
+export async function openSample(id: string): Promise<Folder> {
+    const body = await json<unknown>("POST", "/api/samples/open", (b) => isObject(b), {id});
+    if (!isFolder(body)) throw new ApiShapeError("POST /api/samples/open: not the shape this app expects");
+    return body;
+}
+
 export type PdfOutcome = {saved: string} | {cancelled: true};
 
 export async function exportPdf(path: string, to?: string): Promise<PdfOutcome> {

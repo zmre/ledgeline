@@ -129,12 +129,15 @@ fn invoices(today: &str) -> Vec<Invoice> {
             let age = end.0 - day.0;
             let total = invoice.total();
             let paid_after = rng.range(10, 40);
-            if Some(day) == unpaid {
-            } else if Some(day) == part_paid {
+            // The long-overdue one stays unpaid.
+            if Some(day) == part_paid {
                 invoice
                     .payments
                     .push((day.plus(paid_after.min(age - 1)), total / 2 / 100 * 100));
-            } else if age > paid_after && rng.chance(if age > 60 { 95 } else { 70 }) {
+            } else if Some(day) != unpaid
+                && age > paid_after
+                && rng.chance(if age > 60 { 95 } else { 70 })
+            {
                 invoice.payments.push((day.plus(paid_after), total));
             }
             invoice

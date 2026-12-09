@@ -52,6 +52,8 @@ export const ACTIONS = [
     {id: "palette", label: "Open the command palette", group: "Global", scope: "global", keys: ["mod+P"], palette: false},
     {id: "chooser", label: "Find a report", group: "Global", scope: "global", keys: ["/", "mod+k"]},
     {id: "open-folder", label: "Open folder…", group: "Global", scope: "global", keys: ["mod+o"]},
+    // MERGE SEAM (samples): palette and File menu (plan 57 §12).
+    {id: "open-sample", label: "Open sample…", group: "Global", scope: "global", keys: []},
     // MERGE SEAM (A): the top bar's actions (plan 58 U1, U2, U4, U14). "Open in
     // Ledgeline" is gone (U12); Settings is a page with Accounts in it.
     {id: "settings", label: "Settings", group: "Global", scope: "global", keys: ["mod+,"]},

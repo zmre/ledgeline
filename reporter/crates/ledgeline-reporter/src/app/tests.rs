@@ -527,3 +527,55 @@ async fn mbr_search_and_pages_match_the_folder_listing() {
     assert!(html.contains("mbr-grid"), "health is a dashboard");
     assert!(html.contains("<section"), "sections are the grid's items");
 }
+
+// MERGE SEAM (samples): Open sample… (plan 57 §12, phase 9).
+#[tokio::test]
+async fn open_sample_writes_the_folder_under_the_cache_and_opens_it() {
+    let h = harness("books");
+    let (status, list) = json_of(&h.router, request("GET", "/api/samples", None, true)).await;
+    assert_eq!(status, StatusCode::OK);
+    let ids: Vec<&str> = list["samples"]
+        .as_array()
+        .expect("samples")
+        .iter()
+        .filter_map(|s| s["id"].as_str())
+        .collect();
+    assert!(
+        ids.contains(&"reading") && ids.contains(&"money"),
+        "{ids:?}"
+    );
+    assert_eq!(list["samples"][0]["opens"], "reports/business-snapshot.md");
+
+    let (status, opened) = json_of(
+        &h.router,
+        request(
+            "POST",
+            "/api/samples/open",
+            Some(json!({"id": "reading"})),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let written = h._dir.path().join("cache/reporter-samples/reading");
+    assert!(written.join("reading.journal").is_file());
+    assert!(written.join(reporter_core::samples::MARKER).is_file());
+    assert!(
+        opened.to_string().contains("reports/reading.md"),
+        "{opened}"
+    );
+
+    let (status, _) = json_of(
+        &h.router,
+        request(
+            "POST",
+            "/api/samples/open",
+            Some(json!({"id": "nope"})),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = json_of(&h.router, request("GET", "/api/samples", None, false)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

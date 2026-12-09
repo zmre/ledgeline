@@ -18,6 +18,7 @@
 //! | `POST /api/blocks/render-all` | token or cookie | `{path, width?, widths?}`: every block (`widths`: each its own, by ordinal) |
 //! | `/api/editor/*` | token | the block editor and new reports ([`super::editor`]) |
 //! | `/api/track/*`, `/api/accounts*` | token | Track and the accounts editor ([`super::track`]) |
+//! | `/api/samples`, `/api/samples/open` | token | the sample folders; `{id}` writes one as of today and opens it ([`super::samples`]) |
 //!
 //! The two render routes take the page's session cookie because the widget
 //! calls them from report pages, which never see the token. They are
@@ -139,6 +140,8 @@ pub(crate) fn token_routes() -> Router<AppState> {
         .merge(super::layout::routes())
         // MERGE SEAM (track): Track's routes and the accounts editor's.
         .merge(super::track::routes())
+        // MERGE SEAM (samples): Open sample… (plan 57 §12, phase 9).
+        .merge(super::samples::routes())
 }
 
 /// The routes report pages call with their session cookie.

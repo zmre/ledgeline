@@ -34,6 +34,8 @@ pub(crate) mod page_templates;
 #[cfg(feature = "gui")]
 pub(crate) mod pdf;
 pub(crate) mod prefs;
+// MERGE SEAM (samples): Open sample… (plan 57 §12, phase 9).
+pub(crate) mod samples;
 #[cfg(feature = "server")]
 mod serve;
 // MERGE SEAM (track): the Track area's and the accounts editor's routes.
