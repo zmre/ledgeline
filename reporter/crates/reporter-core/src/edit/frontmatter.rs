@@ -55,26 +55,102 @@ pub fn remove_key(text: &str, key: &str) -> Result<String, EditError> {
     })
 }
 
-/// `value` as a YAML scalar: plain when YAML reads it back as the same
-/// text, else single-quoted (`'` doubled).
+/// `value` as a one-line YAML scalar: plain when every YAML reader (1.2
+/// and 1.1 alike) reads it back as the same string, else single-quoted
+/// (`'` doubled), else double-quoted with escapes when it holds line breaks
+/// or other control characters. Each form is checked by loading
+/// `key: <scalar>` back with yaml-rust2 (MBR's parser), so a value that
+/// would read as a number, a bool, null, a nested map or a comment is
+/// never written plain.
 #[must_use]
 pub fn yaml_scalar(value: &str) -> String {
-    let plain = !value.is_empty()
+    if plain_safe(value) && reads_back(value, value) {
+        return value.to_string();
+    }
+    if !value.chars().any(char::is_control) {
+        let single = format!("'{}'", value.replace('\'', "''"));
+        if reads_back(&single, value) {
+            return single;
+        }
+    }
+    double_quoted(value)
+}
+
+/// The screen before the read-back: indicators, comment and mapping
+/// markers, and the words and numbers some YAML reader types (YAML 1.1's
+/// `yes`/`on`/`y`, `0x1F`, `1_000`, `1:20`) even where yaml-rust2 wouldn't.
+fn plain_safe(value: &str) -> bool {
+    !value.is_empty()
         && !value.starts_with(|c: char| c.is_whitespace() || "-?:,[]{}#&*!|>'\"%@`".contains(c))
-        && !value.ends_with(char::is_whitespace)
+        && !value.ends_with(|c: char| c.is_whitespace() || c == ':')
         && !value.contains(": ")
+        && !value.contains(":\t")
         && !value.contains(" #")
+        && !value.contains("\t#")
         && !value.chars().any(char::is_control)
         && !matches!(
             value.to_ascii_lowercase().as_str(),
-            "true" | "false" | "yes" | "no" | "on" | "off" | "null" | "~"
+            "true" | "false" | "yes" | "no" | "on" | "off" | "y" | "n" | "null" | "~"
         )
-        && value.parse::<f64>().is_err();
-    if plain {
-        value.to_string()
-    } else {
-        format!("'{}'", value.replace('\'', "''"))
+        && !looks_numeric(value)
+}
+
+/// A YAML 1.1 or 1.2 number spelling: a digit (after an optional sign or
+/// point) then only number characters (`0x1F`, `0o17`, `1_000`, `1:20:30`,
+/// `.5`, `1e3`), or a float word (`.inf`, `nan`).
+fn looks_numeric(value: &str) -> bool {
+    let body = value.trim_start_matches(['+', '-']);
+    let word = matches!(
+        body.to_ascii_lowercase().as_str(),
+        ".inf" | "inf" | "infinity" | ".nan" | "nan"
+    );
+    let digits = body
+        .trim_start_matches('.')
+        .starts_with(|c: char| c.is_ascii_digit())
+        && body
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() || "xXoO_.:+-".contains(c));
+    word || digits || value.parse::<f64>().is_ok()
+}
+
+/// Whether `key: <scalar>` loads as a one-key map holding the string
+/// `value`.
+fn reads_back(scalar: &str, value: &str) -> bool {
+    use yaml_rust2::{Yaml, YamlLoader};
+    let Ok(docs) = YamlLoader::load_from_str(&format!("key: {scalar}\n")) else {
+        return false;
+    };
+    let [Yaml::Hash(hash)] = docs.as_slice() else {
+        return false;
+    };
+    hash.len() == 1
+        && hash.get(&Yaml::String("key".to_string())) == Some(&Yaml::String(value.to_string()))
+}
+
+/// A double-quoted YAML scalar: `\`, `"` and control characters escaped,
+/// so a line break stays on the one line.
+fn double_quoted(value: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for c in value.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() && u32::from(c) <= 0xff => {
+                let _ = write!(out, "\\x{:02x}", u32::from(c));
+            }
+            c if c.is_control() => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
     }
+    out.push('"');
+    out
 }
 
 /// A `journal:` entry for a report in folder `report_dir` naming the
@@ -136,6 +212,63 @@ mod tests {
         assert_eq!(yaml_scalar("it's #1"), "'it''s #1'");
         assert_eq!(yaml_scalar("[x]"), "'[x]'");
         assert_eq!(yaml_scalar(""), "''");
+    }
+
+    /// `key: <yaml_scalar(value)>` loads back as `value`.
+    fn round_trips(value: &str) {
+        let line = format!("key: {}\n", yaml_scalar(value));
+        let docs = yaml_rust2::YamlLoader::load_from_str(&line).unwrap();
+        assert_eq!(docs[0]["key"].as_str(), Some(value), "{line}");
+    }
+
+    #[test]
+    fn scalars_that_yaml_would_type_or_split_are_quoted() {
+        for (value, written) in [
+            ("Spending:", "'Spending:'"),
+            ("a: b", "'a: b'"),
+            ("a:\tb", "\"a:\\tb\""),
+            ("0x1F", "'0x1F'"),
+            ("0o17", "'0o17'"),
+            ("1_000", "'1_000'"),
+            ("1:20", "'1:20'"),
+            (".inf", "'.inf'"),
+            ("yes", "'yes'"),
+            ("Y", "'Y'"),
+            ("Off", "'Off'"),
+            ("null", "'null'"),
+            ("NULL", "'NULL'"),
+            ("~", "'~'"),
+            (" lead", "' lead'"),
+            ("trail ", "'trail '"),
+            ("#tag", "'#tag'"),
+            ("x #y", "'x #y'"),
+            ("'quoted'", "'''quoted'''"),
+            ("\"dq\"", "'\"dq\"'"),
+            ("say \"hi\"", "say \"hi\""),
+        ] {
+            assert_eq!(yaml_scalar(value), written, "{value:?}");
+            round_trips(value);
+        }
+        for plain in [
+            "Coffee & tea (2026)",
+            "a:b",
+            "x#y",
+            "Q1 costs",
+            "1st quarter",
+        ] {
+            assert_eq!(yaml_scalar(plain), plain);
+            round_trips(plain);
+        }
+    }
+
+    #[test]
+    fn line_breaks_and_controls_stay_on_one_line() {
+        for value in ["two\nlines", "cr\r\nlf", "bell\u{7}", "back\\slash\n\"q\""] {
+            let written = yaml_scalar(value);
+            assert!(!written.contains(['\n', '\r']), "{written}");
+            assert!(written.starts_with('"'), "{written}");
+            round_trips(value);
+        }
     }
 
     #[test]

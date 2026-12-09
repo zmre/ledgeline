@@ -24,7 +24,7 @@
 use std::collections::BTreeSet;
 
 use ledgeline_core::dirscan::list_books_files;
-use ledgeline_core::vault::{EntryKind, Revision, VaultError, VaultPath};
+use ledgeline_core::vault::{EntryKind, Revision, Vault, VaultError, VaultPath};
 use thiserror::Error;
 
 use super::{EditError, Edited, linked_snapshot_files};
@@ -438,6 +438,73 @@ pub struct Moved {
     pub blocks_changed: bool,
 }
 
+/// Whether `a` and `b` name one file (both stat with the same identity).
+fn same_file(vault: &dyn Vault, a: &VaultPath, b: &VaultPath) -> bool {
+    let identity = |p: &VaultPath| vault.stat(p).ok().flatten().and_then(|e| e.identity);
+    matches!((identity(a), identity(b)), (Some(x), Some(y)) if x == y)
+}
+
+/// A rename that changes only the case of the name on a disk that ignores
+/// case: `to` can't be created beside `from`, so the new text goes to a free
+/// temporary name first, then `from` (still the revision read) is removed,
+/// `to` created, and the temporary file removed. If `to` can't be created
+/// the report is put back under its old name (the temporary copy stays if
+/// even that fails, so the text is never lost).
+fn rename_case_only(
+    root: &ReportRoot,
+    from: &VaultPath,
+    opened: &Opened,
+    to: &VaultPath,
+    text: &str,
+) -> Result<Revision, StoreError> {
+    let vault = root.vault();
+    let dir = to.parent().unwrap_or_default();
+    let name = to.file_name().unwrap_or_default();
+    let stem = name.strip_suffix(".md").unwrap_or(name);
+    let mut temp = None;
+    for n in 1..=99 {
+        let candidate = dir
+            .child(&format!("{stem}.renaming-{n}.md"))
+            .map_err(|_| StoreError::BadPath(to.to_string(), "not a report path"))?;
+        root.may_write(&candidate)?;
+        match vault.create_new_shared(&candidate, text.as_bytes()) {
+            Ok(_) => {
+                temp = Some(candidate);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(io(&candidate, &e)),
+        }
+    }
+    let temp = temp.ok_or_else(|| StoreError::Exists(to.to_string()))?;
+    let clean = |error: StoreError| {
+        let _ = vault.remove_file(&temp);
+        error
+    };
+    let (_, current) = vault
+        .read_pinned(from, Some(MAX_REPORT_BYTES))
+        .map_err(|e| clean(io(from, &e)))?;
+    if current.token() != opened.revision.token() {
+        return Err(clean(StoreError::Changed(from.to_string())));
+    }
+    vault.remove_file(from).map_err(|e| clean(io(from, &e)))?;
+    match vault.create_new_shared(to, text.as_bytes()) {
+        Ok(revision) => {
+            let _ = vault.remove_file(&temp);
+            Ok(revision)
+        }
+        Err(e) => {
+            if vault
+                .create_new_shared(from, opened.text.as_bytes())
+                .is_ok()
+            {
+                let _ = vault.remove_file(&temp);
+            }
+            Err(io(to, &e))
+        }
+    }
+}
+
 /// Rename or move the report at `from` (read as `opened`) to `to`, all or
 /// nothing (plan 58 B):
 ///
@@ -449,7 +516,10 @@ pub struct Moved {
 /// - Snapshot regions that link files named after the old report are left
 ///   out of the moved text, and those files are deleted once the move is done.
 /// - The new file is created first; the old one is removed only if it is
-///   still the revision read, else the new one is removed again.
+///   still the revision read, else the new one is removed again. A rename
+///   that changes only the name's case goes through a temporary name on a
+///   disk that ignores case ([`rename_case_only`]).
+/// - A report that is a symlink is refused: rename the file it points to.
 ///
 /// # Errors
 /// [`StoreError::BadPath`], [`StoreError::Exists`], [`StoreError::Changed`],
@@ -490,6 +560,13 @@ pub fn rename(
     root.may_write(from)?;
     root.may_write(to)?;
     let vault = root.vault();
+    // Moving a link would leave its target as it was and the report a copy.
+    if matches!(vault.stat(from), Ok(Some(entry)) if entry.kind == EntryKind::Symlink) {
+        return Err(StoreError::BadPath(
+            from.to_string(),
+            "this report is a link; rename the file it points to instead",
+        ));
+    }
     let from_dir = from.parent().unwrap_or_default();
     let to_dir = to.parent().unwrap_or_default();
     let report = Report::parse(&opened.text);
@@ -513,23 +590,34 @@ pub fn rename(
         vault.create_dir_all(&to_dir).map_err(|e| io(&to_dir, &e))?;
     }
     let revision = match vault.create_new_shared(to, text.as_bytes()) {
-        Ok(revision) => revision,
+        Ok(revision) => {
+            let undo = |error: StoreError| {
+                let _ = vault.remove_file(to);
+                error
+            };
+            let (_, current) = vault
+                .read_pinned(from, Some(MAX_REPORT_BYTES))
+                .map_err(|e| undo(io(from, &e)))?;
+            if current.token() != opened.revision.token() {
+                return Err(undo(StoreError::Changed(from.to_string())));
+            }
+            vault.remove_file(from).map_err(|e| undo(io(from, &e)))?;
+            revision
+        }
+        // `report.md` → `Report.md` on a case-insensitive disk: `to` is the
+        // report itself.
+        Err(e)
+            if e.kind() == std::io::ErrorKind::AlreadyExists
+                && from.as_str().to_lowercase() == to.as_str().to_lowercase()
+                && same_file(vault, from, to) =>
+        {
+            rename_case_only(root, from, opened, to, &text)?
+        }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             return Err(StoreError::Exists(to.to_string()));
         }
         Err(e) => return Err(io(to, &e)),
     };
-    let undo = |error: StoreError| {
-        let _ = vault.remove_file(to);
-        error
-    };
-    let (_, current) = vault
-        .read_pinned(from, Some(MAX_REPORT_BYTES))
-        .map_err(|e| undo(io(from, &e)))?;
-    if current.token() != opened.revision.token() {
-        return Err(undo(StoreError::Changed(from.to_string())));
-    }
-    vault.remove_file(from).map_err(|e| undo(io(from, &e)))?;
     let snapshots_removed = if linked.is_empty() {
         Vec::new()
     } else {

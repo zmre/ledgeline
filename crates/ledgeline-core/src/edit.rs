@@ -1350,14 +1350,19 @@ impl JournalEditor {
         let current = candidate.to_string();
         let separator = match (
             current.is_empty(),
-            current.ends_with("\n\n"),
+            current.ends_with("\n\n") || current.ends_with("\n\r\n"),
             current.ends_with('\n'),
         ) {
             (true, _, _) | (_, true, _) => "",
             (_, _, true) => "\n",
             _ => "\n\n",
         };
-        candidate.insert(candidate.len_chars(), &format!("{separator}{text}\n"));
+        // In the file's own line ending, as `append_to` writes: a CRLF
+        // journal gets CRLF lines.
+        let eol = dominant_terminator(&candidate);
+        let added =
+            with_line_terminator(&format!("{separator}{}\n", text.replace("\r\n", "\n")), eol);
+        candidate.insert(candidate.len_chars(), &added);
         let expected = self.journal.transactions.len();
         self.apply(&key, candidate, expected)
     }
@@ -7952,6 +7957,22 @@ mod append_directives_tests {
         assert!(text.starts_with(BOOKS), "{text}");
         assert!(text.ends_with("\naccount assets:home\n"), "{text}");
         assert_eq!(editor.journal().prices.len(), 1);
+    }
+
+    #[test]
+    fn directives_follow_a_crlf_files_line_ending() {
+        let crlf = BOOKS.replace('\n', "\r\n");
+        for (books, gap) in [(crlf.clone(), "\r\n"), (format!("{crlf}\r\n"), "")] {
+            let mut editor =
+                JournalEditor::from_text("/tmp/books.journal", &books).expect("editor");
+            editor
+                .append_directives("commodity 1 HOUSE\naccount assets:home\n")
+                .expect("appended");
+            assert_eq!(
+                editor.text(),
+                format!("{books}{gap}commodity 1 HOUSE\r\naccount assets:home\r\n")
+            );
+        }
     }
 
     #[test]

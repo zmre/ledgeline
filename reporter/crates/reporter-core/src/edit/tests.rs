@@ -702,6 +702,51 @@ mod rename {
         }
     }
 
+    #[test]
+    fn a_case_only_rename_works_on_any_disk() {
+        let (dir, root, path) = scratch(REPORT);
+        let opened = store::open(&root, &path).unwrap();
+        let moved = store::rename(&root, &path, &opened, &vp("reports/H.md")).unwrap();
+        assert_eq!(moved.path, vp("reports/H.md"));
+        // The name on disk is the new one, whether or not the disk ignores
+        // case, and no temporary file is left.
+        let mut names: Vec<String> = fs::read_dir(dir.path().join("reports"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["H.md"]);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("reports/H.md")).unwrap(),
+            REPORT
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_report_is_refused() {
+        let (dir, root, _) = scratch(REPORT);
+        fs::write(dir.path().join("real.md"), REPORT).unwrap();
+        std::os::unix::fs::symlink("../real.md", dir.path().join("reports/link.md")).unwrap();
+        let path = vp("reports/link.md");
+        // The local vault never reads through a link; a vault that did would
+        // hand rename the target's text.
+        assert!(store::open(&root, &path).is_err());
+        let opened = store::Opened {
+            text: REPORT.to_string(),
+            revision: ledgeline_core::vault::Revision::of_bytes(REPORT.as_bytes()),
+        };
+        let err = store::rename(&root, &path, &opened, &vp("reports/renamed.md")).unwrap_err();
+        assert!(err.to_string().contains("points to"), "{err}");
+        assert!(!dir.path().join("reports/renamed.md").exists());
+        assert!(
+            fs::symlink_metadata(dir.path().join("reports/link.md"))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+    }
+
     // Report-relative args and template paths are rewritten, not refused.
     #[test]
     fn report_relative_args_and_templates_move_with_it() {

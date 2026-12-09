@@ -229,7 +229,7 @@ impl OpenFolder {
     }
 
     /// The views picked in the app.
-    pub(crate) fn views(&self) -> &Views {
+    pub(crate) fn views(&self) -> &Arc<Views> {
         &self.views
     }
 
@@ -370,15 +370,25 @@ impl OpenFolder {
             .clear();
     }
 
-    /// The local files the journals of every cached pre-flight read, outside
-    /// the folder: the watcher follows their folders too.
+    /// Every file the cached pre-flights read (journals and their includes)
+    /// that really lives outside the folder, as its real path: an include
+    /// by `../` or an absolute path, and a symlink's target wherever the
+    /// link itself sits. The watcher follows their folders too (a link's
+    /// own folder only sees the link change, never its target).
     pub(crate) fn outside_sources(&self) -> Vec<PathBuf> {
+        let root = super::watch::real_path(&self.root);
+        let vault = self.report_root.vault();
         let inputs = self.inputs.lock().unwrap_or_else(PoisonError::into_inner);
-        inputs
+        let mut out: Vec<PathBuf> = inputs
             .values()
-            .flat_map(|i| i.local_files().unwrap_or_default().to_vec())
-            .filter(|f| !f.starts_with(&self.root))
-            .collect()
+            .flat_map(|i| i.sources().iter())
+            .filter_map(|source| vault.local_path(&source.path))
+            .map(|local| super::watch::real_path(&local))
+            .filter(|real| !real.starts_with(&root))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
     }
 }
 

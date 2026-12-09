@@ -232,6 +232,36 @@ fn sum_goes_after_its_latest_posting_with_tags_and_note() {
 }
 
 #[test]
+fn a_log_answers_the_bytes_it_read_and_wrote() {
+    let vault = vault();
+    let (log_before, timedot_before) = (read(&vault, "log.journal"), read(&vault, "time.timedot"));
+    let logged = log_it(
+        &vault,
+        &request("run", Value::Number(dec("2")), "2026-12-02"),
+    )
+    .expect("logged");
+    assert_eq!(logged.write.before, log_before.as_bytes());
+    assert_eq!(logged.write.after, read(&vault, "log.journal").as_bytes());
+    let (bytes, revision) = vault
+        .read_pinned(&path("log.journal"), None)
+        .expect("reads");
+    assert_eq!(bytes, logged.write.after);
+    assert!(
+        revision
+            .fingerprint
+            .content_matches(&logged.write.revision.fingerprint)
+    );
+
+    let timed = log_it(
+        &vault,
+        &request("writing", Value::Number(dec("1")), "2026-12-02"),
+    )
+    .expect("timedot");
+    assert_eq!(timed.write.before, timedot_before.as_bytes());
+    assert_eq!(timed.write.after, read(&vault, "time.timedot").as_bytes());
+}
+
+#[test]
 fn level_is_a_balance_assignment() {
     let vault = vault();
     let logged = log_it(
@@ -390,6 +420,45 @@ fn bad_requests_write_nothing() {
     }
     assert_eq!(read(&vault, "main.journal"), main);
     assert_eq!(read(&vault, "log.journal"), log);
+}
+
+#[test]
+fn a_note_that_reads_as_a_status_or_code_is_refused() {
+    let vault = vault();
+    let (main, log) = (read(&vault, "main.journal"), read(&vault, "log.journal"));
+    for note in ["! call mum", "* done", "(5k) race"] {
+        let case = LogRequest {
+            note: note.into(),
+            ..request("run", Value::Number(dec("1")), "2026-12-01")
+        };
+        let error = log_it(&vault, &case).expect_err(note);
+        assert!(error.to_string().contains("read back"), "{error}");
+        let money = entry::MoneyRequest {
+            to: "expenses:coffee".into(),
+            from: "assets:cash".into(),
+            amount: dec("5"),
+            commodity: "$".into(),
+            date: "2026-12-01".into(),
+            tags: Vec::new(),
+            note: note.into(),
+        };
+        assert!(
+            entry::money_transaction(&parsed(&vault), &money).is_err(),
+            "{note}"
+        );
+    }
+    assert_eq!(read(&vault, "main.journal"), main);
+    assert_eq!(read(&vault, "log.journal"), log);
+    let fine = LogRequest {
+        note: " call mum (later) ".into(),
+        ..request("run", Value::Number(dec("1")), "2026-12-01")
+    };
+    let logged = log_it(&vault, &fine).expect("logged");
+    assert!(
+        logged.text.starts_with("2026-12-01 call mum (later)\n"),
+        "{}",
+        logged.text
+    );
 }
 
 #[test]
@@ -815,6 +884,26 @@ fn declare_commodity_goes_with_the_other_directives() {
     assert!(
         declared_commodities(&parsed_books)
             .is_superset(&["$", "lb", "mi", "pts"].map(String::from).into())
+    );
+}
+
+#[test]
+fn declare_commodity_skips_comment_blocks() {
+    let vault = Arc::new(MemVault::with_root("/b").with_file(
+        "main.journal",
+        "commodity 1.0 kg\n\ncomment\ncommodity 1.0 pts\nend comment\n\n\
+         account mood  ; track: score\n\n2026-01-01\n    (mood)  3 pts\n",
+    ));
+    let pts = declare(&vault, "pts", Some("mood"));
+    assert!(
+        pts.changed,
+        "a directive in a comment block declares nothing"
+    );
+    assert_eq!(
+        read(&vault, "main.journal"),
+        "commodity 1.0 kg\ncommodity 1.0 pts\n\ncomment\ncommodity 1.0 pts\nend comment\n\n\
+         account mood  ; track: score\n\n2026-01-01\n    (mood)  3 pts\n",
+        "after the last real directive, not inside the block"
     );
 }
 

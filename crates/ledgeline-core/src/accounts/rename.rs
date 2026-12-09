@@ -176,7 +176,8 @@ pub struct Redeclaration {
 /// The declarations a rename from `from` to `to` changes, once the
 /// transactions in `renamed` have had their postings moved. A declared account
 /// the rename empties is renamed in place (or, when its new name is in
-/// `declared` already, removed); one still used elsewhere stays, and its new
+/// `declared` already, removed: a merge). Every declaration of an account is
+/// renamed, a later duplicate as well. One still used elsewhere stays, and its new
 /// name is declared beside it, typed the same. When nothing at all is left
 /// under `from`, its unused declarations move too — so an account nothing
 /// posts to is renamed by its declarations alone.
@@ -204,22 +205,24 @@ pub fn redeclare(
         let line = decl.position.line as usize;
         let key = decl.source_file.clone();
         if postings_naming(books, |a| a == name, renamed_txns) == 0 {
-            out.changes.push(
-                if declared.contains(&target) || !seen.insert(target.clone()) {
-                    DeclarationChange::Undeclare {
-                        key,
-                        line,
-                        account: name.clone(),
-                    }
-                } else {
-                    DeclarationChange::Redeclare {
-                        key,
-                        line,
-                        from: name.clone(),
-                        to: target,
-                    }
-                },
-            );
+            // Every declaration of the name is renamed in place, a later
+            // duplicate too (it may carry `closed:` or other tags); only a
+            // merge into a name declared already removes it.
+            seen.insert(target.clone());
+            out.changes.push(if declared.contains(&target) {
+                DeclarationChange::Undeclare {
+                    key,
+                    line,
+                    account: name.clone(),
+                }
+            } else {
+                DeclarationChange::Redeclare {
+                    key,
+                    line,
+                    from: name.clone(),
+                    to: target,
+                }
+            });
         } else if !declared.contains(&target) && seen.insert(target.clone()) {
             let kind = decl
                 .tags
@@ -570,6 +573,23 @@ mod tests {
         assert!(!after.contains("account expenses:a"));
         assert!(!after.contains("about a"));
         assert!(after.contains("    expenses:b  $1\n"));
+    }
+
+    #[test]
+    fn a_later_duplicate_declaration_is_renamed_too() {
+        let Books { dir, mut editor } = editor_over(&[(
+            "main.journal",
+            "account expenses:a  ; type: X\n\n\
+             2026-01-01 x\n    expenses:a  $1\n    assets:cash\n\n\
+             account expenses:a  ; closed: 2026-06-30\n",
+        )]);
+        let summary = rename_account(&mut editor, "expenses:a", "expenses:b").expect("ok");
+        assert!(!summary.merge);
+        assert_eq!((summary.declarations, summary.added), (2, 0));
+        let after = text(&mut editor, &dir, "main.journal");
+        assert!(after.contains("account expenses:b  ; type: X\n"));
+        assert!(after.contains("account expenses:b  ; closed: 2026-06-30\n"));
+        assert!(!after.contains("expenses:a"));
     }
 
     #[test]

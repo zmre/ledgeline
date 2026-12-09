@@ -324,6 +324,9 @@ pub struct EntryAt {
     pub line: u32,
     /// Its date, checked against what is at that line now.
     pub date: String,
+    /// Its description (the detail's note), checked too when given: a
+    /// different entry moved to the same line on the same date is not it.
+    pub description: Option<String>,
 }
 
 /// What [`mark_template`] wrote.
@@ -371,6 +374,11 @@ pub fn mark_template(
                 && editor.source_path(&t.source_file).as_ref() == Some(&at.file)
         })
         .filter(|t| t.date == at.date)
+        .filter(|t| {
+            at.description
+                .as_deref()
+                .is_none_or(|d| d.trim() == t.description.trim())
+        })
         .map(|t| {
             (
                 t.index,

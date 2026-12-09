@@ -62,14 +62,21 @@ impl View {
 
 /// The views picked in the app, by report path (`reports/health.md`):
 /// memory only, shared by the API (which sets them) and the vault (which
-/// applies them).
+/// applies them). A PDF export prints in the document view without touching
+/// the user's pick: it holds a print pin ([`Views::printing`]) that only the
+/// vault sees, so the app's view and a change the user makes meanwhile stay
+/// as they are.
 #[derive(Debug, Default)]
-pub(crate) struct Views(RwLock<HashMap<String, View>>);
+pub(crate) struct Views {
+    picked: RwLock<HashMap<String, View>>,
+    /// Exports in progress, by path: the view each prints in, and how many.
+    printing: RwLock<HashMap<String, (View, usize)>>,
+}
 
 impl Views {
-    /// The view picked for `path`, if one was.
+    /// The view picked for `path`, if one was (never a print's).
     pub(crate) fn get(&self, path: &str) -> Option<View> {
-        self.0
+        self.picked
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .get(path)
@@ -78,11 +85,61 @@ impl Views {
 
     /// Pick `view` for `path` (`None`: back to the report's own).
     pub(crate) fn set(&self, path: &str, view: Option<View>) {
-        let mut views = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let mut views = self.picked.write().unwrap_or_else(PoisonError::into_inner);
         match view {
             Some(view) => views.insert(path.to_string(), view),
             None => views.remove(path),
         };
+    }
+
+    /// The view MBR reads `path` in: a print's while one is running, else
+    /// the user's pick.
+    pub(crate) fn shown(&self, path: &str) -> Option<View> {
+        let printing = self
+            .printing
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(path)
+            .map(|(view, _)| *view);
+        printing.or_else(|| self.get(path))
+    }
+
+    /// Print `path` in `view` until the guard drops.
+    pub(crate) fn printing(self: &Arc<Self>, path: &str, view: View) -> PrintPin {
+        let mut printing = self
+            .printing
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        let entry = printing.entry(path.to_string()).or_insert((view, 0));
+        entry.0 = view;
+        entry.1 += 1;
+        PrintPin {
+            views: Arc::clone(self),
+            path: path.to_string(),
+        }
+    }
+}
+
+/// A print's hold on a report's view ([`Views::printing`]); released on drop.
+#[derive(Debug)]
+pub(crate) struct PrintPin {
+    views: Arc<Views>,
+    path: String,
+}
+
+impl Drop for PrintPin {
+    fn drop(&mut self) {
+        let mut printing = self
+            .views
+            .printing
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(entry) = printing.get_mut(&self.path) {
+            entry.1 -= 1;
+            if entry.1 == 0 {
+                printing.remove(&self.path);
+            }
+        }
     }
 }
 
@@ -109,7 +166,7 @@ impl StripVault {
         let Ok(text) = std::str::from_utf8(&bytes) else {
             return bytes;
         };
-        match rewrite(text, self.views.get(path.as_str())) {
+        match rewrite(text, self.views.shown(path.as_str())) {
             Some(text) => text.into_bytes(),
             None => bytes,
         }
@@ -296,6 +353,28 @@ mod tests {
     use super::*;
 
     const REPORT: &str = "---\ntype: report\ntitle: Health\ngrid-template: '\"a b\"'\n---\n\n```ledgeline-report\nbal\n```\n<!-- ledgeline-report:begin lr-00000001 -->\n| a |\n| - |\n<!-- ledgeline-report:end lr-00000001 -->\n\nAfter.\n";
+
+    #[test]
+    fn a_print_pins_the_view_mbr_reads_but_not_the_users_pick() {
+        let views = Arc::new(Views::default());
+        views.set("r.md", Some(View::Slides));
+        {
+            let _one = views.printing("r.md", View::Document);
+            let two = views.printing("r.md", View::Document);
+            assert_eq!(views.shown("r.md"), Some(View::Document));
+            assert_eq!(views.get("r.md"), Some(View::Slides), "the pick stays");
+            // The user picks another view mid-print: kept.
+            views.set("r.md", Some(View::Dashboard));
+            drop(two);
+            assert_eq!(
+                views.shown("r.md"),
+                Some(View::Document),
+                "one still prints"
+            );
+        }
+        assert_eq!(views.shown("r.md"), Some(View::Dashboard));
+        assert_eq!(views.shown("other.md"), None);
+    }
 
     #[test]
     fn a_report_reads_without_its_snapshots() {

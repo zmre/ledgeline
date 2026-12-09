@@ -133,6 +133,12 @@ pub(crate) fn affected(
     if !data_changed {
         return Vec::new();
     }
+    // Compared by real path: a journal read through a symlink changes at
+    // its target, which is the path the watcher reports.
+    let changed_real: std::collections::BTreeSet<PathBuf> = changed
+        .iter()
+        .flat_map(|p| [p.clone(), super::watch::real_path(p)])
+        .collect();
     let (paths, _) = root.report_paths();
     let mut out = Vec::new();
     for path in paths {
@@ -157,7 +163,10 @@ pub(crate) fn affected(
             .sources()
             .iter()
             .filter_map(|source| vault.local_path(&source.path))
-            .any(|file| changed.contains(&file));
+            .any(|file| {
+                changed_real.contains(&file)
+                    || changed_real.contains(&super::watch::real_path(&file))
+            });
         if reads_changed {
             out.push(path);
         }

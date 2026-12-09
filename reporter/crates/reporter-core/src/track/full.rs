@@ -479,8 +479,9 @@ pub fn log_full(
     if options.outside == Outside::Refuse && editor.is_outside_folder(&target.file) {
         return Err(TrackError::Outside(target.file.to_string()));
     }
-    let (text, moved) = write_transaction(&mut editor, &txn, &target.file, options)?;
+    let (text, moved, write) = write_transaction(&mut editor, &txn, &target.file, options)?;
     Ok(Logged {
+        write,
         account: entry
             .rows
             .first()

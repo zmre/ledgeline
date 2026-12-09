@@ -10,6 +10,7 @@
 //! | a block's source | `@shared/x.args` | the word, quoting kept when needed |
 //! | a `Template` display | `file=blocks/x.html` | the option's value, its key as written |
 //! | prose links and images | `[x](notes/a.md)`, `![](img/c.png)`, `[r]: d.md` | the destination only |
+//! | raw HTML in the prose | `<img src="img/c.png">`, `<a href='a.md'>` | the quoted value only |
 //!
 //! Root-based paths (`/…`, `@/…`), URLs (`https:`, `mailto:`, `data:`),
 //! fragments (`#x`), home and drive paths stay as written. A link's `#x` or
@@ -106,6 +107,13 @@ pub fn relocate(text: &str, from: &VaultPath, to: &VaultPath) -> Result<Relocate
     }
     moved.push_str(&text[at..]);
 
+    // A changed block's old id may still have an image definition
+    // (`[id]: data:…`) in the images region: dropped with its region.
+    let moved = if out.blocks_changed {
+        super::drop_dead_snapshots(moved)
+    } else {
+        moved
+    };
     let journals_before = report.frontmatter.journals.clone();
     out.text = rebase(&moved, from, to)?;
     let journals_after = crate::report::Frontmatter::parse(&out.text, &mut Vec::new()).journals;
@@ -315,6 +323,12 @@ fn link_edits(
     let mut iter = Parser::new_ext(body, options()).into_offset_iter();
     let mut found: Vec<(Range<usize>, String)> = Vec::new();
     for (event, range) in iter.by_ref() {
+        if matches!(event, Event::Html(_) | Event::InlineHtml(_)) {
+            if !skip(start + range.start) {
+                html_paths(body, range, start, &mut found, out);
+            }
+            continue;
+        }
         let (Event::Start(Tag::Link {
             link_type: LinkType::Inline,
             dest_url,
@@ -371,6 +385,68 @@ fn link_edits(
         if let Some(new) = rebased_link(&dest, from_dir, to_dir) {
             out.rewritten.push(format!("{dest} → {new}"));
             edits.push((range, new));
+        }
+    }
+}
+
+/// The relative `src=`/`href=` values in the raw HTML at `range` of `body`
+/// (`start`: where `body` starts in the text), for `found`. A value in
+/// quotes is rewritten; one written without quotes or with an entity
+/// (`&amp;`) is listed in [`Relocated::skipped`] instead, as escaped
+/// markdown links are.
+fn html_paths(
+    body: &str,
+    range: Range<usize>,
+    start: usize,
+    found: &mut Vec<(Range<usize>, String)>,
+    out: &mut Relocated,
+) {
+    let html = &body[range.clone()];
+    if html.trim_start().starts_with("<!--") {
+        return;
+    }
+    let lower = html.to_ascii_lowercase();
+    for name in ["src", "href"] {
+        for (at, _) in lower.match_indices(name) {
+            // A whole attribute name: after a space, before `=`.
+            if !html[..at].ends_with(|c: char| c.is_ascii_whitespace()) {
+                continue;
+            }
+            let rest = &html[at + name.len()..];
+            let Some(after_eq) = rest.trim_start().strip_prefix('=') else {
+                continue;
+            };
+            let value = after_eq.trim_start();
+            let value_at = html.len() - value.len();
+            let (dest, offset) = match value.chars().next() {
+                Some(quote @ ('"' | '\'')) => match value[1..].find(quote) {
+                    Some(end) => (&value[1..=end], value_at + 1),
+                    None => continue,
+                },
+                _ => {
+                    let end = value
+                        .find(|c: char| c.is_ascii_whitespace() || c == '>')
+                        .unwrap_or(value.len());
+                    let bare = value[..end].trim_end_matches('/');
+                    if is_relative_link(bare) {
+                        out.skipped.push(format!(
+                            "the HTML {name}={bare} has no quotes, so it was left as written"
+                        ));
+                    }
+                    continue;
+                }
+            };
+            if !is_relative_link(dest) {
+                continue;
+            }
+            if dest.contains('&') {
+                out.skipped.push(format!(
+                    "the HTML {name}=\"{dest}\" is written with entities, so it was left as written"
+                ));
+                continue;
+            }
+            let from = start + range.start + offset;
+            found.push((from..from + dest.len(), dest.to_string()));
         }
     }
 }
@@ -565,6 +641,46 @@ mod tests {
             rebased_link("x.md?a=1", "", "s").as_deref(),
             Some("../x.md?a=1")
         );
+    }
+
+    #[test]
+    fn raw_html_paths_move_too() {
+        let text = "---\ntype: report\n---\n\n<img src=\"img/a.png\" alt=x> and \
+            <a href='notes/b.md#top'>b</a> and <a HREF=\"https://x.org\">x</a>\n\n\
+            <div>\n<img data-src=\"no.png\" src=\"/root.png\">\n<img src=bare.png>\n\
+            <a href=\"q.md?a=1&amp;b=2\">q</a>\n</div>\n\n<!-- src=\"c.png\" -->\n";
+        let moved = relocate(text, &path("r"), &path("s")).unwrap();
+        let out = &moved.text;
+        assert!(out.contains("<img src=\"../r/img/a.png\" alt=x>"), "{out}");
+        assert!(out.contains("<a href='../r/notes/b.md#top'>"), "{out}");
+        assert!(out.contains("HREF=\"https://x.org\""), "{out}");
+        assert!(
+            out.contains("data-src=\"no.png\" src=\"/root.png\""),
+            "{out}"
+        );
+        assert!(out.contains("<!-- src=\"c.png\" -->"), "{out}");
+        assert_eq!(moved.rewritten.len(), 2, "{:?}", moved.rewritten);
+        assert_eq!(moved.skipped.len(), 2, "{:?}", moved.skipped);
+        assert!(moved.skipped.iter().any(|s| s.contains("bare.png")));
+        assert!(moved.skipped.iter().any(|s| s.contains("q.md")));
+        let back = relocate(out, &path("s"), &path("r")).unwrap();
+        assert_eq!(back.text, text);
+    }
+
+    #[test]
+    fn a_changed_blocks_inline_image_definition_goes_with_it() {
+        let block = "```ledgeline-report\nbal x @a.args\n```\n";
+        let id = Report::parse(&format!("---\ntype: report\n---\n{block}")).blocks[0]
+            .id
+            .clone();
+        let text = format!(
+            "---\ntype: report\n---\n{block}<!-- ledgeline-report:begin {id} -->\n![x][{id}]\n<!-- ledgeline-report:end {id} -->\n\n\
+             <!-- ledgeline-report:images -->\n[{id}]: data:image/svg+xml;base64,AAAA\n<!-- /ledgeline-report:images -->\n"
+        );
+        let moved = relocate(&text, &path("r"), &path("s")).unwrap();
+        assert!(moved.blocks_changed);
+        assert!(!moved.text.contains("data:image"), "{}", moved.text);
+        assert!(!moved.text.contains(id.as_str()), "{}", moved.text);
     }
 
     #[test]

@@ -72,10 +72,10 @@ fn declared_in<'a>(journal: &Journal, texts: impl Iterator<Item = &'a str>) -> B
         )
         .collect();
     for text in texts {
+        let lines: Vec<&str> = text.lines().collect();
         declared.extend(
-            text.lines()
-                .filter(|line| is_commodity_line(line))
-                .filter_map(commodity_directive_symbol)
+            commodity_lines(&lines)
+                .filter_map(|at| commodity_directive_symbol(lines[at]))
                 .map(|c| c.0),
         );
     }
@@ -85,6 +85,24 @@ fn declared_in<'a>(journal: &Journal, texts: impl Iterator<Item = &'a str>) -> B
 fn is_commodity_line(line: &str) -> bool {
     line.strip_prefix("commodity")
         .is_some_and(|rest| rest.starts_with([' ', '\t']))
+}
+
+/// The indices of `lines` that are `commodity` directives: outside every
+/// `comment` … `end comment` block, which hledger skips (one with no
+/// `end comment` runs to the end of the file, as in hledger).
+fn commodity_lines<'a>(lines: &'a [&'a str]) -> impl Iterator<Item = usize> + 'a {
+    let mut in_block = false;
+    lines.iter().enumerate().filter_map(move |(at, line)| {
+        if in_block {
+            in_block = line.trim() != "end comment";
+            return None;
+        }
+        if line.split_whitespace().next() == Some("comment") && !line.starts_with([' ', '\t']) {
+            in_block = true;
+            return None;
+        }
+        is_commodity_line(line).then_some(at)
+    })
 }
 
 /// The journal-format files of the editor's journal and their texts
@@ -159,7 +177,7 @@ pub fn declare_commodity(
     // first journal file with one.
     let after_directives = texts.iter().find_map(|(path, text)| {
         let lines: Vec<&str> = text.lines().collect();
-        let last = lines.iter().rposition(|l| is_commodity_line(l))?;
+        let last = commodity_lines(&lines).last()?;
         let end = (last + 1..lines.len())
             .take_while(|&at| lines[at].starts_with([' ', '\t']) && !lines[at].trim().is_empty())
             .last()
@@ -293,5 +311,13 @@ mod tests {
         assert_eq!(insert_line("a\nb\n", 9, "x"), "a\nb\n\nx\n");
         assert_eq!(insert_line("a\r\nb\r\n", 0, "x"), "x\r\na\r\nb\r\n");
         assert_eq!(insert_line("", 0, "x"), "x\n");
+    }
+
+    #[test]
+    fn commodity_lines_in_a_comment_block_are_not_directives() {
+        let text = "commodity 1.0 kg\n    format 1.0 kg\ncomment\ncommodity 1.0 mi\nend comment\n\
+                    2026-01-01 x\n    a  1 kg\n    b\ncomment\ncommodity 1.0 km\n";
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(commodity_lines(&lines).collect::<Vec<_>>(), vec![0]);
     }
 }

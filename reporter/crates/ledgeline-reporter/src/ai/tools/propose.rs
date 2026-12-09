@@ -19,6 +19,7 @@ use ledgeline_assistant::tools::{Tool, ToolContext, ToolError, ToolOutput, args}
 use ledgeline_assistant::{AssistantHost, Books};
 use ledgeline_core::hledger::Hledger;
 use ledgeline_core::vault::{Vault, VaultPath};
+use reporter_core::edit::frontmatter::yaml_scalar;
 use reporter_core::report::edit::{BlockEdit, edit_block};
 use reporter_core::track::{LogOptions, LogRequest, Outside, Trackers, quick};
 use reporter_core::{BlockBody, DataSpec, Report};
@@ -287,22 +288,6 @@ pub(crate) struct ProposeReport(pub(crate) AppState);
 struct ReportStager {
     state: AppState,
     args: ReportArgs,
-}
-
-/// `text` as a YAML scalar: plain when that reads back the same, else a
-/// double-quoted (JSON) string.
-fn yaml_scalar(text: &str) -> String {
-    let plain = !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_alphanumeric() || " -_.,()/&'".contains(c))
-        && !text.starts_with([' ', '-', '\''])
-        && !text.ends_with(' ');
-    if plain {
-        text.to_string()
-    } else {
-        Json::String(text.to_string()).to_string()
-    }
 }
 
 /// A new report's text: its frontmatter, then `body`.
@@ -731,9 +716,10 @@ mod tests {
     fn titles_are_plain_unless_yaml_would_misread_them() {
         assert_eq!(yaml_scalar("Coffee"), "Coffee");
         assert_eq!(yaml_scalar("Coffee & tea (2026)"), "Coffee & tea (2026)");
-        assert_eq!(yaml_scalar("Q1: costs"), "\"Q1: costs\"");
-        assert_eq!(yaml_scalar("- list"), "\"- list\"");
-        assert_eq!(yaml_scalar("#1"), "\"#1\"");
+        assert_eq!(yaml_scalar("Q1: costs"), "'Q1: costs'");
+        assert_eq!(yaml_scalar("- list"), "'- list'");
+        assert_eq!(yaml_scalar("#1"), "'#1'");
+        assert_eq!(yaml_scalar("yes"), "'yes'");
     }
 
     #[test]

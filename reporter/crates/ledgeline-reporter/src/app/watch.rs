@@ -1,6 +1,10 @@
 //! The watcher (plan 57 §4.2 "Live updates"): the folder, recursively, plus
-//! the folder of every journal or include read from outside it. Each settled
-//! burst (250 ms quiet, reads dropped):
+//! the real folder of every journal or include that really lives outside it
+//! (`../` and absolute includes, and the target of a symlinked journal or
+//! include wherever the link sits), as the pre-flights at open found them
+//! ([`OpenFolder::outside_sources`]). Paths are compared by their real
+//! (canonical) spelling ([`real_path`]). Each settled burst (250 ms quiet,
+//! reads dropped):
 //!
 //! 1. forgets the cached pre-flights, so the next render re-reads journals
 //!    (hledger's own results stay cached by each source's fingerprint: only
@@ -104,6 +108,19 @@ pub(crate) fn spawn(
         })
         .map_err(notify::Error::io)?;
     Ok(watcher)
+}
+
+/// `path` with every symlink resolved: canonical when it exists, else its
+/// folder canonical and its name kept (a file just deleted), else as given.
+pub(crate) fn real_path(path: &Path) -> PathBuf {
+    if let Ok(real) = std::fs::canonicalize(path) {
+        return real;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => std::fs::canonicalize(parent)
+            .map_or_else(|_| path.to_path_buf(), |parent| parent.join(name)),
+        _ => path.to_path_buf(),
+    }
 }
 
 /// One burst: `first` and whatever follows it until the channel is quiet
