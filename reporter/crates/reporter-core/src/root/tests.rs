@@ -49,8 +49,11 @@ fn bad_frontmatter_entries_say_why() {
     // An in-memory vault, like a phone's, follows nothing out of the folder.
     for entry in ["../../elsewhere/x.journal", "~/books.journal"] {
         let reason = why(entry);
+        // On Windows the in-memory vault's `/`-rooted paths have no drive, so
+        // a path out of it can't be placed at all: refused either way.
+        let placed_nowhere = cfg!(windows) && reason.contains("not a path Ledgeline can read");
         assert!(
-            reason.contains("outside the report folder"),
+            reason.contains("outside the report folder") || placed_nowhere,
             "{entry}: {reason}"
         );
     }

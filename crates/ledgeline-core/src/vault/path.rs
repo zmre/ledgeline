@@ -238,6 +238,10 @@ impl VaultPath {
     /// [`VaultPathError::Escapes`] when a home-relative path climbs above `~`;
     /// the segment errors of [`Self::new`] for a name no vault path can hold.
     pub fn reaching(root: &Path, native: &Path) -> Result<Self, VaultPathError> {
+        // Windows: a canonical root is verbatim (`\\?\C:\…`) while a home
+        // folder or a joined include is not; compare them in one spelling,
+        // or a file beside the root reads as an absolute path.
+        let (root, native) = (dunce::simplified(root), dunce::simplified(native));
         let not_under = || VaultPathError::NotUnderRoot {
             path: native.to_path_buf(),
             root: root.to_path_buf(),
