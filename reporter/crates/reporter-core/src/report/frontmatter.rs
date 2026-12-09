@@ -450,9 +450,8 @@ mod tests {
 
     #[test]
     fn slide_advance_is_seconds_or_off() {
-        let read = |value: &str| {
-            parse(&format!("---\ntype: report\nslide-advance: {value}\n---\n"))
-        };
+        let read =
+            |value: &str| parse(&format!("---\ntype: report\nslide-advance: {value}\n---\n"));
         assert_eq!(read("10").0.slide_advance, Some(10));
         assert_eq!(read("\"15\"").0.slide_advance, Some(15));
         for off in ["off", "0", "false"] {
