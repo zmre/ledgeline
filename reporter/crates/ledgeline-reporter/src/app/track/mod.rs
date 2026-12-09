@@ -1266,6 +1266,10 @@ struct MarkBody {
     line: u32,
     /// Its date, checked against what is at that line now.
     date: String,
+    /// Its note (the description) as the detail listed it, checked too when
+    /// sent.
+    #[serde(default)]
+    note: Option<String>,
     name: String,
 }
 
@@ -1287,6 +1291,7 @@ async fn mark_template(
             file,
             line: request.line,
             date: request.date,
+            description: request.note,
         };
         let marked = match reporter_core::track::mark_template(
             books_vault(&folder),

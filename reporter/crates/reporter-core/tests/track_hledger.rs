@@ -380,6 +380,7 @@ fn full_entries_and_templates_read_back_in_hledger() {
             .expect("in the folder"),
         line: dispossessed.source_span.0.line,
         date: dispossessed.date.clone(),
+        description: Some(dispossessed.description.clone()),
     };
     mark_template(Arc::clone(&vault), &main, &at, "Book", Outside::Refuse).expect("marked");
     run(&hledger, dir.path(), &["check"]);

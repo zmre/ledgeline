@@ -506,6 +506,7 @@ fn use_as_template_adds_the_tag_to_the_header_and_nothing_else() {
         file: path("main.journal"),
         line: 12,
         date: "2026-12-01".into(),
+        description: Some("Dune".into()),
     };
     let marked = mark_template(
         shared.clone(),
@@ -547,10 +548,26 @@ fn use_as_template_adds_the_tag_to_the_header_and_nothing_else() {
         ),
         Err(TrackError::Changed)
     ));
+    // Another entry now at that line, same date: not the one listed.
+    let other = EntryAt {
+        description: Some("Not Dune".into()),
+        ..at.clone()
+    };
+    assert!(matches!(
+        mark_template(
+            shared.clone(),
+            &path("main.journal"),
+            &other,
+            "X",
+            Outside::Refuse
+        ),
+        Err(TrackError::Changed)
+    ));
     let lift = EntryAt {
         file: path("lift.journal"),
         line: 6,
         date: "2026-12-04".into(),
+        description: None,
     };
     let taken = mark_template(
         shared.clone(),
@@ -564,6 +581,7 @@ fn use_as_template_adds_the_tag_to_the_header_and_nothing_else() {
         file: path("time.timedot"),
         line: 2,
         date: "2026-12-03".into(),
+        description: None,
     };
     let refused = mark_template(
         shared,
