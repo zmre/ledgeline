@@ -87,6 +87,7 @@
 
 mod account_aliases;
 mod directives;
+pub(crate) use directives::{account_block_line, account_comment_line};
 mod expr;
 mod lots;
 mod semantics;
@@ -1081,18 +1082,34 @@ fn parse_journal_source(
             "account" => {
                 let mut decl = parse_account_directive(trimmed, line_no, &source_file)
                     .map_err(|e| locate(source_name, line_no, line, e))?;
-                // Ledger-style subdirectives: `alias NAME` is hledger 2's
-                // alias tag; the rest (`note`, `default`, comments) are read
-                // and ignored, as hledger does.
-                let tagged = decl.aliases.len();
-                let next = directives::account_subdirectives(&lines, i, &mut decl.aliases);
-                // hledger 2 reads an `alias NAME` subdirective as an `alias:`
-                // tag, inherited by the account's postings like any other.
-                let from_subdirectives: Vec<(String, String)> = decl.aliases[tagged..]
+                // hledger reads the `;` lines directly under the directive as
+                // the rest of its comment, tags and all; the rest of the
+                // indented block is subdirectives (`directives::account_block`).
+                let (comment_lines, subdirectives) = directives::account_block(&lines, i);
+                for comment in &lines[i + 1..=i + comment_lines] {
+                    if let Some(content) = directives::account_comment_line(comment) {
+                        append_comment_line(&mut decl.comment, &mut decl.tags, content);
+                    }
+                }
+                // hledger 2's `alias:` tag, wherever in the comment, then the
+                // `alias NAME` subdirectives, which it also reads as `alias:`
+                // tags, inherited by the account's postings like any other.
+                decl.aliases = decl
+                    .tags
                     .iter()
-                    .map(|alias| ("alias".to_string(), alias.clone()))
+                    .filter(|(key, value)| key == "alias" && !value.is_empty())
+                    .map(|(_, value)| value.clone())
                     .collect();
-                decl.tags.extend(from_subdirectives);
+                let from_subdirectives = directives::subdirective_aliases(&subdirectives);
+                decl.tags.extend(
+                    from_subdirectives
+                        .iter()
+                        .map(|alias| ("alias".to_string(), alias.clone())),
+                );
+                decl.aliases.extend(from_subdirectives);
+                decl.comment_lines = to_u32(comment_lines);
+                let next = i + 1 + comment_lines + subdirectives.len();
+                decl.subdirectives = subdirectives;
                 if let Some(problem) = empty_account_part(&decl.name.0) {
                     ctx.findings.push(ParseFinding {
                         kind: FindingKind::Strict,
@@ -1489,6 +1506,8 @@ fn parse_account_directive(
         name: AccountName(name),
         tags,
         comment: comment_text,
+        comment_lines: 0,
+        subdirectives: Vec::new(),
         aliases,
         // `account` directives are always top-level, so the keyword sits at
         // column 1 (hledger reports the same).

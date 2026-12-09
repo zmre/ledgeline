@@ -637,16 +637,31 @@ pub struct Transaction {
     pub source_file: PathBuf,
 }
 
-/// An `account NAME  ; tags...` declaration.
+/// An `account NAME  ; tags...` declaration, with the indented `;` lines
+/// directly under it, which hledger reads as the rest of its comment (see
+/// `parse::directives::account_comment_line` for the verified rules).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountDeclaration {
     /// The declared account.
     pub name: AccountName,
-    /// Tags parsed from the declaration comment.
+    /// Tags parsed from the declaration comment — the directive's own line,
+    /// then each comment line under it — in file order, a repeated tag every
+    /// time it is written; then one `alias` tag per `alias NAME` subdirective.
     pub tags: Vec<(String, String)>,
     /// Raw declaration comment, including a trailing newline, or empty. Mirrors
-    /// hledger's `adicomment` (e.g. `"type: C\n"`).
+    /// hledger's `adicomment` (e.g. `"type: C\n"`): one line per comment line,
+    /// the first the directive's own (empty when it has none, so
+    /// `"\nbudget: monthly\n"` when only an indented line has one).
     pub comment: String,
+    /// How many indented `;` lines directly under the directive continue its
+    /// comment (they are lines `position.line + 1 ..= position.line +
+    /// comment_lines`).
+    pub comment_lines: u32,
+    /// The rest of the directive's indented block after those comment lines,
+    /// each trimmed, in file order: hledger reads them as subdirectives and
+    /// applies only `alias NAME` (also in [`Self::aliases`]); a `note`, a `#`
+    /// comment, or a `;` line after any of them is read and ignored.
+    pub subdirectives: Vec<String>,
     /// Position of the `account` keyword (column is always 1 for a top-level
     /// directive). Mirrors hledger's `adisourcepos`.
     pub position: SourcePos,

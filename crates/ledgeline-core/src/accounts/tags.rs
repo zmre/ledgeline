@@ -2,8 +2,15 @@
 //! as tracker" and the assistant's `set_account_tag`). A tag already written
 //! on one of the directive's indented `;` lines is changed where it is;
 //! anything else on the lines stays byte for byte.
+//!
+//! Which lines those are is the parser's rule
+//! ([`crate::parse::account_comment_line`]): the indented `;` lines directly
+//! under the directive. A tag on a line after an indented `#` comment or a
+//! subdirective is not the account's in hledger, so it is never edited in
+//! place; the tag is written on the directive's line instead.
 
 use crate::edit::{LineEdit, upsert_tag};
+use crate::parse::account_comment_line;
 
 /// The line edits that set (`Some`) or remove (`None`) each tag on the
 /// directive at 1-based `line` of `text`: on the line already carrying that
@@ -21,10 +28,7 @@ pub fn directive_tag_edits(
         return Vec::new();
     }
     let block: Vec<usize> = std::iter::once(first)
-        .chain((first + 1..lines.len()).take_while(|&at| {
-            let l = lines[at];
-            l.starts_with([' ', '\t']) && l.trim_start().starts_with([';', '#'])
-        }))
+        .chain((first + 1..lines.len()).take_while(|&at| account_comment_line(lines[at]).is_some()))
         .collect();
     // Each line's (prefix through the comment marker, comment text).
     let split = |at: usize| -> (String, String) {
@@ -35,7 +39,7 @@ pub fn directive_tag_edits(
                 None => (format!("{}  ;", l.trim_end()), String::new()),
             }
         } else {
-            let marker = l.find([';', '#']).unwrap_or(0);
+            let marker = l.find(';').unwrap_or(0);
             (l[..=marker].to_string(), l[marker + 1..].to_string())
         }
     };
@@ -124,6 +128,32 @@ mod tests {
         assert_eq!(
             edits(text, 1, &[("unit", Some("mi"))]),
             vec![(2, "    ; unit: mi".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_tag_after_the_comment_lines_is_not_the_accounts() {
+        // hledger: an indented `#` line ends the comment; `unit: km` below it
+        // is not a tag of the account, so the edit goes on the directive.
+        let text = "account fitness:run\n    # unit: km\n    ; unit: km\n";
+        assert_eq!(
+            edits(text, 1, &[("unit", Some("mi"))]),
+            vec![(1, "account fitness:run  ; unit:mi".to_string())]
+        );
+        // A blank line ends it too.
+        let text = "account fitness:run\n\n    ; unit: km\n";
+        assert_eq!(
+            edits(text, 1, &[("unit", Some("mi"))]),
+            vec![(1, "account fitness:run  ; unit:mi".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_tag_on_a_later_comment_line_is_changed_there() {
+        let text = "account mood\n  ; note line\n\t; track: sum, unit: pts\n";
+        assert_eq!(
+            edits(text, 1, &[("track", Some("level"))]),
+            vec![(3, "\t; track: level, unit: pts".to_string())]
         );
     }
 

@@ -94,6 +94,7 @@ function fakeApi(over: Partial<AccountsApi> = {}): AccountsApi & {calls: {saveFi
         merge: false,
         carriedTags: [],
         droppedComments: [],
+        warnings: [],
         outsideFiles: [],
         base: "base-1",
     };
@@ -361,6 +362,25 @@ describe("COMPONENT AccountsEditor", () => {
             {from: "expenses:software", to: "expenses:saas", apply: true, base: "base-1"},
         ]);
         expect(screen.queryByTestId("accounts-rename")).toBeNull();
+    });
+
+    it("shows a rename's warnings in its preview", async () => {
+        const warning = "expenses:software keeps its declaration because it has alias lines under it; remove it by hand if you no longer need it.";
+        const base = fakeApi();
+        const api = fakeApi({
+            rename: async (request) => {
+                const answer = await base.rename(request);
+                return answer.ok ? {ok: true, value: {...answer.value, merge: true, warnings: [warning]}} : answer;
+            },
+        });
+        mount({api});
+        const sheet = await openRow("expenses:software");
+        await fireEvent.click(within(sheet).getByTestId("accounts-rename-open"));
+        const dialog = screen.getByTestId("accounts-rename");
+        await fireEvent.input(within(dialog).getByTestId("accounts-rename-to"), {target: {value: "expenses:saas"}});
+        await fireEvent.submit(dialog);
+        await tick();
+        expect(screen.getByTestId("accounts-rename-warnings").textContent).toContain(warning);
     });
 
     it("says the file moved on a conflict, and reloads on request", async () => {

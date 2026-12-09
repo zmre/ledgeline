@@ -401,9 +401,6 @@ pub(crate) struct Ctx {
     known: Vec<String>,
     /// Every account declared, by the books or by this proposal.
     declared: std::collections::BTreeSet<String>,
-    /// The comments under the books' `account` directives, which a rename
-    /// that merges carries onto the target (empty when not read).
-    followers: ledgeline_core::accounts::rename::Followers,
 }
 
 impl Ctx {
@@ -428,7 +425,6 @@ impl Ctx {
             header: format!("{}\n{declared}\n", commodity_header(books)),
             known,
             declared: accounts,
-            followers: ledgeline_core::accounts::rename::Followers::default(),
         }
     }
 }
@@ -600,6 +596,9 @@ pub(crate) struct Plan {
     /// Accounts `remove_account` retires, with the edit that asked: nothing
     /// may name them once every edit is applied.
     retired: Vec<(usize, String)>,
+    /// What a rename says but does not refuse for (a merged declaration kept
+    /// because `alias` lines sit under it), with the edit that said it.
+    warnings: Vec<(usize, String)>,
 }
 
 /// One line outside every transaction that a proposal changes.
@@ -975,18 +974,20 @@ fn redeclare(
         .filter(|(_, n)| **n == edit)
         .map(|(index, _)| *index)
         .collect();
-    let redeclared = ledgeline_core::accounts::rename::redeclare(
-        books,
-        &ctx.declared,
-        (from, to),
-        &renamed,
-        &ctx.followers,
-    );
+    let redeclared =
+        ledgeline_core::accounts::rename::redeclare(books, &ctx.declared, (from, to), &renamed);
     // A merge whose tags disagree (`type:`) is refused, as the editor's
     // Rename refuses it.
     if !redeclared.conflicts.is_empty() {
         return Err(redeclared.conflicts.join("; "));
     }
+    // What it says but doesn't refuse for, the editor's Rename shows too.
+    plan.warnings.extend(
+        redeclared
+            .warnings
+            .into_iter()
+            .map(|warning| (edit, warning)),
+    );
     plan.lines.extend(
         redeclared
             .changes
@@ -999,22 +1000,7 @@ fn redeclare(
 
 /// Expand `edits` against `books` into editor operations, checking each.
 /// Every edit is checked; the error lists each one that is wrong.
-#[cfg(test)]
 pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, String> {
-    expand_with(
-        books,
-        edits,
-        &ledgeline_core::accounts::rename::Followers::default(),
-    )
-}
-
-/// [`expand`], with the comments under the books' `account` directives (a
-/// merging rename carries them).
-pub(crate) fn expand_with(
-    books: &Journal,
-    edits: &[&EditInput],
-    followers: &ledgeline_core::accounts::rename::Followers,
-) -> Result<Plan, String> {
     let mut plan = Plan::default();
     let mut problems: Vec<String> = Vec::new();
     let total = edits.len();
@@ -1034,8 +1020,7 @@ pub(crate) fn expand_with(
             Err(error) => problems.push(entry(n, error)),
         }
     }
-    let mut ctx = Ctx::of(books, &plan.directives);
-    ctx.followers = followers.clone();
+    let ctx = Ctx::of(books, &plan.directives);
     for (n, edit) in edits.iter().enumerate() {
         let result = match edit {
             EditInput::EditTransaction {
@@ -1264,8 +1249,7 @@ pub(crate) fn apply_edits(
     edits: &[&EditInput],
 ) -> Result<Plan, String> {
     let books = editor.journal().clone();
-    let followers = ledgeline_core::accounts::rename::Followers::read(&*editor);
-    let plan = expand_with(&books, edits, &followers)?;
+    let plan = expand(&books, edits)?;
     apply_lines(editor, &plan, edits, &books)?;
     editor
         .append_directives(&plan.directives)
@@ -2221,6 +2205,20 @@ pub(crate) fn stage(
             invariant_check(invariant, trees.as_ref().ok(), &base, &staged, &styles)
         }),
     );
+    if !plan.warnings.is_empty() {
+        checks.push(Check {
+            name: "Renames that keep a declaration".to_string(),
+            ok: None,
+            detail: plan
+                .warnings
+                .iter()
+                .map(|(edit, warning)| format!("edit {}: {warning}", edit + 1))
+                .collect::<Vec<_>>()
+                .join(" "),
+            declared: false,
+            note: true,
+        });
+    }
     let unused = left_unused(base.journal(), staged.journal());
     if !unused.is_empty() {
         checks.push(Check {
@@ -2833,6 +2831,48 @@ mod tests {
         };
         let error = apply_edits(&mut editor, &[&clash]).expect_err("refused");
         assert!(error.contains("type: is X"), "{error}");
+    }
+
+    #[test]
+    fn a_merging_rename_keeps_a_declaration_with_alias_lines_and_warns() {
+        let books = ledgeline_core::parse_journal(
+            "account expenses:a\n    ; budget: monthly\n    alias groceries\n\
+             account expenses:b\n\n\
+             2026-01-01 x\n    expenses:a  $1\n    assets:cash\n",
+            "main.journal",
+        )
+        .expect("parses");
+        let merge = EditInput::Bulk {
+            query: "acct:expenses:a".into(),
+            op: BulkOp::RenameAccount {
+                from: "expenses:a".into(),
+                to: "expenses:b".into(),
+            },
+        };
+        let plan = expand(&books, &[&merge]).expect("not refused");
+        assert_eq!(
+            plan.warnings,
+            [(
+                0,
+                "expenses:a keeps its declaration because it has alias lines under it; remove \
+                 it by hand if you no longer need it."
+                    .to_string()
+            )]
+        );
+        // The declaration stays; its budget tag still moves onto the target.
+        assert!(
+            plan.lines.iter().all(|(_, change)| !matches!(
+                change,
+                LineChange::Declaration(DeclarationChange::Undeclare { .. })
+            )),
+            "{:?}",
+            plan.lines
+        );
+        assert!(plan.lines.iter().any(|(_, change)| matches!(
+            change,
+            LineChange::Declaration(DeclarationChange::Enrich { tags, .. })
+                if tags == &[("budget".to_string(), "monthly".to_string())]
+        )));
     }
 
     #[test]
