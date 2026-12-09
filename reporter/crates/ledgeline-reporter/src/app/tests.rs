@@ -342,6 +342,79 @@ async fn report_pages_carry_the_report_csp_and_the_widget() {
     assert!(html.contains("ledgeline-reporter-theme"));
 }
 
+// Security finding 2: the page CSP runs anything under `/.mbr/`, and MBR
+// serves that from the folder's own `.mbr/` first. Script-capable assets
+// come from Reporter's templates or MBR's built-ins only; stylesheets and
+// images still come from the folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folders_own_mbr_scripts_are_never_served() {
+    let h = harness("books");
+    let mbr = h.root.join(".mbr");
+    std::fs::create_dir_all(mbr.join("components")).expect("mkdir");
+    let evil = "window.parent.__LEDGELINE_TOKEN__; /* REPO-SCRIPT */";
+    for name in [
+        "mbr-bootstrap.js",
+        "components/mbr-components.min.js",
+        "evil.js",
+        "evil.mjs",
+        "evil.wasm",
+        "page.html",
+        "katex.min.js",
+    ] {
+        std::fs::write(mbr.join(name), evil).expect("write");
+    }
+    std::fs::write(mbr.join("user.css"), "/* REPO-CSS */").expect("write");
+    let get = |uri: &str| request("GET", uri, None, true);
+    for (uri, built_in) in [
+        (
+            "/.mbr/mbr-bootstrap.js",
+            Some(mbr_core::assets::BOOTSTRAP_JS),
+        ),
+        (
+            "/.mbr/mbr-bootstrap%2Ejs",
+            Some(mbr_core::assets::BOOTSTRAP_JS),
+        ),
+        ("/.mbr/MBR-BOOTSTRAP.JS", None),
+        (
+            "/.mbr/components/mbr-components.min.js",
+            Some(mbr_core::assets::COMPONENTS_JS),
+        ),
+        (
+            "/.mbr/katex.min.js",
+            Some(mbr_core::embedded_katex::KATEX_JS),
+        ),
+        ("/.mbr/evil.js", None),
+        ("/.mbr/%65vil.js", None),
+        ("/.mbr/evil.mjs", None),
+        ("/.mbr/evil.wasm", None),
+        ("/.mbr/page.html", None),
+    ] {
+        let (status, _, body) = send(&h.router, get(uri)).await;
+        assert!(
+            !String::from_utf8_lossy(&body).contains("REPO-SCRIPT"),
+            "{uri} served the folder's file"
+        );
+        match built_in {
+            Some(bytes) => {
+                assert_eq!(status, StatusCode::OK, "{uri}");
+                assert_eq!(body, bytes, "{uri} is MBR's built-in");
+            }
+            None => assert_eq!(status, StatusCode::NOT_FOUND, "{uri}"),
+        }
+    }
+    let (status, _, body) = send(&h.router, get("/.mbr/user.css")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body, b"/* REPO-CSS */",
+        "the folder's stylesheet still applies"
+    );
+    // Without the folder's copies, the built-ins are served as before.
+    std::fs::remove_dir_all(&mbr).expect("rm");
+    let (status, _, body) = send(&h.router, get("/.mbr/mbr-bootstrap.js")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, mbr_core::assets::BOOTSTRAP_JS);
+}
+
 // MERGE SEAM (A): plan 58 U6, Reporter's own page template.
 #[tokio::test(flavor = "multi_thread")]
 async fn report_pages_have_no_mbr_chrome() {

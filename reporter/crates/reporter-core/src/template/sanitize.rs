@@ -14,6 +14,10 @@
 //! - **`style`:** only the properties in [`STYLE_PROPERTIES`]; ammonia
 //!   re-serialises each declaration through a CSS tokenizer and drops any
 //!   `url()` (no URL scheme is allowed).
+//! - **`class`:** only names starting `lr-` ([`CLASS_PREFIX`]) are kept, so
+//!   a template can't borrow the page's or the app's own classes (MBR's,
+//!   Tailwind's) to cover the screen or dress up as the app; a `class` left
+//!   empty is dropped.
 //! - **Values:** any attribute whose value, lower-cased with whitespace
 //!   removed, holds `url(`, `expression`, `@import`, `javascript:`,
 //!   `vbscript:`, `data:` or a backslash (a CSS escape could spell any of
@@ -212,6 +216,19 @@ pub const STYLE_PROPERTIES: &[&str] = &[
     "stroke",
 ];
 
+/// The only class names a template's output keeps start with this.
+pub const CLASS_PREFIX: &str = "lr-";
+
+/// `value` (a `class` attribute) with only the [`CLASS_PREFIX`] names, or
+/// `None` when none is left.
+fn template_classes(value: &str) -> Option<String> {
+    let kept: Vec<&str> = value
+        .split_ascii_whitespace()
+        .filter(|name| name.starts_with(CLASS_PREFIX) && name.len() > CLASS_PREFIX.len())
+        .collect();
+    (!kept.is_empty()).then(|| kept.join(" "))
+}
+
 /// What, anywhere in a value, drops the attribute.
 const FORBIDDEN: &[&str] = &[
     "url(",
@@ -256,8 +273,14 @@ fn builder() -> &'static ammonia::Builder<'static> {
             .link_rel(None)
             .strip_comments(true)
             .filter_style_properties(STYLE_PROPERTIES.iter().copied().collect())
-            .attribute_filter(|_element, _attribute, value| {
-                safe_value(value).then_some(Cow::Borrowed(value))
+            .attribute_filter(|_element, attribute, value| {
+                if !safe_value(value) {
+                    return None;
+                }
+                if attribute == "class" {
+                    return template_classes(value).map(Cow::Owned);
+                }
+                Some(Cow::Borrowed(value))
             });
         builder
     })

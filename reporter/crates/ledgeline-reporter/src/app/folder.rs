@@ -406,9 +406,16 @@ pub(crate) fn customize(
     theme: &str,
     templates: Option<&Path>,
 ) -> ServerConfig {
-    if let Some(templates) = templates {
-        config.template_folder = Some(templates.to_path_buf());
-    }
+    // A folder's `.mbr/config.toml` may name a `template_folder` or a
+    // `static_folder` anywhere (security finding 7): the templates are
+    // Reporter's own or MBR's built-ins (when Reporter's couldn't be
+    // written), never a folder the books name, and there is no static
+    // folder fallback.
+    config.template_folder = templates.map(Path::to_path_buf);
+    config.static_folder = String::new();
+    // No oEmbed fetches for bare URLs in a report (security finding 8): a
+    // report page never reaches out to the network on its author's say.
+    config.oembed_timeout_ms = 0;
     config.embedded = Some(EmbeddedStorage {
         vault: Arc::new(StripVault::new(root, Arc::clone(views))),
         snapshot: None,
@@ -511,6 +518,9 @@ mod tests {
                 .any(|f| f.language == FENCE_LANGUAGE),
             "MBR's default folds the report fence"
         );
+        assert_eq!(server.template_folder, None);
+        assert_eq!(server.static_folder, "");
+        assert_eq!(server.oembed_timeout_ms, 0);
         // A second pass changes nothing more.
         let again = customize(server, dir.path(), &views, "default", None);
         assert_eq!(
@@ -521,6 +531,46 @@ mod tests {
                 .count(),
             1
         );
+    }
+}
+
+#[cfg(test)]
+mod config_tests {
+    use super::*;
+
+    // Security findings 7 and 8: a folder's `.mbr/config.toml` can't point
+    // MBR at its own template or static folder, and oEmbed never fetches.
+    #[test]
+    fn a_folders_mbr_config_cant_choose_template_or_static_folders() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join(".mbr")).expect("mkdir");
+        std::fs::write(
+            dir.path().join(".mbr/config.toml"),
+            "template_folder = \"theirs/templates\"\nstatic_folder = \"theirs/static\"\n\
+             oembed_timeout_ms = 5000\n",
+        )
+        .expect("config");
+        let config = mbr_config(dir.path()).expect("config");
+        let views = Arc::new(Views::default());
+        let theirs = ServerConfig::from(&config);
+        assert!(
+            theirs.template_folder.is_some(),
+            "MBR reads the folder's choice"
+        );
+        assert_eq!(theirs.static_folder, "theirs/static");
+        let ours = dir.path().join("reporter-templates");
+        for templates in [Some(ours.as_path()), None] {
+            let server = customize(
+                ServerConfig::from(&config),
+                dir.path(),
+                &views,
+                "default",
+                templates,
+            );
+            assert_eq!(server.template_folder.as_deref(), templates);
+            assert_eq!(server.static_folder, "");
+            assert_eq!(server.oembed_timeout_ms, 0);
+        }
     }
 }
 

@@ -148,6 +148,64 @@ fn preflight_records_every_source_with_its_fingerprint() {
     );
 }
 
+// Security finding 1: hledger reads CSV data and rules files (a rules
+// file's `source | CMD` runs a shell command); the native parse skips them,
+// so the pre-flight refuses any journal that reaches one, however spelled,
+// and never echoes the include's text.
+#[test]
+fn preflight_refuses_csv_data_and_rules_includes_in_any_spelling() {
+    for include in [
+        "include evil.rules",
+        "include EVIL.RULES",
+        "include x.Csv",
+        "include data.tsv",
+        "include data.ssv",
+        "include rules:evil",
+        "include CSV:evil.txt",
+        "include Tsv:evil",
+        "include /elsewhere/evil.rules",
+        "include ../evil.csv",
+    ] {
+        let vault = MemVault::new().with_file("main.journal", format!("{TXN}\n{include}\n"));
+        let root = ReportRoot::new(Box::new(vault));
+        let (refusal, text) = refusal(root.preflight(&[vp("main.journal")]));
+        assert_eq!(refusal, None, "{include}");
+        assert!(
+            text.contains("main.journal:4 includes CSV data or a CSV rules file"),
+            "{include}: {text}"
+        );
+        assert!(text.contains("Import the CSV"), "{include}: {text}");
+        assert!(
+            !text.contains("evil"),
+            "the include's text stays out: {text}"
+        );
+    }
+}
+
+// A glob include hands the parser every matching file as a journal; one that
+// parses (an empty `.rules`) would still reach hledger's rules reader.
+#[test]
+fn preflight_refuses_a_data_file_a_glob_include_matched() {
+    let vault = MemVault::new()
+        .with_file("main.journal", "include data/*\n")
+        .with_file("data/a.journal", TXN)
+        .with_file("data/b.Rules", "");
+    let root = ReportRoot::new(Box::new(vault));
+    let (refusal, text) = refusal(root.preflight(&[vp("main.journal")]));
+    assert_eq!(refusal, None);
+    assert!(
+        text.contains("data/b.Rules is CSV data or a CSV rules file"),
+        "{text}"
+    );
+    // The same glob over journals alone passes.
+    let vault = MemVault::new()
+        .with_file("main.journal", "include data/*\n")
+        .with_file("data/a.journal", TXN);
+    ReportRoot::new(Box::new(vault))
+        .preflight(&[vp("main.journal")])
+        .expect("journals only");
+}
+
 /// A temp folder with `books/` (the root) beside `shared/`, `home/` (the
 /// `~` the vault expands, never the real one) and `.hidden/`.
 struct Outside {

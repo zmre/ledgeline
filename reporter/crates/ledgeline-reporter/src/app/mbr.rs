@@ -18,6 +18,16 @@
 //! `--allow-origin` (the SPA's vite server in development, which frames the
 //! pages too). Files served as they are (`.html`, `.svg`, PDFs in the
 //! folder) get a sandbox with no scripts ([`SANDBOXED_CSP`]).
+//!
+//! **Scripts under `/.mbr/`.** The CSP lets a page run anything under
+//! `/.mbr/`, and MBR serves that prefix from the folder's own `.mbr/` before
+//! its built-ins, so a repository could ship `.mbr/mbr-bootstrap.js` and run
+//! it on every report page (with the app's credential one frame up). So
+//! every script-capable asset under `/.mbr/` ([`SCRIPT_EXTENSIONS`]) is
+//! answered here, never by MBR: from Reporter's own template folder, else
+//! MBR's compiled-in copy, else `404` — never from the folder
+//! ([`script_asset`]). Stylesheets, images and fonts (`user.css`) still come
+//! from the folder's `.mbr/`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -25,7 +35,7 @@ use std::time::{Duration, Instant};
 
 use axum::Extension;
 use axum::extract::{Path, Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use ledgeline_shell::security::{self, AccessToken, SecurityError};
 use mbr_core::csp::{ContentClass, ContentSecurityPolicy};
@@ -248,6 +258,123 @@ pub(crate) async fn export_link(
         .into_response()
 }
 
+/// The `/.mbr/` asset types that can run code in a page, or carry a page
+/// that could: answered by [`script_asset`] only, never from the folder.
+pub(crate) const SCRIPT_EXTENSIONS: &[&str] = &[
+    "js", "mjs", "cjs", "jsx", "ts", "map", "wasm", "html", "htm", "xhtml", "xht", "xml", "xsl",
+    "xslt",
+];
+
+/// `path` with its `%XX` escapes decoded (as the router's path extractor
+/// sees it), or `None` when they don't decode to UTF-8.
+fn percent_decoded(path: &str) -> Option<String> {
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let hex = |b: u8| char::from(b).to_digit(16);
+        match (bytes[at], bytes.get(at + 1), bytes.get(at + 2)) {
+            (b'%', Some(&high), Some(&low)) if hex(high).is_some() && hex(low).is_some() => {
+                let value = hex(high).unwrap_or_default() * 16 + hex(low).unwrap_or_default();
+                out.push(u8::try_from(value).unwrap_or_default());
+                at += 3;
+            }
+            (byte, _, _) => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// For a request MBR would answer from `/.mbr/{*path}` with a script-capable
+/// file, the asset path (`/components/x.js`, decoded); `None` for anything
+/// else. A `/.mbr/` path that doesn't decode is treated as one, so it never
+/// reaches MBR.
+pub(crate) fn script_asset(path: &str) -> Option<String> {
+    let rest = path.strip_prefix("/.mbr/")?;
+    let Some(decoded) = percent_decoded(rest) else {
+        return Some(String::new());
+    };
+    let extension = std::path::Path::new(decoded.trim_end_matches(['/', '\\']))
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)?;
+    SCRIPT_EXTENSIONS
+        .contains(&extension.as_str())
+        .then(|| format!("/{}", decoded.trim_start_matches('/')))
+}
+
+/// A script-capable `/.mbr/` asset ([`script_asset`]): from Reporter's own
+/// template folder (`templates`, mapped as MBR maps it:
+/// `components/*` → `components-js/*`), else MBR's compiled-in copy
+/// (KaTeX's too), else `404`. Never from the open folder.
+pub(crate) fn serve_script_asset(asset: &str, templates: Option<&std::path::Path>) -> Response {
+    let relative = asset.strip_prefix("/components/").map_or_else(
+        || asset.trim_start_matches('/').to_string(),
+        |name| format!("components-js/{name}"),
+    );
+    let plain = std::path::Path::new(&relative)
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(name) if !name.to_string_lossy().starts_with('.')));
+    if plain
+        && let Some(file) = templates.map(|dir| dir.join(&relative))
+        && file.is_file()
+        && let Ok(bytes) = std::fs::read(&file)
+    {
+        let mime = mime_for(asset);
+        return asset_response(bytes, mime);
+    }
+    let built_in = mbr_core::assets::default_file(asset).or_else(|| {
+        mbr_core::embedded_katex::KATEX_FILES
+            .iter()
+            .find(|(name, _, _)| *name == asset)
+            .map(|(_, bytes, mime)| (*bytes, *mime))
+    });
+    match built_in {
+        Some((bytes, mime)) => asset_response(bytes.to_vec(), mime),
+        None => (
+            StatusCode::NOT_FOUND,
+            [(header::CACHE_CONTROL, security::no_store())],
+        )
+            .into_response(),
+    }
+}
+
+fn mime_for(asset: &str) -> &'static str {
+    match asset
+        .rsplit('.')
+        .next()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("js" | "mjs" | "cjs" | "jsx" | "ts") => "text/javascript; charset=utf-8",
+        Some("map") => "application/json",
+        Some("wasm") => "application/wasm",
+        Some("html" | "htm") => "text/html; charset=utf-8",
+        Some("xhtml" | "xht") => "application/xhtml+xml",
+        Some("xml" | "xsl" | "xslt") => "application/xml",
+        _ => "application/octet-stream",
+    }
+}
+
+fn asset_response(bytes: Vec<u8>, mime: &'static str) -> Response {
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static(mime)),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
 /// The router's fallback: everything not `/api`, `/app` or ours goes to the
 /// open folder's MBR router, through the gate, with Reporter's CSP.
 pub(crate) async fn fallback(
@@ -265,9 +392,16 @@ pub(crate) async fn fallback(
     // MBR has no use for the credential.
     request.headers_mut().remove(header::AUTHORIZATION);
     let path_class = ContentClass::for_path(request.uri().path());
-    let mut response = match folder.mbr().clone().oneshot(request).await {
-        Ok(response) => response,
-        Err(never) => match never {},
+    let script = matches!(*request.method(), Method::GET | Method::HEAD)
+        .then(|| script_asset(request.uri().path()))
+        .flatten();
+    let mut response = if let Some(asset) = script {
+        serve_script_asset(&asset, state.page_templates())
+    } else {
+        match folder.mbr().clone().oneshot(request).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        }
     };
     let class = response
         .extensions()

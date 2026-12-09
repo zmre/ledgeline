@@ -28,7 +28,7 @@ ledgeline-reporter [PATH] [--server] [--host ADDR] [--port N]
 
 ## Finding the folder and journal
 
-Commands that take a report file work out the folder it belongs to: the nearest folder above the report that holds `ledgeline.toml`, `.mbr/` or `.git`, else the report's own folder. `--root DIR` sets it.
+Commands that take a report file work out the folder it belongs to: the nearest folder above the report that holds `ledgeline.toml`, `.mbr/` or `.git`, else the report's own folder. The search stops at your home folder. Outside your home folder it also stops at the edge of the disk or volume the report is on, never picks the top of the disk, and never looks in a folder anyone can write to, such as `/tmp`. `--root DIR` sets it.
 
 Reports find their journals as the app does: `journal:` in the frontmatter, else `[reporter] journal` in `ledgeline.toml`, else the folder's only standalone journal. `log` and `trackers` take `--journal` too.
 
@@ -40,7 +40,7 @@ The commands that run hledger find it as the app does: `$LEDGELINE_HLEDGER`, an 
 ledgeline-reporter query FILE.md [--block ID] [-O md|csv|json] [--root DIR]
 ```
 
-Prints each block's table, or one block's with `--block lr-…`. `-O md` (the default) prints markdown tables, `-O csv` one block as CSV, and `-O json` exact amounts as JSON. Files read from outside the folder are listed on stderr.
+Prints each block's table, or one block's with `--block lr-…`. `-O md` (the default) prints markdown tables, `-O csv` one block as CSV, and `-O json` exact amounts as JSON. In CSV, a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in front, so a spreadsheet shows it as text instead of running it as a formula. A plain number such as `-12.50` is left as it is. Files read from outside the folder are listed on stderr.
 
 ## check
 

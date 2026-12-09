@@ -37,6 +37,8 @@ pub(crate) mod page_templates;
 #[cfg(feature = "gui")]
 pub(crate) mod pdf;
 pub(crate) mod prefs;
+// Reporter's own files: the cache folder, else a private temp folder.
+pub(crate) mod private_cache;
 // MERGE SEAM (samples): Open sample… (plan 57 §12, phase 9).
 pub(crate) mod samples;
 #[cfg(feature = "server")]
@@ -233,6 +235,11 @@ impl AppState {
         }
         eprintln!("{}: opened {}", APP.log_prefix, folder.root().display());
         Ok(folder)
+    }
+
+    /// Reporter's MBR page templates folder, when it was written.
+    pub(crate) fn page_templates(&self) -> Option<&std::path::Path> {
+        self.inner.page_templates.as_deref()
     }
 
     pub(crate) fn app_dirs(&self) -> &AppDirs {

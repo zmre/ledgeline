@@ -601,13 +601,39 @@ fn escape_html(text: &str) -> String {
         })
 }
 
-/// One CSV field, quoted when it has to be.
-fn csv_field(text: &str) -> String {
+/// One CSV field, quoted when it has to be, and kept from being read as a
+/// spreadsheet formula ([`csv_text`]).
+pub(super) fn csv_field(text: &str) -> String {
+    let text = csv_text(text);
     if text.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", text.replace('"', "\"\""))
     } else {
-        text.to_string()
+        text.into_owned()
     }
+}
+
+/// `text` with a `'` in front when a spreadsheet would read it as a formula
+/// (security finding 14): it starts with `=`, `+`, `-`, `@`, a tab or a
+/// carriage return, as an account name, payee or tag value from a journal
+/// can. A plain number (`-12.50`, `+3`, `-1,234.50`: a sign, then only
+/// digits and `.`/`,`/space grouping) is left alone, so negative amounts
+/// without a commodity stay numbers.
+fn csv_text(text: &str) -> std::borrow::Cow<'_, str> {
+    let risky = text.starts_with(['=', '+', '-', '@', '\t', '\r']);
+    if risky && !is_plain_number(text) {
+        std::borrow::Cow::Owned(format!("'{text}"))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    }
+}
+
+/// A sign, a digit, then only digits and grouping (`.`, `,`, spaces).
+fn is_plain_number(text: &str) -> bool {
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    digits.starts_with(|c: char| c.is_ascii_digit())
+        && digits
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | ' ' | '\u{a0}'))
 }
 
 #[cfg(test)]

@@ -6,8 +6,10 @@
 //! | `GET /api/samples` | the sample folders: id, title, description, the report each opens on |
 //! | `POST /api/samples/open` | `{id}`: writes that sample as of today and opens it (the answer is `/api/open`'s) |
 //!
-//! **Where.** `<cache dir>/reporter-samples/<id>` (the temp dir when there is
-//! no cache dir), so a sample never lands in the user's own folders.
+//! **Where.** `<cache dir>/reporter-samples/<id>` (a folder under the temp
+//! dir, private to this user, when there is no cache dir:
+//! [`super::private_cache`]), so a sample never lands in the user's own
+//! folders.
 //!
 //! **Writing.** Into a missing or empty folder, or over an earlier sample,
 //! which carries [`MARKER`]. Only the sample's own files are overwritten;
@@ -56,7 +58,7 @@ async fn open(
 ) -> ApiResult {
     let OpenBody { id } = body(payload)?;
     let sample = folder(&id).ok_or_else(|| ApiError::bad_request(format!("no sample `{id}`")))?;
-    let dir = sample_dir(state.app_dirs(), sample);
+    let dir = sample_dir(state.app_dirs(), sample).map_err(ApiError::bad_request)?;
     let opened = {
         let state = state.clone();
         blocking(move || {
@@ -71,12 +73,14 @@ async fn open(
 }
 
 /// Where sample `sample` is written.
-pub(crate) fn sample_dir(dirs: &AppDirs, sample: &SampleFolder) -> PathBuf {
-    dirs.cache_dir
-        .as_ref()
-        .unwrap_or(&dirs.temp_dir)
+///
+/// # Errors
+/// There is no cache folder and the temp fallback isn't private to this
+/// user ([`super::private_cache`]).
+pub(crate) fn sample_dir(dirs: &AppDirs, sample: &SampleFolder) -> Result<PathBuf, String> {
+    Ok(super::private_cache::base(dirs)?
         .join(SAMPLES_DIR)
-        .join(sample.id)
+        .join(sample.id))
 }
 
 /// Write `sample` as of `today` into `dir` (see the module docs).
@@ -169,6 +173,10 @@ mod tests {
     fn samples_go_under_the_cache_dir() {
         let root = tempfile::tempdir().expect("a scratch folder");
         let dirs = AppDirs::under(root.path());
-        assert!(sample_dir(&dirs, health()).ends_with(Path::new("cache/reporter-samples/health")));
+        assert!(
+            sample_dir(&dirs, health())
+                .expect("a folder")
+                .ends_with(Path::new("cache/reporter-samples/health"))
+        );
     }
 }

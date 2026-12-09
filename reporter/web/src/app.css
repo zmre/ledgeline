@@ -12,6 +12,22 @@
     height: auto;
 }
 
+/*
+ * A block's HTML (a template's output among it) is drawn inside its box,
+ * never over the app: paint containment clips it and makes the box the
+ * containing block for anything `position: fixed` inside (security finding
+ * 6). In the components layer, so a container's own `overflow-*` utility
+ * (a scrolling table) still wins over the `overflow: hidden` here.
+ */
+@layer components {
+    .lr-contained {
+        position: relative;
+        overflow: hidden;
+        contain: paint;
+        isolation: isolate;
+    }
+}
+
 /* Keyboard hints follow the pointer (the same rule as the other apps). */
 @media not (any-pointer: fine) {
     kbd,

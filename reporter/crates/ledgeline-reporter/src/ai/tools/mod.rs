@@ -30,6 +30,9 @@ use crate::app::AppState;
 const LEFT_OUT: &[&str] = &[
     // A raw hledger argv from the model; run_source is the one way in.
     "hledger",
+    // Runs hledger straight from the model's arguments, past the validator,
+    // the pre-flight and the caps; run_source covers the same totals.
+    "totals",
     // Reads Ledgeline's `/api/reports/*`, which Reporter doesn't serve.
     "ledgeline_report",
     // Replaced by the variants with `set_account_tag`.

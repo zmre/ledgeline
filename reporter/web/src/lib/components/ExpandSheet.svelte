@@ -133,7 +133,7 @@
                     {@render table(grid, "expand-table")}
                 </div>
             {:else if result.html !== null}
-                <div class="flex min-h-0 flex-1 justify-center overflow-auto">
+                <div class="lr-contained flex min-h-0 flex-1 justify-center overflow-auto">
                     <!-- eslint-disable-next-line svelte/no-at-html-tags -- reporter-core's sanitised table HTML -->
                     <div class="w-fit max-w-full">{@html result.html}</div>
                 </div>

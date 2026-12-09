@@ -500,3 +500,28 @@ fn the_grid_matches_the_csv_and_carries_exact_quantities() {
         "a balance report has amounts"
     );
 }
+
+// Security finding 14: a cell a spreadsheet would read as a formula gets a
+// `'`; a plain number (a negative amount with no commodity) stays a number.
+#[test]
+fn csv_cells_never_start_a_formula() {
+    for (cell, want) in [
+        (
+            "=HYPERLINK(\"http://x\")",
+            "\"'=HYPERLINK(\"\"http://x\"\")\"",
+        ),
+        ("+cmd", "'+cmd"),
+        ("-2+3", "'-2+3"),
+        ("@SUM(A1)", "'@SUM(A1)"),
+        ("\tx", "'\tx"),
+        ("-12.50 kWh", "'-12.50 kWh"),
+        ("-12.50", "-12.50"),
+        ("+3", "+3"),
+        ("-1,234.50", "\"-1,234.50\""),
+        ("$-451.90", "$-451.90"),
+        ("expenses:food", "expenses:food"),
+        ("-", "'-"),
+    ] {
+        assert_eq!(format::csv_field(cell), want, "{cell:?}");
+    }
+}

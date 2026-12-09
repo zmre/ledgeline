@@ -171,6 +171,21 @@ fn unquoted(text: &str) -> &str {
 /// a CSV-family data file or a rules file, by `FORMAT:` prefix or extension.
 const DATA_FORMATS: [&str; 4] = ["csv", "ssv", "tsv", "rules"];
 
+/// Whether `path` (an `include` target as written, or a file a glob include
+/// matched) names CSV data or a rules file: a `FORMAT:` prefix or an
+/// extension from [`DATA_FORMATS`], in any case.
+pub(super) fn is_data_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let by_prefix = DATA_FORMATS
+        .iter()
+        .any(|format| lower.starts_with(&format!("{format}:")));
+    let by_extension = Path::new(&lower)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| DATA_FORMATS.contains(&ext));
+    by_prefix || by_extension
+}
+
 /// When `path` (an `include` target as written) is CSV data or a rules file,
 /// the finding to report instead of reading it.
 ///
@@ -180,15 +195,7 @@ const DATA_FORMATS: [&str; 4] = ["csv", "ssv", "tsv", "rules"];
 /// — which iOS does not have and the parser must never start. So the book
 /// opens without those transactions, and says so. (Plan 55 WP2 decision.)
 pub(super) fn data_include(path: &str) -> Option<String> {
-    let lower = path.to_ascii_lowercase();
-    let by_prefix = DATA_FORMATS
-        .iter()
-        .any(|format| lower.starts_with(&format!("{format}:")));
-    let by_extension = Path::new(&lower)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| DATA_FORMATS.contains(&ext));
-    (by_prefix || by_extension).then(|| {
+    is_data_path(path).then(|| {
         format!(
             "This book includes CSV data or CSV rules ({path}). hledger 2 converts it and reads \
              its transactions; Ledgeline does not convert CSV inside a journal, so those \

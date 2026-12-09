@@ -59,7 +59,7 @@
                     onclick={() => draft.pickType(k.name)}
                 >
                     <span class="flex items-center gap-1 text-xs font-semibold"><KindIcon kind={k.name} />{k.name}</span>
-                    <span class="pointer-events-none min-h-0 flex-1 overflow-hidden [&_svg]:h-full [&_svg]:max-w-full [&_table]:text-[0.5rem]">
+                    <span class="lr-contained pointer-events-none min-h-0 flex-1 overflow-hidden [&_svg]:h-full [&_svg]:max-w-full [&_table]:text-[0.5rem]">
                         {#if thumb?.svg}
                             <!-- eslint-disable-next-line svelte/no-at-html-tags -- reporter-core's SVG -->
                             {@html thumb.svg}
