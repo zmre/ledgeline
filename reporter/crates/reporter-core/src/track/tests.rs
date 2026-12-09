@@ -819,6 +819,23 @@ fn declare_commodity_goes_with_the_other_directives() {
 }
 
 #[test]
+fn declare_commodity_skips_comment_blocks() {
+    let vault = Arc::new(MemVault::with_root("/b").with_file(
+        "main.journal",
+        "commodity 1.0 kg\n\ncomment\ncommodity 1.0 pts\nend comment\n\n\
+         account mood  ; track: score\n\n2026-01-01\n    (mood)  3 pts\n",
+    ));
+    let pts = declare(&vault, "pts", Some("mood"));
+    assert!(pts.changed, "a directive in a comment block declares nothing");
+    assert_eq!(
+        read(&vault, "main.journal"),
+        "commodity 1.0 kg\ncommodity 1.0 pts\n\ncomment\ncommodity 1.0 pts\nend comment\n\n\
+         account mood  ; track: score\n\n2026-01-01\n    (mood)  3 pts\n",
+        "after the last real directive, not inside the block"
+    );
+}
+
+#[test]
 fn declare_commodity_above_the_account_else_at_the_end() {
     let vault = Arc::new(
         MemVault::with_root("/b")
