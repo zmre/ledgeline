@@ -1203,3 +1203,36 @@ favourites). e2e (written, not run), last in `track.e2e.ts`: a two-row
 book on its card; a lift with a level row and the row keys; save as
 template, prefill, pin to ⌘⌥1; Use as template…; an unbalanced real entry
 refused.
+
+<!-- MERGE SEAM (docs) -->
+### 2026-12-08 — phase 9: the manual (docs)
+
+Branch `2026-12-08-p9-docs`. The user manual is `docs/reporter/` (16 pages:
+index, blocks, display types, report commands, writing, views and layout,
+export, snapshots, trackers and entries, goals, template blocks, command
+line, security, settings, sample reports, keyboard), linked from the
+manual's map in `docs/index.md`; the developer page is
+`docs/development/reporter.md`, linked from `docs/development/index.md`.
+`just docs-build` passes.
+
+- **Images.** `docs/reporter/images/lr-*.svg` (ten chart types) are
+  `ledgeline-reporter render` output over `reporter/docs-gallery/`: an
+  invented `books.journal` written by `generate.py` (fixed formulas),
+  `gallery.md` with one block per type (ids pinned), and `render.sh`
+  (`--today 2026-12-08`, snapshot colours, so they read in light and dark).
+  The Table and Template examples on the page are `query`/`embed` output
+  pasted by hand.
+- **Written from the code, where it differs from the plans:**
+  - `colors=` takes palette slots 1–14 and `other`/`in`/`out` only
+    (`render/options.rs`), although `blocks::option_help` says "or CSS
+    colours". The docs follow the code; one of the two should change.
+  - `group=` on Table is documented as not supported yet (it warns).
+  - `snapshots: auto` is documented as working like `on-save`: nothing
+    writes on a timer yet.
+  - `[reporter] journals` (narrowing Track) isn't read; not documented.
+  - `render` doesn't load template files (it shows the table with a
+    warning); `embed` does. Documented as such in the CLI page.
+- **Left for the other phase 9 work** (marked `MERGE SEAM (docs)` in the
+  pages): download names and install steps in `docs/reporter/index.md`
+  ("Getting it"), and the list of sample folders in
+  `docs/reporter/gallery.md`, which refers to "Open sample…" in general.

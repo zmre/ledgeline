@@ -1,0 +1,52 @@
+---
+title: Goals
+description: "Goals in Ledgeline Reporter are hledger periodic budget rules: setting them in the app, rest days with every weekday, stacked goals, level targets, and charting goals with --budget."
+order: 90
+tags: [reporter, budget]
+---
+
+# Goals
+
+A goal is an hledger budget rule: a `~` periodic transaction with a posting to the tracker's account. Ledgeline's [Budget](../budget.md) tab reads the same rules, and `hledger bal --budget` reports against them.
+
+```journal
+~ weekly from 2026-06-01
+    (fitness:run)        20.0 mi
+
+~ every weekday from 2026-06-01
+    (habits:floss)          1
+
+~ monthly
+    expenses:groceries   $520.00
+    assets:checking
+```
+
+## Setting a goal
+
+In a tracker's detail, **Set a goal** (<kbd>G</kbd>) takes an amount and a period: daily, weekly, monthly, quarterly, yearly, or every weekday. **New tracker** asks for one too. Reporter writes the rule into the file that holds the tracker's other goals, else the first file with any `~` rule, else the main journal, and reads it back before saving.
+
+The card on Metrics measures the goal's period: a weekly goal gives a weekly card with a ring toward it.
+
+## Rest days
+
+`~ every weekday` sets a goal for Monday to Friday only. Weekends have no goal, so they're rest days: a [Streak](display-types.md#streak) with `of=goal` skips them instead of counting them as missed. The Metrics card does the same.
+
+## Goals of several periods add up
+
+A tracker may have goals of more than one period, but hledger adds every rule's goal that falls in a report's period. A weekly 25 mi goal and a monthly 90 mi goal give December a 190 mi budget. Reporter allows it and warns: the card shows "goals stack", and the detail and `ledgeline-reporter trackers` name each goal.
+
+## Levels
+
+A level, such as weight, has no budget: hledger budgets changes, not readings. Set its `target:` tag instead (`target: 175`) in Settings → Accounts. Reporter shows the target, and a Value tile measures against it, but `--budget` doesn't see it.
+
+## Charting goals
+
+Add `--budget` to a `balance` source, and display it with [ActualVsGoal](display-types.md#actualvsgoal), which draws a bar per account with the goal and today's pace:
+
+```text
+bal fitness:run expenses:groceries -M --budget
+
+ActualVsGoal
+```
+
+[Streak](display-types.md#streak) and [Calendar](display-types.md#calendar) take a goal too: `of=goal` reads the `~` rules through `--budget`, and Calendar's `goal=N` takes a number.
