@@ -50,8 +50,10 @@ pub fn report_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
         .collect();
     // Written amounts first; an inferred one counts only for a commodity no
     // written amount has (its style and places both).
-    let mut first_seen: BTreeMap<Commodity, AmountStyle> = BTreeMap::new();
-    let mut first_inferred: BTreeMap<Commodity, AmountStyle> = BTreeMap::new();
+    // Keyed by BORROWED commodity: cloning the symbol per amount was most of
+    // this pass's cost; only the few distinct ones are copied, at the end.
+    let mut first_seen: BTreeMap<&Commodity, AmountStyle> = BTreeMap::new();
+    let mut first_inferred: BTreeMap<&Commodity, AmountStyle> = BTreeMap::new();
     let mut max_places: HashMap<&Commodity, u32> = HashMap::new();
     let mut inferred_places: HashMap<&Commodity, u32> = HashMap::new();
     for (inferred, amount) in posting_amounts_inferred(journal) {
@@ -65,12 +67,11 @@ pub fn report_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
             .entry(&amount.commodity)
             .and_modify(|max| *max = (*max).max(places))
             .or_insert(places);
-        seen.entry(amount.commodity.clone()).or_insert_with(|| {
-            match declared.get(&amount.commodity) {
+        seen.entry(&amount.commodity)
+            .or_insert_with(|| match declared.get(&amount.commodity) {
                 Some(style) => (*style).clone(),
                 None => amount.style.clone(),
-            }
-        });
+            });
     }
     for (commodity, style) in first_inferred {
         first_seen.entry(commodity).or_insert(style);
@@ -79,17 +80,17 @@ pub fn report_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
         .into_iter()
         .map(|(commodity, style)| {
             let max = max_places
-                .get(&commodity)
-                .or_else(|| inferred_places.get(&commodity))
+                .get(commodity)
+                .or_else(|| inferred_places.get(commodity))
                 .copied()
                 .unwrap_or(0);
             let precision = style.precision.max(max);
-            let digit_groups = match grouping.get(&commodity) {
+            let digit_groups = match grouping.get(commodity) {
                 Some(groups) => groups.clone(),
                 None => style.digit_groups,
             };
             (
-                commodity,
+                commodity.clone(),
                 AmountStyle {
                     precision,
                     digit_groups,

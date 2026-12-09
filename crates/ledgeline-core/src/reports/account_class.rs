@@ -47,14 +47,21 @@ pub struct AccountClass {
 /// declared, and every implied ancestor), keyed by full name.
 #[must_use]
 pub fn account_classes(journal: &Journal) -> BTreeMap<String, AccountClass> {
+    account_classes_among(journal, &journal_to_accountnames(journal))
+}
+
+/// [`account_classes`] over `names`, the journal's `/accountnames` already in
+/// hand, so a caller that has them skips another pass over every posting.
+#[must_use]
+pub(crate) fn account_classes_among(
+    journal: &Journal,
+    names: &[String],
+) -> BTreeMap<String, AccountClass> {
     let types = AccountTypes::new(&account_decls_from(&journal.accounts));
     let terms = declared_bs_terms(&journal.accounts);
-    journal_to_accountnames(journal)
-        .into_iter()
-        .map(|name| {
-            let class = classify(&name, &types, &terms);
-            (name, class)
-        })
+    names
+        .iter()
+        .map(|name| (name.clone(), classify(name, &types, &terms)))
         .collect()
 }
 

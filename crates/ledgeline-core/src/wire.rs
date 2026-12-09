@@ -14,13 +14,13 @@ use crate::model::{
     AccountDeclaration, AccountName, Amount, AmountStyle, CommoditySide, CostKind, FindingKind,
     Generated, Journal, Posting, PostingType, PriceDirective, SourcePos, Status, Transaction,
 };
+use crate::reports::account_class::account_classes_among;
 use crate::reports::account_types::{declared_descendant_types, infer_account_type, root_type};
 use crate::reports::{
     ACCOUNT_TYPE_TAG, AccountClass, AccountType, AccountTypes, BS_GROUP_TAG, BS_TERM_TAG, BsTerm,
-    CF_GROUP_TAG, CF_SECTION_TAG, IS_GROUP_TAG, IS_SECTION_TAG, KPI_TAG, KpiRole, account_classes,
-    account_decls, declared_kpi_roles, declared_types, expected_type, kpi_resolver,
-    parse_account_type_tag, parse_bs_term_tag, parse_cf_section_tag, parse_is_section_tag,
-    parse_kpi_tag,
+    CF_GROUP_TAG, CF_SECTION_TAG, IS_GROUP_TAG, IS_SECTION_TAG, KPI_TAG, KpiRole, account_decls,
+    declared_kpi_roles, declared_types, expected_type, kpi_resolver, parse_account_type_tag,
+    parse_bs_term_tag, parse_cf_section_tag, parse_is_section_tag, parse_kpi_tag,
 };
 use crate::title::{journal_title, main_file_name};
 use serde::Serialize;
@@ -1824,7 +1824,7 @@ pub struct WireJournalInfo {
     /// Latest primary transaction date, `null` for an empty journal.
     last_date: Option<String>,
     /// Every account `/accountnames` lists, with its resolved type and
-    /// balance-sheet term — see [`account_classes`].
+    /// balance-sheet term — see [`account_classes`](crate::reports::account_classes).
     accounts: BTreeMap<String, WireAccountClass>,
     /// Plan 57 R5: every account closed by a `closed:` date (its own or a
     /// parent's), with that date — what the pickers hide after it. Left out
@@ -1869,6 +1869,8 @@ impl From<&AccountClass> for WireAccountClass {
 #[must_use]
 pub fn journal_to_info(journal: &Journal) -> WireJournalInfo {
     let span = journal_meta::date_span(journal);
+    // One `/accountnames` pass shared by `accounts` and `closedAccounts`.
+    let names = journal_to_accountnames(journal);
     WireJournalInfo {
         title: journal_title(journal),
         file: main_file_name(journal),
@@ -1885,11 +1887,14 @@ pub fn journal_to_info(journal: &Journal) -> WireJournalInfo {
         txn_count: journal.transactions.len(),
         first_date: span.map(|(first, _)| first.to_string()),
         last_date: span.map(|(_, last)| last.to_string()),
-        accounts: account_classes(journal)
+        accounts: account_classes_among(journal, &names)
             .iter()
             .map(|(name, class)| (name.clone(), WireAccountClass::from(class)))
             .collect(),
-        closed_accounts: crate::accounts::closed::closed_accounts(journal),
+        closed_accounts: crate::accounts::closed::closed_among(
+            &crate::accounts::closed::declared_closed(&journal.accounts),
+            &names,
+        ),
     }
 }
 
@@ -1906,19 +1911,29 @@ pub fn journal_to_accountnames(journal: &Journal) -> Vec<String> {
     // hundreds of thousands of postings, and expanding every posting's
     // ancestors (one `String` per segment) was 1.5 million allocations at 200k
     // transactions for the same few hundred answers.
-    let distinct: HashSet<&AccountName> = journal
+    let mut distinct = posted_accounts(journal);
+    distinct.extend(journal.accounts.iter().map(|declaration| &declaration.name));
+    self_and_ancestors_sorted(distinct).into_iter().collect()
+}
+
+/// Every distinct account the journal's postings name, borrowed — the small
+/// set the account payloads expand, instead of one ancestor walk per posting.
+fn posted_accounts(journal: &Journal) -> HashSet<&AccountName> {
+    journal
         .transactions
         .iter()
         .flat_map(|transaction| &transaction.postings)
         .map(|posting| &posting.account)
-        .chain(journal.accounts.iter().map(|declaration| &declaration.name))
-        .collect();
-    // A BTreeSet dedupes the ancestors and yields the names in lexical order.
-    distinct
+        .collect()
+}
+
+/// `accounts` and all of their ancestors, deduped and in lexical order.
+fn self_and_ancestors_sorted<'a>(
+    accounts: impl IntoIterator<Item = &'a AccountName>,
+) -> BTreeSet<String> {
+    accounts
         .into_iter()
         .flat_map(AccountName::self_and_ancestors)
-        .collect::<BTreeSet<String>>()
-        .into_iter()
         .collect()
 }
 
@@ -1941,10 +1956,12 @@ pub fn journal_to_accountnames_value(
 /// lexically (so `"$"` precedes the alphabetic symbols).
 #[must_use]
 pub fn journal_to_commodities(journal: &Journal) -> Vec<String> {
+    // Borrowed and deduped FIRST: a journal writes a few dozen symbols across
+    // hundreds of thousands of amounts, so only the distinct ones are copied.
     let from_directives = journal
         .commodity_styles
         .iter()
-        .map(|(commodity, _)| commodity.0.clone());
+        .map(|(commodity, _)| commodity.0.as_str());
     let from_amounts = journal
         .transactions
         .iter()
@@ -1957,13 +1974,18 @@ pub fn journal_to_commodities(journal: &Journal) -> Vec<String> {
         })
         .flat_map(amount_commodities);
     let from_prices = journal.prices.iter().flat_map(|price| {
-        std::iter::once(price.commodity.0.clone()).chain(amount_commodities(&price.price))
+        std::iter::once(price.commodity.0.as_str()).chain(amount_commodities(&price.price))
     });
-    from_directives
+    let distinct: HashSet<&str> = from_directives
         .chain(from_amounts)
         .chain(from_prices)
-        .collect::<BTreeSet<String>>()
+        .collect();
+    // `&str` sorts exactly as `String` does, so the order is unchanged.
+    distinct
         .into_iter()
+        .collect::<BTreeSet<&str>>()
+        .into_iter()
+        .map(str::to_string)
         .collect()
 }
 
@@ -1978,12 +2000,11 @@ pub fn journal_to_commodities_value(
 }
 
 /// An amount's own commodity plus every commodity nested in its cost chain.
-fn amount_commodities(amount: &Amount) -> Vec<String> {
-    let mut names = vec![amount.commodity.0.clone()];
-    if let Some(cost) = amount.effective_cost() {
-        names.extend(amount_commodities(cost.amount));
-    }
-    names
+fn amount_commodities(amount: &Amount) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(amount), |amount| {
+        amount.effective_cost().map(|cost| cost.amount)
+    })
+    .map(|amount| amount.commodity.0.as_str())
 }
 
 // ===========================================================================
@@ -2110,12 +2131,7 @@ struct AccountContext<'a> {
 /// still lists it.
 #[must_use]
 pub fn journal_to_accounts(journal: &Journal) -> Vec<WireAccount> {
-    let names: BTreeSet<String> = journal
-        .transactions
-        .iter()
-        .flat_map(|transaction| &transaction.postings)
-        .flat_map(|posting| posting.account.self_and_ancestors())
-        .collect();
+    let names = self_and_ancestors_sorted(posted_accounts(journal));
 
     // Iterating `names` in lexical order keeps each child list sorted.
     let children = names
