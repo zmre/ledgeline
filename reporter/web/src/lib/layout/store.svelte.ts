@@ -53,6 +53,8 @@ export class LayoutDraft {
     saving = $state(false);
     saveError = $state<string | null>(null);
     confirmDiscard = $state(false);
+    /** "Edit as text" is waiting on the server's compaction. */
+    switching = $state(false);
     readonly #original: {layout: Layout; assignment: Assignment; raw: string; gap: string};
     #compactTimer: ReturnType<typeof setTimeout> | undefined;
     #compactSeq = 0;
@@ -165,15 +167,49 @@ export class LayoutDraft {
         this.status = "A new 12 × 12 canvas: draw the areas.";
     }
 
-    /** Edit the canvas's template as text. */
-    editAsText(): void {
-        this.rawTemplate = this.compact ?? this.rawTemplate;
-        this.rawGap = this.layout.gap ?? "";
-        this.mode = "raw";
+    /**
+     * Edit the canvas's template as text: the compact template of the canvas
+     * as it is now, asked for there and then (the debounced one may be stale
+     * or still pending). When that fails, an unchanged canvas falls back to
+     * the file's own template; a changed one stays, with the error, rather
+     * than drop the changes.
+     */
+    async editAsText(): Promise<void> {
+        if (this.mode !== "canvas" || this.switching) return;
+        clearTimeout(this.#compactTimer);
+        const seq = ++this.#compactSeq;
+        const layout = $state.snapshot(this.layout);
+        this.switching = true;
+        try {
+            let template: string | null;
+            try {
+                template = (await api.compactTemplate(layout)).template;
+                this.compact = template;
+                this.compactError = null;
+            } catch (error) {
+                if (this.dirty) {
+                    this.compactError = message(error);
+                    this.status = `The canvas can't be shown as text: ${this.compactError}`;
+                    return;
+                }
+                template = null;
+            }
+            // The canvas changed while the server answered: its text is stale.
+            if (seq !== this.#compactSeq || !sameLayout(layout, this.layout)) {
+                this.status = "The canvas changed: choose Edit as text again.";
+                return;
+            }
+            this.rawTemplate = template ?? this.rawTemplate;
+            this.rawGap = this.layout.gap ?? "";
+            this.mode = "raw";
+        } finally {
+            this.switching = false;
+        }
     }
 
     dispose(): void {
         clearTimeout(this.#compactTimer);
+        this.#compactSeq++;
     }
 }
 

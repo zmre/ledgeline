@@ -4,6 +4,7 @@
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import {flushSync, tick} from "svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
+import * as layoutApi from "#lib/layout/api.js";
 import type {LayoutSource} from "#lib/layout/api.js";
 import {LayoutDraft, layoutEditor} from "#lib/layout/store.svelte.js";
 import LayoutEditor from "./LayoutEditor.svelte";
@@ -111,5 +112,47 @@ describe("layout editor", () => {
         expect(draft.mode).toBe("raw");
         expect(screen.getByTestId("layout-undrawable").textContent).toContain("repeat()");
         expect((screen.getByTestId("layout-raw") as HTMLTextAreaElement).value).toBe('"a b" / repeat(2, 1fr)');
+    });
+});
+
+// "Edit as text" asks for the canvas's compact template there and then (code
+// review 2026-12-08, finding 16): never a stale or missing debounced one.
+describe("edit as text", () => {
+    it("uses the canvas as it is now, before the debounced compaction ran", async () => {
+        const draft = new LayoutDraft(SOURCE);
+        draft.draw({row: 0, column: 0, rows: 2, columns: 6});
+        expect(draft.compact).toBeNull();
+        vi.mocked(layoutApi.compactTemplate).mockResolvedValueOnce({template: '"spending" / 1fr', gap: null});
+        await draft.editAsText();
+        expect(
+            vi
+                .mocked(layoutApi.compactTemplate)
+                .mock.calls.at(-1)?.[0]
+                .areas.map((a) => a.name)
+        ).toEqual(["spending"]);
+        expect(draft.mode).toBe("raw");
+        expect(draft.rawTemplate).toBe('"spending" / 1fr');
+        draft.dispose();
+    });
+
+    it("refuses with the error when the compaction fails on a changed canvas", async () => {
+        const draft = new LayoutDraft(SOURCE);
+        draft.draw({row: 0, column: 0, rows: 2, columns: 6});
+        vi.mocked(layoutApi.compactTemplate).mockRejectedValueOnce(new Error("server gone"));
+        await draft.editAsText();
+        expect(draft.mode).toBe("canvas");
+        expect(draft.compactError).toBe("server gone");
+        expect(draft.status).toContain("server gone");
+        draft.dispose();
+    });
+
+    it("falls back to the file's template when the compaction fails on an unchanged canvas", async () => {
+        const layout = {columns: ["1fr"], rows: ["1fr"], areas: [{name: "a", row: 0, column: 0, rows: 1, columns: 1}], gap: null};
+        const draft = new LayoutDraft({...SOURCE, template: '"a" / 1fr', layout, compact: null});
+        vi.mocked(layoutApi.compactTemplate).mockRejectedValueOnce(new Error("server gone"));
+        await draft.editAsText();
+        expect(draft.mode).toBe("raw");
+        expect(draft.rawTemplate).toBe('"a" / 1fr');
+        draft.dispose();
     });
 });

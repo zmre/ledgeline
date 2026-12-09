@@ -117,7 +117,14 @@
             <span class="truncate text-sm text-base-content/60">{draft.path}</span>
             <span class="ml-auto"></span>
             {#if draft.mode === "canvas"}
-                <button type="button" class="btn btn-ghost btn-sm" data-control data-testid="layout-as-text" onclick={() => draft.editAsText()}>
+                <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    data-control
+                    data-testid="layout-as-text"
+                    disabled={draft.switching}
+                    onclick={() => void draft.editAsText()}
+                >
                     Edit as text
                 </button>
             {/if}
