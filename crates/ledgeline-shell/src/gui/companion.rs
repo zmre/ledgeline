@@ -49,8 +49,8 @@ pub const INVOICER: Companion = Companion {
     install_folder: "Ledgeline Invoicer",
 };
 
-/// Ledgeline Reporter (plan 57; its bundle and MSI come in phase 9:
-/// `assets/reporter/Info.plist.in`, `assets/windows/ledgeline-reporter.wxs`).
+/// Ledgeline Reporter (plan 57; `assets/reporter/Info.plist.in`,
+/// `assets/windows/ledgeline-reporter.wxs`).
 pub const REPORTER: Companion = Companion {
     name: "Ledgeline Reporter",
     bundle_id: "com.zmre.ledgeline.reporter",
