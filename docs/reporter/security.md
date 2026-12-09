@@ -50,7 +50,7 @@ A report's `journal:` and a journal's `include` may leave the folder: `../shared
 
 Reading outside the folder is never silent. `check` prints a note, `query` prints the list on stderr, and the app shows it. An outside file's contents never appear in an error message.
 
-Reporter never writes outside the folder on its own: snapshots, snapshot images and new files stay inside it and never go through a link. Entries you log yourself, and edits you make, may write through to an outside journal, as in Ledgeline.
+Reporter never writes outside the folder on its own: snapshots, snapshot images and new files stay inside it and never go through a link. Nor does it copy outside data in on its own: automatic snapshots (`snapshots: auto`) skip a report that reads a file from outside the folder. **Refresh snapshots**, which you ask for, still writes it. Entries you log yourself, and edits you make, may write through to an outside journal, as in Ledgeline.
 
 ## Report pages
 

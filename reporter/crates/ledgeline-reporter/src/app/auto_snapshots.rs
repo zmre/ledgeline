@@ -17,6 +17,11 @@
 //!   replaced only if it is still the revision read. Snapshots go only where
 //!   [`reporter_core::ReportRoot::may_write`] allows: never outside the
 //!   folder, never through a link out of it.
+//! - **Not for data from outside the folder.** A report whose journals read
+//!   a file outside the folder ([`reporter_core::Inputs::outside_files`]) is
+//!   skipped, and the skip logged: an automatic write would copy that data
+//!   into the folder (often a shared repository) without anyone asking.
+//!   **Refresh snapshots** still writes it, because then someone asked.
 //!
 //! The state is the open folder's and memory only: reopening a folder (or
 //! the app) starts every report's window afresh.
@@ -180,37 +185,99 @@ pub(crate) fn after_change(
         };
         let weak = Arc::downgrade(folder);
         let ctx = ctx.clone();
+        // Released however the write ends: a panic in it (or a cancelled
+        // task) must not leave the report busy, and never written, again.
+        let claim = Claim::new(weak.clone(), path.clone());
         runtime.spawn(async move {
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
             }
-            let _ = tokio::task::spawn_blocking(move || write_now(&weak, &ctx, &path)).await;
+            let task = tokio::task::spawn_blocking(move || {
+                let mut claim = claim;
+                claim.wrote_at = write_now(&weak, &ctx, &claim.path);
+            });
+            if let Err(error) = task.await {
+                eprintln!("{}: automatic snapshots failed: {error}", APP.log_prefix);
+            }
         });
     }
 }
 
-/// The write itself, if the folder is still open and the report still
-/// wants it.
-fn write_now(folder: &Weak<OpenFolder>, ctx: &AutoContext, path: &VaultPath) {
-    let Some(folder) = folder.upgrade() else {
-        return;
-    };
-    let prefs = (ctx.prefs)();
-    let still_auto = store::open(folder.report_root(), path)
-        .is_ok_and(|opened| is_auto(&opened.text, prefs.mode.as_deref()));
-    let mut wrote_at = None;
-    if still_auto {
-        let mut saved = Saved::default();
-        match embed_blocks(&folder, &ctx.engines, path, None, prefs.images, &mut saved) {
-            Ok(true) => {
-                wrote_at = Some(Instant::now());
-                eprintln!("{}: snapshots updated in {path}", APP.log_prefix);
-            }
-            Ok(false) => {}
-            Err(why) => eprintln!("{}: {path}: snapshots not updated: {why}", APP.log_prefix),
+/// A report's claim on the throttle ([`AutoSnapshots::claim`]), released
+/// when dropped, with `wrote_at` when the write changed the report.
+struct Claim {
+    folder: Weak<OpenFolder>,
+    path: VaultPath,
+    wrote_at: Option<Instant>,
+}
+
+impl Claim {
+    fn new(folder: Weak<OpenFolder>, path: VaultPath) -> Self {
+        Self {
+            folder,
+            path,
+            wrote_at: None,
         }
     }
-    folder.auto_snapshots().release(path, wrote_at);
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        if let Some(folder) = self.folder.upgrade() {
+            folder.auto_snapshots().release(&self.path, self.wrote_at);
+        }
+    }
+}
+
+/// The files outside the folder `path`'s journals read (their spellings
+/// from it); empty when there are none, or when the journals can't be
+/// pre-flighted (the write then fails, and says why, as it would anyway).
+fn outside_inputs(folder: &OpenFolder, path: &VaultPath, text: &str) -> Vec<String> {
+    let root = folder.report_root();
+    let report = Report::parse(text);
+    root.resolve_journals(path, &report.frontmatter)
+        .ok()
+        .and_then(|journals| folder.inputs(&journals.paths).ok())
+        .map(|inputs| inputs.outside_files().to_vec())
+        .unwrap_or_default()
+}
+
+/// The write itself, if the folder is still open and the report still
+/// wants it; when it changed the report.
+fn write_now(folder: &Weak<OpenFolder>, ctx: &AutoContext, path: &VaultPath) -> Option<Instant> {
+    let folder = folder.upgrade()?;
+    let prefs = (ctx.prefs)();
+    let text = store::open(folder.report_root(), path)
+        .ok()
+        .map(|opened| opened.text)
+        .filter(|text| is_auto(text, prefs.mode.as_deref()))?;
+    let outside = outside_inputs(&folder, path, &text);
+    if !outside.is_empty() {
+        eprintln!(
+            "{}: {path}: snapshots not updated automatically: the report reads {} from outside \
+             the folder ({}); use Refresh snapshots to write them",
+            APP.log_prefix,
+            if outside.len() == 1 {
+                "a file"
+            } else {
+                "files"
+            },
+            outside.join(", ")
+        );
+        return None;
+    }
+    let mut saved = Saved::default();
+    match embed_blocks(&folder, &ctx.engines, path, None, prefs.images, &mut saved) {
+        Ok(true) => {
+            eprintln!("{}: snapshots updated in {path}", APP.log_prefix);
+            Some(Instant::now())
+        }
+        Ok(false) => None,
+        Err(why) => {
+            eprintln!("{}: {path}: snapshots not updated: {why}", APP.log_prefix);
+            None
+        }
+    }
 }
 
 #[cfg(test)]
@@ -246,6 +313,120 @@ mod tests {
         assert_eq!(auto.claim(&a, after, window), Decision::Now);
         auto.release(&a, None);
         assert_eq!(auto.claim(&a, after, window), Decision::Now);
+    }
+
+    /// The `outside` fixture (`books/` reading `shared/`), copied, with
+    /// `reports/garden.md` (whose journal is outside) on `snapshots: auto`,
+    /// and an inside-only `reports/inside.md` beside it; the folder opened.
+    fn outside_books() -> (tempfile::TempDir, Arc<OpenFolder>) {
+        fn copy(src: &std::path::Path, dest: &std::path::Path) {
+            std::fs::create_dir_all(dest).expect("mkdir");
+            for entry in std::fs::read_dir(src).expect("read_dir") {
+                let entry = entry.expect("entry");
+                let to = dest.join(entry.file_name());
+                if entry.file_type().expect("type").is_dir() {
+                    copy(&entry.path(), &to);
+                } else {
+                    std::fs::copy(entry.path(), &to).expect("copy");
+                }
+            }
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        copy(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/outside"),
+            dir.path(),
+        );
+        let books = dir.path().join("books");
+        let garden = books.join("reports/garden.md");
+        let text = std::fs::read_to_string(&garden).expect("garden");
+        std::fs::write(
+            &garden,
+            text.replace("type: report\n", "type: report\nsnapshots: auto\n"),
+        )
+        .expect("write");
+        std::fs::write(
+            books.join("inside.journal"),
+            "2026-11-03 Market\n    expenses:food  $20.00\n    assets:cash\n",
+        )
+        .expect("journal");
+        std::fs::write(
+            books.join("reports/inside.md"),
+            "---\ntype: report\nsnapshots: auto\njournal: ../inside.journal\n---\n\n\
+             ```ledgeline-report\nbal expenses\n```\n",
+        )
+        .expect("report");
+        let target = super::super::folder::Target::of(&books).expect("target");
+        let theme = Arc::new(std::sync::RwLock::new("default".to_string()));
+        let folder = Arc::new(OpenFolder::open(&target, false, theme, None).expect("opens"));
+        (dir, folder)
+    }
+
+    fn context() -> AutoContext {
+        AutoContext {
+            engines: Arc::new(Engines::default()),
+            prefs: Arc::new(|| SnapshotPrefs {
+                mode: None,
+                images: None,
+            }),
+        }
+    }
+
+    // Security finding 3a: `snapshots: auto` never copies data read from
+    // outside the folder into it; Refresh snapshots (asked for) still can.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_auto_report_reading_outside_the_folder_is_not_written() {
+        let (_dir, folder) = outside_books();
+        let garden = vp("reports/garden.md");
+        let text = store::open(folder.report_root(), &garden)
+            .expect("open")
+            .text;
+        assert!(
+            !outside_inputs(&folder, &garden, &text).is_empty(),
+            "garden reads outside the folder"
+        );
+        let inside = vp("reports/inside.md");
+        let inside_text = store::open(folder.report_root(), &inside)
+            .expect("open")
+            .text;
+        assert!(outside_inputs(&folder, &inside, &inside_text).is_empty());
+        let weak = Arc::downgrade(&folder);
+        assert_eq!(write_now(&weak, &context(), &garden), None);
+        let after = store::open(folder.report_root(), &garden)
+            .expect("open")
+            .text;
+        assert_eq!(after, text, "nothing written");
+        // The control (needs hledger): the inside report is written.
+        if std::env::var("LEDGELINE_HLEDGER").is_ok_and(|v| !v.is_empty()) {
+            assert!(write_now(&weak, &context(), &inside).is_some());
+            let written = store::open(folder.report_root(), &inside)
+                .expect("open")
+                .text;
+            assert!(written.contains("ledgeline-report:begin"), "{written}");
+        }
+    }
+
+    // Code review 24: a write that panics still releases its claim, so the
+    // report isn't marked busy (and never written again) for good.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_panicking_write_releases_the_report() {
+        let (_dir, folder) = outside_books();
+        let path = vp("reports/inside.md");
+        let now = Instant::now();
+        assert_eq!(
+            folder.auto_snapshots().claim(&path, now, AUTO_INTERVAL),
+            Decision::Now
+        );
+        let claim = Claim::new(Arc::downgrade(&folder), path.clone());
+        let task = tokio::task::spawn_blocking(move || {
+            let _claim = claim;
+            panic!("a write that panics");
+        });
+        assert!(task.await.is_err());
+        assert_eq!(
+            folder.auto_snapshots().claim(&path, now, AUTO_INTERVAL),
+            Decision::Now,
+            "released, not Queued forever"
+        );
     }
 
     #[test]
