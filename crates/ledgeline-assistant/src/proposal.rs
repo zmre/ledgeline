@@ -1313,8 +1313,17 @@ type FileLines = (VaultPath, Vec<(usize, ledgeline_core::LineEdit)>);
 /// The plan's line changes, as the editor's line edits, file by file.
 fn line_edits(editor: &mut JournalEditor, plan: &Plan) -> Result<Vec<FileLines>, (usize, String)> {
     let mut by_file: Vec<FileLines> = Vec::new();
-    for (n, change) in &plan.lines {
+    for (at, (n, change)) in plan.lines.iter().enumerate() {
         let n = *n;
+        // Tag changes to one directive are made together, at the first: two
+        // edits of the same line would be refused as naming it twice.
+        if let LineChange::AccountTag { key, line, .. } = change
+            && plan.lines[..at].iter().any(|(_, earlier)| {
+                matches!(earlier, LineChange::AccountTag { key: k, line: l, .. } if k == key && l == line)
+            })
+        {
+            continue;
+        }
         let fail = |message: String| (n, message);
         let (path, line) = match change {
             LineChange::Text { file, line, .. } => {
@@ -1367,11 +1376,10 @@ fn line_edits(editor: &mut JournalEditor, plan: &Plan) -> Result<Vec<FileLines>,
             LineChange::Declaration(change) => {
                 found.extend(declaration_line_edits(&text, change).map_err(fail)?);
             }
-            LineChange::AccountTag { name, value, .. } => {
+            LineChange::AccountTag { key, .. } => {
+                let wanted = directive_tags(plan, key, line);
                 found.extend(ledgeline_core::accounts::tags::directive_tag_edits(
-                    &text,
-                    line,
-                    &[(name.as_str(), value.as_deref())],
+                    &text, line, &wanted,
                 ));
             }
         }
@@ -1385,6 +1393,31 @@ fn line_edits(editor: &mut JournalEditor, plan: &Plan) -> Result<Vec<FileLines>,
         entry.extend(found.into_iter().map(|edit| (n, edit)));
     }
     Ok(by_file)
+}
+
+/// Every tag the plan sets or removes on the directive at `line` of `key`,
+/// in the order first named; a tag named twice takes the later value.
+fn directive_tags<'a>(plan: &'a Plan, key: &Path, line: usize) -> Vec<(&'a str, Option<&'a str>)> {
+    let mut wanted: Vec<(&str, Option<&str>)> = Vec::new();
+    for (_, change) in &plan.lines {
+        let LineChange::AccountTag {
+            key: k,
+            line: l,
+            name,
+            value,
+        } = change
+        else {
+            continue;
+        };
+        if k.as_path() != key || *l != line {
+            continue;
+        }
+        match wanted.iter_mut().find(|(n, _)| *n == name.as_str()) {
+            Some(slot) => slot.1 = value.as_deref(),
+            None => wanted.push((name.as_str(), value.as_deref())),
+        }
+    }
+    wanted
 }
 
 /// Apply the plan's line changes, all of one file's together (their line
@@ -2637,6 +2670,21 @@ mod tests {
         assert!(
             !editor.text().contains("account expenses:coffee"),
             "nothing appended"
+        );
+    }
+
+    #[test]
+    fn two_tags_on_one_declared_account_are_one_line_edit() {
+        let (mut editor, accounts) = split_books();
+        let track = tag("expenses:coffee", "track", Some("sum"));
+        let better = tag("expenses:coffee", "better", Some("down"));
+        let kind = tag("expenses:coffee", "type", Some("C"));
+        let again = tag("expenses:coffee", "track", Some("count"));
+        apply_edits(&mut editor, &[&track, &better, &kind, &again]).expect("applies");
+        let text = accounts_text(&editor, &accounts);
+        assert!(
+            text.contains("account expenses:coffee  ; type: C, track:count, better:down\n"),
+            "{text}"
         );
     }
 
