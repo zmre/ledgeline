@@ -249,22 +249,30 @@ test("one ring: j/k selects a block without a second ring on its chart, and the 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1_500));
 
 /** Write `reports/<name>.md` (two blocks, `snapshots: auto`) over its own journal; no snapshot yet. Returns the report's path and the journal's file. */
-async function writeOnDisk(name: string): Promise<{path: string; journal: string}> {
-    const journal = join(EDITOR_COPY, `reports/${name}.journal`);
-    const path = `reports/${name}.md`;
-    // The journal first, alone: nothing reads it yet, so no snapshot is written.
-    writeFileSync(journal, "; Invented.\n2026-10-05 Grocer\n    expenses:food      $10.00\n    assets:checking\n");
-    await settle();
-    // A report's own file changing never starts an auto write.
-    writeFileSync(
-        join(EDITOR_COPY, path),
-        `---\ntype: report\ntitle: ${name}\njournal: ${name}.journal\nsnapshots: auto\n---\n\n` +
-            "```ledgeline-report\nbal expenses -b 2026-10 -e 2027-01\n```\n\nBetween.\n\n" +
-            "```ledgeline-report\nbal assets -b 2026-10 -e 2027-01\n```\n"
-    );
-    await settle();
-    expect(file(path)).not.toContain("ledgeline-report:begin");
-    return {path, journal};
+async function writeOnDisk(base: string): Promise<{path: string; journal: string}> {
+    // Under load a journal's watcher burst can land after its report exists
+    // and write a snapshot at once (which also starts the report's 10-minute
+    // throttle). Then start over under a fresh name until one starts clean.
+    for (let attempt = 1; ; attempt++) {
+        const name = attempt === 1 ? base : `${base}-${attempt}`;
+        const journal = join(EDITOR_COPY, `reports/${name}.journal`);
+        const path = `reports/${name}.md`;
+        // The journal first, alone: nothing reads it yet, so no snapshot is written.
+        writeFileSync(journal, "; Invented.\n2026-10-05 Grocer\n    expenses:food      $10.00\n    assets:checking\n");
+        await settle();
+        // A report's own file changing never starts an auto write.
+        writeFileSync(
+            join(EDITOR_COPY, path),
+            `---\ntype: report\ntitle: ${name}\njournal: ${name}.journal\nsnapshots: auto\n---\n\n` +
+                "```ledgeline-report\nbal expenses -b 2026-10 -e 2027-01\n```\n\nBetween.\n\n" +
+                "```ledgeline-report\nbal assets -b 2026-10 -e 2027-01\n```\n"
+        );
+        await settle();
+        if (!file(path).includes("ledgeline-report:begin") || attempt >= 4) {
+            expect(file(path)).not.toContain("ledgeline-report:begin");
+            return {path, journal};
+        }
+    }
 }
 
 test("a block save still works after an auto snapshot and an outside edit changed the file", async ({page}) => {
