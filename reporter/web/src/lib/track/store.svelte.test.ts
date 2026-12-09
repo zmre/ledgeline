@@ -1,0 +1,83 @@
+// Metrics cards for one account tracked in two journals are two cards: the
+// typed value, chosen chips and busy state are each card's own (code review
+// 2026-12-08, finding 9).
+import {beforeEach, describe, expect, it, vi} from "vitest";
+import * as api from "./api.js";
+import {cardKey, TrackStore} from "./store.svelte.js";
+import type {Logged, Tracker, TrackList} from "./types.js";
+
+vi.mock("./api.js", () => ({
+    fetchTrackers: vi.fn(),
+    logEntry: vi.fn(),
+    undoEntry: vi.fn(),
+    declareCommodity: vi.fn(),
+    fetchEntryData: vi.fn(),
+    fetchSlots: vi.fn(),
+}));
+
+const tracker = (journal: string): Tracker => ({
+    journal,
+    account: "health:weight",
+    leaf: "weight",
+    kind: "level",
+    unit: "kg",
+    source: "declared",
+    sourceNote: null,
+    better: null,
+    scale: null,
+    from: null,
+    missingCommodity: null,
+    chips: [],
+    goals: [],
+    goalWarning: null,
+    target: null,
+    card: null,
+    entries: 0,
+});
+
+const home = tracker("home.journal");
+const work = tracker("work.journal");
+const logged: Logged = {account: "health:weight", file: "home.journal", why: "", text: "", moved: 0, undeclaredCommodity: null, undo: null, date: "2026-12-08"};
+
+let store: TrackStore;
+beforeEach(() => {
+    vi.mocked(api.logEntry).mockReset();
+    vi.mocked(api.fetchTrackers).mockResolvedValue({
+        journals: ["home.journal", "work.journal"],
+        today: "2026-12-08",
+        autoSort: false,
+        trackers: [home, work],
+        warnings: [],
+    } satisfies TrackList);
+    store = new TrackStore();
+    store.today = () => "2026-12-08";
+});
+
+describe("per-card state", () => {
+    it("keys typed values, chips and busy by journal and account", async () => {
+        store.typed = {[cardKey(home)]: "80", [cardKey(work)]: "81"};
+        store.chosen = {[cardKey(home)]: {mood: "good"}};
+        let finish!: (value: Logged) => void;
+        vi.mocked(api.logEntry).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+
+        const done = store.logTyped(home);
+        expect(store.busy[cardKey(home)]).toBe(true);
+        expect(store.busy[cardKey(work)]).toBeUndefined();
+        expect(vi.mocked(api.logEntry).mock.calls[0][0]).toMatchObject({journal: "home.journal", value: "80", tags: [{name: "mood", value: "good"}]});
+
+        finish(logged);
+        await done;
+        expect(store.typed[cardKey(home)]).toBe("");
+        expect(store.typed[cardKey(work)]).toBe("81");
+        expect(store.busy[cardKey(home)]).toBe(false);
+    });
+
+    it("logs the other journal's card with its own value and no chips", async () => {
+        store.typed = {[cardKey(home)]: "80", [cardKey(work)]: "81"};
+        store.chosen = {[cardKey(home)]: {mood: "good"}};
+        vi.mocked(api.logEntry).mockResolvedValueOnce(logged);
+        await store.logTyped(work);
+        expect(vi.mocked(api.logEntry).mock.calls[0][0]).toMatchObject({journal: "work.journal", value: "81", tags: []});
+        expect(store.typed[cardKey(home)]).toBe("80");
+    });
+});
