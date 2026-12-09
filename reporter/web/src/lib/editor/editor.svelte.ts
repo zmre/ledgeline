@@ -58,8 +58,14 @@ export class BlockDraft {
         return composeBody(this.source, this.displays);
     }
 
+    /** The body as the fields first read it: a block written by hand
+     *  (`donut` on its own line, options spread over lines) composes a little
+     *  differently, and that alone isn't a change. */
+    #loaded: string | null = null;
+
     get dirty(): boolean {
-        return this.id === null || this.body.trim() !== this.original.trim();
+        if (this.id === null) return true;
+        return this.body.trim() !== (this.#loaded ?? this.original).trim();
     }
 
     /** Read `body` into the fields (the server parses it). */
@@ -71,6 +77,7 @@ export class BlockDraft {
         this.sourceError = read.error;
         this.warnings = read.warnings;
         this.argsFiles = read.form?.argsFiles ?? [];
+        this.#loaded ??= this.body;
         this.schedulePreview(0);
     }
 
