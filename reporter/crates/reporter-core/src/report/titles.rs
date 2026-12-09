@@ -55,7 +55,9 @@ pub fn block_titles(report: &Report) -> Vec<String> {
             let heading = headings
                 .iter()
                 .rev()
-                .find(|(at, _)| *at < block.fence.start && section.is_none_or(|s| s.span.contains(at)))
+                .find(|(at, _)| {
+                    *at < block.fence.start && section.is_none_or(|s| s.span.contains(at))
+                })
                 .map(|(_, h)| h.clone());
             if let Some(h) = heading {
                 return clip(&h);

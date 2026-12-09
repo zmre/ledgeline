@@ -348,7 +348,10 @@ pub(crate) fn info(folder: &OpenFolder, path: &VaultPath) -> Result<ReportInfo, 
             // "Block “Visitors” (line 42): Line has no option `show`": the
             // block by its name, the line in the file (a body line counts
             // from the line after the opening fence).
-            let name = titles.get(b.ordinal).cloned().unwrap_or_else(|| b.id.clone());
+            let name = titles
+                .get(b.ordinal)
+                .cloned()
+                .unwrap_or_else(|| b.id.clone());
             b.body.warnings.iter().map(move |w| match w.line {
                 Some(line) => format!("Block “{name}” (line {}): {}", b.line + line, w.message),
                 None => format!("Block “{name}”: {}", w.message),
@@ -650,7 +653,9 @@ impl Job<'_> {
                 .widths
                 .get(block.ordinal)
                 .filter(|w| **w > 0)
-                .map_or(self.base.width, |w| (*w).clamp(WIDTH_RANGE.0, WIDTH_RANGE.1)),
+                .map_or(self.base.width, |w| {
+                    (*w).clamp(WIDTH_RANGE.0, WIDTH_RANGE.1)
+                }),
             ..self.base.clone()
         };
         for display in &block.body.displays {
@@ -689,11 +694,11 @@ impl Job<'_> {
             html: (!html.is_empty()).then(|| html.concat()),
             html_first,
             title: String::new(),
-            fill: block
-                .body
-                .displays
-                .iter()
-                .any(|d| d.option(reporter_core::blocks::FILL_OPTION).and_then(reporter_core::blocks::parse_bool) == Some(true)),
+            fill: block.body.displays.iter().any(|d| {
+                d.option(reporter_core::blocks::FILL_OPTION)
+                    .and_then(reporter_core::blocks::parse_bool)
+                    == Some(true)
+            }),
             alt: render.alt_text,
             table: Some(table.to_json()),
             grid: Some(table.to_grid_json()),

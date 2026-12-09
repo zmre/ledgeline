@@ -119,7 +119,10 @@ pub(crate) fn token_routes() -> Router<AppState> {
         .route("/api/folder", get(folder))
         .route("/api/report", get(report))
         .route("/api/view", put(set_view))
-        .route("/api/folder/remember-last-report", put(set_remember_last_report))
+        .route(
+            "/api/folder/remember-last-report",
+            put(set_remember_last_report),
+        )
         .route("/api/events", get(events))
         .route("/api/ui-prefs", get(ui_prefs).patch(patch_ui_prefs))
         .route("/api/open", post(open))
@@ -210,7 +213,12 @@ async fn set_remember_last_report(
         folder
             .report_root()
             .set_remember_last_report(on)
-            .map_err(|e| ApiError::status(StatusCode::CONFLICT, format!("The setting wasn't saved: {e}")))?;
+            .map_err(|e| {
+                ApiError::status(
+                    StatusCode::CONFLICT,
+                    format!("The setting wasn't saved: {e}"),
+                )
+            })?;
         Ok(blocks::listing(&folder))
     })
     .await?;
@@ -369,8 +377,17 @@ async fn render_one(
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
-    let mut rendered =
-        blocking(move || Ok(blocks::render(&folder, &engines, &path, width, &blocks::Sizes::default(), &selector)?)).await?;
+    let mut rendered = blocking(move || {
+        Ok(blocks::render(
+            &folder,
+            &engines,
+            &path,
+            width,
+            &blocks::Sizes::default(),
+            &selector,
+        )?)
+    })
+    .await?;
     let block = rendered
         .blocks
         .pop()

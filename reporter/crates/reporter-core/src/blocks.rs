@@ -147,11 +147,17 @@ pub fn option_help(name: &str) -> Option<&'static str> {
         "labels" => "Print each value on its mark",
         "format" => "number, duration (hours as 1h 30m) or percent",
         "precision" => "Decimal places shown",
-        "unit" => "The word after the number, in place of the journal's commodity (cloners); it agrees with the number",
-        "commodity" => "Which commodity to show when the data has several (USD, mi); it doesn't rename it — that's unit",
+        "unit" => {
+            "The word after the number, in place of the journal's commodity (cloners); it agrees with the number"
+        }
+        "commodity" => {
+            "Which commodity to show when the data has several (USD, mi); it doesn't rename it — that's unit"
+        }
         "invert" => "Flip the signs (income and liabilities show positive)",
         "limit" => "At most this many series; the rest are left out",
-        "fill" => "In a dashboard, grow the chart to the height its cell has to spare (for a big pie, or height= for a fixed size)",
+        "fill" => {
+            "In a dashboard, grow the chart to the height its cell has to spare (for a big pie, or height= for a fixed size)"
+        }
         "of" => "Which number: the last period, the first, the total or the average",
         "goal" => "A target to measure against",
         "better" => "Which way is good: up or down",

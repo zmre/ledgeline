@@ -853,20 +853,21 @@ impl Fmt {
         }
     }
 
-
     /// The word after a number: `unit=`, else a word commodity written
     /// after the amount (`visitor`); `None` for a symbol or code (`$`, `USD`).
     fn word(&self) -> Option<&str> {
-        self.unit
-            .as_deref()
-            .or_else(|| (self.style.side == CommoditySide::Right && is_word(&self.commodity)).then_some(self.commodity.as_str()))
+        self.unit.as_deref().or_else(|| {
+            (self.style.side == CommoditySide::Right && is_word(&self.commodity))
+                .then_some(self.commodity.as_str())
+        })
     }
 }
 
 /// Unit abbreviations that never take an `s` (`3 mi`, `2 kcal`).
 const ABBREVIATIONS: &[&str] = &[
-    "mi", "km", "m", "cm", "mm", "ft", "in", "yd", "lb", "lbs", "kg", "g", "mg", "oz", "l", "ml", "kcal", "cal", "kj", "h", "hr", "hrs",
-    "min", "mins", "s", "sec", "secs", "ms", "pts", "pt", "mph", "kph", "bpm", "kwh", "wh", "kw", "w", "gb", "mb", "kb", "tb", "loc",
+    "mi", "km", "m", "cm", "mm", "ft", "in", "yd", "lb", "lbs", "kg", "g", "mg", "oz", "l", "ml",
+    "kcal", "cal", "kj", "h", "hr", "hrs", "min", "mins", "s", "sec", "secs", "ms", "pts", "pt",
+    "mph", "kph", "bpm", "kwh", "wh", "kw", "w", "gb", "mb", "kb", "tb", "loc",
 ];
 
 /// Whether `commodity` reads as a word that agrees with its number: letters
@@ -883,7 +884,9 @@ fn is_word(commodity: &str) -> bool {
 /// (`pluralizer`, the npm `pluralize` rules: `issue`→`issues`,
 /// `person`→`people`). Abbreviations and non-words are left alone.
 fn unit_word(word: &str, value: Dec) -> String {
-    if !word.chars().all(|c| c.is_alphabetic() || c == ' ' || c == '-')
+    if !word
+        .chars()
+        .all(|c| c.is_alphabetic() || c == ' ' || c == '-')
         || ABBREVIATIONS.contains(&word.to_ascii_lowercase().as_str())
         || word.chars().count() < 3
     {

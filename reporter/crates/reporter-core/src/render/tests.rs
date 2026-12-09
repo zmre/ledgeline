@@ -986,9 +986,13 @@ fn counts(commodity: &str, values: &[i128]) -> DataTable {
     let mut t = table(
         TableKind::Periodic,
         months(values.len()),
-        vec![row("visits", values.iter().map(|v| cell(&[(commodity, *v, 0)])).collect())],
+        vec![row(
+            "visits",
+            values.iter().map(|v| cell(&[(commodity, *v, 0)])).collect(),
+        )],
     );
-    t.styles.learn(commodity, &style(CommoditySide::Right, true, 0));
+    t.styles
+        .learn(commodity, &style(CommoditySide::Right, true, 0));
     t
 }
 
@@ -1018,9 +1022,19 @@ fn a_word_commodity_agrees_with_its_number_and_unit_replaces_it() {
 #[test]
 fn a_value_says_the_time_it_covers_unless_all_time() {
     let one_month = counts("visitor", &[5]);
-    assert!(render_text("Value", &one_month).svg.unwrap().contains(">Jan 2026<"));
+    assert!(
+        render_text("Value", &one_month)
+            .svg
+            .unwrap()
+            .contains(">Jan 2026<")
+    );
     let three = counts("visitor", &[1, 2, 3]);
-    assert!(render_text("Value\n  of=total", &three).svg.unwrap().contains(">2026-01-01 to 2026-03-31<"));
+    assert!(
+        render_text("Value\n  of=total", &three)
+            .svg
+            .unwrap()
+            .contains(">2026-01-01 to 2026-03-31<")
+    );
     let mut undated = counts("visitor", &[5]);
     for c in &mut undated.columns {
         c.period = None;
@@ -1035,35 +1049,74 @@ fn periods_read_naturally() {
     use super::dates::period_text as text;
     let d = |s: &str| dates::Day::parse(s);
     let period_text = |a, b| text(a, b, d("2026-06-15"));
-    assert_eq!(period_text(d("2026-11-01"), d("2026-12-01")).as_deref(), Some("Nov 2026"));
-    assert_eq!(period_text(d("2025-01-01"), d("2026-01-01")).as_deref(), Some("2025"));
-    assert_eq!(period_text(d("2026-11-29"), d("2026-11-30")).as_deref(), Some("2026-11-29"));
-    assert_eq!(period_text(d("2026-10-31"), d("2026-11-30")).as_deref(), Some("2026-10-31 to 2026-11-29"));
-    assert_eq!(period_text(d("2026-10-31"), None).as_deref(), Some("since 2026-10-31"));
+    assert_eq!(
+        period_text(d("2026-11-01"), d("2026-12-01")).as_deref(),
+        Some("Nov 2026")
+    );
+    assert_eq!(
+        period_text(d("2025-01-01"), d("2026-01-01")).as_deref(),
+        Some("2025")
+    );
+    assert_eq!(
+        period_text(d("2026-11-29"), d("2026-11-30")).as_deref(),
+        Some("2026-11-29")
+    );
+    assert_eq!(
+        period_text(d("2026-10-31"), d("2026-11-30")).as_deref(),
+        Some("2026-10-31 to 2026-11-29")
+    );
+    assert_eq!(
+        period_text(d("2026-10-31"), None).as_deref(),
+        Some("since 2026-10-31")
+    );
     assert_eq!(period_text(None, None), None);
     // Under way on 2026-12-08 (a week from Monday the 7th): it stops at today.
     let today = d("2026-12-08");
-    assert_eq!(text(d("2026-12-07"), d("2026-12-14"), today).as_deref(), Some("2026-12-07 to today"));
-    assert_eq!(text(d("2026-12-08"), d("2026-12-15"), today).as_deref(), Some("today"));
-    assert_eq!(text(d("2026-12-01"), d("2027-01-01"), today).as_deref(), Some("Dec 2026 so far"));
-    assert_eq!(text(d("2026-01-01"), d("2027-01-01"), today).as_deref(), Some("2026 so far"));
+    assert_eq!(
+        text(d("2026-12-07"), d("2026-12-14"), today).as_deref(),
+        Some("2026-12-07 to today")
+    );
+    assert_eq!(
+        text(d("2026-12-08"), d("2026-12-15"), today).as_deref(),
+        Some("today")
+    );
+    assert_eq!(
+        text(d("2026-12-01"), d("2027-01-01"), today).as_deref(),
+        Some("Dec 2026 so far")
+    );
+    assert_eq!(
+        text(d("2026-01-01"), d("2027-01-01"), today).as_deref(),
+        Some("2026 so far")
+    );
     // Twelve weeks to this one.
-    assert_eq!(text(d("2026-09-14"), d("2026-12-14"), today).as_deref(), Some("2026-09-14 to today"));
+    assert_eq!(
+        text(d("2026-09-14"), d("2026-12-14"), today).as_deref(),
+        Some("2026-09-14 to today")
+    );
 }
-
 
 #[test]
 fn a_pie_colours_its_largest_slices_and_names_them_on_hover() {
     // Twenty rows, the largest last in the table: it still gets the first colour.
-    let rows: Vec<(String, i128)> = (1..=20).map(|i| (format!("r{i}"), i128::from(i) * 100)).collect();
+    let rows: Vec<(String, i128)> = (1..=20)
+        .map(|i| (format!("r{i}"), i128::from(i) * 100))
+        .collect();
     let t = table(
         TableKind::Balance,
-        vec![Column { label: "Amount".to_string(), period: None }],
-        rows.iter().map(|(n, v)| row(n, vec![cell(&[("$", *v, 2)])])).collect(),
+        vec![Column {
+            label: "Amount".to_string(),
+            period: None,
+        }],
+        rows.iter()
+            .map(|(n, v)| row(n, vec![cell(&[("$", *v, 2)])]))
+            .collect(),
     );
     let svg = render_text("Pie", &t).svg.unwrap();
     let first = svg.find("data-series=\"r20\"").expect("r20 drawn");
     let path = &svg[first..];
-    assert!(path[..path.find("</g>").unwrap()].contains("class=\"c1 l-sf\""), "{svg}");
+    assert!(
+        path[..path.find("</g>").unwrap()].contains("class=\"c1 l-sf\""),
+        "{svg}"
+    );
     assert!(svg.contains("data-label=\"r20: "), "{svg}");
 }

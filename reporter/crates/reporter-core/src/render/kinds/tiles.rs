@@ -184,7 +184,9 @@ pub(super) fn value(
     let period = covered.and_then(|(start, end)| period_text(start, end, today));
     let label_text = common.title.clone().unwrap_or_else(|| match &scope {
         // The period line says when; the label keeps "average per month".
-        Some(scope) if frame.points.len() > 1 && (period.is_none() || o.of == ValueOf::Average) => format!("{} · {scope}", s.label),
+        Some(scope) if frame.points.len() > 1 && (period.is_none() || o.of == ValueOf::Average) => {
+            format!("{} · {scope}", s.label)
+        }
         _ => s.label.clone(),
     });
     let formatted = frame.fmt.exact(value);
@@ -194,7 +196,10 @@ pub(super) fn value(
             .unwrap_or_default();
         format!("{share}{} goal", frame.fmt.exact(g))
     });
-    let when = period.as_ref().map(|p| format!(" ({p})")).unwrap_or_default();
+    let when = period
+        .as_ref()
+        .map(|p| format!(" ({p})"))
+        .unwrap_or_default();
     let aria = match &goal_text {
         Some(g) => format!("{label_text}: {formatted}{when}, {g}"),
         None => format!("{label_text}: {formatted}{when}"),
@@ -225,7 +230,14 @@ pub(super) fn value(
     }
     if let Some(period) = &period {
         let text = metrics::truncate(period, SMALL, w - 2.0 * PAD);
-        c.text(PAD, y + 12.0, &text, Anchor::Start, Font::plain(SMALL), "tm");
+        c.text(
+            PAD,
+            y + 12.0,
+            &text,
+            Anchor::Start,
+            Font::plain(SMALL),
+            "tm",
+        );
         y += 18.0;
     }
     if let (Some(g), Some(text)) = (goal, &goal_text) {

@@ -60,7 +60,11 @@ pub(super) fn draw(
     // only "(other)" is the grey tail — not whichever rows came last in the
     // table (a 20-row table put its biggest slice in grey).
     for (i, s) in slices.iter_mut().enumerate() {
-        s.color = if s.name == OTHER { "ot".to_string() } else { theme::slot_fill(i) };
+        s.color = if s.name == OTHER {
+            "ot".to_string()
+        } else {
+            theme::slot_fill(i)
+        };
     }
     Frame::apply_colors(&mut slices, &common.colors);
     let total = sum(&slices.iter().map(|s| s.total).collect::<Vec<_>>());

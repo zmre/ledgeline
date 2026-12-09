@@ -559,12 +559,21 @@ fn remember_last_report_is_off_until_turned_on_and_keeps_the_rest_of_the_file() 
     assert!(root.remember_last_report_setting());
     // A hand-made file keeps its comments and keys.
     vault
-        .write_atomic(&vp("ledgeline.toml"), b"# mine\n[ui]\ntheme = \"dark\" # pinned\n")
+        .write_atomic(
+            &vp("ledgeline.toml"),
+            b"# mine\n[ui]\ntheme = \"dark\" # pinned\n",
+        )
         .expect("writes");
     root.set_remember_last_report(true).expect("writes");
     let text = String::from_utf8(vault.read(&vp("ledgeline.toml")).expect("reads")).expect("utf8");
-    assert!(text.starts_with("# mine\n[ui]\ntheme = \"dark\" # pinned\n"), "{text}");
-    assert!(text.contains("[reporter]\nremember-last-report = true\n"), "{text}");
+    assert!(
+        text.starts_with("# mine\n[ui]\ntheme = \"dark\" # pinned\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("[reporter]\nremember-last-report = true\n"),
+        "{text}"
+    );
     root.set_remember_last_report(false).expect("writes");
     assert!(!root.remember_last_report_setting());
 }
