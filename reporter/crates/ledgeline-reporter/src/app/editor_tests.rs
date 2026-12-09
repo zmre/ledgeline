@@ -819,3 +819,59 @@ async fn auto_snapshots_follow_the_data() {
     assert!(matches!(decision, Decision::Later(_)), "{decision:?}");
     folder.auto_snapshots().release(&auto, None);
 }
+
+// Review fix 7: the watch set holds the real folder of every source that
+// really lives outside the books (a symlinked journal's target, and what it
+// includes), and a change reported at the target reaches the reports that
+// read it through the link.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn linked_and_outside_sources_are_watched_and_matched_by_real_path() {
+    use super::super::auto_snapshots::affected;
+    use ledgeline_core::vault::VaultPath;
+    let h = harness();
+    let outside = h.root.parent().expect("parent").join("elsewhere");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(
+        outside.join("extra.journal"),
+        "2026-01-03 extra\n    expenses:extra  $2\n    assets:cash\n",
+    )
+    .unwrap();
+    std::fs::write(
+        outside.join("real.journal"),
+        "2026-01-02 linked\n    expenses:linked  $1\n    assets:cash\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(outside.join("real.journal"), h.root.join("linked.journal"))
+        .unwrap();
+    write_file(
+        &h,
+        "linking.journal",
+        "include linked.journal\ninclude ../elsewhere/extra.journal\n",
+    );
+    write_file(
+        &h,
+        "reports/linked.md",
+        "---\ntype: report\ntitle: Linked\njournal: ../linking.journal\nsnapshots: auto\n---\n\n```ledgeline-report\nbalances receivable --by customer\n```\n",
+    );
+    let folder = h.state.folder().expect("open");
+    folder
+        .inputs(&[VaultPath::new("linking.journal").unwrap()])
+        .expect("an include through a link out, and one by ../, are read");
+    let outside = outside.canonicalize().unwrap();
+    let watched = folder.outside_sources();
+    for name in ["real.journal", "extra.journal"] {
+        assert!(watched.contains(&outside.join(name)), "{name}: {watched:?}");
+    }
+    assert!(
+        watched.iter().all(|p| !p.starts_with(&h.root)),
+        "inside files are the recursive watch's: {watched:?}"
+    );
+    let report = VaultPath::new("reports/linked.md").unwrap();
+    for name in ["real.journal", "extra.journal"] {
+        assert!(
+            affected(&folder, &[outside.join(name)], None).contains(&report),
+            "a change at {name}"
+        );
+    }
+}
