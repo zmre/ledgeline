@@ -55,6 +55,9 @@ pub(crate) struct OpenFolder {
     /// The folder the last export was saved in (plan 58 D6: PDF and Excel
     /// both start there, else in the books folder). Memory only.
     export_dir: Mutex<Option<PathBuf>>,
+    /// `snapshots: auto`'s throttle (plan 57 §5). Memory only.
+    #[cfg(feature = "server")]
+    auto_snapshots: super::auto_snapshots::AutoSnapshots,
 }
 
 impl std::fmt::Debug for OpenFolder {
@@ -153,6 +156,8 @@ impl OpenFolder {
             changes: events::channel(),
             inputs: Mutex::new(HashMap::new()),
             export_dir: Mutex::new(None),
+            #[cfg(feature = "server")]
+            auto_snapshots: super::auto_snapshots::AutoSnapshots::default(),
         })
     }
 
@@ -215,6 +220,12 @@ impl OpenFolder {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = Some(dir.to_path_buf());
         }
+    }
+
+    /// `snapshots: auto`'s throttle for this folder.
+    #[cfg(feature = "server")]
+    pub(crate) fn auto_snapshots(&self) -> &super::auto_snapshots::AutoSnapshots {
+        &self.auto_snapshots
     }
 
     /// The views picked in the app.

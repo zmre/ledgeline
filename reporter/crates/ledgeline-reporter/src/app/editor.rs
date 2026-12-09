@@ -506,7 +506,7 @@ async fn save_block(
 
 /// The snapshot keys of the global UI prefs, read once per request.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct SnapshotPrefs {
+pub(crate) struct SnapshotPrefs {
     /// `reporter.snapshots` (`off`, `on-save`, `auto`).
     pub mode: Option<String>,
     /// `reporter.snapshot-images`: the last fallback before `inline`, after
@@ -515,11 +515,11 @@ pub(super) struct SnapshotPrefs {
 }
 
 /// The snapshot keys from the UI prefs.
-pub(super) fn snapshot_prefs(state: &AppState) -> SnapshotPrefs {
+pub(crate) fn snapshot_prefs(state: &AppState) -> SnapshotPrefs {
     let current = prefs::current(state);
     let all = current.prefs();
     let read = |key: &str| {
-        all.get(&format!("reporter.{key}"))
+        all.get(format!("reporter.{key}"))
             .or_else(|| all.get("reporter").and_then(|r| r.get(key)))
             .and_then(Value::as_str)
             .map(str::to_string)

@@ -11,7 +11,9 @@
 //!    is reloaded, a changed `.mbr/config.toml` rebuilds the server);
 //! 3. sends a `changed` event with the paths (root-relative; a file outside
 //!    by its name), which the SPA forwards to the report frame, whose widget
-//!    asks for its blocks again and swaps only those whose result changed.
+//!    asks for its blocks again and swaps only those whose result changed;
+//! 4. queues the snapshot writes of `snapshots: auto` reports whose data
+//!    changed ([`auto_snapshots`], throttled per report).
 //!
 //! Build output is not watched (`target/`, `node_modules/`, … as MBR's own
 //! watcher skips them), and a burst that never goes quiet is acted on after
@@ -29,6 +31,7 @@ use notify::event::{AccessKind, AccessMode};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use super::APP;
+use super::auto_snapshots::{self, AutoContext};
 use super::folder::OpenFolder;
 
 /// How long the filesystem must be quiet before a burst is acted on.
@@ -51,7 +54,10 @@ const IGNORED_DIRS: &[&str] = &["target", "node_modules", "build", "dist", "resu
 /// # Errors
 /// When the folder can't be watched; the app then runs without live
 /// updates.
-pub(crate) fn spawn(folder: Arc<OpenFolder>) -> notify::Result<RecommendedWatcher> {
+pub(crate) fn spawn(
+    folder: Arc<OpenFolder>,
+    auto: AutoContext,
+) -> notify::Result<RecommendedWatcher> {
     let runtime = tokio::runtime::Handle::try_current()
         .map_err(|e| notify::Error::generic(&format!("no async runtime: {e}")))?;
     let root = folder.root().to_path_buf();
@@ -93,6 +99,7 @@ pub(crate) fn spawn(folder: Arc<OpenFolder>) -> notify::Result<RecommendedWatche
             while let Ok(first) = receiver.recv() {
                 let changed = collect_burst(first, &receiver, DEBOUNCE, MAX_BURST);
                 runtime.block_on(apply(&folder, &changed));
+                auto_snapshots::after_change(&runtime, &folder, &auto, &changed);
             }
         })
         .map_err(notify::Error::io)?;

@@ -17,6 +17,9 @@
 pub(crate) mod api;
 // MERGE SEAM (B): plan 58's authoring routes (journals, rename, builder, entries).
 pub(crate) mod authoring;
+// `snapshots: auto` (plan 57 §5): writes after the watcher's bursts.
+#[cfg(feature = "server")]
+pub(crate) mod auto_snapshots;
 pub(crate) mod blocks;
 #[cfg(feature = "gui")]
 pub(crate) mod desktop;
@@ -213,7 +216,7 @@ impl AppState {
             // The old watcher first: it holds the old folder.
             *watcher = None;
             self.inner.folder.store(Some(Arc::clone(&folder)));
-            *watcher = match watch::spawn(Arc::clone(&folder)) {
+            *watcher = match watch::spawn(Arc::clone(&folder), self.auto_context()) {
                 Ok(w) => Some(w),
                 Err(error) => {
                     eprintln!("{}: live updates are off: {error}", APP.log_prefix);
@@ -253,6 +256,22 @@ impl AppState {
 
     pub(crate) fn engines(&self) -> Arc<Engines> {
         Arc::clone(&self.inner.engines)
+    }
+
+    /// What `snapshots: auto` needs from the state: the engines, and the
+    /// snapshot prefs read when a write runs (through a weak reference, so
+    /// the watcher the state holds doesn't hold the state).
+    #[cfg(feature = "server")]
+    pub(crate) fn auto_context(&self) -> auto_snapshots::AutoContext {
+        let weak = Arc::downgrade(&self.inner);
+        auto_snapshots::AutoContext {
+            engines: self.engines(),
+            prefs: Arc::new(move || {
+                weak.upgrade()
+                    .map(|inner| editor::snapshot_prefs(&Self { inner }))
+                    .unwrap_or_default()
+            }),
+        }
     }
 
     /// The theme the pages use now.
