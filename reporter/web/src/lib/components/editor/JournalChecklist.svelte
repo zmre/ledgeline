@@ -3,6 +3,7 @@
      ↓ from the filter enters the list; in the list ↑/↓ (j/k) move, Space
      ticks, ↑ at the top goes back to the filter, Enter submits (`onsubmit`). -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import {onMount, tick} from "svelte";
     import {filterJournals, toggleTick} from "#lib/editor/authoring.js";
 
@@ -51,6 +52,7 @@
     }
 
     function onFilterKey(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         if (event.key === "ArrowDown") {
             event.preventDefault();
             void enterList();
@@ -62,6 +64,7 @@
     }
 
     function onListKey(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         const bare = !event.ctrlKey && !event.metaKey && !event.altKey;
         if (event.key === "ArrowDown" || (bare && event.key === "j")) {
             event.preventDefault();

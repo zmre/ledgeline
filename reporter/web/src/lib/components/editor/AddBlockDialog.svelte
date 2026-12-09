@@ -3,6 +3,7 @@
      The filter field has the focus: typing filters the trackers (and picks
      the first match), ↑/↓ (or ctrl+n/p) move, Enter picks, Escape closes. -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -45,6 +46,7 @@
     }
 
     function onkeydown(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
         if (event.key === "ArrowDown" || (ctrl && event.key === "n")) {
             event.preventDefault();

@@ -4,6 +4,7 @@
      Ctrl+N/P move; Enter opens (Cmd/Ctrl+Enter too, until a second window
      exists); Esc closes. -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
@@ -65,6 +66,7 @@
     }
 
     function onkeydown(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
         if (event.key === "ArrowDown" || (ctrl && event.key === "n")) {
             event.preventDefault();

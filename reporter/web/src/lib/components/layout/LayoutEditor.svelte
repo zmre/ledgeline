@@ -6,6 +6,7 @@
      when there are changes. A template the canvas can't draw (repeat(),
      minmax(), line names…) opens as text, with the reason. -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import "./layout.css";
     import {onMount, tick, untrack} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
@@ -292,7 +293,7 @@
                                     aria-invalid={nameError !== null}
                                     onchange={rename}
                                     onkeydown={(e) => {
-                                        if (e.key === "Enter") {
+                                        if (e.key === "Enter" && !imeComposing(e)) {
                                             e.preventDefault();
                                             e.currentTarget.blur();
                                             document.querySelector<HTMLElement>("[data-testid='layout-canvas']")?.focus();

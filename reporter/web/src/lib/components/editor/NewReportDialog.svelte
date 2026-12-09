@@ -6,6 +6,7 @@
      name and folder ↑/↓ (ctrl+n/p) choose the layout; in the journal list
      Space ticks; Enter creates with the chosen layout. -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -104,6 +105,7 @@
     }
 
     function onkeydown(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         // The journal list keeps its own keys.
         if ((event.target as Element | null)?.closest?.("[data-testid=new-journals]")) return;
         const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;

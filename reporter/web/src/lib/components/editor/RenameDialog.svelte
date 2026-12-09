@@ -3,6 +3,7 @@
      still resolve; it is all or nothing, and refused if the report changed
      on disk since. Enter moves it, Escape closes. -->
 <script lang="ts">
+    import {imeComposing} from "#lib/keys/ime.js";
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -39,6 +40,7 @@
     }
 
     function onkeydown(event: KeyboardEvent): void {
+        if (imeComposing(event)) return;
         if (event.key === "Enter" && !(event.target instanceof HTMLSelectElement)) {
             event.preventDefault();
             move();
