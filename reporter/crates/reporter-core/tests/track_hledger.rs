@@ -18,8 +18,8 @@ use ledgeline_core::Dec;
 use ledgeline_core::model::PeriodExpr;
 use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
 use reporter_core::track::{
-    GoalPeriod, LogOptions, LogRequest, Outside, Trackers, Value, declare_commodity, log,
-    missing_commodity, set_goal,
+    EntryAt, FullEntry, GoalPeriod, LogOptions, LogRequest, Outside, Row, Templates, Trackers,
+    Value, declare_commodity, log, log_full, mark_template, missing_commodity, set_goal,
 };
 
 fn fixtures() -> PathBuf {
@@ -293,4 +293,138 @@ fn goals_are_hledger_budgets() {
         "{monthly}"
     );
     run(&hledger, dir.path(), &["check"]);
+}
+
+/// A full entry's rows (plan 59): virtual sums, a level, real rows balanced
+/// by an empty one, and a template, as hledger reads them.
+#[test]
+fn full_entries_and_templates_read_back_in_hledger() {
+    let Some(hledger) = hledger() else { return };
+    let dir = copy_books();
+    let vault: Arc<dyn Vault> = Arc::new(LocalVault::new(dir.path()));
+    let main = VaultPath::new("main.journal").expect("path");
+    let options = LogOptions::default();
+    let row = |account: &str, amount: Option<&str>, commodity: &str| Row {
+        account: account.into(),
+        amount: amount.map(dec),
+        commodity: Some(commodity.into()).filter(|c: &String| !c.is_empty()),
+        ..Row::default()
+    };
+    let lift = FullEntry {
+        date: "2026-12-06".into(),
+        description: "Lift".into(),
+        tags: vec![("session".into(), "A".into())],
+        rows: vec![
+            row("fitness:lift:squat:reps", Some("15"), "rep"),
+            Row {
+                comment: "3x5".into(),
+                ..row("fitness:lift:squat:volume", Some("3375"), "lb")
+            },
+            Row {
+                level: true,
+                ..row("fitness:lift:squat:weight", Some("225"), "lb")
+            },
+        ],
+        save_as: Some("Lift".into()),
+        ..FullEntry::default()
+    };
+    let book = FullEntry {
+        date: "2026-12-07".into(),
+        description: "The Dispossessed".into(),
+        tags: vec![("format".into(), "audio".into())],
+        note: "reread".into(),
+        rows: vec![
+            row("reading:books", Some("1"), "book"),
+            row("reading:minutes", Some("540"), "min"),
+            Row {
+                real: true,
+                ..row("expenses:coffee", Some("4.50"), "$")
+            },
+            Row {
+                real: true,
+                ..row("assets:cash", None, "")
+            },
+        ],
+        ..FullEntry::default()
+    };
+    for entry in [&lift, &book] {
+        log_full(Arc::clone(&vault), &main, entry, None, &options)
+            .unwrap_or_else(|error| panic!("{entry:?}: {error}"));
+    }
+    // A second session from the template, then the earlier book made one.
+    let next = FullEntry {
+        date: "2026-12-08".into(),
+        save_as: None,
+        rows: vec![
+            row("fitness:lift:squat:reps", Some("15"), "rep"),
+            row("fitness:lift:squat:volume", Some("3450"), "lb"),
+            Row {
+                level: true,
+                ..row("fitness:lift:squat:weight", Some("230"), "lb")
+            },
+        ],
+        ..lift.clone()
+    };
+    log_full(Arc::clone(&vault), &main, &next, Some("Lift"), &options).expect("from the template");
+    let parsed = ledgeline_core::parse::parse_journal_in(&*vault, &main, &Default::default())
+        .expect("parses natively");
+    let dispossessed = parsed
+        .journal
+        .transactions
+        .iter()
+        .find(|t| t.description == "The Dispossessed")
+        .expect("written");
+    let at = EntryAt {
+        file: vault
+            .vault_path(&dispossessed.source_file)
+            .expect("in the folder"),
+        line: dispossessed.source_span.0.line,
+        date: dispossessed.date.clone(),
+    };
+    mark_template(Arc::clone(&vault), &main, &at, "Book", Outside::Refuse).expect("marked");
+    run(&hledger, dir.path(), &["check"]);
+
+    let got = balances(&hledger, dir.path());
+    let balance = |account: &str| -> &str {
+        got.iter().find(|(a, _)| a == account).map_or_else(
+            || panic!("{account} missing from {got:?}"),
+            |(_, b)| b.as_str(),
+        )
+    };
+    assert_eq!(balance("fitness:lift:squat:reps"), "30 rep");
+    assert_eq!(
+        balance("fitness:lift:squat:volume"),
+        "6825.0 lb",
+        "shown in the declared places"
+    );
+    assert_eq!(balance("fitness:lift:squat:weight"), "230.0 lb");
+    assert_eq!(balance("reading:books"), "1 book");
+    assert_eq!(balance("reading:minutes"), "540 min");
+    assert_eq!(balance("assets:cash"), "$95.50");
+
+    // hledger finds both templates by their tag, and the entry made from one
+    // doesn't carry it.
+    let tagged = run(
+        &hledger,
+        dir.path(),
+        &["print", "tag:template", "-O", "csv"],
+    );
+    assert!(
+        tagged.contains("Lift") && tagged.contains("The Dispossessed"),
+        "{tagged}"
+    );
+    let lifts = run(
+        &hledger,
+        dir.path(),
+        &["reg", "desc:Lift", "tag:template", "-O", "csv"],
+    );
+    assert!(!lifts.contains("2026-12-08"), "{lifts}");
+    let parsed = ledgeline_core::parse::parse_journal_in(&*vault, &main, &Default::default())
+        .expect("parses natively");
+    let names: Vec<String> = Templates::read(&parsed.journal)
+        .list
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(names, ["Book", "Lift"]);
 }

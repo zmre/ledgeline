@@ -352,7 +352,7 @@ pub(crate) fn is_suffix(account: &str, name: &str) -> bool {
 
 /// Each tag name's value for `account` and the account that carries it:
 /// its own, else its nearest ancestor's (hledger's inheritance, per tag).
-fn effective_tags<'a>(
+pub(crate) fn effective_tags<'a>(
     account: &'a str,
     map: &HashMap<&'a str, &'a [(String, String)]>,
 ) -> BTreeMap<String, (String, String)> {

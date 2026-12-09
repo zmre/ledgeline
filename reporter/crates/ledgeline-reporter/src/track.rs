@@ -248,6 +248,7 @@ fn describe(logged: &Logged) -> String {
         Why::LatestPosting => "its latest entry",
         Why::Declaration => "its account directive",
         Why::Main => "the main journal",
+        Why::Template => "its template",
     };
     let sorted = if logged.moved > 0 {
         format!(", sorted ({} moved)", logged.moved)

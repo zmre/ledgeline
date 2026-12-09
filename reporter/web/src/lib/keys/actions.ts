@@ -69,6 +69,8 @@ export const ACTIONS = [
     // became the shell's `go-metrics` / `go-accounts` (above).
     // MERGE SEAM (C): quick log moves from `l` to `q` (plan 58 U13); `⌘⌥1`–`⌘⌥0` pick a favourite from anywhere (U9).
     {id: "quick-log", label: "Quick log", group: "Global", scope: "global", keys: ["q", "mod+l"]},
+    // Plan 59 F1: the quick logger opened as a full entry (`Tab` from its line does the same).
+    {id: "full-entry", label: "Full entry", group: "Global", scope: "global", keys: ["Q"]},
     {
         id: "quick-log-slot",
         label: "Quick log favourite 1–0",
@@ -141,6 +143,8 @@ export const ACTIONS = [
     {id: "track-year", label: "Show by year", group: "Track", scope: "track", keys: ["Y"]},
     {id: "track-goal", label: "Set a goal", group: "Track", scope: "track", keys: ["G"]},
     {id: "track-save-report", label: "Save as report", group: "Track", scope: "track", keys: ["S"]},
+    // Plan 59 F5: tag one of the detail's recent entries `template:NAME`.
+    {id: "track-use-template", label: "Use an entry as a template…", group: "Track", scope: "track", keys: ["T"]},
 ] as const satisfies readonly ActionDef[];
 
 export type ActionId = (typeof ACTIONS)[number]["id"];

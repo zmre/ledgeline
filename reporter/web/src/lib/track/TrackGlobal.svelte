@@ -1,5 +1,5 @@
 <!-- Track's part of the app shell, mounted once by the root layout: the
-     global keys (`q`/`mod+l` quick log; `g m` and `g a` are the shell's,
+     global keys (`q`/`mod+l` quick log, `Q` full entry; `g m` and `g a` are the shell's,
      `⌘⌥1`–`⌘⌥0` a favourite), the round + button that opens the quick
      logger on every tab (plan 58 U9), the overlays any page can raise
      (quick log, New tracker, the commodity question). Kept out of +layout.svelte so
@@ -21,6 +21,7 @@
     provideActions({
         "quick-log": {run: () => track.openQuick(), enabled: () => folderOpen() && noOverlay()},
         "quick-log-slot": {run: (keys) => track.openQuick(slotOfKeys(keys)), enabled: () => folderOpen() && noOverlay()},
+        "full-entry": {run: () => track.openQuick(null, true), enabled: () => folderOpen() && noOverlay()},
     });
 </script>
 

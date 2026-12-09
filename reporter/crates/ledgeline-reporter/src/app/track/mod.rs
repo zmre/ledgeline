@@ -7,8 +7,11 @@
 //! | `POST /api/track/log` | `{journal?, tracker, value?, date, tags, note}`: one entry, and its undo token |
 //! | `POST /api/track/undo` | `{undo}`: take that entry out again (only while the file is as the entry left it) |
 //! | `POST /api/track/quick` | `{line, today, log, date?, pick?}`: read a quick-log line (a tracker's, else a money line); with `log`, write it |
-//! | `GET /api/track/favourites?today=` | the quick logger's slots: 1–5 pinned, 6–0 recent trackers |
-//! | `PUT /api/track/favourites` | `{pinned}`: the pinned favourites, saved per folder in `ui-prefs.toml` |
+//! | `GET /api/track/favourites?today=` | the quick logger's slots: 1–5 pinned, 6–0 recent trackers and templates |
+//! | `PUT /api/track/favourites` | `{pinned}`: the pinned favourites (trackers, money pairs, templates), saved per folder in `ui-prefs.toml` |
+//! | `GET /api/track/templates` | full entry's data (plan 59): the templates, and every account with its starting commodity |
+//! | `POST /api/track/entry` | `{journal?, date?, description, tags, note, rows, saveAs?, template?, today, log}`: read a full entry back; with `log`, write it (and its undo token) |
+//! | `POST /api/track/template` | `{journal?, file, line, date, name}`: make an existing entry a template (`template:NAME`) |
 //! | `PUT /api/track/goal` | `{journal?, tracker, period, amount?}`: set or remove a `~` goal |
 //! | `POST /api/track/save-as-tracker` | `{journal?, account, kind, unit?}`: write `track:` (and `unit:`) |
 //! | `POST /api/track/new` | the New tracker flow: the account directive, then an optional goal |
@@ -48,6 +51,14 @@
 //! tracker, or the money pair and its commodity; the logger's date chip is
 //! the default date. A money word naming several accounts answers `ask`
 //! (the candidates) rather than an error, so the logger can offer them.
+//!
+//! **Full entry** (plan 59) writes one transaction of several rows through
+//! [`reporter_core::track::log_full`], with undo as a quick entry has. A
+//! template is a transaction tagged `template:NAME`; its rows prefill full
+//! entry, and the entry made from it goes to the template's file without
+//! the tag. Templates are read from the books on every request (nothing is
+//! cached or configured); a tie of names is a warning in the list's
+//! `warnings`, which the Problems drawer shows.
 
 pub(crate) mod accounts;
 mod wire;
@@ -72,8 +83,9 @@ use reporter_core::track::goals::goals;
 use reporter_core::track::money::{self, MoneyError, MoneyLog};
 use reporter_core::track::report::{Interval, report_text};
 use reporter_core::track::{
-    GoalPeriod, Kind, LogOptions, LogRequest, Logged, Outside, TagIndex, TrackError, Trackers,
-    Value, declared_commodities, quick, summary,
+    EntryAt, FullEntry, GoalPeriod, Kind, LogOptions, LogRequest, Logged, Outside, Row, TagIndex,
+    Template, Templates, TrackError, Trackers, Value, declared_commodities, entry_accounts, quick,
+    summary,
 };
 use serde::Deserialize;
 
@@ -125,6 +137,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/track/undo", post(undo))
         .route("/api/track/quick", post(quick_log))
         .route("/api/track/favourites", get(favourites).put(set_favourites))
+        .route("/api/track/templates", get(templates))
+        .route("/api/track/entry", post(full_entry))
+        .route("/api/track/template", post(mark_template))
         .route("/api/track/goal", put(set_goal))
         .route("/api/track/save-as-tracker", post(save_as_tracker))
         .route("/api/track/new", post(new_tracker))
@@ -265,7 +280,12 @@ fn trackers_of(
             )
         })
         .collect();
-    let warnings = trackers.warnings.iter().map(ToString::to_string).collect();
+    let warnings = trackers
+        .warnings
+        .iter()
+        .chain(&Templates::read(journal).warnings)
+        .map(ToString::to_string)
+        .collect();
     (list, warnings)
 }
 
@@ -507,6 +527,7 @@ fn why_word(why: reporter_core::track::entry::Why) -> &'static str {
         Why::LatestPosting => "its latest entry",
         Why::Declaration => "its account directive",
         Why::Main => "the main journal",
+        Why::Template => "its template",
     }
 }
 
@@ -831,20 +852,27 @@ fn pinned(state: &AppState) -> Vec<Favourite> {
             list.iter()
                 .filter_map(|f| {
                     let text = |key: &str| f.get(key).and_then(serde_json::Value::as_str);
-                    Favourite::new(text("account")?, text("commodity"), text("from")).ok()
+                    match text("template") {
+                        Some(name) => Favourite::template(name).ok(),
+                        None => {
+                            Favourite::new(text("account")?, text("commodity"), text("from")).ok()
+                        }
+                    }
                 })
                 .collect()
         })
         .unwrap_or_default()
 }
 
-/// The logger's slots: the pinned favourites (1–5), then the trackers most
-/// recently logged that aren't pinned (6–0). Each says which journal and
-/// tracker it is, or that its account isn't in the books any more.
+/// The logger's slots: the pinned favourites (1–5), then the trackers and
+/// templates most recently used that aren't pinned (6–0). Each says which
+/// journal and tracker (or template) it is, or that it isn't in the books
+/// any more.
 fn slots(folder: &OpenFolder, pinned: &[Favourite]) -> Result<Vec<serde_json::Value>, ApiError> {
     let vault = books_vault(folder);
     let mut trackers: Vec<(VaultPath, reporter_core::track::Tracker)> = Vec::new();
     let mut accounts: Vec<(VaultPath, Vec<String>)> = Vec::new();
+    let mut templates: Vec<(VaultPath, Template)> = Vec::new();
     for journal in track_journals(folder)? {
         let Ok(parsed) = parse_books(&*vault, &journal) else {
             continue;
@@ -855,8 +883,31 @@ fn slots(folder: &OpenFolder, pinned: &[Favourite]) -> Result<Vec<serde_json::Va
             money::money_accounts(&parsed.journal, &read),
         ));
         trackers.extend(read.list.into_iter().map(|t| (journal.clone(), t)));
+        templates.extend(
+            Templates::read(&parsed.journal)
+                .list
+                .into_iter()
+                .map(|t| (journal.clone(), t)),
+        );
     }
     let slot = |key: usize, kind: &str, favourite: &Favourite| {
+        if let Some(name) = &favourite.template {
+            let journal = templates
+                .iter()
+                .find(|(_, t)| t.name == *name)
+                .map(|(journal, _)| journal.as_str());
+            return serde_json::json!({
+                "key": key % 10,
+                "kind": kind,
+                "account": "",
+                "from": null,
+                "commodity": null,
+                "template": name,
+                "journal": journal,
+                "trackerKind": null,
+                "missing": journal.is_none(),
+            });
+        }
         let tracker = trackers
             .iter()
             .find(|(_, t)| t.account == favourite.account);
@@ -876,6 +927,7 @@ fn slots(folder: &OpenFolder, pinned: &[Favourite]) -> Result<Vec<serde_json::Va
             "account": favourite.account,
             "from": favourite.from,
             "commodity": favourite.commodity,
+            "template": null,
             "journal": journal,
             "trackerKind": tracker.filter(|_| favourite.from.is_none()).map(|(_, t)| t.kind.name()),
             "missing": journal.is_none(),
@@ -887,33 +939,41 @@ fn slots(folder: &OpenFolder, pinned: &[Favourite]) -> Result<Vec<serde_json::Va
         .enumerate()
         .map(|(at, f)| slot(at + 1, "pinned", f))
         .collect();
-    let mut recent: Vec<&(VaultPath, reporter_core::track::Tracker)> = trackers
+    // The recents: (last used, name, favourite), trackers and templates alike.
+    let mut recent: Vec<(&str, &str, Favourite)> = trackers
         .iter()
-        .filter(|(_, t)| t.usage.last.is_some())
         .filter(|(_, t)| {
             !pinned
                 .iter()
-                .any(|p| p.from.is_none() && p.account == t.account)
+                .any(|p| p.template.is_none() && p.from.is_none() && p.account == t.account)
         })
+        .filter_map(|(_, t)| {
+            let favourite = Favourite {
+                account: t.account.clone(),
+                commodity: t.unit.clone(),
+                from: None,
+                template: None,
+            };
+            Some((t.usage.last.as_deref()?, t.account.as_str(), favourite))
+        })
+        .chain(
+            templates
+                .iter()
+                .filter(|(_, t)| !pinned.iter().any(|p| p.template.as_ref() == Some(&t.name)))
+                .filter_map(|(_, t)| {
+                    let favourite = Favourite::template(&t.name).ok()?;
+                    Some((t.last_used.as_deref()?, t.name.as_str(), favourite))
+                }),
+        )
         .collect();
-    // Latest entry first; ties by name.
-    recent.sort_by(|(_, a), (_, b)| {
-        b.usage
-            .last
-            .cmp(&a.usage.last)
-            .then(a.account.cmp(&b.account))
-    });
+    // Latest first; ties by name.
+    recent.sort_by(|a, b| b.0.cmp(a.0).then(a.1.cmp(b.1)));
     out.extend(
         recent
             .into_iter()
             .take(RECENT_SLOTS)
             .enumerate()
-            .map(|(at, (_, t))| {
-                let favourite = Favourite {
-                    account: t.account.clone(),
-                    commodity: t.unit.clone(),
-                    from: None,
-                };
+            .map(|(at, (_, _, favourite))| {
                 slot(prefs::PINNED_SLOTS + at + 1, "recent", &favourite)
             }),
     );
@@ -950,6 +1010,282 @@ async fn set_favourites(
         prefs::apply(&state, &patch)?;
         let pinned = pinned(&state);
         Ok(serde_json::json!({ "slots": slots(&folder, &pinned)? }))
+    })
+    .await?;
+    Ok(no_store_json(answer))
+}
+
+// ===========================================================================
+// Full entry and templates (plan 59)
+// ===========================================================================
+
+/// A template as the wire carries it: every text from the books, shown by
+/// the client as text (F10).
+fn wire_template(vault: &dyn Vault, journal: &VaultPath, template: &Template) -> serde_json::Value {
+    let file = vault
+        .vault_path(&template.file)
+        .map(|p| p.to_string())
+        .unwrap_or_else(|_| {
+            template
+                .file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        });
+    serde_json::json!({
+        "journal": journal.as_str(),
+        "name": template.name,
+        "date": template.date,
+        "description": template.description,
+        "tags": tags_json(&template.tags),
+        "rows": template.rows.iter().map(|r| serde_json::json!({
+            "account": r.account,
+            "amount": r.amount.map(wire::plain),
+            "commodity": r.commodity,
+            "level": r.level,
+            "real": r.real,
+        })).collect::<Vec<_>>(),
+        "file": file,
+        "line": template.line,
+        "lastUsed": template.last_used,
+    })
+}
+
+/// Full entry's data: every journal's templates, and its accounts with the
+/// commodity a new row in each starts with (F2).
+async fn templates(State(state): State<AppState>) -> ApiResult {
+    let folder = open_folder(&state)?;
+    let answer = blocking(move || {
+        let vault = books_vault(&folder);
+        let mut templates = Vec::new();
+        let mut accounts = Vec::new();
+        let mut warnings = Vec::new();
+        for journal in track_journals(&folder)? {
+            match parse_books(&*vault, &journal) {
+                Ok(parsed) => {
+                    let read = Templates::read(&parsed.journal);
+                    templates.extend(
+                        read.list
+                            .iter()
+                            .map(|t| wire_template(&*vault, &journal, t)),
+                    );
+                    warnings.extend(read.warnings.iter().map(ToString::to_string));
+                    accounts.extend(entry_accounts(&parsed.journal).into_iter().map(|a| {
+                        serde_json::json!({
+                            "journal": journal.as_str(),
+                            "account": a.account,
+                            "unit": a.unit,
+                        })
+                    }));
+                }
+                Err(error) => warnings.push(format!("{journal}: {error}")),
+            }
+        }
+        Ok(serde_json::json!({
+            "templates": templates,
+            "accounts": accounts,
+            "warnings": warnings,
+        }))
+    })
+    .await?;
+    Ok(no_store_json(answer))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RowBody {
+    account: String,
+    /// The amount as typed (`15`, `-4.50`); none or empty for the one real
+    /// row left to balance.
+    amount: Option<String>,
+    commodity: Option<String>,
+    #[serde(default)]
+    level: bool,
+    #[serde(default)]
+    real: bool,
+    #[serde(default)]
+    comment: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct EntryBody {
+    journal: Option<String>,
+    /// A date word (`yesterday`, `mon`, `12-03`, ISO); today when none.
+    date: Option<String>,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    tags: Vec<TagBody>,
+    #[serde(default)]
+    note: String,
+    rows: Vec<RowBody>,
+    /// Save the entry as a template by this name (F5).
+    save_as: Option<String>,
+    /// The template the entry was made from: it goes to that file (F3).
+    template: Option<String>,
+    today: Option<String>,
+    /// Write it (else only read it back).
+    #[serde(default)]
+    log: bool,
+}
+
+/// The body as a [`FullEntry`], numbers read and blanks dropped.
+fn full_entry_of(request: &EntryBody, today: &str) -> Result<FullEntry, ApiError> {
+    let date = quick::date(request.date.as_deref().unwrap_or("today"), today).ok_or_else(|| {
+        ApiError::bad_request(format!(
+            "`{}` is not a date (yesterday, mon, 12-03)",
+            request.date.as_deref().unwrap_or_default()
+        ))
+    })?;
+    let rows = request
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(at, row)| {
+            let amount = match row.amount.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some(text) => Some(Dec::parse(text, '.').map_err(|_| {
+                    ApiError::bad_request(format!("row {}: `{text}` is not a number", at + 1))
+                })?),
+            };
+            Ok(Row {
+                account: row.account.trim().to_string(),
+                amount,
+                commodity: row
+                    .commodity
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|c| !c.is_empty())
+                    .map(str::to_string),
+                level: row.level,
+                real: row.real,
+                comment: row.comment.trim().to_string(),
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    Ok(FullEntry {
+        date,
+        description: request.description.trim().to_string(),
+        tags: request
+            .tags
+            .iter()
+            .map(|t| (t.name.trim().to_string(), t.value.trim().to_string()))
+            .filter(|(name, _)| !name.is_empty())
+            .collect(),
+        note: request.note.trim().to_string(),
+        rows,
+        save_as: request
+            .save_as
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(str::to_string),
+    })
+}
+
+/// Read a full entry back (the logger's preview, with the reason it can't
+/// be written when it can't), and with `log` write it.
+async fn full_entry(
+    State(state): State<AppState>,
+    Extension(track): Extension<Arc<TrackState>>,
+    payload: Result<Json<EntryBody>, JsonRejection>,
+) -> ApiResult {
+    let request = body(payload)?;
+    let folder = open_folder(&state)?;
+    let today = today_of(request.today.as_deref())?;
+    let auto_sort = {
+        let state = state.clone();
+        blocking(move || Ok(auto_sort(&state))).await?
+    };
+    let _write = if request.log {
+        Some(track.writes.lock().await)
+    } else {
+        None
+    };
+    let track = Arc::clone(&track);
+    let answer = blocking(move || {
+        let main = pick_journal(&folder, request.journal.as_deref())?;
+        let entry = full_entry_of(&request, &today)?;
+        let template = request.template.as_deref().filter(|t| !t.trim().is_empty());
+        let vault = books_vault(&folder);
+        let (target, txn) = {
+            let editor = JournalEditor::open_in(Arc::clone(&vault), main.clone())
+                .map_err(TrackError::from)?;
+            reporter_core::track::plan_full(&editor, &entry, template)?
+        };
+        let preview = serde_json::json!({
+            "journal": main.as_str(),
+            "file": target.file.as_str(),
+            "why": why_word(target.why),
+            "date": entry.date,
+            "text": ledgeline_core::edit::format_transaction(&txn),
+        });
+        if !request.log {
+            return Ok(serde_json::json!({ "preview": preview }));
+        }
+        let options = log_options(auto_sort);
+        let logged = with_undo(&folder, &track, &vault, &target.file, &entry.date, || {
+            reporter_core::track::log_full(Arc::clone(&vault), &main, &entry, template, &options)
+        })?;
+        Ok(serde_json::json!({ "preview": preview, "logged": logged }))
+    })
+    .await?;
+    Ok(no_store_json(answer))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MarkBody {
+    journal: Option<String>,
+    /// The entry's file, root-relative, as the detail lists it.
+    file: String,
+    /// Its header's line.
+    line: u32,
+    /// Its date, checked against what is at that line now.
+    date: String,
+    name: String,
+}
+
+/// "Use as template…" (F5): `template:NAME` on an existing entry's header.
+async fn mark_template(
+    State(state): State<AppState>,
+    Extension(track): Extension<Arc<TrackState>>,
+    payload: Result<Json<MarkBody>, JsonRejection>,
+) -> ApiResult {
+    let request = body(payload)?;
+    let folder = open_folder(&state)?;
+    let _write = track.writes.lock().await;
+    let answer = blocking(move || {
+        let main = pick_journal(&folder, request.journal.as_deref())?;
+        let file = VaultPath::new(&request.file).map_err(|_| {
+            ApiError::bad_request(format!("{:?} is not a file of the books", request.file))
+        })?;
+        let at = EntryAt {
+            file,
+            line: request.line,
+            date: request.date,
+        };
+        let marked = match reporter_core::track::mark_template(
+            books_vault(&folder),
+            &main,
+            &at,
+            &request.name,
+            Outside::WriteThrough,
+        ) {
+            Err(TrackError::Changed) => {
+                return Err(ApiError::status(
+                    StatusCode::CONFLICT,
+                    format!(
+                        "the entry at {}:{} isn't the one listed any more; reload and try again",
+                        at.file, at.line
+                    ),
+                ));
+            }
+            other => other?,
+        };
+        announce(&folder, &marked.file);
+        Ok(serde_json::json!({ "file": marked.file.as_str(), "name": marked.name }))
     })
     .await?;
     Ok(no_store_json(answer))

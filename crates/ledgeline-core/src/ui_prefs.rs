@@ -234,12 +234,13 @@ pub enum Kind {
     /// fragments), deduplicated, in order. An empty list is a value: "none".
     Filters { default: &'static [&'static str] },
     /// Up to `max` quick-log favourites, in order (Reporter's pinned
-    /// trackers and money pairs, plan 58 U9/U10): each an account, an
-    /// optional commodity and an optional `from` account. Written as an
-    /// array of inline tables (`{account = "expenses:coffee", from =
-    /// "assets:cash", commodity = "$"}`), absent members left out.
-    /// Deduplicated; each name bounded and free of control characters; the
-    /// user checks them against the journal again.
+    /// trackers and money pairs, plan 58 U9/U10, and entry templates, plan
+    /// 59 F7): each an account, an optional commodity and an optional `from`
+    /// account, or a template by name. Written as an array of inline tables
+    /// (`{account = "expenses:coffee", from = "assets:cash", commodity =
+    /// "$"}`, `{template = "Lift"}`), absent members left out. Deduplicated;
+    /// each name bounded and free of control characters; the user checks
+    /// them against the journal again.
     Favourites { max: usize },
 }
 
@@ -452,10 +453,14 @@ pub enum PrefValue {
     Favourites(Vec<Favourite>),
 }
 
-/// One [`Kind::Favourites`] entry.
+/// One [`Kind::Favourites`] entry: a tracker or money pair by account, or
+/// an entry template by name ([`Favourite::template`]; its account is
+/// empty).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Favourite {
-    /// The account: a tracker's, or the one a money entry goes to.
+    /// The account: a tracker's, or the one a money entry goes to; empty for
+    /// a template.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub account: String,
     /// The commodity a bare number is in, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -463,6 +468,9 @@ pub struct Favourite {
     /// For a money pair, the account paying.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// An entry template's name (plan 59 F7): the `template:` tag's value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
 }
 
 /// The longest [`Favourite::commodity`] kept.
@@ -501,7 +509,48 @@ impl Favourite {
             account,
             commodity,
             from: optional(from)?,
+            template: None,
         })
+    }
+
+    /// An entry template's favourite, by name: trimmed, non-empty, free of
+    /// control characters, bounded.
+    ///
+    /// # Errors
+    /// Why the name is refused.
+    pub fn template(name: &str) -> Result<Self, &'static str> {
+        let name = check_name(name)?;
+        if name.is_empty() {
+            return Err("has a template with no name");
+        }
+        Ok(Self {
+            account: String::new(),
+            commodity: None,
+            from: None,
+            template: Some(name),
+        })
+    }
+
+    /// A favourite from a file's or a patch's members: a template when
+    /// `template` is given (and nothing else is), else an account's.
+    fn from_parts(
+        account: Option<&str>,
+        commodity: Option<&str>,
+        from: Option<&str>,
+        template: Option<&str>,
+    ) -> Result<Self, &'static str> {
+        // An empty member is no member (a client may send `account: ""`).
+        match (
+            given(template),
+            given(account),
+            given(commodity),
+            given(from),
+        ) {
+            (Some(name), None, None, None) => Self::template(name),
+            (Some(_), ..) => Err("has a template entry with other members"),
+            (None, Some(account), ..) => Self::new(account, commodity, from),
+            (None, None, ..) => Err("has an entry with no account"),
+        }
     }
 
     fn to_json(&self) -> Json {
@@ -510,6 +559,10 @@ impl Favourite {
 
     fn to_toml(&self) -> toml_edit::Value {
         let mut table = InlineTable::new();
+        if let Some(template) = &self.template {
+            table.insert("template", template.as_str().into());
+            return toml_edit::Value::InlineTable(table);
+        }
         table.insert("account", self.account.as_str().into());
         if let Some(from) = &self.from {
             table.insert("from", from.as_str().into());
@@ -519,6 +572,11 @@ impl Favourite {
         }
         toml_edit::Value::InlineTable(table)
     }
+}
+
+/// `text` unless it is empty or blank: an empty member is no member.
+fn given(text: Option<&str>) -> Option<&str> {
+    text.filter(|t| !t.trim().is_empty())
 }
 
 /// `favourites` once each, in first-seen order.
@@ -662,7 +720,13 @@ impl Kind {
                     .filter_map(|entry| {
                         let table = entry.as_inline_table()?;
                         let text = |key: &str| table.get(key).and_then(toml_edit::Value::as_str);
-                        Favourite::new(text("account")?, text("commodity"), text("from")).ok()
+                        Favourite::from_parts(
+                            text("account"),
+                            text("commodity"),
+                            text("from"),
+                            text("template"),
+                        )
+                        .ok()
                     })
                     .collect();
                 let kept = dedupe_favourites(read);
@@ -764,13 +828,13 @@ impl Kind {
 }
 
 /// One favourite from a patch: `{"account": …, "commodity"?: …, "from"?: …}`
-/// (a member may be `null`), nothing else.
+/// or `{"template": …}` (a member may be `null`), nothing else.
 fn favourite_json(value: &Json) -> Result<Favourite, &'static str> {
-    const BAD: &str = "must be a list of {account, commodity, from} objects";
+    const BAD: &str = "must be a list of {account, commodity, from} or {template} objects";
     let object = value.as_object().ok_or(BAD)?;
     if object
         .keys()
-        .any(|k| !matches!(k.as_str(), "account" | "commodity" | "from"))
+        .any(|k| !matches!(k.as_str(), "account" | "commodity" | "from" | "template"))
     {
         return Err(BAD);
     }
@@ -781,11 +845,19 @@ fn favourite_json(value: &Json) -> Result<Favourite, &'static str> {
             Some(_) => Err(BAD),
         }
     };
-    Favourite::new(
-        text("account")?.ok_or(BAD)?,
+    Favourite::from_parts(
+        text("account")?,
         text("commodity")?,
         text("from")?,
+        text("template")?,
     )
+    .map_err(|why| {
+        if why == "has an entry with no account" {
+            BAD
+        } else {
+            why
+        }
+    })
 }
 
 /// `value` rounded to a whole number, when it is a finite float in range.
@@ -2946,6 +3018,56 @@ unknownKey = { deep = [1, 2] }
         };
         assert_eq!(list.len(), 5);
         assert_eq!(list[0].account, "fitness:run");
+        assert!(note.is_some());
+    }
+
+    #[test]
+    fn template_favourites_sit_beside_the_older_kinds() {
+        let kind = Kind::Favourites { max: 5 };
+        let ok = kind
+            .check_json(&serde_json::json!([
+                {"account": "fitness:run", "commodity": "mi"},
+                {"template": " Lift "},
+                {"template": "Lift", "account": "", "from": null},
+            ]))
+            .expect("favourites");
+        let PrefValue::Favourites(list) = &ok else {
+            panic!("{ok:?}")
+        };
+        assert_eq!(list.len(), 2, "deduplicated");
+        assert_eq!(list[1].template.as_deref(), Some("Lift"), "trimmed");
+        assert_eq!(list[1].account, "");
+        assert_eq!(ok.to_json()[1], serde_json::json!({"template": "Lift"}));
+        assert_eq!(
+            ok.to_toml().to_string(),
+            r#"[{ account = "fitness:run", commodity = "mi" }, { template = "Lift" }]"#
+        );
+        let item = Item::Value(ok.to_toml());
+        assert_eq!(kind.check_toml(&item).expect("reads"), (ok.clone(), None));
+
+        for bad in [
+            serde_json::json!([{"template": ""}]),
+            serde_json::json!([{"template": "a\u{7}"}]),
+            serde_json::json!([{"template": "Lift", "account": "x"}]),
+            serde_json::json!([{"template": "Lift", "commodity": "lb"}]),
+            serde_json::json!([{"template": 3}]),
+        ] {
+            assert!(kind.check_json(&bad).is_err(), "{bad}");
+        }
+        // An older file (accounts only) still reads; a hand-made template
+        // entry with an account too is dropped with a note.
+        let document = parse(concat!(
+            "list = [{ account = \"fitness:run\" }, { template = \"Lift\", account = \"x\" }, ",
+            "{ template = \"Book\" }]\n",
+        ));
+        let (value, note) = kind
+            .check_toml(document.get("list").expect("list"))
+            .expect("lenient");
+        let PrefValue::Favourites(list) = value else {
+            panic!()
+        };
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[1].template.as_deref(), Some("Book"));
         assert!(note.is_some());
     }
 

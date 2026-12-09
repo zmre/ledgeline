@@ -1,7 +1,7 @@
 // The Track area's state (plan 57 §6, plan 58 C): the trackers with their
 // cards, the focused card, the filter and sort, chosen tag chips, the undo
-// stack, the quick logger's slots, and the overlays (quick log, new tracker,
-// the commodity question). Components read it; the actions they provide
+// stack, the quick logger's slots, full entry's templates and accounts (plan
+// 59), and the overlays (quick log, new tracker, the commodity question). Components read it; the actions they provide
 // call it. Any change on disk reloads it. Cards always log for today: the
 // date lives in the quick logger (U11).
 
@@ -9,10 +9,10 @@ import {tick} from "svelte";
 import {app} from "#lib/app.svelte.js";
 import {localToday} from "#lib/dates.js";
 import {problems, type Problem} from "#lib/problems.svelte.js";
-import {declareCommodity, fetchSlots, fetchTrackers, logEntry, undoEntry, type LogInput} from "./api.js";
+import {declareCommodity, fetchEntryData, fetchSlots, fetchTrackers, logEntry, undoEntry, type LogInput} from "./api.js";
 import {filterTrackers, nextSort, sortTrackers, type TrackerSort} from "./find.js";
 import {chosenTags} from "./format.js";
-import type {Logged, Slot, Tracker, TrackList} from "./types.js";
+import type {EntryData, Logged, Slot, Tracker, TrackList} from "./types.js";
 
 /** An entry `mod+z` can take out, newest last. */
 
@@ -54,6 +54,10 @@ export class TrackStore {
     slots = $state<Slot[] | null>(null);
     /** The slot the quick logger opens with (`⌘⌥N` from anywhere), or null. */
     quickSlot = $state<number | null>(null);
+    /** The quick logger opens as a full entry (`Q`, plan 59 F1). */
+    quickFull = $state(false);
+    /** Full entry's templates and accounts, once loaded; reloaded after a write. */
+    entryData = $state<EntryData | null>(null);
     /** Tag chips chosen per tracker: account → name → value. */
     chosen = $state<Record<string, Record<string, string>>>({});
     /** The value typed per card. */
@@ -124,6 +128,7 @@ export class TrackStore {
     onChange(paths: string[]): void {
         if (paths.length > 0 && !paths.some((p) => /\.(journal|j|hledger|ledger|timedot|timeclock)$/i.test(p))) return;
         this.changes += 1;
+        this.entryData = null;
         if (this.list !== null) void this.load();
     }
 
@@ -157,12 +162,23 @@ export class TrackStore {
         this.sort = nextSort(this.sort);
     }
 
-    /** Open the quick logger, with slot `slot` picked when given (`⌘⌥N`). */
-    openQuick(slot: number | null = null): void {
+    /** Open the quick logger, with slot `slot` picked when given (`⌘⌥N`), or as a full entry (`Q`). */
+    openQuick(slot: number | null = null, full = false): void {
         // Quick log needs the trackers to complete names; load them if Metrics hasn't.
         if (this.list === null) void this.load();
         this.quickSlot = slot;
+        this.quickFull = full;
         this.quickOpen = true;
+    }
+
+    /** Full entry's templates and accounts (plan 59). */
+    async loadEntryData(): Promise<EntryData | null> {
+        try {
+            this.entryData = await fetchEntryData();
+        } catch (error) {
+            app.say(`The templates didn't load: ${message(error)}`, "error");
+        }
+        return this.entryData;
     }
 
     async loadSlots(): Promise<Slot[]> {

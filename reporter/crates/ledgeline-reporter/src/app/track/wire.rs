@@ -16,7 +16,7 @@ use serde::Serialize;
 /// How many values a tag chip offers.
 const CHIP_VALUES: usize = 8;
 
-fn plain(value: Dec) -> String {
+pub(super) fn plain(value: Dec) -> String {
     render_dec(value, '.')
 }
 

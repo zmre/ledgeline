@@ -3,7 +3,8 @@
      core draws them (the same blocks "Save as report" writes, `S`), its
      goals (`G`; several periods stack, and say so), and its recent entries.
      It logs like its card (plan 58 C): `space` checks off, `i` types a value.
-     `Escape` goes back to Metrics. -->
+     `T` (or a row's "Use as template…") makes a recent entry a template
+     (plan 59 F5). `Escape` goes back to Metrics. -->
 <script lang="ts">
     import {untrack} from "svelte";
     import ActionButton from "#lib/components/ActionButton.svelte";
@@ -14,6 +15,7 @@
     import {GOAL_PERIODS, type Detail, type Interval} from "../types.js";
     import LogControls from "./LogControls.svelte";
     import SaveReportDialog from "./SaveReportDialog.svelte";
+    import UseTemplateDialog from "./UseTemplateDialog.svelte";
 
     let {
         journal,
@@ -32,6 +34,8 @@
     let goalError = $state<string | null>(null);
     let goalWarning = $state<string | null>(null);
     let saveOpen = $state(false);
+    /** "Use as template…" open, at this entry. */
+    let templateAt = $state<number | null>(null);
 
     async function load(): Promise<void> {
         try {
@@ -71,16 +75,23 @@
         return active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement || active instanceof HTMLSelectElement;
     };
 
+    const dialogOpen = (): boolean => saveOpen || templateAt !== null;
+    const journalEntry = (file: string): boolean => !/\.(timedot|timeclock)$/i.test(file);
+
     provideActions({
-        "track-back": {run: () => onBack(), enabled: () => !saveOpen},
-        "track-check": {run: () => void track.check(tracker), enabled: () => tracker !== null && !saveOpen && !onControl()},
-        "track-input": {run: () => (track.focusInput += 1), enabled: () => tracker !== null && tracker.kind !== "check" && !saveOpen},
+        "track-back": {run: () => onBack(), enabled: () => !dialogOpen()},
+        "track-check": {run: () => void track.check(tracker), enabled: () => tracker !== null && !dialogOpen() && !onControl()},
+        "track-input": {run: () => (track.focusInput += 1), enabled: () => tracker !== null && tracker.kind !== "check" && !dialogOpen()},
         "track-day": {run: () => onInterval("D")},
         "track-week": {run: () => onInterval("W")},
         "track-month": {run: () => onInterval("M")},
         "track-year": {run: () => onInterval("Y")},
         "track-goal": {run: () => goalInput?.focus(), enabled: () => detail !== null && !isLevel},
-        "track-save-report": {run: () => (saveOpen = true), enabled: () => detail !== null && !saveOpen},
+        "track-save-report": {run: () => (saveOpen = true), enabled: () => detail !== null && !dialogOpen()},
+        "track-use-template": {
+            run: () => (templateAt = Math.max(0, detail?.entries.findIndex((e) => journalEntry(e.file)) ?? 0)),
+            enabled: () => detail !== null && detail.entries.some((e) => journalEntry(e.file)) && !dialogOpen(),
+        },
         "track-undo": {run: () => void track.undoLast(), enabled: () => track.undos.length > 0},
         "track-new": {run: () => (track.newOpen = true)},
     });
@@ -104,6 +115,7 @@
                 </ActionButton>
             {/each}
         </div>
+        <ActionButton action="track-use-template" class="btn btn-sm">Use as template…</ActionButton>
         <ActionButton action="track-save-report" class="btn btn-sm" />
     </div>
     {#if error !== null}
@@ -202,7 +214,13 @@
             {:else}
                 <div class="overflow-x-auto">
                     <table class="table table-sm" data-testid="entries">
-                        <thead><tr><th>Date</th><th class="text-right">Value</th><th>Note</th><th>Tags</th><th>File</th></tr></thead>
+                        <thead>
+                            <tr>
+                                <th>Date</th><th class="text-right">Value</th><th>Note</th><th>Tags</th><th>File</th><th>
+                                    <span class="sr-only">Actions</span>
+                                </th>
+                            </tr>
+                        </thead>
                         <tbody>
                             {#each detail.entries as entry, i (i)}
                                 <tr>
@@ -211,6 +229,20 @@
                                     <td>{entry.note}</td>
                                     <td>{entry.tags.map((t) => `${t.name}:${t.value}`).join(" ")}</td>
                                     <td class="text-base-content/60">{entry.file}:{entry.line}</td>
+                                    <td>
+                                        {#if journalEntry(entry.file)}
+                                            <button
+                                                type="button"
+                                                class="btn btn-ghost btn-xs"
+                                                data-control
+                                                onclick={() => (templateAt = i)}
+                                                title="Use this entry as a template (T)"
+                                                data-testid="entry-use-template"
+                                            >
+                                                Use as template…
+                                            </button>
+                                        {/if}
+                                    </td>
                                 </tr>
                             {/each}
                         </tbody>
@@ -223,4 +255,7 @@
 
 {#if saveOpen && detail !== null}
     <SaveReportDialog {journal} {account} {interval} name={detail.name} onClose={() => (saveOpen = false)} />
+{/if}
+{#if templateAt !== null && detail !== null}
+    <UseTemplateDialog {journal} entries={detail.entries} start={templateAt} onClose={() => (templateAt = null)} />
 {/if}
