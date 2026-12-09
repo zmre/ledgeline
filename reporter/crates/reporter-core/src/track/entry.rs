@@ -32,7 +32,9 @@ use std::sync::Arc;
 
 use ledgeline_core::Dec;
 use ledgeline_core::edit::{JournalEditor, format_transaction, render_amount};
-use ledgeline_core::model::{Amount, AmountStyle, Commodity, CommoditySide, Journal, Transaction};
+use ledgeline_core::model::{
+    Amount, AmountStyle, Commodity, CommoditySide, Journal, Status, Transaction,
+};
 use ledgeline_core::parse::{JournalStyles, parse_journal_in, parse_journal_under};
 use ledgeline_core::time::TimeQty;
 use ledgeline_core::time::book::{WeekdayStyle, Words};
@@ -375,7 +377,22 @@ pub fn money_transaction(
         tag_comment(&request.tags),
         request.from
     );
-    read_back_one(journal, &text)
+    read_back_noted(journal, &text, &request.note)
+}
+
+/// [`read_back_one`], refused unless the header reads back as `note` (and
+/// no status or code): a note like `! call mum` or `(5k) race` would else be
+/// written as a status or a code.
+fn read_back_noted(journal: &Journal, text: &str, note: &str) -> Result<Transaction, TrackError> {
+    let txn = read_back_one(journal, text)?;
+    if txn.description != note.trim() || txn.status != Status::Unmarked || !txn.code.is_empty() {
+        return Err(TrackError::Invalid(format!(
+            "the note `{}` would not read back as typed (a leading `*`, `!` or `(…)` is a \
+             status or code); nothing was written",
+            note.trim()
+        )));
+    }
+    Ok(txn)
 }
 
 /// `text` parsed with `journal`'s styles as exactly one transaction, its
@@ -606,7 +623,7 @@ pub fn entry_transaction(
         _ => format!("    ({account})  {amount}{comment}\n"),
     };
     let text = format!("{header}\n{body}");
-    read_back_one(journal, &text)
+    read_back_noted(journal, &text, &request.note)
 }
 
 /// `  ; a:1, b:2` or nothing.

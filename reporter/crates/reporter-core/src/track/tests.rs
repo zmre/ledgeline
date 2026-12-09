@@ -393,6 +393,41 @@ fn bad_requests_write_nothing() {
 }
 
 #[test]
+fn a_note_that_reads_as_a_status_or_code_is_refused() {
+    let vault = vault();
+    let (main, log) = (read(&vault, "main.journal"), read(&vault, "log.journal"));
+    for note in ["! call mum", "* done", "(5k) race"] {
+        let case = LogRequest {
+            note: note.into(),
+            ..request("run", Value::Number(dec("1")), "2026-12-01")
+        };
+        let error = log_it(&vault, &case).expect_err(note);
+        assert!(error.to_string().contains("read back"), "{error}");
+        let money = entry::MoneyRequest {
+            to: "expenses:coffee".into(),
+            from: "assets:cash".into(),
+            amount: dec("5"),
+            commodity: "$".into(),
+            date: "2026-12-01".into(),
+            tags: Vec::new(),
+            note: note.into(),
+        };
+        assert!(
+            entry::money_transaction(&parsed(&vault), &money).is_err(),
+            "{note}"
+        );
+    }
+    assert_eq!(read(&vault, "main.journal"), main);
+    assert_eq!(read(&vault, "log.journal"), log);
+    let fine = LogRequest {
+        note: " call mum (later) ".into(),
+        ..request("run", Value::Number(dec("1")), "2026-12-01")
+    };
+    let logged = log_it(&vault, &fine).expect("logged");
+    assert!(logged.text.starts_with("2026-12-01 call mum (later)\n"), "{}", logged.text);
+}
+
+#[test]
 fn a_file_tag_that_cannot_hold_the_entry_is_an_error() {
     let vault = Arc::new(MemVault::with_root("/b").with_file(
         "main.journal",
