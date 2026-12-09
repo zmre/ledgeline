@@ -9,9 +9,16 @@ license.workspace = true
 repository.workspace = true
 keywords = ["hledger", "reports", "accounting", "markdown", "finance"]
 categories = ["finance"]
-# Plan 57 phase 1: not on crates.io until the `ledgeline-reporter` binary
-# that will depend on it is.
-publish = false
+# MERGE SEAM (packaging): on crates.io from the first Reporter release
+# (plan 57 phase 9), with `ledgeline-reporter`, which depends on it. An
+# explicit allowlist: `gallery/` holds the reports `edit::create`
+# `include_str!`s, and `tests/` stays out because its suites read fixtures
+# that a crates.io copy has no use for (as the invoicer's crates do).
+include = [
+    "src/**/*",
+    "gallery/**/*",
+    "Cargo.toml",
+]
 
 # Every dependency below is already in Cargo.lock, so this crate adds none.
 # Pure Rust and iOS-safe by default: nothing spawns a process, and files are

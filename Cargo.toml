@@ -15,8 +15,9 @@ members = [
     "invoicer/crates/ledgeline-invoicer",
     "invoicer/crates/invoicer-ffi",
     # Plan 57: Ledgeline Reporter's core (report model, block grammar,
-    # DataSpec, DataTable, engines) and its binary (CLI for now). Not
-    # published yet.
+    # DataSpec, DataTable, engines) and its app and CLI. Published from
+    # the first Reporter release (phase 9), as `ledgeline-reporter-core`
+    # and `ledgeline-reporter`.
     "reporter/crates/reporter-core",
     "reporter/crates/ledgeline-reporter",
 ]
@@ -55,6 +56,9 @@ ledgeline-shell = { path = "crates/ledgeline-shell", version = "0.5.0" }
 ledgeline-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.5.0" }
 # Plan 57 R2: the assistant, which `ledgeline` (and later Reporter) hosts.
 ledgeline-assistant = { path = "crates/ledgeline-assistant", version = "0.5.0" }
+# MERGE SEAM (packaging): and for `ledgeline-reporter` on reporter-core
+# (plan 57 phase 9), published as `ledgeline-reporter-core`.
+ledgeline-reporter-core = { path = "reporter/crates/reporter-core", version = "0.5.0" }
 
 # Windows display/hand-off paths: `fs::canonicalize` answers `\\?\C:\…`
 # verbatim paths there, which hledger, menus and the SPA should see as `C:\…`.

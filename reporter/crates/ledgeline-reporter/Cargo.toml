@@ -6,8 +6,22 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-# Plan 57: not published until the app ships (phase 9), with its core.
-publish = false
+keywords = ["hledger", "reports", "accounting", "dashboard", "finance"]
+categories = ["command-line-utilities", "finance"]
+
+# MERGE SEAM (packaging): on crates.io from the first Reporter release (plan
+# 57 phase 9), so Linux and Windows can `cargo install ledgeline-reporter`.
+# An EXPLICIT allowlist for the same reason as Ledgeline's and the
+# invoicer's: `spa/` is the built reporter SPA and widget, git-ignored,
+# which cargo's default packaging would drop. scripts/publish-crates.sh
+# stages the real one in and refuses build.rs's placeholder. `tests/`
+# stays out: it reads the repo's fixtures.
+include = [
+    "src/**/*",
+    "spa/**/*",
+    "build.rs",
+    "Cargo.toml",
+]
 
 [[bin]]
 name = "ledgeline-reporter"
@@ -75,7 +89,8 @@ gui = [
 # adds none.
 [dependencies]
 # Reports, specs, tables, journal resolution and the hledger engine.
-ledgeline-reporter-core = { path = "../reporter-core", features = ["hledger"] }
+# Versioned through [workspace.dependencies] so the crate is publishable.
+ledgeline-reporter-core = { workspace = true, features = ["hledger"] }
 # Vault paths, hledger discovery (`sibling_hledger`) and UI preferences.
 ledgeline-core = { workspace = true }
 clap = { version = "4", features = ["derive"] }
