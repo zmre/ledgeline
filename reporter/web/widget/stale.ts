@@ -6,7 +6,7 @@
 
 import type {RenderAll} from "../src/lib/types";
 
-/** Where the widget remembers the text it last reloaded for (sessionStorage). */
+/** Where the widget remembers the text it last reloaded for (sessionStorage, else this page's memory). */
 export interface ReloadMemory {
     getItem(key: string): string | null;
     setItem(key: string, value: string): void;
@@ -24,13 +24,29 @@ export function isStale(fences: number, body: RenderAll): boolean {
  */
 export function shouldReload(memory: ReloadMemory | null, path: string, fences: number, body: RenderAll): boolean {
     const key = `lr-reloaded:${path}`;
+    const remember = memory ?? pageMemory;
     if (!isStale(fences, body)) {
-        memory?.removeItem(key);
+        remember.removeItem(key);
         return false;
     }
     const signature = body.blocks.map((b) => b.id).join(",");
-    if (memory === null) return true;
-    if (memory.getItem(key) === signature) return false;
-    memory.setItem(key, signature);
+    if (remember.getItem(key) === signature) return false;
+    remember.setItem(key, signature);
     return true;
 }
+
+/**
+ * The fallback when sessionStorage can't be used (storage blocked, a
+ * sandboxed frame): this page's own memory, so a mismatch reloads at most
+ * once per page instead of on every render. It doesn't outlive a reload.
+ */
+export function inMemory(): ReloadMemory {
+    const items = new Map<string, string>();
+    return {
+        getItem: (key) => items.get(key) ?? null,
+        setItem: (key, value) => void items.set(key, value),
+        removeItem: (key) => void items.delete(key),
+    };
+}
+
+const pageMemory = inMemory();
