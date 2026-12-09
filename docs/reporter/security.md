@@ -54,7 +54,7 @@ Reporter never writes outside the folder on its own: snapshots, snapshot images 
 
 ## Report pages
 
-The app shows each report as a web page in a frame, with a content security policy that only runs mbr's scripts and Reporter's own. A report's raw HTML is cleaned: `<script>`, `on…` attributes and the like are removed. A `grid-template` with `url(`, `;` or braces is refused. A per-note page `template:` in a report's frontmatter is ignored.
+The app shows each report as a web page in a frame, with a content security policy that only runs mbr's scripts and Reporter's own. A folder's own `.mbr/` can't add or replace scripts: every script-capable file under `/.mbr/` (`.js`, `.mjs`, `.map`, `.wasm`, `.html` and the like) comes from Reporter or mbr's built-in copy, never from the folder. The folder's `.mbr/user.css`, images and fonts still apply. The app also takes its access token off the page as soon as it starts, so a report frame can't read it later. A report's raw HTML is cleaned: `<script>`, `on…` attributes and the like are removed. A `grid-template` with `url(`, `;` or braces is refused. A per-note page `template:` in a report's frontmatter is ignored.
 
 ## Template blocks
 

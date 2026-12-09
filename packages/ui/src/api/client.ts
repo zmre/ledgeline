@@ -58,6 +58,30 @@ export function adoptLaunchToken(): void {
     }
 }
 
+/** The GUI's injected token, once [`adoptInjectedToken`] took it off `window`. */
+let adoptedInjected: string | null = null;
+
+/**
+ * Move the packaged GUI's injected token (`window.__LEDGELINE_TOKEN__`) into
+ * this module and delete the global, so nothing else that runs on the page —
+ * or in a same-origin frame reaching `window.parent` — can read it later.
+ * [`apiToken`] keeps answering with it. Call once, before anything renders
+ * (Reporter's `hooks.client.ts`); a no-op when there is no injected token.
+ * Ledgeline and the invoicer don't call it, and read the global as before.
+ */
+export function adoptInjectedToken(): void {
+    if (typeof window === "undefined") return;
+    const holder = window as {__LEDGELINE_TOKEN__?: string};
+    const injected = holder.__LEDGELINE_TOKEN__;
+    if (typeof injected === "string" && injected !== "") adoptedInjected = injected;
+    try {
+        delete holder.__LEDGELINE_TOKEN__;
+    } catch {
+        // A non-configurable global can't be deleted; clear it instead.
+        holder.__LEDGELINE_TOKEN__ = undefined;
+    }
+}
+
 /** The token adopted from a launch URL by [`adoptLaunchToken`], or null. */
 function launchToken(): string | null {
     adoptLaunchToken();
@@ -112,6 +136,7 @@ function launchToken(): string | null {
  * `tokenMayBeSentTo`.
  */
 export function apiToken(): string | null {
+    if (adoptedInjected !== null) return adoptedInjected;
     if (typeof window !== "undefined") {
         const injected = (window as {__LEDGELINE_TOKEN__?: string}).__LEDGELINE_TOKEN__;
         if (typeof injected === "string" && injected !== "") return injected;

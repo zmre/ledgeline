@@ -235,6 +235,11 @@ impl AppState {
         Ok(folder)
     }
 
+    /// Reporter's MBR page templates folder, when it was written.
+    pub(crate) fn page_templates(&self) -> Option<&std::path::Path> {
+        self.inner.page_templates.as_deref()
+    }
+
     pub(crate) fn app_dirs(&self) -> &AppDirs {
         &self.inner.app_dirs
     }
