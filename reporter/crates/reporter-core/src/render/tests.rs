@@ -1051,3 +1051,19 @@ fn periods_read_naturally() {
     assert_eq!(text(d("2026-09-14"), d("2026-12-14"), today).as_deref(), Some("2026-09-14 to today"));
 }
 
+
+#[test]
+fn a_pie_colours_its_largest_slices_and_names_them_on_hover() {
+    // Twenty rows, the largest last in the table: it still gets the first colour.
+    let rows: Vec<(String, i128)> = (1..=20).map(|i| (format!("r{i}"), i128::from(i) * 100)).collect();
+    let t = table(
+        TableKind::Balance,
+        vec![Column { label: "Amount".to_string(), period: None }],
+        rows.iter().map(|(n, v)| row(n, vec![cell(&[("$", *v, 2)])])).collect(),
+    );
+    let svg = render_text("Pie", &t).svg.unwrap();
+    let first = svg.find("data-series=\"r20\"").expect("r20 drawn");
+    let path = &svg[first..];
+    assert!(path[..path.find("</g>").unwrap()].contains("class=\"c1 l-sf\""), "{svg}");
+    assert!(svg.contains("data-label=\"r20: "), "{svg}");
+}

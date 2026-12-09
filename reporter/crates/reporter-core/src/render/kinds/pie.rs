@@ -7,10 +7,11 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, Series, fold, px, sum};
+use super::super::data::{Fmt, Frame, OTHER, Series, fold, px, sum};
 use super::super::metrics;
 use super::super::options::{Common, Legend, PieOptions};
 use super::super::svg::{Anchor, Canvas, Font, Mark, n};
+use super::super::theme;
 use super::super::{Drawn, RenderContext};
 use super::{
     BODY, LegendItem, PAD, chart_title, draw_legend, empty, heading, height, legend_place,
@@ -55,6 +56,12 @@ pub(super) fn draw(
         .limit
         .map_or(o.others_after, |l| l.min(o.others_after));
     let mut slices = fold(positive, keep, true, |s| s.total);
+    // Largest first, so the largest slices get the palette's colours and
+    // only "(other)" is the grey tail — not whichever rows came last in the
+    // table (a 20-row table put its biggest slice in grey).
+    for (i, s) in slices.iter_mut().enumerate() {
+        s.color = if s.name == OTHER { "ot".to_string() } else { theme::slot_fill(i) };
+    }
     Frame::apply_colors(&mut slices, &common.colors);
     let total = sum(&slices.iter().map(|s| s.total).collect::<Vec<_>>());
     let shares: Vec<String> = slices.iter().map(|s| share(s.total, total)).collect();
@@ -104,7 +111,8 @@ pub(super) fn draw(
         };
         let text = frame.fmt.exact(s.total);
         let plain = Fmt::plain(s.total);
-        let label = format!("{text} ({pct})");
+        // The tooltip names the slice: "rs: 472,067 lines (50%)".
+        let label = format!("{}: {text} ({pct})", s.label);
         let aria = format!("{}: {text}, {pct}", s.label);
         c.open_mark(&Mark {
             series: &s.name,

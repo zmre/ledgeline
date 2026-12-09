@@ -288,3 +288,14 @@ test("a block's hover arrows move it, like alt+↑/↓", async ({page}) => {
     await up.click();
     await expect(page.getByTestId("notice")).toContainText("Moved the block up");
 });
+
+test("a cell with a heading and a short block still fills the row beside a tall one", async ({page}) => {
+    await page.setViewportSize({width: 1500, height: 900});
+    await openApp(page, EDITOR_SERVER_URL, "reports/heights.md");
+    await blocksRendered(page);
+    // Two blocks on the left; a heading and a pie on the right.
+    const blocks = reportFrame(page).locator(".mbr-grid > section .lr-block");
+    await expect(blocks).toHaveCount(3);
+    const [a, b] = await Promise.all([blocks.nth(1).boundingBox(), blocks.nth(2).boundingBox()]);
+    expect(Math.abs(a!.y + a!.height - (b!.y + b!.height))).toBeLessThan(2);
+});

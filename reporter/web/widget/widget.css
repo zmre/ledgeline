@@ -89,6 +89,8 @@ html[data-lr-nav="keys"] .lr-block:focus-visible {
 .mbr-grid > section {
     display: flex;
     flex-direction: column;
+    /* MBR's grid aligns its cells to the top (align-items: start). */
+    align-self: stretch;
 }
 .mbr-grid > section > .lr-block:last-child {
     flex: 1 1 auto;
