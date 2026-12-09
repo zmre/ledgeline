@@ -28,7 +28,7 @@ ledgeline-reporter [PATH] [--server] [--host ADDR] [--port N]
 
 ## Finding the folder and journal
 
-Commands that take a report file work out the folder it belongs to: the nearest folder above the report that holds `ledgeline.toml`, `.mbr/` or `.git`, else the report's own folder. `--root DIR` sets it.
+Commands that take a report file work out the folder it belongs to: the nearest folder above the report that holds `ledgeline.toml`, `.mbr/` or `.git`, else the report's own folder. The search stops at your home folder. Outside your home folder it also stops at the edge of the disk or volume the report is on, never picks the top of the disk, and never looks in a folder anyone can write to, such as `/tmp`. `--root DIR` sets it.
 
 Reports find their journals as the app does: `journal:` in the frontmatter, else `[reporter] journal` in `ledgeline.toml`, else the folder's only standalone journal. `log` and `trackers` take `--journal` too.
 
