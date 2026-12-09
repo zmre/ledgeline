@@ -2,7 +2,9 @@
 //! each block's chart as an SVG file (plan 57 §4.3).
 //!
 //! A block's displays are stacked into one SVG, as a snapshot embeds them.
-//! A block with no chart (a table) writes nothing and says so. With `-o`
+//! A block with no chart (a table, a template) writes nothing and says so;
+//! template blocks are still read and rendered, as `embed` does, so a broken
+//! one warns. With `-o`
 //! there must be one SVG (choose a block with `--block`); with `--dir` each
 //! chart is `DIR/<block id>.svg`; with neither, one SVG goes to stdout.
 //! Colours are built in (light, with a dark-mode block) unless `--live`
@@ -11,7 +13,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use reporter_core::{Block, DataSpec, RenderContext, Report, ThemeMode, render_block};
+use reporter_core::{Block, DataSpec, KindId, RenderContext, Report, ThemeMode, render_block};
 
 use crate::session::{Session, find_root, source_line};
 use crate::{PROBLEMS, RenderArgs, out, usage};
@@ -107,6 +109,9 @@ pub fn run(args: &RenderArgs) -> ExitCode {
             },
             today: Some(today.clone()),
             hints: hints.clone(),
+            // Template blocks (`file=blocks/x.html`) read as `embed` and the
+            // app read them, so a template renders rather than the table.
+            templates: session.root().block_templates(&path, &block.body),
             ..RenderContext::new(block.id.clone())
         };
         let rendered = render_block(&block.body, &table, &ctx);
@@ -115,6 +120,13 @@ pub fn run(args: &RenderArgs) -> ExitCode {
         }
         match rendered.svg {
             Some(svg) => charts.push((block.id.clone(), svg)),
+            None if rendered
+                .parts
+                .iter()
+                .any(|p| p.kind == KindId::Template && p.html.is_some()) =>
+            {
+                eprintln!("note: {}: a template (HTML), no SVG", block.id);
+            }
             None => eprintln!("note: {}: a table, no SVG", block.id),
         }
     }

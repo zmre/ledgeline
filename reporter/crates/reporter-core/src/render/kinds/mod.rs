@@ -33,7 +33,7 @@ pub(crate) fn draw(
 ) -> Drawn {
     let common = &options.common;
     let mut drawn = match &options.kind {
-        KindOptions::Table(o) => table::draw(table, *o, common),
+        KindOptions::Table(o) => table::draw(table, o, common, warnings),
         KindOptions::Template(o) => {
             let given = display.map_or(&[][..], |d| d.options.as_slice());
             table::template(table, o, common, given, ctx, warnings)

@@ -34,6 +34,25 @@ pub(super) fn draw(
     if frame.is_empty() || frame.series.is_empty() {
         return empty(ctx, common.title.as_deref(), "Line", "No data");
     }
+    // A line needs two points: one period would draw a lone dot that reads
+    // as a broken chart (a source without -M, or dates too narrow). Say so,
+    // as Calendar does for daily data. (A Bar with one period is fine: a bar
+    // per row.)
+    if frame.points.len() < 2 {
+        let (message, fix) = if frame.grain == Grain::Dated {
+            (
+                "Needs two or more dated rows",
+                "Line needs two or more rows to draw a line: widen the dates",
+            )
+        } else {
+            (
+                "Needs two or more periods (add -M, -W or -D)",
+                "Line needs two or more periods: add -M, -W or -D to the source, or widen the dates",
+            )
+        };
+        warnings.push(Warning::new(None, fix));
+        return empty(ctx, common.title.as_deref(), "Line", message);
+    }
     let mut series = chart_series(&frame, common);
     if o.cumulative {
         for s in &mut series {

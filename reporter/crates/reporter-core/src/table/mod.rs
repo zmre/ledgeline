@@ -55,6 +55,7 @@
 
 mod build;
 mod format;
+mod group;
 #[cfg(test)]
 mod tests;
 

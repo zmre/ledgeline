@@ -22,7 +22,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ledgeline_core::vault::VaultPath;
-use reporter_core::blocks::KindId;
 use reporter_core::report::SnapshotImages;
 use reporter_core::snapshot::{
     self, Changes, Outcome, Request, StoreError, orphan_folders, prune_folder, resolve_images,
@@ -262,21 +261,11 @@ fn run_block(
         Ok(table) => table,
         Err(error) => return Outcome::Failed(error),
     };
-    let mut ctx = RenderContext {
+    let ctx = RenderContext {
         id: block.id.clone(),
+        templates: session.root().block_templates(path, &block.body),
         ..base.clone()
     };
-    for display in &block.body.displays {
-        if display.kind.is_some_and(|k| k.id == KindId::Template)
-            && let Some(file) = display.option("file")
-        {
-            let source = session
-                .root()
-                .template_source(path, file)
-                .map_err(|e| e.to_string());
-            ctx.templates.insert(file.to_string(), source);
-        }
-    }
     let render = render_block(&block.body, &table, &ctx);
     for warning in render.parts.iter().flat_map(|p| &p.warnings) {
         eprintln!("warning: {path}: {}: {warning}", block.id);

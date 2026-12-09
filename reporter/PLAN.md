@@ -1408,3 +1408,35 @@ Plan 57 §13, built the way Invoicer's icon was (`scripts/gen-icons.sh`,
 - **Left to packaging:** a `reporterIcon` pair in `flake.nix` (icns and
   hicolor from `assets/reporter/`), `Assets.car` into the bundle, and the
   `.ico` in the WiX file and portable zip.
+
+### 2026-12-08 — renderer and CLI fixes (MERGE SEAM (render fixes))
+
+- **Bar/Line colours.** `chart_series` folds to the `limit=` (default 8)
+  largest rows by `|total|` in table order, but each kept series kept its
+  frame colour, which is by index in the whole table: with 20 rows a big
+  row 15–20 drew grey. Kept series now take slots 1..k in the order shown;
+  only "(other)" is grey; `colors=` still overrides. Decided: shown
+  (table) order, not size order, so the legend reads c1, c2… down the
+  table and nothing that didn't fold changes (no golden moved). Pie already
+  colours by size because it draws by size. Streak shows at most `limit=`
+  (6) rows with the frame's colours, unchanged; Top uses one colour;
+  Calendar and tiles use totals.
+- **One-period Line.** A Line with one point shows "Needs two or more
+  periods (add -M, -W or -D)" (a register: "Needs two or more dated
+  rows") plus a warning, as Calendar does for -D. Bar with one period is a
+  bar per row and stays; ActualVsGoal reads one column by design; Streak
+  and the tiles read a single period meaningfully.
+- **`Table group=`** (§2) implemented: `DataTable::grouped` (table/group.rs)
+  regroups a detail table (register, aregister, print, open items) into
+  sections by `account` (or the row header), `payee`, `description`,
+  `date`, `month`, `year`, `code` or a text column, first-seen order, each
+  with a heading and a "Total" subtotal; running columns (`Total`,
+  `Average`, `Balance`) are dropped; the sections draw through the existing
+  detail-grid path, so HTML and markdown agree. Balance tables and ledgers
+  warn and stay as they are; tags need `--pivot TAG` + `group=account`.
+  `render::grouped_table` lets a snapshot's markdown follow the display
+  (one seam line in snapshot/mod.rs).
+- **CLI `render` reads templates.** `ReportRoot::block_templates` is the
+  one loader; `embed` and `render` use it (the app's two copies in
+  app/blocks.rs and app/editor.rs are left for the app-side branch to
+  switch over). `render` notes a template block as HTML, no SVG.

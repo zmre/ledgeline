@@ -278,12 +278,15 @@ fn parse_colors(raw: &str, line: Option<usize>, warnings: &mut Vec<Warning>) -> 
 }
 
 /// `Table`'s options.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableOptions {
     /// `totals=`: show the totals rows (default yes).
     pub totals: bool,
     /// `transpose=`: rows become columns.
     pub transpose: bool,
+    /// `group=`: a detail report's rows grouped by this field, with
+    /// subtotals ([`crate::DataTable::grouped`]).
+    pub group: Option<String>,
 }
 
 /// `Value`'s `of=`.
@@ -515,18 +518,15 @@ impl Options {
         let common = Common::parse(&o, warnings);
         let better = o.choice("better", &["up", "down"]).and_then(Better::parse);
         let kind = match kind.id {
-            KindId::Table => {
-                if o.raw("group").is_some() {
-                    warnings.push(Warning::new(
-                        o.line_of("group"),
-                        "`group=` is not supported yet; the table is ungrouped",
-                    ));
-                }
-                KindOptions::Table(TableOptions {
-                    totals: o.flag("totals", true),
-                    transpose: o.flag("transpose", false),
-                })
-            }
+            KindId::Table => KindOptions::Table(TableOptions {
+                totals: o.flag("totals", true),
+                transpose: o.flag("transpose", false),
+                group: o
+                    .raw("group")
+                    .map(str::trim)
+                    .filter(|g| !g.is_empty())
+                    .map(str::to_string),
+            }),
             KindId::Value => KindOptions::Value(ValueOptions {
                 of: match o.choice("of", &["last", "total", "average", "first"]) {
                     Some("total") => ValueOf::Total,

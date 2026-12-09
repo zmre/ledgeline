@@ -8,7 +8,7 @@
 
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, Series, add, fold, px};
+use super::super::data::{Fmt, Frame, OTHER, Series, add, fold, px};
 use super::super::metrics;
 use super::super::options::{BarOptions, Common, Labels, Legend};
 use super::super::scale::{Linear, ticks};
@@ -28,14 +28,29 @@ const MAX_BAR: f64 = 24.0;
 /// The gap between touching bars and stacked segments.
 const GAP: f64 = 2.0;
 
-/// The series a multi-series chart shows: `limit=` (or eight), the rest
-/// folded into "(other)", then `colors=`.
+/// The series a multi-series chart shows: the `limit=` (or eight) largest
+/// by `|total|`, in table order, the rest folded into "(other)"; each kept
+/// series takes the next palette slot in the order shown and only
+/// "(other)" is grey; then `colors=`.
+///
+/// The slots follow what is drawn, not the series' place in the whole
+/// table: with 20 rows the frame gives rows 15–20 the grey tail colour, and
+/// a big row there kept its grey after the fold (the pie had the same bug).
+/// Shown order, not size order, so the legend reads c1, c2, c3… down the
+/// table, and a chart that folds nothing keeps the colours it always had.
 pub(super) fn chart_series(frame: &Frame, common: &Common) -> Vec<Series> {
     let keep = common
         .limit
         .unwrap_or(DEFAULT_SERIES)
         .clamp(1, theme::SLOTS - 1);
     let mut series = fold(frame.series.clone(), keep, false, |s| s.total);
+    for (i, s) in series.iter_mut().enumerate() {
+        s.color = if s.name == OTHER {
+            "ot".to_string()
+        } else {
+            theme::slot_fill(i)
+        };
+    }
     Frame::apply_colors(&mut series, &common.colors);
     series
 }

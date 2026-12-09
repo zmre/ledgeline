@@ -52,9 +52,33 @@ bal expenses:groceries expenses:dining expenses:coffee -M -b 2026-09-01 -e 2026-
 | --- | --- | --- |
 | `totals` | `yes`, `no` | Show the totals rows. Default `yes`. |
 | `transpose` | `yes`, `no` | Swap rows and columns. |
-| `group` | text | Not supported yet. The table shows ungrouped, with a warning. |
+| `group` | a field | Group a detail report's rows, each group under a heading with a subtotal. See [Grouping a table](#grouping-a-table). |
 
 A block with charts also shows its table beside them in the app. [Expand](writing.md#expanding-a-block) (<kbd>f</kbd>) shows the table at full size.
+
+### Grouping a table
+
+`group=` works on detail reports: `register`, `aregister`, `print` and the open-items reports. It gathers the rows by one field, in the order each value first appears, and gives every group a bold heading and a **Total** row that adds up its amounts. Snapshots group the table the same way.
+
+```text
+reg expenses -b 2026-11-01 -e 2026-12-01
+
+Table
+  group=payee
+```
+
+| Field | Groups by |
+| --- | --- |
+| `account` | The posting's account (or the table's row header, such as `Other accounts` for `aregister`). |
+| `payee` | The description up to a `\|`, as hledger reads payees. |
+| `description` | The whole description. |
+| `date`, `month`, `year` | The transaction date, or its month (`2026-11`) or year. |
+| `code` | The transaction's `(code)`. |
+| a column name | A text column a report command adds, such as an open item's `Number` or `Due`. |
+
+Rows with no value for the field go in a group called "(none)". Running columns (register's `Total`, aregister's `Balance`) don't add up once rows are regrouped, so a grouped table leaves them out. `totals=no` keeps the headings and drops the subtotals.
+
+Tags aren't in the table. To group by a tag, pivot on it in the source and group by account: `reg expenses --pivot client` with `group=account`. A balance report has a row per account already, and a `ledger` already has a section per account, so `group=` on them shows the table as it is, with a warning.
 
 ## Value
 
@@ -149,6 +173,10 @@ Bar
 | `horizontal` | `yes`, `no` | Draw the bars sideways. |
 | `goal-line` | a number | Draw a line at this value. |
 
+Bar and Line show at most eight rows by default (`limit=` changes it, up to 13). They keep the largest rows by total, in table order, and fold the rest into one grey "(other)" series. The rows shown take the palette's colours in order, so a large row late in a long table still gets a colour; only "(other)" is grey.
+
+A Bar with a single period draws a bar per row.
+
 ## Line
 
 Periods across, a line per row. A register (`reg`) draws its running total by date.
@@ -168,6 +196,8 @@ Line
 | `cumulative` | `yes`, `no` | Add up the periods as it goes, as a running total. |
 | `points` | `yes`, `no` | Mark each point. |
 | `goal-line` | a number | Draw a line at this value. |
+
+A line needs two points. With a single period, Line shows "Needs two or more periods (add -M, -W or -D)" and a warning instead of a lone dot; a register with a single row says "Needs two or more dated rows". Add an interval to the source or widen its dates.
 
 ## Pie
 

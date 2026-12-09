@@ -320,8 +320,11 @@ fn options_are_typed_and_misfits_keep_defaults() {
         })
     );
     assert_eq!(w.len(), 1);
-    let (_, w) = parse("Table group=customer");
-    assert!(w[0].message.contains("group"));
+    let (o, w) = parse("Table group=payee");
+    assert!(w.is_empty(), "{w:?}");
+    assert!(
+        matches!(o.kind, KindOptions::Table(TableOptions { group: Some(ref g), .. }) if g == "payee")
+    );
     // A block with no display block is the table.
     let mut w = Vec::new();
     let o = Options::parse(crate::blocks::TABLE, None, &mut w);
@@ -329,7 +332,8 @@ fn options_are_typed_and_misfits_keep_defaults() {
         o.kind,
         KindOptions::Table(TableOptions {
             totals: true,
-            transpose: false
+            transpose: false,
+            group: None
         })
     ));
     assert!(lookup("calendar").unwrap().option("week-start").is_some());
@@ -357,18 +361,35 @@ fn a_single_point_draws_a_mark() {
     for text in EVERY {
         let r = render_text(text, &one);
         assert_ok(&r, text);
-        // (ActualVsGoal needs goals, Calendar daily data: both say so.)
+        // (ActualVsGoal needs goals, Calendar daily data, Line two periods:
+        // each says so.)
         if let Some(svg) = &r.svg
             && !text.starts_with("ActualVsGoal")
             && !text.starts_with("Calendar")
+            && !text.starts_with("Line")
         {
             assert!(svg.contains(r#"class="mark""#), "{text} has no mark");
         }
     }
-    let line = render_text("Line", &one);
+    let line = render_text("Line points", &one);
+    let svg = line.svg.unwrap();
     assert!(
-        line.svg.unwrap().contains("<circle class=\"c1 l-sf\""),
-        "a lone point gets a dot"
+        svg.contains("Needs two or more periods &#40;add -M, -W or -D)")
+            && !svg.contains("class=\"mark\""),
+        "a lone period is a message, not a dot: {svg}"
+    );
+    assert!(
+        line.warnings
+            .iter()
+            .any(|w| w.to_string().contains("-M, -W or -D"))
+    );
+    // Two periods draw.
+    let two = money(&[("expenses:food", &[4_250, 3_900])]);
+    assert!(
+        render_text("Line", &two)
+            .svg
+            .unwrap()
+            .contains("class=\"mark\"")
     );
 }
 
@@ -1119,4 +1140,170 @@ fn a_pie_colours_its_largest_slices_and_names_them_on_hover() {
         "{svg}"
     );
     assert!(svg.contains("data-label=\"r20: "), "{svg}");
+}
+
+#[test]
+fn bars_and_lines_colour_what_they_show_and_only_other_is_grey() {
+    // Twenty rows, the largest last in the table: the frame alone gives rows
+    // 15–20 the grey tail colour. The eight kept get slots 1–8 in table
+    // order; only "(other)" is grey.
+    let rows: Vec<(String, Vec<i128>)> = (1..=20)
+        .map(|i| {
+            (
+                format!("r{i}"),
+                vec![i128::from(i) * 100, i128::from(i) * 90],
+            )
+        })
+        .collect();
+    let refs: Vec<(&str, &[i128])> = rows
+        .iter()
+        .map(|(n, v)| (n.as_str(), v.as_slice()))
+        .collect();
+    let t = money(&refs);
+    for text in ["Bar", "Bar stacked", "Line points"] {
+        let svg = render_text(text, &t).svg.unwrap();
+        let mark = |name: &str| {
+            let at = svg
+                .find(&format!("data-series=\"{name}\""))
+                .unwrap_or_else(|| panic!("{text}: {name} drawn\n{svg}"));
+            // The mark's group.
+            let rest = &svg[at..];
+            rest[..rest.find("</g>").unwrap()].to_string()
+        };
+        assert!(
+            mark("r13").contains("class=\"c1"),
+            "{text}: {}",
+            mark("r13")
+        );
+        assert!(
+            mark("r20").contains("class=\"c8"),
+            "{text}: {}",
+            mark("r20")
+        );
+        assert!(
+            mark("&#40;other)").contains("class=\"ot"),
+            "{text}: {}",
+            mark("&#40;other)")
+        );
+        assert!(!svg.contains("data-series=\"r12\""), "{text}: r12 folded");
+    }
+    // colors= still wins.
+    let svg = render_text("Bar\n  colors=3", &t).svg.unwrap();
+    let rest = &svg[svg.find("data-series=\"r13\"").unwrap()..];
+    assert!(
+        rest[..rest.find("</g>").unwrap()].contains("class=\"c3"),
+        "{rest}"
+    );
+}
+
+/// An invented register: (date, description, account, amount in cents,
+/// running total in cents), one posting per transaction.
+fn register(lines: &[(&str, &str, &str, i128, i128)]) -> DataTable {
+    let named = |label: &str| Column {
+        label: label.to_string(),
+        period: None,
+    };
+    let mut t = table(
+        TableKind::Register,
+        vec![named("Amount"), named("Total")],
+        lines
+            .iter()
+            .enumerate()
+            .map(|(i, &(date, description, account, amount, running))| Row {
+                detail: Some(crate::table::Detail {
+                    date: date.to_string(),
+                    description: description.to_string(),
+                    code: String::new(),
+                    transaction: i,
+                }),
+                ..row(
+                    account,
+                    vec![cell(&[("$", amount, 2)]), cell(&[("$", running, 2)])],
+                )
+            })
+            .collect(),
+    );
+    t.show.grand_total = false;
+    t
+}
+
+#[test]
+fn table_group_sections_detail_rows_with_subtotals() {
+    let t = register(&[
+        (
+            "2026-11-02",
+            "Corner Grocer | milk",
+            "expenses:food",
+            450,
+            450,
+        ),
+        ("2026-11-03", "Bean Bar", "expenses:coffee", 375, 825),
+        (
+            "2026-11-09",
+            "Corner Grocer | bread",
+            "expenses:food",
+            600,
+            1_425,
+        ),
+        ("2026-12-01", "Bean Bar", "expenses:coffee", 400, 1_825),
+    ]);
+    let r = render_text("Table group=payee", &t);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    let html = r.html.unwrap();
+    check_markup(&html).unwrap();
+    // Groups in order of first appearance, a heading then the rows then a
+    // subtotal; the running Total column is left out.
+    let grocer = html.find("<td>Corner Grocer</td>").expect("a heading");
+    let bean = html.find("<td>Bean Bar</td>").expect("a heading");
+    assert!(grocer < bean, "{html}");
+    assert!(!html.contains("<th class=\"num\">Total</th>"), "{html}");
+    assert!(html.contains("<td class=\"num\">$10.50</td>"), "{html}");
+    assert!(html.contains("<td class=\"num\">$7.75</td>"), "{html}");
+    assert_eq!(html.matches("<tr class=\"strong\">").count(), 4, "{html}");
+    // totals=no keeps the headings, drops the subtotals.
+    let bare = render_text("Table group=payee totals=no", &t).html.unwrap();
+    assert!(bare.contains("<td>Bean Bar</td>") && !bare.contains("$7.75"));
+
+    // The markdown (snapshots) groups as the HTML does.
+    let grouped = t.grouped("Account").unwrap();
+    let md = grouped.to_markdown();
+    assert!(md.contains("| **expenses:food** |"), "{md}");
+    assert!(md.contains("| **Total** |  |  | $10.50 |"), "{md}");
+    let body = crate::grammar::BlockBody::parse("reg x\n\nTable group=month\n");
+    let by_month = grouped_table(&body, &t).unwrap();
+    assert_eq!(
+        by_month
+            .sections
+            .iter()
+            .map(|s| s.title.as_str())
+            .collect::<Vec<_>>(),
+        ["2026-11", "2026-12"]
+    );
+    assert!(grouped_table(&crate::grammar::BlockBody::parse("reg x\n\nTable\n"), &t).is_none());
+}
+
+#[test]
+fn table_group_says_why_it_cannot() {
+    let t = register(&[("2026-11-02", "Shop", "expenses:food", 450, 450)]);
+    let r = render_text("Table group=client", &t);
+    assert!(
+        r.warnings[0].message.contains("no such field") && r.warnings[0].message.contains("pivot"),
+        "{:?}",
+        r.warnings
+    );
+    assert!(
+        r.html.unwrap().contains("<th class=\"num\">Total</th>"),
+        "ungrouped"
+    );
+    let r = render_text("Table group=account", &money(&[("a", &[1])]));
+    assert!(
+        r.warnings[0].message.contains("detail report"),
+        "{:?}",
+        r.warnings
+    );
+    let mut ledger = t.clone();
+    ledger.kind = TableKind::Ledger;
+    assert!(ledger.grouped("payee").unwrap_err().contains("ledger"));
+    // A row with no value for the field is grouped under "(none)".
+    assert_eq!(t.grouped("code").unwrap().sections[0].title, "(none)");
 }
