@@ -1506,3 +1506,58 @@ CLI render templates) are a parallel branch and untouched here.
   link and journal (`reports/move-me.md`); `snapshots: auto` on the live
   copy (5182, writes `reports/auto-snapshots.md`, appends to
   `money.journal`). No new fixture files.
+
+### 2026-12-08 — security review fixes (MERGE SEAM (security fixes))
+
+<!-- MERGE SEAM (security fixes) -->
+
+From the 2026-12-08 security review (and code review items 24 and 30).
+docs/reporter/security.md describes each protection.
+
+- **1 (critical): CSV/rules includes.** hledger converts an included
+  `.csv`/`.ssv`/`.tsv`/`.rules` file (or a `csv:`/`ssv:`/`tsv:`/`rules:`
+  prefix, any case) and a rules file's `source | CMD` runs a shell command.
+  `ReportRoot::preflight` now refuses any journal with a `CsvInclude`
+  finding or a source a glob matched with a data extension
+  (`ledgeline_core::parse::is_data_include`, a pure addition), naming file
+  and line only. Every hledger path goes through it: engine runs (app,
+  snapshots, `query`/`render`/`embed`/`check --run`), and the assistant host's
+  `resolve_hledger` pre-flights the books (proposal checks run `hledger
+  check` on a scratch copy that still follows absolute includes). Ledgeline
+  itself is unchanged (it still runs hledger on such books; owner call).
+- **4 (high): assistant `totals`** is left out (LEFT_OUT); the prompt points
+  totals at `run_source`.
+- **2 (critical, easy part): repo `.mbr/*.js`.** `mbr::fallback` answers every
+  script-capable `/.mbr/` asset (js mjs cjs jsx ts map wasm html htm xhtml
+  xht xml xsl xslt; percent-decoded) from Reporter's template folder or MBR's
+  built-ins (`mbr_core::assets::default_file`, KaTeX), else 404 — never the
+  folder's `.mbr/`. `user.css`, images, fonts still come from the folder.
+  The SPA's `hooks.client.ts` calls `adoptInjectedToken()` (new in
+  packages/ui, used only by Reporter) to move `__LEDGELINE_TOKEN__` into
+  module scope and delete the global. **Open (owner):** the iframe
+  sandbox / separate origin redesign.
+- **3a (high): `snapshots: auto`** skips (and logs) a report whose inputs
+  have `outside_files()`; Refresh snapshots unchanged.
+- **24: auto-snapshot claim** is a drop guard; a panicking write releases
+  the report and the join error is logged.
+- **6 (low): template classes** — only `lr-` class names survive the
+  sanitiser; the SPA's block-HTML containers get `lr-contained`
+  (`contain: paint`, relative, clipped; components layer).
+- **7, 8 (low): `.mbr/config.toml`** can't set `template_folder` (Reporter's
+  or None) or `static_folder` (always empty); `oembed_timeout_ms = 0`.
+- **9 (low) + 30: hledger resolution.** The PATH fallback is searched by
+  `Hledger::resolve` over absolute entries only, so `Hledger::path()` is
+  always absolute and never depends on the child's working directory.
+  `sibling_hledger` falls back to the sibling beside the canonical program
+  when none is beside `current_exe()` as answered (Nix symlinks); a sibling
+  beside the answered path wins as before, so Ledgeline/Invoicer behave the
+  same (their test suites pass unchanged).
+- **11 (low): temp fallback** (`app/private_cache.rs`): with no cache dir,
+  templates and samples go under `<temp>/ledgeline-reporter-cache`, made
+  0700 and refused unless a real folder, no group/other bits, owned by this
+  user (checked against a probe file).
+- **13 (low): CLI `find_root`** outside `$HOME` stops at a file-system
+  boundary, never takes `/`, never enters a world-writable folder; unchanged
+  under `$HOME`.
+- **14 (low): CLI CSV** prefixes `'` to cells starting `= + - @ \t \r`
+  unless a plain number (sign, digits, `.`/`,`/space grouping).
