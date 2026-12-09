@@ -1236,7 +1236,6 @@ manual's map in `docs/index.md`; the developer page is
   pages): download names and install steps in `docs/reporter/index.md`
   ("Getting it"), and the list of sample folders in
   `docs/reporter/gallery.md`, which refers to "Open sample…" in general.
-||||||| 7173b486
 
 
 ### 2026-12-08 — phase 9: sample folders and the gallery (MERGE SEAM (samples))
@@ -1299,7 +1298,6 @@ Decided while building (for review):
    the crate: fine while it is `publish = false`, but publishing it needs the
    samples moved into the crate or staged like `docs-embed`.
 
-||||||| 7173b486
 
 
 <!-- MERGE SEAM (packaging) -->
@@ -1369,7 +1367,6 @@ files it `include_str!`s; the flake keeps that path and drops the stale
 `reporter-core/gallery` clause. The logo branch waits on Patrick's review,
 and the flake and `gui.rs` need it before CI or a release.
 
-||||||| 7173b486
 
 
 <!-- MERGE SEAM (logo) -->
@@ -1440,7 +1437,6 @@ Plan 57 §13, built the way Invoicer's icon was (`scripts/gen-icons.sh`,
   one loader; `embed` and `render` use it (the app's two copies in
   app/blocks.rs and app/editor.rs are left for the app-side branch to
   switch over). `render` notes a template block as HTML, no SVG.
-||||||| d18d1cbe
 
 
 ### 2026-12-08 — app fixes: auto snapshots, image pref, Track journals, moves, slides (MERGE SEAM (app fixes))
