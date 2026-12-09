@@ -23,7 +23,7 @@ import {httpUiPrefsApi, type UiPrefsApi} from "./uiPrefs.svelte.js";
 import {localTimestamp} from "./dates.js";
 import {blockSheets, coverSheet, workbookName} from "./excel.js";
 import {claimedKeys, keyEventFrom, postToFrame} from "./frame.js";
-import {frameMessage, type BlockMove, type MarkRef, type ScrollAction} from "./protocol.js";
+import {frameMessage, type BlockMove, type MarkRef, type ScrollAction, type SlidesAction} from "./protocol.js";
 import {neighbour} from "./tree.js";
 import type {BlockResult, Folder, ReportDetail, ReportSummary, View} from "./types.js";
 import {nextView} from "./views.js";
@@ -216,6 +216,11 @@ export class ReporterApp {
 
     moveBlock(move: BlockMove): void {
         postToFrame(this.frame, {lr: 1, type: "block", move});
+    }
+
+    /** Play or pause the slides in the frame (its widget runs the deck). */
+    slides(action: SlidesAction): void {
+        postToFrame(this.frame, {lr: 1, type: "slides", action});
     }
 
     /** Messages from the widget; `handleKey` is the keymap's entry point. */

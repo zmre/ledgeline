@@ -867,3 +867,62 @@ async fn use_as_template_tags_the_listed_entry_only() {
         )
     );
 }
+
+// Plan 57 §1: a hand-made `[reporter] journals` narrows what Track and
+// Metrics read; an entry it can't use goes to the Problems drawer.
+#[tokio::test(flavor = "multi_thread")]
+async fn reporter_journals_narrow_track_and_bad_entries_are_problems() {
+    let h = harness();
+    let toml =
+        "[reporter]\njournals = [\"log.journal\", \"missing.journal\", \"../out.journal\"]\n";
+    std::fs::write(h.root.join("ledgeline.toml"), toml).expect("write");
+    // There, but outside the folder.
+    std::fs::write(
+        h.root.parent().expect("parent").join("out.journal"),
+        "2026-12-01 x\n    (a)  1\n",
+    )
+    .expect("write");
+    let (status, body) = h
+        .call("GET", &format!("/api/track?today={TODAY}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["journals"], json!(["log.journal"]));
+    let warnings: Vec<&str> = body["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        warnings.iter().any(|w| w.contains("missing.journal")),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("../out.journal") && w.contains("outside the folder")),
+        "{warnings:?}"
+    );
+    // Read only: the file is as written.
+    assert_eq!(h.read("ledgeline.toml"), toml);
+
+    // Nothing usable: Track reads the usual journals, and says why.
+    std::fs::write(
+        h.root.join("ledgeline.toml"),
+        "[reporter]\njournals = [\"gone.journal\"]\n",
+    )
+    .expect("write");
+    let (status, body) = h
+        .call("GET", &format!("/api/track?today={TODAY}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["journals"], json!(["main.journal"]));
+    assert!(
+        body["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().is_some_and(|w| w.contains("usual journals"))),
+        "{body}"
+    );
+}

@@ -157,7 +157,14 @@ pub struct Frontmatter {
     pub snapshot_images: Option<SnapshotImages>,
     /// `modified:`, as written.
     pub modified: Option<String>,
+    /// `slide-advance:`, seconds between slides when the slides play on
+    /// their own (the widget reads the same key; `off` or absent: they
+    /// start paused).
+    pub slide_advance: Option<u32>,
 }
+
+/// The longest `slide-advance:` interval, in seconds (an hour).
+pub const MAX_SLIDE_ADVANCE: u32 = 3600;
 
 impl Frontmatter {
     /// Read `source`'s frontmatter. Problems are warnings: a report with
@@ -198,6 +205,7 @@ impl Frontmatter {
         out.modified = text("modified");
         let snapshots = text("snapshots");
         let images = text("snapshot-images");
+        let advance = text("slide-advance");
         out.snapshots = snapshots.and_then(|v| match v.as_str() {
             "off" => Some(SnapshotMode::Off),
             "on-save" => Some(SnapshotMode::OnSave),
@@ -222,6 +230,22 @@ impl Frontmatter {
                 None
             }
         });
+        out.slide_advance = match advance.as_deref().map(str::trim) {
+            None | Some("off" | "no" | "false" | "0") => None,
+            Some(value) => match value.parse::<u32>() {
+                Ok(seconds) if (1..=MAX_SLIDE_ADVANCE).contains(&seconds) => Some(seconds),
+                _ => {
+                    warnings.push(Warning::new(
+                        Some(first_line),
+                        format!(
+                            "`slide-advance: {value}` should be seconds from 1 to \
+                             {MAX_SLIDE_ADVANCE}, or off; ignored"
+                        ),
+                    ));
+                    None
+                }
+            },
+        };
         out.journals = match field("journal") {
             None | Some(Yaml::Null) => Vec::new(),
             Some(Yaml::Array(items)) => items
@@ -422,6 +446,24 @@ mod tests {
     fn parse(source: &str) -> (Frontmatter, Vec<Warning>) {
         let mut warnings = Vec::new();
         (Frontmatter::parse(source, &mut warnings), warnings)
+    }
+
+    #[test]
+    fn slide_advance_is_seconds_or_off() {
+        let read =
+            |value: &str| parse(&format!("---\ntype: report\nslide-advance: {value}\n---\n"));
+        assert_eq!(read("10").0.slide_advance, Some(10));
+        assert_eq!(read("\"15\"").0.slide_advance, Some(15));
+        for off in ["off", "0", "false"] {
+            let (fm, warnings) = read(off);
+            assert_eq!(fm.slide_advance, None, "{off}");
+            assert!(warnings.is_empty(), "{off}: {warnings:?}");
+        }
+        for bad in ["fast", "-3", "1.5", "3601"] {
+            let (fm, warnings) = read(bad);
+            assert_eq!(fm.slide_advance, None, "{bad}");
+            assert!(warnings[0].to_string().contains("slide-advance"), "{bad}");
+        }
     }
 
     #[test]

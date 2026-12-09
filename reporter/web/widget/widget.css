@@ -274,3 +274,37 @@ html[data-lr-nav="keys"] .reveal .lr-block:focus-visible {
 .mbr-slides-exit {
     display: none;
 }
+
+/* MERGE SEAM (app fixes): slides that advance on their own (slideshow.ts):
+ * the play/pause button, bottom left, clear of Reveal's own controls
+ * (bottom right) and its progress bar. Never printed. */
+.reveal .lr-slideshow {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    z-index: 30;
+    padding: 0.2em 0.6em;
+    border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, Canvas 80%, transparent);
+    color: inherit;
+    font:
+        600 13px/1.4 system-ui,
+        sans-serif;
+    letter-spacing: 0.02em;
+    opacity: 0.55;
+    cursor: pointer;
+}
+.reveal .lr-slideshow:hover,
+.reveal .lr-slideshow:focus-visible,
+.reveal .lr-slideshow[aria-pressed="true"] {
+    opacity: 1;
+}
+@media print {
+    .lr-slideshow {
+        display: none !important;
+    }
+}
+html.print-pdf .lr-slideshow {
+    display: none !important;
+}

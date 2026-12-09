@@ -47,7 +47,7 @@ afterEach(() => {
 describe("widget page reading", () => {
     it("finds the report's fences in document order and its path", () => {
         document.body.innerHTML = PAGE;
-        expect(pageInfo(document)).toEqual({path: "reports/health.md", isReport: true});
+        expect(pageInfo(document)).toEqual({path: "reports/health.md", isReport: true, slideAdvance: null});
         const fences = findFences(document);
         expect(fences.map((f) => f.ordinal)).toEqual([0, 1]);
         expect(fences[0].replace.tagName).toBe("DETAILS");
@@ -58,7 +58,7 @@ describe("widget page reading", () => {
     it("reads the note's globals after MBR's site config, as a real page orders them", () => {
         const config = `<script type="application/json" data-mbr-globals>{"__MBR_CONFIG__": {"serverMode": true}}</script>`;
         document.body.innerHTML = config + PAGE;
-        expect(pageInfo(document)).toEqual({path: "reports/health.md", isReport: true});
+        expect(pageInfo(document)).toEqual({path: "reports/health.md", isReport: true, slideAdvance: null});
     });
 
     it("ignores notes that are not reports", () => {

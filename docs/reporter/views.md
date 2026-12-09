@@ -77,7 +77,26 @@ Pie
 
 ## Slides
 
-In the slides view, each section is a slide and the deck starts playing at the first one. **Present** (<kbd>p</kbd>) starts it from any view. The arrow keys move between slides, and <kbd>Escape</kbd> goes back to the report's own view. Blocks shrink to fit their slide, and their Edit and Expand buttons are hidden.
+In the slides view, each section is a slide and the deck opens at the first one. **Present** (<kbd>p</kbd>) starts it from any view. The arrow keys move between slides, and <kbd>Escape</kbd> goes back to the report's own view. Blocks shrink to fit their slide, and their Edit and Expand buttons are hidden.
+
+### Playing the slides on their own
+
+The slides can move on by themselves, for a screen on a wall or a talk you'd rather not click through. **Play or pause the slides** (<kbd>a</kbd>, or the ▶ button in the bottom-left corner) starts and stops it. The button shows the interval.
+
+- `slide-advance: 10` in the frontmatter sets the interval in seconds (1 to 3600), and the slides start playing as soon as they open.
+- Without it, or with `slide-advance: off`, the slides open paused and play every 10 seconds when you start them.
+- After the last slide, they go back to the first.
+- Moving through the slides yourself (the arrow keys, space, Reveal's arrows) pauses them.
+- The button is left out of print and PDF export.
+
+```yaml
+---
+type: report
+title: Weekly numbers
+style: slides
+slide-advance: 15
+---
+```
 
 ## Hiding the bars
 

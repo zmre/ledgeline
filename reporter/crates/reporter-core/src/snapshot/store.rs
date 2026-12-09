@@ -90,13 +90,20 @@ fn io(path: &VaultPath, error: &VaultError) -> StoreError {
 }
 
 /// The image mode for a report: frontmatter `snapshot-images:`, else
-/// `ledgeline.toml [reporter] snapshot-images`, else `inline`.
+/// `ledgeline.toml [reporter] snapshot-images`, else `fallback` (the app's
+/// global UI preference, `reporter.snapshot-images`; the CLI has none),
+/// else `inline`.
 #[must_use]
-pub fn resolve_images(report: &Report, root: &ReportRoot) -> SnapshotImages {
+pub fn resolve_images(
+    report: &Report,
+    root: &ReportRoot,
+    fallback: Option<SnapshotImages>,
+) -> SnapshotImages {
     report
         .frontmatter
         .snapshot_images
         .or_else(|| root.snapshot_images_setting())
+        .or(fallback)
         .unwrap_or(SnapshotImages::Inline)
 }
 

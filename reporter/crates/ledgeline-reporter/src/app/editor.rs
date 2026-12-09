@@ -43,7 +43,7 @@ use reporter_core::edit::source::{self, SourceForm};
 use reporter_core::edit::store::{self, Opened, Outside, Saved, StoreError};
 use reporter_core::edit::{self, Direction, EditError, Edited, Placement};
 use reporter_core::grammar::{hashed_id, normalise};
-use reporter_core::report::SnapshotMode;
+use reporter_core::report::{SnapshotImages, SnapshotMode};
 use reporter_core::snapshot::{self, Outcome, Request, resolve_images};
 use reporter_core::track::TagIndex;
 use reporter_core::{BlockBody, DataTable, RenderContext, Report, ThemeMode, render_block};
@@ -93,9 +93,7 @@ pub(super) fn store_error(error: StoreError) -> ApiError {
         }
         StoreError::Refused(_) => ApiError::status(StatusCode::FORBIDDEN, error.to_string()),
         StoreError::Io { .. } => ApiError::internal(error.to_string()),
-        StoreError::Edit(_) | StoreError::BadPath(..) | StoreError::Unmovable(_) => {
-            ApiError::bad_request(error.to_string())
-        }
+        StoreError::Edit(_) | StoreError::BadPath(..) => ApiError::bad_request(error.to_string()),
     }
 }
 
@@ -479,16 +477,23 @@ async fn save_block(
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
-    let snapshots_pref = snapshots_pref(&state);
+    let prefs = snapshot_prefs(&state);
     let written = (Arc::clone(&folder), path.clone());
     let answer = blocking(move || {
         let opened = opened(&folder, &path, &revision)?;
         let had_snapshot = Report::parse(&opened.text).snapshot(&id).is_some();
         let edited = edit::rewrite_block_edit(&opened.text, &id, &text).map_err(edit_error)?;
         let mut saved = write(&folder, &path, &opened, &edited)?;
-        let note = if had_snapshot || wants_snapshots(&edited.text, snapshots_pref.as_deref()) {
+        let note = if had_snapshot || wants_snapshots(&edited.text, prefs.mode.as_deref()) {
             let new_id = saved.id.clone();
-            refresh_snapshot(&folder, &engines, &path, new_id.as_deref(), &mut saved)
+            refresh_snapshot(
+                &folder,
+                &engines,
+                &path,
+                new_id.as_deref(),
+                prefs.images,
+                &mut saved,
+            )
         } else {
             None
         };
@@ -499,15 +504,34 @@ async fn save_block(
     answer
 }
 
-/// `reporter.snapshots` from the UI prefs (`off`, `on-save`, `auto`).
-pub(super) fn snapshots_pref(state: &AppState) -> Option<String> {
-    let prefs = prefs::current(state);
-    let prefs = prefs.prefs();
-    prefs
-        .get("reporter.snapshots")
-        .or_else(|| prefs.get("reporter").and_then(|r| r.get("snapshots")))
-        .and_then(Value::as_str)
-        .map(str::to_string)
+/// The snapshot keys of the global UI prefs, read once per request.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SnapshotPrefs {
+    /// `reporter.snapshots` (`off`, `on-save`, `auto`).
+    pub mode: Option<String>,
+    /// `reporter.snapshot-images`: the last fallback before `inline`, after
+    /// the report's frontmatter and a hand-made `ledgeline.toml`.
+    pub images: Option<SnapshotImages>,
+}
+
+/// The snapshot keys from the UI prefs.
+pub(crate) fn snapshot_prefs(state: &AppState) -> SnapshotPrefs {
+    let current = prefs::current(state);
+    let all = current.prefs();
+    let read = |key: &str| {
+        all.get(format!("reporter.{key}"))
+            .or_else(|| all.get("reporter").and_then(|r| r.get(key)))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
+    SnapshotPrefs {
+        mode: read("snapshots"),
+        images: match read("snapshot-images").as_deref() {
+            Some("inline") => Some(SnapshotImages::Inline),
+            Some("files") => Some(SnapshotImages::Files),
+            _ => None,
+        },
+    }
 }
 
 /// Whether saves write snapshots: the report's `snapshots:`, else the pref.
@@ -526,22 +550,25 @@ fn refresh_snapshot(
     engines: &Engines,
     path: &VaultPath,
     id: Option<&str>,
+    images: Option<SnapshotImages>,
     saved: &mut Saved,
 ) -> Option<String> {
     let id = id?;
-    embed_blocks(folder, engines, path, Some(id), saved)
+    embed_blocks(folder, engines, path, Some(id), images, saved)
         .err()
         .map(|why| format!("the block is saved, but its snapshot isn't: {why}"))
 }
 
 /// Run block `only` (or every block) and embed the snapshots, as the CLI's
-/// `embed` does; the report's new revision goes into `saved`. Whether the
-/// report changed.
+/// `embed` does; the report's new revision goes into `saved`. `images`: the
+/// UI pref's image mode, used when the report and the folder don't say.
+/// Whether the report changed.
 pub(super) fn embed_blocks(
     folder: &OpenFolder,
     engines: &Engines,
     path: &VaultPath,
     only: Option<&str>,
+    images: Option<SnapshotImages>,
     saved: &mut Saved,
 ) -> Result<bool, String> {
     let root = folder.report_root();
@@ -577,7 +604,7 @@ pub(super) fn embed_blocks(
         &report,
         &outcomes,
         &Request {
-            images: resolve_images(&report, root),
+            images: resolve_images(&report, root, images),
             report_stem: &stem,
             now: &now,
         },
@@ -603,10 +630,11 @@ async fn refresh_snapshots(
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
+    let images = snapshot_prefs(&state).images;
     let written = (Arc::clone(&folder), path.clone());
     let answer = blocking(move || {
         let mut saved = Saved::default();
-        let changed = embed_blocks(&folder, &engines, &path, None, &mut saved)
+        let changed = embed_blocks(&folder, &engines, &path, None, images, &mut saved)
             .map_err(ApiError::bad_request)?;
         Ok(no_store_json(json!({
             "path": path.to_string(),

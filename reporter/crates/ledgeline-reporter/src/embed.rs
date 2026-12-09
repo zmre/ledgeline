@@ -212,7 +212,7 @@ fn embed_one(
     let images = match args.images {
         Some(ImageMode::Inline) => SnapshotImages::Inline,
         Some(ImageMode::Files) => SnapshotImages::Files,
-        None => resolve_images(&report, root),
+        None => resolve_images(&report, root, None),
     };
     let stem = snapshot::store::report_stem(path).unwrap_or_default();
     let now = || {

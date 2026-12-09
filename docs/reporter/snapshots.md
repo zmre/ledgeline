@@ -60,12 +60,14 @@ Don't edit inside a region: Reporter replaces it whole. If it finds broken marke
 | `inline` (default) | `data:` URIs inside the report | mbr, Obsidian, Typora |
 | `files` | `NAME.snapshots/lr-XXXXXXXX.svg` beside the report, linked relatively | those, plus github.com and markdown-it viewers such as VS Code's preview |
 
-Set it in the report's frontmatter, or for the folder in `ledgeline.toml`:
+Set it in the report's frontmatter, for the folder in `ledgeline.toml`, or for every folder in `ui-prefs.toml` (see [Settings](settings.md)). The report's frontmatter wins, then the folder's `ledgeline.toml`, then `ui-prefs.toml`, else `inline`:
 
 ```toml
 [reporter]
 snapshot-images = "files"
 ```
+
+The command line reads only the first two, so a folder you also `embed` from the command line (or check in CI) should say it in `ledgeline.toml`. Otherwise `embed --check` may find the app's snapshots out of date.
 
 With `files`, Reporter writes an image only when its bytes change. After each update it deletes the `lr-*.svg` files in that report's own `.snapshots` folder that the report no longer links, and removes the folder once it's empty. It never touches other files there.
 
@@ -75,7 +77,8 @@ A renamed or deleted report leaves its folder behind, because the report may onl
 
 - **From the command line**, `ledgeline-reporter embed` runs every block of the reports you name and writes their snapshots. `embed --check` writes nothing and exits 1 if any report is out of date, which suits a pre-commit hook or CI.
 - **In the app**, **Refresh snapshots** (<kbd>R</kbd>) writes them for the open report.
-- **When you save a block in the editor**, Reporter refreshes that block's snapshot if it already had one, or if the report keeps snapshots: `snapshots: on-save` or `snapshots: auto` in the frontmatter, else the `snapshots` setting in `ui-prefs.toml` (see [Settings](settings.md)). The default is `off`. `auto` currently works like `on-save`.
+- **When you save a block in the editor**, Reporter refreshes that block's snapshot if it already had one, or if the report keeps snapshots: `snapshots: on-save` or `snapshots: auto` in the frontmatter, else the `snapshots` setting in `ui-prefs.toml` (see [Settings](settings.md)). The default is `off`.
+- **When the data changes**, with `snapshots: auto`, the app writes the report's snapshots on its own. A change to one of its journals, a file they include, an args file or a template starts it. It writes each report at most once every 10 minutes: a change inside those 10 minutes is written when they're up, with the data as it is then. If the results are the same, nothing is written. The app only does this while it has the folder open, and never writes a report outside the folder or through a link out of it.
 
 Each write updates only the regions that changed, and writes nothing when the results are the same. It also updates `modified:` in the frontmatter. Writes check that the file hasn't changed since Reporter read it.
 

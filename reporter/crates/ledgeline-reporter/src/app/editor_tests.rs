@@ -552,12 +552,32 @@ async fn rename_moves_the_report_and_keeps_its_journal() {
         Some(json!({"path": "reports/money.md", "to": "archive/2026/autumn.md", "revision": report["revision"]})),
     )
     .await;
-    // money.md reads @../shared/spending.args: it can't leave its folder.
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{moved}");
+    // money.md reads @../shared/spending.args: the move rewrites it (and
+    // the journal) so both still name the same files.
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    let text = std::fs::read_to_string(h.root.join("archive/2026/autumn.md")).unwrap();
     assert!(
-        moved["error"].as_str().unwrap().contains("spending.args"),
+        text.contains("bal @../../shared/spending.args -T\n"),
+        "{text}"
+    );
+    assert!(text.contains("journal: ../../all.journal\n"), "{text}");
+    let rewritten = moved["rewritten"].as_array().expect("rewritten");
+    assert!(
+        rewritten
+            .iter()
+            .any(|r| r.as_str().is_some_and(|r| r.contains("spending.args"))),
         "{moved}"
     );
+    let (status, source) = call(
+        &h.router,
+        "GET",
+        "/api/editor/report?path=archive/2026/autumn.md",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{source}");
+    // The moved report's revision is the one the answer gave.
+    assert_eq!(source["revision"], moved["revision"], "{source}");
     let report = source_of(&h, "reports/health.md").await;
     let (status, moved) = call(
         &h.router,
@@ -715,4 +735,81 @@ async fn the_builders_commodity_terms_validate() {
     .await;
     assert_eq!(built["error"], Value::Null, "{built}");
     assert!(built["source"].as_str().unwrap().contains("EUR"), "{built}");
+}
+
+// Plan 57 §5: `snapshots: auto` writes after the data changes, once per
+// window, only when the results changed, and never for other modes.
+#[cfg(feature = "server")]
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_snapshots_follow_the_data() {
+    use super::super::auto_snapshots::{AUTO_INTERVAL, Decision, affected, after_change};
+    use ledgeline_core::vault::VaultPath;
+    let h = harness();
+    // A native command, so no hledger is needed.
+    let block = "```ledgeline-report\nbalances receivable --by customer\n```\n";
+    write_file(
+        &h,
+        "reports/auto.md",
+        &format!(
+            "---\ntype: report\ntitle: Auto\njournal: ../all.journal\nsnapshots: auto\n---\n\n{block}"
+        ),
+    );
+    write_file(
+        &h,
+        "reports/manual.md",
+        &format!(
+            "---\ntype: report\ntitle: Manual\njournal: ../all.journal\nsnapshots: on-save\n---\n\n{block}"
+        ),
+    );
+    let folder = h.state.folder().expect("open");
+    let journal = h.root.join("money.journal");
+    let unrelated = h.root.join("notes.txt");
+    assert_eq!(
+        affected(&folder, std::slice::from_ref(&journal), None),
+        [VaultPath::new("reports/auto.md").unwrap()]
+    );
+    // The pref makes reports that don't say auto too; `on-save` still isn't.
+    let with_pref = affected(&folder, std::slice::from_ref(&journal), Some("auto"));
+    assert!(
+        with_pref.contains(&VaultPath::new("reports/health.md").unwrap()),
+        "{with_pref:?}"
+    );
+    assert!(!with_pref.contains(&VaultPath::new("reports/manual.md").unwrap()));
+    // A file no report reads, or a report's own markdown, changes nothing.
+    assert!(affected(&folder, &[unrelated], None).is_empty());
+    assert!(affected(&folder, &[h.root.join("reports/health.md")], None).is_empty());
+
+    let ctx = h.state.auto_context();
+    let runtime = tokio::runtime::Handle::current();
+    after_change(&runtime, &folder, &ctx, std::slice::from_ref(&journal));
+    let path = h.root.join("reports/auto.md");
+    let mut text = String::new();
+    for _ in 0..100 {
+        text = std::fs::read_to_string(&path).unwrap();
+        if text.contains("ledgeline-report:begin") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(text.contains("ledgeline-report:begin"), "{text}");
+    assert!(
+        !std::fs::read_to_string(h.root.join("reports/manual.md"))
+            .unwrap()
+            .contains("ledgeline-report:begin")
+    );
+    // Wait for the write to be released, then: inside the window, the next
+    // change is queued for its end, not written now.
+    let auto = VaultPath::new("reports/auto.md").unwrap();
+    let mut decision = Decision::Queued;
+    for _ in 0..100 {
+        decision = folder
+            .auto_snapshots()
+            .claim(&auto, std::time::Instant::now(), AUTO_INTERVAL);
+        if decision != Decision::Queued {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(matches!(decision, Decision::Later(_)), "{decision:?}");
+    folder.auto_snapshots().release(&auto, None);
 }

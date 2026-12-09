@@ -1440,3 +1440,69 @@ Plan 57 §13, built the way Invoicer's icon was (`scripts/gen-icons.sh`,
   one loader; `embed` and `render` use it (the app's two copies in
   app/blocks.rs and app/editor.rs are left for the app-side branch to
   switch over). `render` notes a template block as HTML, no SVG.
+||||||| d18d1cbe
+
+
+### 2026-12-08 — app fixes: auto snapshots, image pref, Track journals, moves, slides (MERGE SEAM (app fixes))
+
+Owner's decisions (Patrick, 2026-12-08), built on `2026-12-08-fixes-app`.
+The renderer/CLI fixes (chart colours, one-point charts, Table `group=`,
+CLI render templates) are a parallel branch and untouched here.
+
+- **`snapshots: auto` (plan 57 §5).** `app/auto_snapshots.rs`: after each
+  settled watcher burst, every report in auto mode (frontmatter, else the
+  `reporter.snapshots` pref) whose journals, their includes, an args file
+  or a template changed is written as Refresh snapshots writes it
+  (`embed_blocks`: Revision-checked, changed regions only, nothing when
+  the results are the same, `may_write` so never outside the folder or
+  through a link out). Throttle: `AUTO_INTERVAL` = 10 minutes per report;
+  a change inside the window queues one write for its end (not dropped);
+  a write that changes nothing doesn't start the window. A report's own
+  markdown never triggers it (no loop on our own writes). State is the
+  open folder's, memory only. The watcher gets an `AutoContext` (engines,
+  and the prefs through a `Weak` to the state).
+- **`reporter.snapshot-images` pref.** Precedence is frontmatter >
+  hand-made `ledgeline.toml [reporter] snapshot-images` > the global UI
+  pref > `inline`. `resolve_images` takes the pref as its fallback; the
+  CLI passes none (documented: a folder embedded from the CLI or CI should
+  say it in `ledgeline.toml`). Not exposed in Settings → General: no
+  snapshot setting lives there yet.
+- **`[reporter] journals`.** `ReportRoot::track_journals_setting` (read
+  only) narrows Track, Metrics and Settings → Accounts to the listed
+  journals, inside the folder only. Missing, non-journal, outside or
+  linked-out entries are warnings in the Track list (Problems → Trackers);
+  none usable falls back to the usual journals, with a warning. Reports
+  don't read it.
+- **Moves rewrite relative paths.** `edit::relocate` replaces the old
+  refusal (`StoreError::Unmovable` is gone): `journal:` (the existing
+  `rebase`), `@args` words in a block's source (quoting kept), Template
+  `file=` values (key spelling kept), prose inline links and images, and
+  reference definitions; `#x`/`?q` suffixes kept; root-based paths, URLs,
+  `#` links, code and snapshot regions untouched. Minimal byte edits;
+  moving back restores the file. A block whose text changed loses its
+  stale snapshot region (unless `id=` pins it) and the app re-embeds when
+  the report had snapshots or keeps them. Paths it can't rewrite with
+  certainty (escaped link destinations, args that leave the folder) stay
+  and are listed in the answer's `note`; the answer also lists
+  `rewritten`, which the SPA counts in its notice.
+- **Slides advance (plan 58 U8).** The widget, not MBR, plays the deck
+  (`widget/slideshow.ts`): `slide-advance: N` (seconds, 1–3600; `off`)
+  sets the interval and starts it playing; without it the deck opens
+  paused and plays every 10 s. `Reveal.next()` per step, back to slide 0
+  after the last, any `slidechanged`/fragment event the player didn't
+  cause pauses it. A play/pause button (bottom left, shows the interval)
+  is hidden in print and `print-pdf`, and export mode never builds it.
+  Key **`a`** (`slides-play`, report scope, enabled in the slides view):
+  Reveal binds `a` only to its own autoslide, which MBR's decks don't
+  use, and the widget's claim stops Reveal seeing it; the SPA posts
+  `{type: "slides"}` back to the frame. A page opened outside the app
+  handles `a` itself. Core's frontmatter reads `slide-advance` too
+  (warning on a bad value).
+- **Docs.** snapshots.md, settings.md, views.md (Playing the slides on
+  their own), blocks.md (frontmatter table), keyboard.md, writing.md.
+- **e2e for the lead** (`reporter/web/e2e/appfixes.e2e.ts`, not run
+  here): slides play/loop/pause/`a`/button/help/print on the editor copy
+  (5183, writes `reports/deck-*.md`); a move to the root rewriting args,
+  link and journal (`reports/move-me.md`); `snapshots: auto` on the live
+  copy (5182, writes `reports/auto-snapshots.md`, appends to
+  `money.journal`). No new fixture files.

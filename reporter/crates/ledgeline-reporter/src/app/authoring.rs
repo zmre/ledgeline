@@ -28,7 +28,7 @@ use reporter_core::edit::Edited;
 use reporter_core::edit::create::{BookAccount, Books, tracker_blocks};
 use reporter_core::edit::journal::{self, entries_for};
 use reporter_core::edit::store::{self, Saved};
-use reporter_core::report::Frontmatter;
+use reporter_core::report::{Frontmatter, Report};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -36,7 +36,7 @@ use super::AppState;
 use super::api::{ApiError, ApiResult, blocking, body, open_folder};
 use super::blocks;
 use super::editor::{
-    announce, books_and_tags, edit_error, embed_blocks, opened, saved_json, snapshots_pref,
+    announce, books_and_tags, edit_error, embed_blocks, opened, saved_json, snapshot_prefs,
     store_error, wants_snapshots, write,
 };
 use super::folder::OpenFolder;
@@ -236,7 +236,7 @@ async fn rename(
     let from = blocks::report_path(&path)?;
     let to = blocks::report_path(to.trim_start_matches('/'))?;
     let engines = state.engines();
-    let pref = snapshots_pref(&state);
+    let prefs = snapshot_prefs(&state);
     let moved_from = (Arc::clone(&folder), from.clone());
     let moved_to = (Arc::clone(&folder), to.clone());
     let answer = blocking(move || {
@@ -246,23 +246,32 @@ async fn rename(
         let view = folder.views().get(from.as_str());
         folder.views().set(from.as_str(), None);
         folder.views().set(moved.path.as_str(), view);
-        // Snapshots named after the old file were left behind: make them
-        // again when the report keeps them.
-        let note = if moved.snapshots_removed.is_empty()
-            || !wants_snapshots(&opened.text, pref.as_deref())
-        {
-            None
-        } else {
+        // Snapshots named after the old file were left behind, or a block
+        // whose paths were rewritten has a new id: make them again when the
+        // report keeps them (or had them, as a block save does).
+        let had_snapshots = !Report::parse(&opened.text).snapshots.regions.is_empty();
+        let stale = !moved.snapshots_removed.is_empty() || moved.blocks_changed;
+        let mut revision = moved.revision.token();
+        let mut notes: Vec<String> = moved.skipped.clone();
+        if stale && (had_snapshots || wants_snapshots(&opened.text, prefs.mode.as_deref())) {
             let mut saved = Saved::default();
-            embed_blocks(&folder, &engines, &moved.path, None, &mut saved)
-                .err()
-                .map(|why| format!("the snapshots weren't made again: {why}; refresh them (R)"))
-        };
+            match embed_blocks(&folder, &engines, &moved.path, None, prefs.images, &mut saved) {
+                Ok(_) => {
+                    if let Some(new) = saved.revision {
+                        revision = new.token();
+                    }
+                }
+                Err(why) => notes.push(format!(
+                    "the snapshots weren't made again: {why}; refresh them (R)"
+                )),
+            }
+        }
         Ok(no_store_json(json!({
             "path": moved.path.to_string(),
-            "revision": moved.revision.token(),
+            "revision": revision,
             "snapshotsRemoved": moved.snapshots_removed.iter().map(ToString::to_string).collect::<Vec<_>>(),
-            "note": note,
+            "rewritten": moved.rewritten,
+            "note": (!notes.is_empty()).then(|| notes.join("; ")),
         })))
     })
     .await;

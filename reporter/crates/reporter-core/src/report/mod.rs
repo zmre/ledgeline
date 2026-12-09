@@ -149,7 +149,7 @@ struct RawBlock {
 /// The parser options MBR renders with (`Options::all()`), less the
 /// metadata blocks: frontmatter is found by [`frontmatter::locate`] at byte 0
 /// only, and the body is parsed after it.
-fn options() -> Options {
+pub(crate) fn options() -> Options {
     Options::all()
         - Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
         - Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS

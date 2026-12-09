@@ -94,10 +94,6 @@ pub enum StoreError {
     /// Not a report path.
     #[error("{0}: {1}")]
     BadPath(String, &'static str),
-    /// The report can't move to another folder as it is (a path in it is
-    /// relative to its folder and would stop resolving).
-    #[error("{0}")]
-    Unmovable(String),
     /// The vault failed.
     #[error("{path}: {message}")]
     Io {
@@ -433,6 +429,13 @@ pub struct Moved {
     /// Snapshot files it linked by its old name, now deleted (the snapshots
     /// are made again by the next refresh, `R`, or save).
     pub snapshots_removed: Vec<VaultPath>,
+    /// Paths rewritten so they still name the same files (`old → new`).
+    pub rewritten: Vec<String>,
+    /// Paths left as written, with why (the app shows them).
+    pub skipped: Vec<String>,
+    /// A block's text changed with its paths: its id, and so its snapshot,
+    /// is new (the old region was left out; refresh to write it again).
+    pub blocks_changed: bool,
 }
 
 /// Rename or move the report at `from` (read as `opened`) to `to`, all or
@@ -440,10 +443,9 @@ pub struct Moved {
 ///
 /// - `to` must be a plain `.md` name in a folder inside the root (not hidden,
 ///   never through a link), and free: nothing is overwritten.
-/// - Its `journal:` entries relative to the report are rewritten so they
-///   still name the same files ([`super::journal::rebase`]).
-/// - Moving to another folder is refused when a block names an args file or
-///   a template relative to the report's folder (it would stop resolving).
+/// - Every path written relative to the report (`journal:`, `@args` words,
+///   template `file=`, prose links and images) is rewritten so it still
+///   names the same file ([`super::relocate`]); root-based paths stay.
 /// - Snapshot regions that link files named after the old report are left
 ///   out of the moved text, and those files are deleted once the move is done.
 /// - The new file is created first; the old one is removed only if it is
@@ -451,7 +453,7 @@ pub struct Moved {
 ///
 /// # Errors
 /// [`StoreError::BadPath`], [`StoreError::Exists`], [`StoreError::Changed`],
-/// [`StoreError::Unmovable`], [`StoreError::Refused`], [`StoreError::Io`],
+/// [`StoreError::Refused`], [`StoreError::Io`],
 /// [`StoreError::Edit`].
 pub fn rename(
     root: &ReportRoot,
@@ -491,16 +493,14 @@ pub fn rename(
     let from_dir = from.parent().unwrap_or_default();
     let to_dir = to.parent().unwrap_or_default();
     let report = Report::parse(&opened.text);
-    if from_dir != to_dir {
-        unmovable_reason(&report).map_or(Ok(()), |why| Err(StoreError::Unmovable(why)))?;
-    }
     let linked = linked_snapshot_files(&report);
     let text = if linked.is_empty() {
         opened.text.clone()
     } else {
         crate::report::strip_snapshots(&opened.text).into_owned()
     };
-    let text = super::journal::rebase(&text, &from_dir, &to_dir)?;
+    let relocated = super::relocate::relocate(&text, &from_dir, &to_dir)?;
+    let text = relocated.text;
     // Still the file that was read?
     let (_, current) = vault
         .read_pinned(from, Some(MAX_REPORT_BYTES))
@@ -539,37 +539,8 @@ pub fn rename(
         path: to.clone(),
         revision,
         snapshots_removed,
+        rewritten: relocated.rewritten,
+        skipped: relocated.skipped,
+        blocks_changed: relocated.blocks_changed,
     })
-}
-
-/// Why `report` can't move to another folder: a block naming an args file
-/// or a template relative to the report's folder.
-fn unmovable_reason(report: &Report) -> Option<String> {
-    for block in &report.blocks {
-        let words = shlex::split(&block.body.source).unwrap_or_default();
-        if let Some(args) = words
-            .iter()
-            .find(|w| w.starts_with('@') && !w.starts_with("@/"))
-        {
-            return Some(format!(
-                "block {} reads {args}, which is relative to the report's folder; write it from the \
-                 folder's root (@/…) first, or keep the report in this folder",
-                block.id
-            ));
-        }
-        if let Some(file) = block
-            .body
-            .displays
-            .iter()
-            .filter_map(|d| d.option("file"))
-            .find(|f| !f.starts_with('/'))
-        {
-            return Some(format!(
-                "block {} uses the template {file}, which is relative to the report's folder; \
-                 write it from the folder's root (/…) first, or keep the report in this folder",
-                block.id
-            ));
-        }
-    }
-    None
 }
