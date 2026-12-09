@@ -1203,3 +1203,64 @@ favourites). e2e (written, not run), last in `track.e2e.ts`: a two-row
 book on its card; a lift with a level row and the row keys; save as
 template, prefill, pin to ⌘⌥1; Use as template…; an unbalanced real entry
 refused.
+
+### 2026-12-08 — phase 9: sample folders and the gallery (MERGE SEAM (samples))
+
+`reporter/samples/` holds six folders, each journals plus `type: report`
+reports (18 in all): **money** (Business snapshot, Business overview, Who
+owes you, What you owe, Sales and expenses, For my accountant, Spending, Net
+worth, Time, Weekly standup slides), **health** (Fitness, Lifting, Body),
+**habits**, **github** (Repository activity, Code and contributors),
+**nutrition** and **reading**. Dashboards use `grid-template` with sections
+in area order (no `area=`).
+
+- **Generation** (`reporter_core::samples`, Rust like the sample books'
+  generator): journals are written back from a given day, deterministic per
+  day and with stable history (each day's draws are seeded by its day
+  number). `SampleFolder::files(today)` is what Open sample… writes;
+  `just reporter-samples` rewrites the checked-in journals as of
+  `REFERENCE_DATE` (2026-12-08) and a test fails on drift. Reports are
+  hand-written, use relative periods, and are `include_str!`ed.
+- **Money** starts from a frozen copy of the sample books' journal
+  (`src/samples/money-base.journal`, never the shared file), moved by whole
+  months as the sample books are, plus a generated `studio.journal`
+  (invoices with `invoice:`, one long overdue and one part paid; bills with
+  `bill:`/`vendor:`/`due:`, two contractors `1099: yes`; product sales with
+  sales tax and its remittance), `time.journal` + `time.timedot` (hours
+  billed before the last three weeks carry `invoice:`), and the studio's own
+  repo for the standup. A hand-made `ledgeline.toml` names `money.journal`
+  (three standalone journals).
+- **Health** follows plan 59: `fitness:lift:EXERCISE:{reps,volume,weight}`,
+  `muscle:` on the exercise account (pivot), `= N lb` levels; the latest A
+  and B sessions are tagged `template:Lift A` / `template:Lift B`.
+  **Reading**: `1 book` plus pages or minutes, `author:`/`format:`;
+  `template:Book` and `template:Audiobook`. **Nutrition**: grams priced in
+  kcal (`P … g_protein 4 kcal`), reports use `-X kcal`. **GitHub**: the
+  repo-journal shape for an invented `quillstone/marigold`.
+- **Gallery.** `reporter-core/gallery/` is gone; `GALLERY` is every sample
+  report (ids are unique file stems, so `new-gallery-spending` still exists).
+  The copy code is unchanged.
+- **Open sample…** (palette, File menu, the no-folder screen):
+  `GET /api/samples`, `POST /api/samples/open {id}` write the sample as of
+  today into `<cache>/reporter-samples/<id>` (marker
+  `.ledgeline-reporter-sample`; only an empty or marked folder is written,
+  only the sample's files are overwritten, links refused) and open it on its
+  first report.
+- **Tests.** `tests/samples.rs` runs `check --run` and `render` over every
+  sample, as checked in and as written today (hledger-gated). Unit tests for
+  drift, gallery = folders, determinism, nothing dated after today,
+  templates, the writer's refusals; an endpoint test.
+- **e2e** (written, not run): `e2e/samples.e2e.ts` on a new server, 5189,
+  whose `HOME` is `target/e2e-reporter-samples-home` so the cache write stays
+  out of the real one.
+
+Decided while building (for review):
+
+1. **Savings rate** is shown as monthly income against spending plus the
+   `insights` table: no command gives a ratio yet.
+2. **Net worth** leaves out the sample books' unpriced gold, NVIDIA and
+   Tesla (Ledgeline's deliberate problem records), which `-X $` can't value.
+3. **Packaging.** reporter-core `include_str!`s `reporter/samples/`, outside
+   the crate: fine while it is `publish = false`, but publishing it needs the
+   samples moved into the crate or staged like `docs-embed`.
+
