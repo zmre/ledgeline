@@ -654,7 +654,10 @@ mod tests {
         assert!(out.contains("<img src=\"../r/img/a.png\" alt=x>"), "{out}");
         assert!(out.contains("<a href='../r/notes/b.md#top'>"), "{out}");
         assert!(out.contains("HREF=\"https://x.org\""), "{out}");
-        assert!(out.contains("data-src=\"no.png\" src=\"/root.png\""), "{out}");
+        assert!(
+            out.contains("data-src=\"no.png\" src=\"/root.png\""),
+            "{out}"
+        );
         assert!(out.contains("<!-- src=\"c.png\" -->"), "{out}");
         assert_eq!(moved.rewritten.len(), 2, "{:?}", moved.rewritten);
         assert_eq!(moved.skipped.len(), 2, "{:?}", moved.skipped);

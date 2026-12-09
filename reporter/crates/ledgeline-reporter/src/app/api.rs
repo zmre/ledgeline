@@ -663,9 +663,8 @@ pub(crate) async fn export_report(
         .map(|c| c.pdf)
         .map_err(|e| format!("MBR configuration: {e}"))?;
     // The document view for the print (sections stacked, page breaks
-    // between them), then back to whatever the user had picked.
-    let picked = folder.views().get(report.as_str());
-    folder.views().set(report.as_str(), Some(View::Document));
+    // between them), seen by MBR's read alone: the user's pick stays.
+    let _pin = folder.views().printing(report.as_str(), View::Document);
     let (sender, receiver) = tokio::sync::oneshot::channel();
     native.submit(super::native::NativeRequest::Print(
         PrintJob {
@@ -676,7 +675,6 @@ pub(crate) async fn export_report(
         sender,
     ));
     let printed = answer(receiver).await;
-    folder.views().set(report.as_str(), picked);
     if let Ok(printed) = &printed {
         for warning in &printed.warnings {
             eprintln!("{}: PDF: {warning}", APP.log_prefix);

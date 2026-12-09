@@ -229,7 +229,7 @@ impl OpenFolder {
     }
 
     /// The views picked in the app.
-    pub(crate) fn views(&self) -> &Views {
+    pub(crate) fn views(&self) -> &Arc<Views> {
         &self.views
     }
 
