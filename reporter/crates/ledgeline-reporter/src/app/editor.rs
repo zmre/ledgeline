@@ -874,14 +874,28 @@ struct NewBody {
     name: Option<String>,
 }
 
-/// A report file name as the dialog sends it: `.md` added when missing.
+/// A report file name as the dialog sends it: `.md` added when missing, and
+/// a `.MD`/`.Md` extension written `.md` (the folder lists `*.md` only).
 fn report_file_name(name: &str) -> String {
     let name = name.trim();
-    if name.to_ascii_lowercase().ends_with(".md") {
-        name.to_string()
-    } else {
-        format!("{name}.md")
+    if name.len() >= 3 && name.is_char_boundary(name.len() - 3) {
+        let (stem, extension) = name.split_at(name.len() - 3);
+        if extension.eq_ignore_ascii_case(".md") {
+            return format!("{stem}.md");
+        }
     }
+    format!("{name}.md")
+}
+
+/// A title as one line: line breaks and other control characters become
+/// spaces, runs of whitespace one space, the ends trimmed. A title is one
+/// `title:` line in the frontmatter and one heading on screen.
+fn one_line_title(title: &str) -> String {
+    title
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 async fn new_report(
@@ -933,7 +947,8 @@ async fn new_report(
                 let preset = Preset::from_id(&id)
                     .ok_or_else(|| ApiError::bad_request(format!("no preset `{id}`")))?;
                 let title = title
-                    .filter(|t| !t.trim().is_empty())
+                    .map(|t| one_line_title(&t))
+                    .filter(|t| !t.is_empty())
                     .unwrap_or_else(|| "New report".to_string());
                 (
                     preset_text(preset, &title, entry.as_deref(), &found),
@@ -1024,6 +1039,23 @@ async fn trackers(State(state): State<AppState>, Query(query): Query<PathQuery>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_names_end_in_lower_case_md() {
+        assert_eq!(report_file_name("q1"), "q1.md");
+        assert_eq!(report_file_name(" q1.md "), "q1.md");
+        assert_eq!(report_file_name("Q1.MD"), "Q1.md");
+        assert_eq!(report_file_name("Q1.Md"), "Q1.md");
+        assert_eq!(report_file_name("notes.txt"), "notes.txt.md");
+        assert_eq!(report_file_name("é"), "é.md");
+    }
+
+    #[test]
+    fn titles_are_one_line() {
+        assert_eq!(one_line_title("Two\nlines"), "Two lines");
+        assert_eq!(one_line_title("  a \r\n\t b\u{7}c "), "a b c");
+        assert_eq!(one_line_title("\n"), "");
+    }
 
     #[test]
     fn saves_write_snapshots_by_frontmatter_then_pref() {
