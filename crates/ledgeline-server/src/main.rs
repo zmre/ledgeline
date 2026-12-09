@@ -117,6 +117,10 @@ pub(crate) enum Command {
     /// list and link accounts, sync now, and show the status — the same
     /// engine the Accounts tab uses. For dogfooding.
     Sync(ledgeline::CliSync),
+    /// Time the native engine on a journal, as hledger's benchmarks time
+    /// `hledger balance|print|register|stats`. Read-only; for development.
+    #[command(hide = true)]
+    Bench(ledgeline::CliBench),
 }
 
 /// Fatal startup/runtime errors surfaced to the user via `main`.
@@ -164,6 +168,9 @@ pub(crate) enum AppError {
     /// A `ledgeline sync` run refused or failed.
     #[error("{0}")]
     Sync(String),
+    /// A `ledgeline bench` run failed.
+    #[error("{0}")]
+    Bench(String),
 }
 
 /// Counts nothing in this process; enforces the memory budget in a workbook
@@ -196,6 +203,10 @@ fn run(cli: Cli) -> Result<(), AppError> {
     // The app's own directories, from the environment and the OS — built ONCE
     // here and threaded through, so the recents store, the preferences, the
     // staging area and hledger resolution all agree on one set.
+    // `bench` is first of all: it must not even resolve the app's directories.
+    if let Some(Command::Bench(args)) = &cli.command {
+        return ledgeline::run_cli_bench(args).map_err(AppError::Bench);
+    }
     let app_dirs = AppDirs::from_env();
     if let Some(Command::Import(args)) = &cli.command {
         return run_import(args, app_dirs);
