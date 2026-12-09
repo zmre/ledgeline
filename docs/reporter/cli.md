@@ -40,7 +40,7 @@ The commands that run hledger find it as the app does: `$LEDGELINE_HLEDGER`, an 
 ledgeline-reporter query FILE.md [--block ID] [-O md|csv|json] [--root DIR]
 ```
 
-Prints each block's table, or one block's with `--block lr-…`. `-O md` (the default) prints markdown tables, `-O csv` one block as CSV, and `-O json` exact amounts as JSON. Files read from outside the folder are listed on stderr.
+Prints each block's table, or one block's with `--block lr-…`. `-O md` (the default) prints markdown tables, `-O csv` one block as CSV, and `-O json` exact amounts as JSON. In CSV, a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in front, so a spreadsheet shows it as text instead of running it as a formula. A plain number such as `-12.50` is left as it is. Files read from outside the folder are listed on stderr.
 
 ## check
 

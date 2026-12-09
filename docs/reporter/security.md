@@ -63,4 +63,4 @@ The app shows each report as a web page in a frame, with a content security poli
 
 ## Names from journals
 
-Account names, tag values, template names and payees come from journals. The app shows them as text, never as HTML. Entry template names and the values the quick logger offers are trimmed, bounded and refused if they hold control characters.
+Account names, tag values, template names and payees come from journals. The app shows them as text, never as HTML. In `query -O csv`, a cell that a spreadsheet would read as a formula (it starts with `=`, `+`, `-`, `@`, a tab or a carriage return, and isn't a plain number) gets a `'` in front. Entry template names and the values the quick logger offers are trimmed, bounded and refused if they hold control characters.
