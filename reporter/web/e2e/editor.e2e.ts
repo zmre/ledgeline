@@ -16,7 +16,9 @@ async function focusBlock(page: Page, n: number): Promise<void> {
     // Focus the page without a click: a click inside a block selects it.
     await reportFrame(page).locator("body").press("Escape");
     for (let i = 0; i < n; i++) await page.keyboard.press("j");
-    await expect(reportFrame(page).locator(".lr-block.lr-focused")).toHaveCount(1);
+    // The last `j` has landed (its round trip to the page can arrive late and
+    // take the focus back from a dialog opened just after).
+    await expect(reportFrame(page).locator(".lr-block.lr-focused")).toHaveAttribute("data-ordinal", String(n - 1));
 }
 
 /** Replace the raw source field's text by typing. */
