@@ -149,6 +149,10 @@ Bar
 | `horizontal` | `yes`, `no` | Draw the bars sideways. |
 | `goal-line` | a number | Draw a line at this value. |
 
+Bar and Line show at most eight rows by default (`limit=` changes it, up to 13). They keep the largest rows by total, in table order, and fold the rest into one grey "(other)" series. The rows shown take the palette's colours in order, so a large row late in a long table still gets a colour; only "(other)" is grey.
+
+A Bar with a single period draws a bar per row.
+
 ## Line
 
 Periods across, a line per row. A register (`reg`) draws its running total by date.
@@ -168,6 +172,8 @@ Line
 | `cumulative` | `yes`, `no` | Add up the periods as it goes, as a running total. |
 | `points` | `yes`, `no` | Mark each point. |
 | `goal-line` | a number | Draw a line at this value. |
+
+A line needs two points. With a single period, Line shows "Needs two or more periods (add -M, -W or -D)" and a warning instead of a lone dot; a register with a single row says "Needs two or more dated rows". Add an interval to the source or widen its dates.
 
 ## Pie
 

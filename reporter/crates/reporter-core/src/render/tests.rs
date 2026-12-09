@@ -357,18 +357,35 @@ fn a_single_point_draws_a_mark() {
     for text in EVERY {
         let r = render_text(text, &one);
         assert_ok(&r, text);
-        // (ActualVsGoal needs goals, Calendar daily data: both say so.)
+        // (ActualVsGoal needs goals, Calendar daily data, Line two periods:
+        // each says so.)
         if let Some(svg) = &r.svg
             && !text.starts_with("ActualVsGoal")
             && !text.starts_with("Calendar")
+            && !text.starts_with("Line")
         {
             assert!(svg.contains(r#"class="mark""#), "{text} has no mark");
         }
     }
-    let line = render_text("Line", &one);
+    let line = render_text("Line points", &one);
+    let svg = line.svg.unwrap();
     assert!(
-        line.svg.unwrap().contains("<circle class=\"c1 l-sf\""),
-        "a lone point gets a dot"
+        svg.contains("Needs two or more periods &#40;add -M, -W or -D)")
+            && !svg.contains("class=\"mark\""),
+        "a lone period is a message, not a dot: {svg}"
+    );
+    assert!(
+        line.warnings
+            .iter()
+            .any(|w| w.to_string().contains("-M, -W or -D"))
+    );
+    // Two periods draw.
+    let two = money(&[("expenses:food", &[4_250, 3_900])]);
+    assert!(
+        render_text("Line", &two)
+            .svg
+            .unwrap()
+            .contains("class=\"mark\"")
     );
 }
 
