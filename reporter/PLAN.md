@@ -1254,4 +1254,10 @@ Verified locally: `nix eval` of `reporterMacApp`, `macDist`,
 a Linux builder for hledger's IFD, as before); `spaNodeModules --rebuild`;
 `release.sh check` and `notes`; `cargo package` (verify-build) of
 reporter-core and ledgeline-reporter with their local dependencies;
-`actionlint`, `shellcheck`, `plutil -lint`, `alejandra --check`.
+`actionlint`, `shellcheck`, `plutil -lint`, `alejandra --check`. With the
+logo branch merged in temporarily (uncommitted): `nix build` of
+`reporterSpaBuild`, `.#clippy` and `reporterMacApp` from cold (26 min; the
+bundle holds hledger 2.0 and its five dylibs, `Assets.car`, the icns,
+bundle id and macOS 14 in Info.plist, and both binaries run), and an
+aarch64-darwin evaluation of `linuxDist` (wrapper sets
+`LEDGELINE_HLEDGER`; the desktop entry passes `desktop-file-validate`).
