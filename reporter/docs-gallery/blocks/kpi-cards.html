@@ -1,0 +1,9 @@
+<div style="display: flex; gap: 12px; flex-wrap: wrap">
+{% for row in rows | top(n=options.count | default(value="3") | int, attribute="total.value") %}
+  <div style="border: 1px solid {{ theme.track }}; border-radius: 8px; padding: 8px 12px; min-width: 140px">
+    <div style="color: {{ theme.muted }}; font-size: 12px">{{ row.label }}</div>
+    <div style="font-size: 22px; font-weight: 600">{{ row.total.text }}</div>
+    <div style="color: {{ theme.chart[0] }}">{{ row.series | sparkline_svg(width=120, height=24) }}</div>
+  </div>
+{% endfor %}
+</div>
