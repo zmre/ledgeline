@@ -73,7 +73,24 @@ describe("the write responses", () => {
             outsideFiles: [],
             base: "tok",
         });
-        expect(preview).toMatchObject({postings: 3, leftBehind: 1, base: "tok"});
+        expect(preview).toMatchObject({postings: 3, leftBehind: 1, base: "tok", carriedTags: [], droppedComments: []});
         expect(() => decodeRenamePreview({from: "a"})).toThrow(ApiShapeError);
+        // A merge says what it carries onto the target, and what goes.
+        const merge = decodeRenamePreview({
+            from: "a",
+            to: "b",
+            transactions: 1,
+            postings: 1,
+            declarations: 1,
+            files: [],
+            merge: true,
+            carriedTags: ["b: kpi: food"],
+            droppedComments: ["a long note"],
+            base: "tok",
+        });
+        expect(merge).toMatchObject({carriedTags: ["b: kpi: food"], droppedComments: ["a long note"]});
+        expect(() => decodeRenamePreview({from: "a", to: "b", transactions: 1, postings: 1, declarations: 1, files: [], carriedTags: [1], base: "t"})).toThrow(
+            ApiShapeError
+        );
     });
 });

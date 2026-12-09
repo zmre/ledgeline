@@ -92,6 +92,8 @@ function fakeApi(over: Partial<AccountsApi> = {}): AccountsApi & {calls: {saveFi
         files: [{journalId: "main.journal", label: "main.journal", changes: 4}],
         leftBehind: 1,
         merge: false,
+        carriedTags: [],
+        droppedComments: [],
         outsideFiles: [],
         base: "base-1",
     };

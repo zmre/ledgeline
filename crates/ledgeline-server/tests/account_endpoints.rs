@@ -783,3 +783,51 @@ async fn a_rename_against_an_old_preview_is_refused() {
     }
     assert_eq!(tree.snapshot(), before);
 }
+
+/// A merge carries the old declaration's tags and comment onto the target's
+/// (the preview says which), and is refused when a tag disagrees.
+#[tokio::test]
+async fn a_merging_rename_carries_tags_and_refuses_a_clash() {
+    let tree = Tree::with(
+        "account expenses:a  ; kpi: food, a note\naccount expenses:b  ; type: X\n\
+         account assets:cash  ; type: A\n\n\
+         2026-01-01 x\n    expenses:a  $1.00\n    assets:cash\n",
+    );
+    let (status, preview) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "expenses:a", "to": "expenses:b"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["merge"], json!(true));
+    assert_eq!(preview["carriedTags"], json!(["expenses:b: kpi: food"]));
+    assert_eq!(preview["droppedComments"], json!([]));
+    let (status, applied) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "expenses:a", "to": "expenses:b", "apply": true, "base": preview["base"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    let after = tree.read("main.journal");
+    assert!(
+        after.contains("account expenses:b  ; type: X, a note, kpi: food\n"),
+        "{after}"
+    );
+    assert!(!after.contains("expenses:a"), "{after}");
+
+    let before = tree.snapshot();
+    let (status, answer) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "expenses:b", "to": "assets:cash"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(answer.to_string().contains("type: is X"), "{answer}");
+    assert_eq!(tree.snapshot(), before);
+}

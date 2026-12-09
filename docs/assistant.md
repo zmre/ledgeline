@@ -399,7 +399,7 @@ Approving writes the files the same way the rest of Ledgeline does, only if they
 
 Many books keep their `account` lines, and comments about them, in a file of their own. Proposals keep those in step with the transactions:
 
-- **A renamed account is renamed where it is declared.** The `account` line keeps its place, its type and its comment. If some postings stay with the old name (a rename of only this year's transactions, say), the old line stays and the new name is declared beside it with the same type.
+- **A renamed account is renamed where it is declared.** The `account` line keeps its place, its type and its comment. If some postings stay with the old name (a rename of only this year's transactions, say), the old line stays and the new name is declared beside it with the same type. If the new name is declared already, the two merge: the old line goes, and the tags the existing line lacks and the old comment's text move onto it. A merge where both lines give one tag different values (`type:`) is refused.
 - **An account nothing uses any more can have its declaration removed.** The `account` line goes, with the indented comment lines under it. Ledgeline refuses while any posting, budget or rule would still use the account or one below it, counting the proposal's other edits, so a proposal can empty an account and remove it in one go.
 - **A comment the change makes untrue can be changed or deleted.** The assistant names the file, the line number and the line's current text, which must still match. Only comments, blank lines and `account` lines can be changed this way, never a line of a transaction, an `include` or any other directive, and every transaction must come out byte for byte the same.
 
