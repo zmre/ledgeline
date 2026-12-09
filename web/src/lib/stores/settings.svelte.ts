@@ -27,6 +27,7 @@ import type {CheckPref} from "#ui/update/update.js";
 import {
     applyPatch,
     cleanBenchmarks,
+    cleanDismissed,
     cleanFilters,
     cleanUiPrefs,
     AUTO_PRICES_WEEKS_DEFAULT,
@@ -778,6 +779,16 @@ export const settings = {
         save({journalDetail: on});
     },
     /** Plan 55 D1: the one-time lots notice was dismissed. */
+    /** Suggestions put aside in Settings → Accounts (plan 57 R5), per ledger. */
+    get dismissedSuggestions(): readonly string[] {
+        return state.dismissedSuggestions;
+    },
+    /** Put one suggestion aside (`RULE account`). The oldest drop off past the cap. */
+    dismissSuggestion(key: string): void {
+        if (state.dismissedSuggestions.includes(key)) return;
+        state.dismissedSuggestions = cleanDismissed([...state.dismissedSuggestions, key]);
+        save({dismissedSuggestions: [...state.dismissedSuggestions]});
+    },
     get lotsNoticeSeen(): boolean {
         return state.lotsNoticeSeen;
     },

@@ -1,0 +1,128 @@
+//! A bare host for the crate's own tests: empty books, no editor, no
+//! hledger, no settings files, no keychain.
+
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+use ledgeline_core::hledger::Hledger;
+use ledgeline_core::{Journal, JournalEditor};
+use ledgeline_shell::AppDirs;
+
+use crate::docs::Section;
+use crate::error::AppError;
+use crate::tools::Tool;
+use crate::{AiSession, AssistantHost, BooksSnapshot, Host, PromptText, Secrets};
+
+pub(crate) struct TestHost {
+    ai: AiSession,
+    dirs: AppDirs,
+    journal: Arc<Journal>,
+    editor: Mutex<Option<JournalEditor>>,
+}
+
+static PROMPT: PromptText = PromptText {
+    version: 0,
+    app: "Testapp",
+    docs: "testapp",
+    base: "test",
+    tier: |_| "",
+    guidance: |_| "",
+    no_hledger: "",
+};
+
+struct NoSecrets;
+
+impl Secrets for NoSecrets {
+    fn check(&self) -> Result<(), String> {
+        Err("no keychain in tests".to_string())
+    }
+    fn get(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn set(&self, _: &str, _: &str) -> Result<(), String> {
+        Err("no keychain in tests".to_string())
+    }
+    fn delete(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// A host over an empty journal.
+pub(crate) fn host() -> Host {
+    Host::new(Arc::new(TestHost {
+        ai: AiSession::default(),
+        dirs: AppDirs::under(std::env::temp_dir().join("ledgeline-assistant-tests")),
+        journal: Arc::new(ledgeline_core::parse_journal("", "").expect("empty journal")),
+        editor: Mutex::new(None),
+    }))
+}
+
+impl AssistantHost for TestHost {
+    fn ai(&self) -> &AiSession {
+        &self.ai
+    }
+    fn app_dirs(&self) -> &AppDirs {
+        &self.dirs
+    }
+    fn prompt(&self) -> &'static PromptText {
+        &PROMPT
+    }
+    fn tools(&self) -> Vec<Arc<dyn Tool>> {
+        crate::tools::catalog()
+    }
+    fn app_docs(&self) -> Vec<Section> {
+        Vec::new()
+    }
+    fn blocking_slots(&self) -> &'static tokio::sync::Semaphore {
+        static SLOTS: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+        SLOTS.get_or_init(|| tokio::sync::Semaphore::new(4))
+    }
+    fn internal_router(&self) -> axum::Router {
+        axum::Router::new()
+    }
+    fn is_browser(&self) -> bool {
+        true
+    }
+    fn global_settings_text(&self) -> Result<Option<String>, AppError> {
+        Ok(None)
+    }
+    fn edit_global_settings_text(
+        &self,
+        _: &dyn Fn(&str) -> Result<String, AppError>,
+    ) -> Result<(), AppError> {
+        Err(AppError::Unavailable("no settings in tests".to_string()))
+    }
+    fn ledger_settings_text(&self) -> Option<String> {
+        None
+    }
+    fn auto_sort_journal(&self) -> bool {
+        false
+    }
+    fn secrets(&self) -> Arc<dyn Secrets> {
+        Arc::new(NoSecrets)
+    }
+    fn snapshot(&self) -> BooksSnapshot {
+        BooksSnapshot {
+            journal: self.journal.clone(),
+            raw: self.journal.clone(),
+            location: None,
+        }
+    }
+    fn redact(&self, text: &str) -> String {
+        text.to_string()
+    }
+    fn resolve_hledger(&self) -> Result<Hledger, AppError> {
+        Err(AppError::BadRequest("no hledger in tests".to_string()))
+    }
+    fn lock_editor(&self) -> Result<MutexGuard<'_, Option<JournalEditor>>, AppError> {
+        Ok(self.editor.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+    fn editing_disabled(&self) -> AppError {
+        AppError::EditingDisabled("editing is not enabled".to_string())
+    }
+    fn save_and_publish(&self, _: &mut Option<JournalEditor>) -> Result<(), AppError> {
+        Err(self.editing_disabled())
+    }
+    fn resync_from_disk(&self, _: &mut Option<JournalEditor>) -> Result<(), AppError> {
+        Ok(())
+    }
+}

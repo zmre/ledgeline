@@ -6,10 +6,12 @@ const SECTION = "settings";
 
 test("accounts", async ({page}) => {
     await page.goto("/settings");
-    await page.getByText("assets:bank:checking", {exact: true}).click();
-    const editor = page.getByTestId("settings-account-editor");
-    await expect(editor).toBeVisible();
-    await expect(page.getByLabel("Type", {exact: true})).toHaveValue("C");
+    // The shared accounts editor (plan 57 R5): the row opens in place as a sheet.
+    const row = page.locator('[data-testid="accounts-row"][data-account="assets:bank:checking"]');
+    await row.getByTestId("accounts-row-open").click();
+    const sheet = page.getByTestId("accounts-sheet");
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole("radio", {name: /Asset/})).toHaveAttribute("aria-checked", "true");
     await shot(page, SECTION, "accounts");
 });
 

@@ -612,47 +612,17 @@ async fn preview(
 }
 
 /// `GET /api/events`: a stream of server-sent events, so the SPA shows a
-/// change made outside it (an editor, a bank import) within about a second.
-///
-/// - `ready` (`{}`), first: the stream is live; a reconnecting SPA reloads
-///   what it shows, since it may have missed changes meanwhile;
-/// - `changed` (`{"paths": [...]}`): files changed on disk and the books were
-///   re-read and reconciled ([`super::books::Changed`]); `paths` is empty
-///   when this listener fell behind and missed some;
-/// - a comment every 15 s keeps it open.
-///
-/// Token-gated like the rest of `/api`, so the SPA reads it with `fetch`
-/// (an `EventSource` can't send the header). It ends when the books are
-/// swapped (File → Open), and the SPA reconnects. `409` with no books.
+/// change made outside it (an editor, a bank import) within about a second:
+/// `ready`, then `changed` (`{"paths": [...]}`) after each settled change was
+/// re-read and reconciled ([`ledgeline_shell::events`], shared with
+/// Reporter). It ends when the books are swapped (File → Open), and the SPA
+/// reconnects. `409` with no books.
 async fn events(State(state): State<AppState>) -> Result<Response, ApiError> {
-    use axum::response::sse::{Event, KeepAlive, Sse};
-    use futures_util::stream::{self, StreamExt as _};
-    use tokio::sync::broadcast::error::RecvError;
-
     let books = state.open_books()?;
     let receiver = books.subscribe();
     // The stream must not keep the books alive past File → Open.
     drop(books);
-    let ready = stream::once(async {
-        Ok::<_, std::convert::Infallible>(Event::default().event("ready").data("{}"))
-    });
-    let changes = stream::unfold(receiver, |mut receiver| async move {
-        let changed = match receiver.recv().await {
-            Ok(changed) => changed,
-            Err(RecvError::Lagged(_)) => super::books::Changed { paths: Vec::new() },
-            Err(RecvError::Closed) => return None,
-        };
-        let data = serde_json::to_string(&changed).unwrap_or_else(|_| "{\"paths\":[]}".to_string());
-        Some((Ok(Event::default().event("changed").data(data)), receiver))
-    });
-    let mut response = Sse::new(ready.chain(changes))
-        .keep_alive(KeepAlive::default())
-        .into_response();
-    response.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        ledgeline_shell::security::no_store(),
-    );
-    Ok(response)
+    Ok(ledgeline_shell::events::response(receiver))
 }
 
 /// The update preferences effective now (`ui-prefs.toml` only: the books'

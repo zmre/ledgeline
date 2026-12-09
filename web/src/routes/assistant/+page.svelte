@@ -8,12 +8,11 @@
     // at all, so a typed or remembered URL lands on the journal.
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
-    import {assistantChat} from "#lib/assistant/chatStore.svelte.js";
-    import {assistantStatus} from "#lib/assistant/statusStore.svelte.js";
-    import AssistantChat from "#lib/assistant/ui/AssistantChat.svelte";
-    import ResultsPane from "#lib/assistant/results/ResultsPane.svelte";
-    import SavedReportsList from "#lib/assistant/results/SavedReportsList.svelte";
-    import {journal} from "#lib/stores/journal.svelte.js";
+    import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
+    import AssistantChat from "#ui/assistant/ui/AssistantChat.svelte";
+    import ResultsPane from "#ui/assistant/results/ResultsPane.svelte";
+    import SavedReportsList from "#ui/assistant/results/SavedReportsList.svelte";
+    import DatasetChart from "#lib/assistant/DatasetChart.svelte";
 
     $effect(() => {
         if (assistantStatus.status !== null && !assistantStatus.enabled) void goto(resolve("/"), {replace: true});
@@ -97,7 +96,7 @@
                     {/if}
                     {#if hasResults}
                         <div class="min-h-0 grow overflow-hidden rounded-box border border-base-content/10" data-testid="assistant-results">
-                            <ResultsPane results={assistantChat.results} styles={journal.reportStyles} reports={assistantChat.reports} />
+                            <ResultsPane results={assistantChat.results} reports={assistantChat.reports} chart={DatasetChart} />
                         </div>
                     {/if}
                 </div>

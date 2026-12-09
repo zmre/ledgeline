@@ -535,6 +535,8 @@ mod tests {
                 .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
                 .collect(),
             comment: String::new(),
+            comment_lines: 0,
+            subdirectives: Vec::new(),
             position: SourcePos { line: 1, column: 1 },
             source_file: "/x".into(),
             aliases: Vec::new(),

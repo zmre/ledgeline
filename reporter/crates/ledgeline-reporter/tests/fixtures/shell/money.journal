@@ -1,0 +1,17 @@
+; Invented books for the shell's e2e folder (plan 58 A): one of two
+; standalone journals, so a report without `journal:` has none to read.
+account assets:checking  ; type: C
+account expenses:food    ; type: X
+account expenses:rent    ; type: X
+
+2026-11-01 Rent
+    expenses:rent        1200.00 USD
+    assets:checking
+
+2026-11-03 Groceries
+    expenses:food          84.20 USD
+    assets:checking
+
+2026-12-02 Groceries
+    expenses:food          61.75 USD
+    assets:checking

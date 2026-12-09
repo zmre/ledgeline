@@ -1,5 +1,6 @@
 //! Tests for the preferences store (`src/prefs.rs`) and hledger resolution
-//! (`src/hledger.rs`), WP-11 lane A.
+//! (`src/hledger.rs`, which runs it through `ledgeline_core::hledger`), WP-11
+//! lane A.
 //!
 //! # Why the modules are included by `#[path]`
 //!
@@ -48,9 +49,12 @@ mod prefs;
 
 // Off Unix the invocation tests, the only users of most of `Invocation` and
 // `Output` here, are compiled out (their stubs are shell scripts), so the
-// dead-code lint is relaxed there and only there.
+// dead-code lint is relaxed there and only there. The module re-exports the
+// runner from `ledgeline_core::hledger` for the whole library, and this file
+// names only some of it, hence `unused_imports`.
 #[path = "../src/hledger.rs"]
 #[cfg_attr(not(unix), allow(dead_code))]
+#[allow(unused_imports)]
 mod hledger;
 
 use app_dirs::AppDirs;
@@ -76,7 +80,7 @@ const CHILD_DIR_ENV: &str = "LEDGELINE_TEST_CHILD_DIR";
 /// resolution test goes through this, so the env-var children still exercise
 /// the real environment lookup.
 fn resolve(prefs: &Prefs) -> Result<Hledger, HledgerError> {
-    Hledger::resolve(prefs, &AppDirs::from_env())
+    hledger::resolve(prefs, &AppDirs::from_env())
 }
 
 /// Write a non-executable regular file and return its path.

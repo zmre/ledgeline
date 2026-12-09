@@ -35,7 +35,7 @@ Ledgeline reads the journal itself and reproduces hledger's numbers exactly, wit
 nix run --accept-flake-config github:zmre/ledgeline -- ~/finance/2026.journal
 ```
 
-`--accept-flake-config` lets Nix download prebuilt binaries from the project's cache instead of compiling. On macOS, `nix build github:zmre/ledgeline` produces `result/Applications/Ledgeline.app`, which you can open or copy to Applications. The Nix package holds both apps, so `nix build` also gives you `Ledgeline Invoicer.app`, and `nix profile install` installs both. See [Getting it](invoicer/index.md#getting-it) for running the invoicer.
+`--accept-flake-config` lets Nix download prebuilt binaries from the project's cache instead of compiling. On macOS, `nix build github:zmre/ledgeline` produces `result/Applications/Ledgeline.app`, which you can open or copy to Applications. The Nix package holds all three apps, so `nix build` also gives you `Ledgeline Invoicer.app` and `Ledgeline Reporter.app`, and `nix profile install` installs all three. See [Getting it](invoicer/index.md#getting-it) for running the invoicer and [Ledgeline Reporter](reporter/index.md) for Reporter.
 
 **Cargo (Linux, Intel Macs).** Without Nix, install from crates.io (on Windows this needs [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the C++ workload):
 
@@ -111,6 +111,7 @@ The top bar has a tab for each part of the app. You can do most things from the 
 - [Accounting basics](accounting/index.md): a plain-language bookkeeping guide with hledger examples: [double entry and signs](accounting/double-entry.md), [cash and accrual](accounting/cash-and-accrual.md), [accruals and deferrals](accounting/accruals-and-deferrals.md), [depreciation](accounting/fixed-assets.md), [reconciliation and closing the year](accounting/reconciliation-and-closing.md), inventory, equity, loans, sales tax, payroll, investments and a [glossary](accounting/glossary.md). General education, not professional advice.
 - [Settings](settings/index.md): [declaring accounts and their types](settings/accounts.md), and [account aliases](settings/account-aliases.md).
 - [Invoicer](invoicer/index.md): Ledgeline Invoicer, the companion app that writes invoices as plain-text notes, books them into your journal and shows what you are owed.
+- [Reporter](reporter/index.md): Ledgeline Reporter, the companion app for reports and dashboards written as markdown over your journals, with charts, PDF and Excel export, and a Metrics tab for tracking runs, habits, reading and anything else. <!-- MERGE SEAM (docs) -->
 - [Time tracking](time/index.md): the Invoicer's time tracker, with hours in hledger timedot and timeclock files, a dashboard, and billing time to invoices or paying contractors for it.
 - [Changelog](changelog.md): what changed in each release, including what to know when upgrading.
 - [Development](development/index.md): building, releasing, and how the internals work.

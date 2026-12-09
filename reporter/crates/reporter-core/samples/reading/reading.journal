@@ -1,0 +1,144 @@
+; Reading: one entry per finished book (plan 59's model).
+; Invented sample data for Ledgeline Reporter (plan 57 §12): no real
+; people, accounts or numbers. Written by reporter_core::samples as of
+; 2026-12-08; `just reporter-samples` rewrites the checked-in copy.
+
+commodity 1. book
+commodity 1. page
+commodity 1. min
+
+account reading:books     ; track: sum, unit: book, tags: format author
+account reading:pages     ; track: sum, unit: page
+account reading:minutes   ; track: sum, unit: min
+
+; The goal: two dozen books a year.
+~ yearly from 2026-01-01
+    (reading:books)  24 book
+
+2025-10-13 Small Engines  ; author:Dev Raman, format:audio
+    (reading:books)    1 book
+    (reading:minutes)  550 min
+
+2025-11-01 A Year of Small Repairs  ; author:Sam Achterberg, format:paper
+    (reading:books)  1 book
+    (reading:pages)  390 page
+
+2025-11-20 The Ninth Lantern  ; author:Kofi Asante-Bell, format:paper
+    (reading:books)  1 book
+    (reading:pages)  520 page
+
+2025-12-10 Winter at Hollin Pass  ; author:Marta Ilves, format:paper
+    (reading:books)  1 book
+    (reading:pages)  340 page
+
+2025-12-25 The Orchard Keeper's Ledger  ; author:T. R. Okafor, format:ebook
+    (reading:books)  1 book
+    (reading:pages)  360 page
+
+2026-01-08 A Map of Quiet Rivers  ; author:T. R. Okafor, format:paper
+    (reading:books)  1 book
+    (reading:pages)  190 page
+
+2026-01-17 How Cities Breathe  ; author:Dev Raman, format:paper
+    (reading:books)  1 book
+    (reading:pages)  480 page
+
+2026-01-26 Iron and Linen  ; author:Marta Ilves, format:audio
+    (reading:books)    1 book
+    (reading:minutes)  310 min
+
+2026-02-09 The Clockmaker's Daughter-in-Law  ; author:Imogen Vale, format:paper
+    (reading:books)  1 book
+    (reading:pages)  510 page
+
+2026-02-22 Tidewater  ; author:Sam Achterberg, format:paper
+    (reading:books)  1 book
+    (reading:pages)  190 page
+
+2026-03-03 Counting Stones  ; author:T. R. Okafor, format:paper
+    (reading:books)  1 book
+    (reading:pages)  410 page
+
+2026-03-18 How Cities Breathe  ; author:Dev Raman, format:audio
+    (reading:books)    1 book
+    (reading:minutes)  280 min
+
+2026-03-28 Thinking in Rooms  ; author:Dev Raman, format:paper
+    (reading:books)  1 book
+    (reading:pages)  240 page
+
+2026-04-09 Winter at Hollin Pass  ; author:Marta Ilves, format:paper
+    (reading:books)  1 book
+    (reading:pages)  460 page
+
+2026-04-21 Under the Glass Roof  ; author:Lucia Ferro, format:paper
+    (reading:books)  1 book
+    (reading:pages)  360 page
+
+2026-04-30 A Year of Small Repairs  ; author:Sam Achterberg, format:paper
+    (reading:books)  1 book
+    (reading:pages)  440 page
+
+2026-05-11 Small Engines  ; author:Dev Raman, format:audio
+    (reading:books)    1 book
+    (reading:minutes)  430 min
+
+2026-05-23 Tidewater  ; author:Sam Achterberg, format:ebook
+    (reading:books)  1 book
+    (reading:pages)  510 page
+
+2026-06-04 The Patient Garden  ; author:Marta Ilves, format:audio
+    (reading:books)    1 book
+    (reading:minutes)  700 min
+
+2026-06-14 Every Bird in the Valley  ; author:Sam Achterberg, format:paper
+    (reading:books)  1 book
+    (reading:pages)  300 page
+
+2026-06-26 Thinking in Rooms  ; author:Dev Raman, format:audio
+    (reading:books)    1 book
+    (reading:minutes)  630 min
+
+2026-07-10 Small Engines  ; author:Dev Raman, format:paper
+    (reading:books)  1 book
+    (reading:pages)  390 page
+
+2026-07-24 Moths and Other Lights  ; author:Ada Whitcombe, format:audio
+    (reading:books)    1 book
+    (reading:minutes)  560 min
+
+2026-08-03 The Patient Garden  ; author:Marta Ilves, format:ebook
+    (reading:books)  1 book
+    (reading:pages)  460 page
+
+2026-08-19 Under the Glass Roof  ; author:Lucia Ferro, format:paper
+    (reading:books)  1 book
+    (reading:pages)  250 page
+
+2026-09-06 Winter at Hollin Pass  ; author:Marta Ilves, format:ebook
+    (reading:books)  1 book
+    (reading:pages)  310 page
+
+2026-09-25 The Last Ferry North  ; author:Lucia Ferro, format:paper
+    (reading:books)  1 book
+    (reading:pages)  380 page
+
+2026-10-12 Every Bird in the Valley  ; author:Sam Achterberg, format:audio
+    (reading:books)    1 book
+    (reading:minutes)  700 min
+
+2026-10-25 The Last Ferry North  ; author:Lucia Ferro, format:paper
+    (reading:books)  1 book
+    (reading:pages)  300 page
+
+2026-11-08 Notes from the Lighthouse  ; author:Ada Whitcombe, format:audio
+    (reading:books)    1 book
+    (reading:minutes)  680 min
+
+2026-11-26 A Year of Small Repairs  ; author:Sam Achterberg, format:paper, template:Book
+    (reading:books)  1 book
+    (reading:pages)  340 page
+
+2026-12-05 Winter at Hollin Pass  ; author:Marta Ilves, format:audio, template:Audiobook
+    (reading:books)    1 book
+    (reading:minutes)  490 min

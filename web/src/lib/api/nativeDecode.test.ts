@@ -2052,7 +2052,14 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         accounts: new Map(),
         generation: "g-1",
         outsideFiles: [],
+        closedAccounts: new Map(),
     };
+
+    it("reads closedAccounts as account → date, dropping a non-date, and absent as none (plan 57 R5)", () => {
+        const info = decodeJournalInfo({...META, closedAccounts: {"assets:old-bank": "2025-06-30", "assets:odd": "soon"}});
+        expect([...info.closedAccounts]).toEqual([["assets:old-bank", "2025-06-30"]]);
+        expect(decodeJournalInfo(META).closedAccounts.size).toBe(0);
+    });
 
     it("decodes the engine's title and the bare journal file name", () => {
         expect(decodeJournalInfo({title: "Acme Books", file: "2026.journal", ...META})).toEqual({

@@ -1,0 +1,16 @@
+; Habits: what they are, and the goals.
+; Invented sample data for Ledgeline Reporter (plan 57 §12): no real
+; people, accounts or numbers. Written by reporter_core::samples as of
+; 2026-12-08; `just reporter-samples` rewrites the checked-in copy.
+
+account habits:meditate   ; track: check
+account habits:stretch    ; track: check
+account habits:floss      ; track: check
+account habits:journal    ; track: check
+account habits:read       ; track: duration, file: habits.timedot
+
+; Half an hour of reading a day.
+~ daily from 2026-06-10
+    (habits:read)  0.5
+
+include habits.timedot

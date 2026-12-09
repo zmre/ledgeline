@@ -76,6 +76,17 @@ describe("INTEGRATION journal metadata rounds", () => {
         expect(journal.accountNames).toEqual(["1000", "alpha", "zeta"]);
     });
 
+    it("leaves accounts closed before today out of the entry pickers, but not out of the full list (plan 57 R5)", async () => {
+        const accounts = Object.fromEntries(
+            ["assets:old", "assets:new", "assets:soon"].map((name) => [name, {type: "asset", typeDeclared: true, term: null, termGuessed: false}])
+        );
+        answers = [journalInfoBody({generation: "g-3", accounts, closedAccounts: {"assets:old": "2000-01-31", "assets:soon": "2999-12-31"}})];
+        hits = 0;
+        await journal.refresh({force: true});
+        expect(journal.accountNames).toEqual(["assets:new", "assets:old", "assets:soon"]);
+        expect(journal.openAccountNames).toEqual(["assets:new", "assets:soon"]);
+    });
+
     it("leaves the account tables alone when the generation is unchanged", async () => {
         const before = journal.accountClasses;
         await journal.refresh({force: true});

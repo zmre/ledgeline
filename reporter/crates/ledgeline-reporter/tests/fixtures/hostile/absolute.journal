@@ -1,0 +1,2 @@
+; An absolute include: refused at pre-flight too.
+include /etc/hosts

@@ -1,6 +1,7 @@
-//! Opening the other app on the same books: the invoicer's "Open in
-//! Ledgeline", and Ledgeline's "Open in Ledgeline Invoicer" (its Invoices
-//! page).
+//! Opening another app on the same books: the invoicer's and Reporter's
+//! "Open in Ledgeline", Ledgeline's "Open in Ledgeline Invoicer" (its
+//! Invoices page) and "Open in Ledgeline Reporter" (plan 57 R4). Reporter
+//! takes a journal as it takes a folder: it opens the journal's folder.
 //!
 //! The journal is one argument to a fixed program, never a shell:
 //!
@@ -46,6 +47,15 @@ pub const INVOICER: Companion = Companion {
     bundle_id: "com.zmre.ledgeline.invoicer",
     exe: "ledgeline-invoicer",
     install_folder: "Ledgeline Invoicer",
+};
+
+/// Ledgeline Reporter (plan 57; `assets/reporter/Info.plist.in`,
+/// `assets/windows/ledgeline-reporter.wxs`).
+pub const REPORTER: Companion = Companion {
+    name: "Ledgeline Reporter",
+    bundle_id: "com.zmre.ledgeline.reporter",
+    exe: "ledgeline-reporter",
+    install_folder: "Ledgeline Reporter",
 };
 
 impl Companion {
@@ -164,7 +174,7 @@ mod tests {
         let (exe_dir, local) = (root.join("bin"), root.join("Local"));
         let path = std::env::join_paths([root.join("one"), "relative".into(), root.join("two")])
             .expect("joined");
-        for app in [LEDGELINE, INVOICER] {
+        for app in [LEDGELINE, INVOICER, REPORTER] {
             let exe = app.exe_file();
             let found = candidates(&app, Some(&exe_dir), Some(&local), Some(&path));
             assert_eq!(

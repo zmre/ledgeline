@@ -3176,19 +3176,15 @@ dependencies = [
  "dirs 7.0.0",
  "dunce",
  "futures",
- "genai",
  "getrandom 0.4.4",
- "html2text",
  "http-body-util",
  "keyring-core",
  "ledgeline",
+ "ledgeline-assistant",
  "ledgeline-core",
  "ledgeline-shell",
- "mail-parser",
  "muda",
  "notify",
- "pdf-extract",
- "regex",
  "reqwest",
  "rfd",
  "rust-embed",
@@ -3196,7 +3192,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "similar",
  "tao",
  "tempfile",
  "thiserror 2.0.21",
@@ -3210,6 +3205,35 @@ dependencies = [
  "wry",
  "zbus-secret-service-keyring-store",
  "zip",
+]
+
+[[package]]
+name = "ledgeline-assistant"
+version = "0.5.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "futures",
+ "genai",
+ "getrandom 0.4.4",
+ "html2text",
+ "http-body-util",
+ "ledgeline-core",
+ "ledgeline-shell",
+ "mail-parser",
+ "pdf-extract",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml_edit 0.25.21+spec-1.1.0",
+ "tower",
 ]
 
 [[package]]
@@ -3266,7 +3290,6 @@ dependencies = [
  "chrono",
  "clap",
  "dunce",
- "futures-util",
  "http-body-util",
  "ledgeline-core",
  "ledgeline-invoicer-core",
@@ -3328,6 +3351,65 @@ dependencies = [
 ]
 
 [[package]]
+name = "ledgeline-reporter"
+version = "0.5.0"
+dependencies = [
+ "apple-native-keyring-store",
+ "arc-swap",
+ "async-trait",
+ "axum",
+ "chrono",
+ "clap",
+ "http-body-util",
+ "keyring-core",
+ "ledgeline-assistant",
+ "ledgeline-core",
+ "ledgeline-reporter-core",
+ "ledgeline-shell",
+ "mbr-core",
+ "mbr-markdown-browser",
+ "mbr-server",
+ "muda",
+ "notify",
+ "rfd",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "shlex",
+ "tao",
+ "tempfile",
+ "tokio",
+ "tower",
+ "windows-native-keyring-store",
+ "wry",
+ "zbus-secret-service-keyring-store",
+]
+
+[[package]]
+name = "ledgeline-reporter-core"
+version = "0.5.0"
+dependencies = [
+ "ammonia",
+ "base64 0.22.1",
+ "chrono",
+ "dunce",
+ "ledgeline-core",
+ "pluralizer",
+ "proptest",
+ "pulldown-cmark",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "shlex",
+ "tempfile",
+ "tera",
+ "thiserror 2.0.21",
+ "toml_edit 0.25.21+spec-1.1.0",
+ "yaml-rust2",
+]
+
+[[package]]
 name = "ledgeline-shell"
 version = "0.5.0"
 dependencies = [
@@ -3335,8 +3417,10 @@ dependencies = [
  "base64 0.23.1",
  "dirs 7.0.0",
  "dunce",
+ "futures-util",
  "getrandom 0.4.4",
  "gtk",
+ "http-body-util",
  "ledgeline-core",
  "mime_guess",
  "muda",
@@ -3420,6 +3504,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lock_api"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3454,9 +3547,9 @@ dependencies = [
 
 [[package]]
 name = "lopdf"
-version = "0.47.0"
+version = "0.48.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6ad532ff9262dd4bfd6e085400cbb39959d48cb8d08518b01b68f77bdf6feca"
+checksum = "e32d92ba4102ffe82657c3a174078dac23c6ba3190357ff0dd4e8c10585a3328"
 dependencies = [
  "aes 0.9.4",
  "bitflags",
@@ -3471,7 +3564,6 @@ dependencies = [
  "log",
  "md-5 0.11.0",
  "nom 8.0.0",
- "rand 0.10.4",
  "rangemap",
  "rayon",
  "sha2 0.11.3",
@@ -3541,9 +3633,9 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mbr-core"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00e100757a75e524cb639f62cb797a53bf891b696738e9fffcabc6c79b31a179"
+checksum = "7b5648b246301083cf5badbd0b044c09c69ad64206b51d5b1f916ae9823ae581"
 dependencies = [
  "aho-corasick",
  "ammonia",
@@ -3559,11 +3651,11 @@ dependencies = [
  "http",
  "itertools 0.15.0",
  "jiff 1.1.0",
- "lopdf 0.47.0",
+ "lopdf 0.48.0",
  "lru",
  "nucleo-matcher",
  "papaya",
- "parking_lot",
+ "parking_lot 0.13.0",
  "pathdiff",
  "percent-encoding",
  "pulldown-cmark",
@@ -3588,9 +3680,9 @@ dependencies = [
 
 [[package]]
 name = "mbr-markdown-browser"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55d0ffaba7d1731250b97ac9e7c684f0ade6a4ca489a7efb1ddf496ef4782ea7"
+checksum = "8845821393b011fb5a838f633555f20a40054f07201d1fe121a8747d32b821f8"
 dependencies = [
  "embed-resource",
  "gio",
@@ -3603,7 +3695,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-web-kit",
- "parking_lot",
+ "parking_lot 0.13.0",
  "pathdiff",
  "percent-encoding",
  "rfd",
@@ -3622,9 +3714,9 @@ dependencies = [
 
 [[package]]
 name = "mbr-server"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf011438909f8e9cf20bde49e8d0768d6ea97d1a8be57d0e36e766bc7211cb42"
+checksum = "5118ec62c1d6943c7881bf63528c9907582607ee4428b33547281418460da750"
 dependencies = [
  "aho-corasick",
  "arc-swap",
@@ -3638,7 +3730,7 @@ dependencies = [
  "mime_guess",
  "notify",
  "papaya",
- "parking_lot",
+ "parking_lot 0.13.0",
  "pathdiff",
  "percent-encoding",
  "rayon",
@@ -4316,8 +4408,18 @@ version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
 dependencies = [
- "lock_api",
- "parking_lot_core",
+ "lock_api 0.4.14",
+ "parking_lot_core 0.9.12",
+]
+
+[[package]]
+name = "parking_lot"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
+dependencies = [
+ "lock_api 0.5.0",
+ "parking_lot_core 0.10.0",
 ]
 
 [[package]]
@@ -4328,7 +4430,19 @@ checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
 dependencies = [
  "cfg-if",
  "libc",
- "redox_syscall",
+ "redox_syscall 0.5.18",
+ "smallvec",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
+dependencies = [
+ "libc",
+ "redox_syscall 0.9.5",
  "smallvec",
  "windows-link 0.2.1",
 ]
@@ -4493,6 +4607,16 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "pluralizer"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04ce2d0ba56221e6c35e611c313f5cdff3686691d59ff212a042256cc0b93c37"
+dependencies = [
+ "once_cell",
+ "regex",
+]
 
 [[package]]
 name = "png"
@@ -4880,6 +5004,15 @@ name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
+dependencies = [
+ "bitflags",
+]
+
+[[package]]
+name = "redox_syscall"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
 dependencies = [
  "bitflags",
 ]
@@ -5693,7 +5826,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ffa8a5dbe8b3f0bbe29d4c3225daafaeead63afdc1b65fc4c01a1384166038e6"
 dependencies = [
  "new_debug_unreachable",
- "parking_lot",
+ "parking_lot 0.12.5",
  "phf_shared",
  "precomputed-hash",
 ]
@@ -5830,7 +5963,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-ui-kit",
- "parking_lot",
+ "parking_lot 0.12.5",
  "percent-encoding",
  "raw-window-handle",
  "tao-macros",

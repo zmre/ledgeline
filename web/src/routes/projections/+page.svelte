@@ -543,7 +543,7 @@
              section, never the thing it draws. -->
         <ScenarioList
             scenario={scenarioStore.scenario}
-            accountNames={journal.accountNames}
+            accountNames={journal.openAccountNames}
             {declared}
             {commodity}
             {stepDate}

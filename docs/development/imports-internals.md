@@ -42,8 +42,11 @@ Statement conversion handles CSV/TSV/SSV, OFX/QFX/QBO, and xls/xlsx/xlsm/xlsb/od
 
 ## Subprocesses: one module, no shell
 
-`crates/ledgeline-server/src/hledger.rs` is the **only** place in production code where
-`Command::new` may appear for an external tool. This rule is deliberate and can be enforced.
+`crates/ledgeline-core/src/hledger/process.rs` (`ledgeline_core::hledger`) is the **only** place
+in production code where `Command::new` may run hledger. It is shared with Reporter (plan 57 R1)
+and runs anything only with `ledgeline-core`'s `process` feature, which the server's
+`external-tools` feature turns on. `crates/ledgeline-server/src/hledger.rs` keeps Ledgeline's
+resolution order. This rule is deliberate and can be enforced.
 The codebase already refuses to execute a rules file's `source ... | CMD` directive (see
 [Security](#security)), so it would make no sense to then spread process spawning across the
 server.
@@ -62,6 +65,13 @@ That module follows these rules:
   `hledger import --dry-run` writes the proposed transactions to stdout and its
   `would import N new transactions` status line to stderr, and the preview is built from that
   split.
+- **The environment is cleared.** The child gets only `ENV_ALLOWLIST` (`PATH`, `HOME`,
+  `TMPDIR`, `TZ`, the locale variables and glibc's `LOCALE_ARCHIVE`/`LOCPATH`; plus
+  `SystemRoot`, `TEMP`, `USERPROFILE` and the like on Windows). `LEDGER_FILE`, `HLEDGER_*`,
+  `COLUMNS`, `XDG_CONFIG_HOME` and everything else stay with us. The Linux `LC_ALL=C.UTF-8`
+  fallback for a missing locale still applies.
+- **Output can be capped.** `Invocation::max_output` kills a child that writes past a byte
+  limit (`OutputTooLarge`). Ledgeline sets no cap; Reporter does.
 
 ## No hledger we run reads a config file
 

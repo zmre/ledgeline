@@ -24,7 +24,6 @@ use crate::edit_api::{
     bound, json_body, lock_editor, redacted, resync_from_disk, save_and_publish,
 };
 use crate::error::AppError;
-use crate::hledger::Hledger;
 use crate::prefs;
 use crate::reports_api::compute;
 use crate::security::no_store_json as no_store;
@@ -81,7 +80,7 @@ pub(crate) async fn status(State(state): State<AppState>) -> Result<Response, Ap
             .collect();
         // Resolving hledger spawns it: only a book with lots asks.
         let hledger = uses_lots
-            .then(|| Hledger::resolve(&prefs::load(state.app_dirs()), state.app_dirs()).ok())
+            .then(|| crate::hledger::resolve(&prefs::load(state.app_dirs()), state.app_dirs()).ok())
             .flatten()
             .map(|hledger| WireLotsHledger {
                 version: hledger.version().to_string(),

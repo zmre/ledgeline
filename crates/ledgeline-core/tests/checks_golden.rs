@@ -129,3 +129,33 @@ fn today_moves_only_the_calendar_rules() {
         count("2031-01-01", "pending")
     );
 }
+
+/// Plan 57 R5: a posting dated after its account's `closed:` date (own or a
+/// parent's) is one warning per transaction; on or before the date is fine,
+/// and a forecast transaction is nobody's to fix.
+#[test]
+fn a_posting_after_the_closed_date_is_a_warning() {
+    let journal = parse_journal(
+        "account assets:bank:old  ; type: C, closed: 2026-06-30\n\
+         \n\
+         2026-06-30 last day\n    assets:bank:old  $5\n    income:misc\n\
+         \n\
+         2026-07-02 late\n    assets:bank:old:sub  $1\n    assets:bank:old  $2\n    income:misc\n\
+         \n\
+         2026-07-03 elsewhere\n    assets:bank:new  $1\n    income:misc\n",
+        "t",
+    )
+    .expect("parses");
+    let classes = Classes::of(&journal);
+    let findings: Vec<_> = local_findings(&journal, &classes, "2026-12-07")
+        .into_iter()
+        .filter(|f| f.rule == "posted-after-closed")
+        .collect();
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].position, Some(1));
+    assert_eq!(findings[0].severity, Severity::Warning);
+    assert_eq!(
+        findings[0].message,
+        "posting to assets:bank:old:sub is dated 2026-07-02, after the account was closed on 2026-06-30"
+    );
+}

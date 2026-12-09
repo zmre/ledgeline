@@ -4,7 +4,8 @@
 // Ledgeline engine (no native routes) from one that is unreachable. The SPA
 // requires the native API; there is no plain-hledger-web fallback.
 
-import type {DiscoverInput as AiDiscoverInput, ProfileInput as AiProfileInput} from "#lib/assistant/types.js";
+import type {RenameRequest, SaveAccountsBody, SaveManyBody} from "#ui/accounts/types.js";
+import type {DiscoverInput as AiDiscoverInput, ProfileInput as AiProfileInput} from "#ui/assistant/types.js";
 import type {WireAutoRuleFormIn} from "#lib/autoRules/ruleForm.js";
 import type {SaveAutoRuleBody} from "#lib/autoRules/types.js";
 import type {BudgetPeriod} from "#lib/budget/types.js";
@@ -13,7 +14,7 @@ import type {SaveHledgerConfBody} from "#lib/settings/hledgerConfTypes.js";
 import type {PinnableUiPrefKey, UiPrefsPatch} from "#lib/settings/uiPrefs.js";
 import {decodeProblem} from "#lib/sync/decode.js";
 import type {WireAccountPatch, WireLinkRequest, WireManualUpdate, WireProblem} from "#lib/sync/types.js";
-import {NativeApiUnavailableError} from "#ui/api/client.js";
+import {ConflictError, NativeApiUnavailableError, NotFoundError, ValidationError} from "#ui/api/client.js";
 import {ApiUnreachableError, authHeaders, REQUEST_TIMEOUT_MS, withDeadline} from "./client";
 
 /** The configured server answered, but has no /api/* routes (it is not the
@@ -41,35 +42,10 @@ export class EngineRefusalError extends Error {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Write-path (edit) error taxonomy. The write endpoints answer with PLAIN-TEXT
-// error bodies (unlike the JSON reports), so each of these carries the server's
-// human message verbatim for the UI to surface.
-// ---------------------------------------------------------------------------
-
-/** 409 — the journal file changed on disk under us; the client must refetch and retry. */
-export class ConflictError extends Error {
-    constructor(message: string, options?: ErrorOptions) {
-        super(message, options);
-        this.name = "ConflictError";
-    }
-}
-
-/** 400 — the edit was rejected (unbalanced, unparseable, round-trip mismatch); message is the server's. */
-export class ValidationError extends Error {
-    constructor(message: string, options?: ErrorOptions) {
-        super(message, options);
-        this.name = "ValidationError";
-    }
-}
-
-/** 404 — the target transaction no longer exists (its index moved or it was deleted). */
-export class NotFoundError extends Error {
-    constructor(message: string, options?: ErrorOptions) {
-        super(message, options);
-        this.name = "NotFoundError";
-    }
-}
+// The write-path (edit) error taxonomy: 409 `ConflictError`, 400
+// `ValidationError`, 404 `NotFoundError`. The classes are the shared ones in
+// `#ui/api/client`, so the assistant (`#ui/assistant`) recognises them.
+export {ConflictError, NotFoundError, ValidationError};
 
 /**
  * Bank sync (plan 43): the engine REFUSED, and said why in a structured
@@ -693,34 +669,8 @@ export interface SaveAliasesBody {
     edits: SaveAliasEdit[];
 }
 
-/** One tag, as a save request carries it — `account_api::WireTag`. */
-export interface SaveAccountTag {
-    name: string;
-    value: string;
-}
-
-/**
- * One change to one `account` line, tagged by `kind`.
- *
- * `delete` only removes the chart-of-accounts entry — it cannot and does not
- * touch any posting that still names the account; hledger infers a type from
- * the name, or nothing at all, once the declaration is gone.
- */
-export type SaveAccountEdit =
-    | {kind: "replace"; index: number; tags: SaveAccountTag[]; note: string}
-    | {kind: "declare"; name: string; tags: SaveAccountTag[]; note: string}
-    | {kind: "delete"; index: number};
-
-/**
- * `PUT /api/accounts/{*journalId}`.
- *
- * Like `SaveAliasesBody`: omission is not itself a delete, so naming one line
- * changes one line and an empty `edits` writes nothing at all.
- */
-export interface SaveAccountsBody {
-    revision: string;
-    edits: SaveAccountEdit[];
-}
+// The account editor's save types live with the shared editor (plan 57 R5).
+export type {SaveAccountEdit, SaveAccountsBody, SaveAccountTag, SaveManyBody, RenameRequest} from "#ui/accounts/types.js";
 
 /**
  * One change to one file's budget goals, matching `budget_api::WireChange`.
@@ -1930,9 +1880,31 @@ export class LedgelineApi {
         return this.mutate<unknown>("PUT", "/api/hledger-conf", 200, body);
     }
 
-    /** Every account the journal declares (decode with `decodeAccountListing`). */
-    listAccounts(): Promise<unknown> {
-        return this.getJson("/api/accounts");
+    /**
+     * Every account the journal declares, and what the engine knows of every
+     * account (decode with `decodeAccountListing`). `today` is the client's
+     * date, for "This year" and the sparklines.
+     */
+    listAccounts(today?: string): Promise<unknown> {
+        return this.getJson(`/api/accounts${queryString({today})}`);
+    }
+
+    /**
+     * Rewrite several files' account lines in one save, all or nothing. → 200,
+     * `{files}` at their new revisions (decode with `decodeAccountFilesResponse`);
+     * 409 when any file moved.
+     */
+    saveAccountsMany(body: SaveManyBody): Promise<unknown> {
+        return this.mutate<unknown>("PUT", "/api/accounts", 200, body);
+    }
+
+    /**
+     * Preview (`apply: false`) or apply a rename of an account and everything
+     * under it (decode with `decodeRenamePreview`). 409 when the journal moved
+     * since the preview's `base`.
+     */
+    renameAccount(request: RenameRequest): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/accounts/rename", 200, request);
     }
 
     /**
@@ -2597,7 +2569,7 @@ export class LedgelineApi {
     }
 
     // -----------------------------------------------------------------------
-    // Assistant (plan 49). Decode with `#lib/assistant/decode`. Errors are the
+    // Assistant (plan 49). Decode with `#ui/assistant/decode`. Errors are the
     // engine's plain-text sentences: 400 → `ValidationError` (names the bad
     // field), 404 → `NotFoundError`, 409 → `ConflictError`, 503 (the model
     // server isn't answering) → `ApiUnreachableError`.

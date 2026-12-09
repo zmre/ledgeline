@@ -187,7 +187,7 @@
                      stay dark for this stage because `dryRunRequested`/
                      `writeRequested` are only ever set by the ordinary CSV
                      flow's own buttons, which this branch never presses. -->
-                <QbJournalPanel stageId={importStore.staged.stageId} format={importStore.staged.format} accountNames={journal.accountNames} />
+                <QbJournalPanel stageId={importStore.staged.stageId} format={importStore.staged.format} accountNames={journal.openAccountNames} />
             {:else if importStore.hasStagedOutcome}
                 <!-- Converting, then the preview and candidates: both are what
                      the drop made appear. -->
@@ -198,7 +198,7 @@
                         staged={importStore.staged}
                         error={importStore.stagedError}
                         journals={capabilities.journals}
-                        accountNames={journal.accountNames}
+                        accountNames={journal.openAccountNames}
                         selectedRulesId={importStore.selectedRulesId}
                         creating={importStore.creating}
                         createDraft={importStore.draft}

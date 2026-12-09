@@ -495,6 +495,20 @@ pub trait Vault: Send + Sync + fmt::Debug {
     /// Removes the file at `path` (a symlink is removed, not followed).
     fn remove_file(&self, path: &VaultPath) -> Result<(), VaultError>;
 
+    /// Removes the **empty** directory at `path`; a directory with anything
+    /// in it, a file or a symlink there is refused, never followed. The
+    /// default refuses (kind `Unsupported`), so a vault that can't is safe:
+    /// callers treat it as "leave the folder".
+    fn remove_dir(&self, path: &VaultPath) -> Result<(), VaultError> {
+        Err(VaultError::Io {
+            path: path.to_string(),
+            source: io::Error::new(
+                io::ErrorKind::Unsupported,
+                "this storage can't remove folders",
+            ),
+        })
+    }
+
     /// Whether the file at `path` is on this device, decided without reading
     /// it. The default answers [`Availability::Local`] and does no I/O.
     fn availability(&self, _path: &VaultPath) -> Availability {

@@ -1,0 +1,275 @@
+//! `ledgeline-reporter`: Ledgeline Reporter (plan 57).
+//!
+//! With no command it is the app (§4.3): the desktop window, or with
+//! `--server` the headless local server (port 5180), over a folder of reports
+//! or a journal's folder ([`app`]). The commands are the CLI:
+//!
+//! - `query FILE.md [--block ID] [-O md|csv|json]` prints a report's block
+//!   tables (all of them, or one);
+//! - `check [ROOT] [--run]` validates every report under a folder without
+//!   writing anything, and with `--run` also runs each block;
+//! - `render FILE.md` writes each block's chart as SVG;
+//! - `embed FILE.md… [--check] [--prune]` writes snapshots into reports
+//!   (`--check`: exit 1 if any would change);
+//! - `log TRACKER VALUE` writes one tracker entry and `trackers [ROOT]`
+//!   lists the trackers (plan 57 §6);
+//! - `export FILE.md --pdf OUT.pdf` prints a report to PDF (desktop builds:
+//!   it needs a webview).
+//!
+//! Exit codes: 0 when all is well, 1 when problems were found (a block that
+//! doesn't validate or run, a journal that can't be resolved or fails
+//! pre-flight), 2 for usage and I/O errors (a bad argument, an unreadable
+//! file, no hledger).
+
+// MERGE SEAM (packaging): Windows: a GUI program, as Ledgeline and the
+// invoicer are, so launching it (Start menu, Explorer) opens no console
+// window beside the app. Its output still reaches a pipe or file it is
+// redirected to (scripts, tests), but typed at a prompt it prints nothing
+// and the prompt doesn't wait: Windows gets the app, not the CLI. Headless
+// builds (no `gui`) stay console programs.
+#![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
+
+// MERGE SEAM (assistant): plan 57 §8, the assistant's host.
+#[cfg(feature = "ai")]
+mod ai;
+#[cfg(feature = "server-core")]
+mod app;
+mod check;
+mod embed;
+mod query;
+mod render;
+mod session;
+mod track;
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand, ValueEnum};
+
+#[derive(Parser)]
+#[command(
+    name = "ledgeline-reporter",
+    version,
+    about = "Ledgeline Reporter: reports over hledger journals",
+    args_conflicts_with_subcommands = true
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+    #[command(flatten)]
+    app: AppCli,
+}
+
+/// The app's own arguments (no command).
+#[derive(clap::Args, Debug, Clone)]
+struct AppCli {
+    /// A folder of reports, or a journal (its folder opens). Without one the
+    /// window opens the most recent books' folder, or none.
+    path: Option<PathBuf>,
+    /// Serve headless on 127.0.0.1 (port 5180) instead of opening a window.
+    #[arg(long)]
+    server: bool,
+    /// The address to bind.
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+    /// The port to bind (`--server`: 5180; the window: any free one).
+    #[arg(long)]
+    port: Option<u16>,
+    /// Let a page on this origin call the API (development: the SPA's vite
+    /// server, `http://127.0.0.1:4373`). Repeatable.
+    #[arg(long = "allow-origin", value_name = "ORIGIN")]
+    allow_origin: Vec<String>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Print a report's block tables.
+    Query(QueryArgs),
+    /// Validate every report under a folder (frontmatter, blocks, journals,
+    /// pre-flight) without writing anything.
+    Check(CheckArgs),
+    /// Write each block's chart as SVG (tables have none).
+    Render(RenderArgs),
+    /// Run reports' blocks and write their snapshots (charts, tables,
+    /// errors) into the reports.
+    Embed(EmbedArgs),
+    /// Log one tracker entry (as the Track area writes it).
+    Log(track::LogArgs),
+    /// List the trackers: declared with `track:` tags, or inferred.
+    Trackers(track::TrackersArgs),
+    /// Print a report to PDF, as the app's document view shows it (desktop
+    /// builds only: it needs a webview).
+    Export(ExportArgs),
+}
+
+#[derive(clap::Args, Debug, Clone)]
+struct ExportArgs {
+    /// The report (`type: report` markdown).
+    file: PathBuf,
+    /// Where to write the PDF.
+    #[arg(long, value_name = "OUT.pdf")]
+    pdf: PathBuf,
+    /// The folder the report belongs to (as for `query`).
+    #[arg(long)]
+    root: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct QueryArgs {
+    /// The report (`type: report` markdown).
+    file: PathBuf,
+    /// Only the block with this id (`lr-…`).
+    #[arg(long)]
+    block: Option<String>,
+    /// Output format.
+    #[arg(short = 'O', long = "output-format", value_enum, default_value_t = Format::Md)]
+    format: Format,
+    /// The folder the report belongs to (default: the nearest folder above
+    /// the report holding `ledgeline.toml`, `.mbr/` or `.git`, else the
+    /// report's own folder).
+    #[arg(long)]
+    root: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct CheckArgs {
+    /// The folder to check.
+    #[arg(default_value = ".")]
+    root: PathBuf,
+    /// Also run every block (needs hledger).
+    #[arg(long)]
+    run: bool,
+}
+
+#[derive(clap::Args)]
+struct RenderArgs {
+    /// The report (`type: report` markdown).
+    file: PathBuf,
+    /// Only the block with this id (`lr-…`).
+    #[arg(long)]
+    block: Option<String>,
+    /// Write the one chart here.
+    #[arg(short = 'o', long, conflicts_with = "dir")]
+    output: Option<PathBuf>,
+    /// Write every chart here as `<block id>.svg`.
+    #[arg(long)]
+    dir: Option<PathBuf>,
+    /// The width to lay out for, in pixels.
+    #[arg(long, default_value_t = 640)]
+    width: u32,
+    /// Today's date for streaks, pace and calendars (default: the local date).
+    #[arg(long)]
+    today: Option<String>,
+    /// Colour with the theme's CSS variables (for inlining in a page)
+    /// instead of built-in light and dark colours.
+    #[arg(long)]
+    live: bool,
+    /// The folder the report belongs to (as for `query`).
+    #[arg(long)]
+    root: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct EmbedArgs {
+    /// The reports (`type: report` markdown).
+    #[arg(required = true)]
+    files: Vec<PathBuf>,
+    /// Write nothing; exit 1 if any report (or, with --prune, any orphan
+    /// folder) would change.
+    #[arg(long)]
+    check: bool,
+    /// Also remove orphan `<name>.snapshots/` folders (no report beside
+    /// them) under each report's folder; only `lr-*.svg` files are deleted.
+    #[arg(long)]
+    prune: bool,
+    /// Where images go (default: frontmatter `snapshot-images:`, then
+    /// `ledgeline.toml [reporter] snapshot-images`, then inline).
+    #[arg(long, value_enum)]
+    images: Option<ImageMode>,
+    /// Today's date for streaks, pace and calendars (default: the local date).
+    #[arg(long)]
+    today: Option<String>,
+    /// The folder the reports belong to (as for `query`).
+    #[arg(long)]
+    root: Option<PathBuf>,
+}
+
+/// `embed --images`.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ImageMode {
+    /// `data:` URIs in the report.
+    Inline,
+    /// SVG files in `<report name>.snapshots/` beside it.
+    Files,
+}
+
+/// `query`'s output formats.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Format {
+    /// Markdown tables.
+    Md,
+    /// CSV (one block).
+    Csv,
+    /// JSON with exact amounts.
+    Json,
+}
+
+/// Problems were found.
+const PROBLEMS: u8 = 1;
+/// A usage or I/O error.
+const USAGE: u8 = 2;
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match cli.command {
+        Some(Command::Query(args)) => query::run(&args),
+        Some(Command::Check(args)) => check::run(&args),
+        Some(Command::Render(args)) => render::run(&args),
+        Some(Command::Embed(args)) => embed::run(&args),
+        Some(Command::Log(args)) => track::log(&args),
+        Some(Command::Trackers(args)) => track::trackers(&args),
+        Some(Command::Export(args)) => export(&args),
+        None => run_app(&cli.app),
+    }
+}
+
+/// No command: the app.
+#[cfg(feature = "server-core")]
+fn run_app(args: &AppCli) -> ExitCode {
+    match app::run(args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => usage(&message),
+    }
+}
+
+/// No command, in a CLI-only build.
+#[cfg(not(feature = "server-core"))]
+fn run_app(_args: &AppCli) -> ExitCode {
+    usage("this build has no app (built without the `server` feature); run a command, see --help")
+}
+
+/// `export --pdf`: the desktop build prints through a webview.
+#[cfg(feature = "gui")]
+fn export(args: &ExportArgs) -> ExitCode {
+    app::pdf::run_cli(args)
+}
+
+/// `export --pdf` in a build without a webview.
+#[cfg(not(feature = "gui"))]
+fn export(_args: &ExportArgs) -> ExitCode {
+    usage("export --pdf needs the desktop build (the `gui` feature): it prints through a webview")
+}
+
+/// Write to stdout, quietly giving up on a closed pipe (`| head`).
+fn out(text: &str) {
+    let mut stdout = std::io::stdout().lock();
+    let _ = stdout.write_all(text.as_bytes());
+    let _ = stdout.flush();
+}
+
+/// A usage or I/O error: said on stderr, exit 2.
+fn usage(message: &str) -> ExitCode {
+    eprintln!("ledgeline-reporter: {message}");
+    ExitCode::from(USAGE)
+}

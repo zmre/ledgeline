@@ -1,0 +1,8 @@
+; Climbs out of the report folder into /etc (a climb past / stays there):
+; following files out of the folder is allowed, but never into a system
+; folder, so the pre-flight parse refuses it and hledger (which would follow
+; it) never runs.
+include ../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../etc/hosts
+
+2026-01-01 x
+    (a)    1

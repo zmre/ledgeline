@@ -353,9 +353,7 @@ fn style_to_wire(style: &AmountStyle) -> WireStyle {
 /// Map each declared account name to its declaration's tag slice, for the
 /// account-directive tag inheritance shared by the wire `ptags` computation and
 /// the holdings name resolution.
-pub(crate) fn account_tag_map(
-    accounts: &[AccountDeclaration],
-) -> HashMap<&str, &[(String, String)]> {
+pub fn account_tag_map(accounts: &[AccountDeclaration]) -> HashMap<&str, &[(String, String)]> {
     accounts
         .iter()
         .map(|decl| (decl.name.0.as_str(), decl.tags.as_slice()))
@@ -366,7 +364,7 @@ pub(crate) fn account_tag_map(
 /// tags, then each ancestor's, most-specific first (hledger's account-directive
 /// tag inheritance). This is the single implementation of the ancestor walk,
 /// shared by [`posting_tags`] and the holdings engine's name resolution.
-pub(crate) fn inherited_account_tags(
+pub fn inherited_account_tags(
     account: &AccountName,
     account_tags: &HashMap<&str, &[(String, String)]>,
 ) -> Vec<(String, String)> {
@@ -797,10 +795,10 @@ struct ClosedTag {
 /// account's role in the startup metrics (it changes no statement, so it comes
 /// last).
 ///
-/// All seven degrade to "undeclared" when unreadable, which is what lets this be
+/// All eight degrade to "undeclared" when unreadable, which is what lets this be
 /// a warning list rather than a refusal — and each one's `consequence` says
 /// which fallback it landed on.
-const CLOSED_TAGS: [ClosedTag; 7] = [
+const CLOSED_TAGS: [ClosedTag; 8] = [
     ClosedTag {
         tag: ACCOUNT_TYPE_TAG,
         recognizes: |value| parse_account_type_tag(value).is_some(),
@@ -858,6 +856,14 @@ const CLOSED_TAGS: [ClosedTag; 7] = [
                 payable, prepaid",
         consequence: "the account has no startup-metric role of its own, so Insights' startup \
                       metrics leave it out (or use its parent's role)",
+    },
+    // Plan 57 R5: `closed:` hides an account from the pickers after its date
+    // and warns about a later posting (`crate::accounts::closed`).
+    ClosedTag {
+        tag: crate::accounts::closed::CLOSED_TAG,
+        recognizes: crate::accrual::is_iso_date,
+        codes: "the dates written YYYY-MM-DD",
+        consequence: "the account is not treated as closed",
     },
 ];
 
@@ -1820,6 +1826,11 @@ pub struct WireJournalInfo {
     /// Every account `/accountnames` lists, with its resolved type and
     /// balance-sheet term — see [`account_classes`].
     accounts: BTreeMap<String, WireAccountClass>,
+    /// Plan 57 R5: every account closed by a `closed:` date (its own or a
+    /// parent's), with that date — what the pickers hide after it. Left out
+    /// when no account is closed.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    closed_accounts: BTreeMap<String, String>,
 }
 
 /// One account's classification on `/api/journal`'s `accounts`.
@@ -1878,6 +1889,7 @@ pub fn journal_to_info(journal: &Journal) -> WireJournalInfo {
             .iter()
             .map(|(name, class)| (name.clone(), WireAccountClass::from(class)))
             .collect(),
+        closed_accounts: crate::accounts::closed::closed_accounts(journal),
     }
 }
 

@@ -1,0 +1,19 @@
+commodity 1.0 mi
+commodity 1.0 lb
+
+account fitness            ; better: up
+account fitness:run        ; track: sum, unit: mi, tags: type route
+account body:weight        ; track: level, unit: lb, better: down, target: 175
+account mood               ; track: score, unit: pts, scale: 1-5
+account expenses:coffee    ; track: money, from: assets:cash, unit: $
+account projects:writing   ; track: duration, file: time.timedot
+account log:steps          ; alias: steps
+
+include log.journal
+include time.timedot
+include clock.timeclock
+include goals.journal
+
+2026-11-01 opening
+    assets:cash  $100
+    equity

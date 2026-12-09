@@ -15,7 +15,9 @@
 //! touched at all without guessing what its author meant.
 //!
 //! Here, an edit replaces the **entire** comment — everything from the
-//! separator that ends the account name to the end of the line — with this
+//! separator that ends the account name to the end of the line, and the
+//! indented `;` lines under it that hledger reads as the rest of the comment
+//! (they are folded onto the directive's line) — with this
 //! module's own deterministic rendering of `{tags, note}`: every tag as
 //! `key: value`, comma-joined, then the free-text note as the trailing
 //! segment. There is no existing shape to preserve, only a candidate new
@@ -51,11 +53,17 @@
 //! second instance of the reasoning that convention exists for.
 
 use crate::model::Journal;
-use crate::parse::{split_account_name, tag_in_segment};
+use crate::parse::{account_block_line, account_comment_line, split_account_name, tag_in_segment};
 use crate::rules::Newline;
 use crate::text::has_ascii_control;
 use std::ops::Range;
 use thiserror::Error;
+
+pub mod closed;
+pub mod overview;
+pub mod rename;
+pub mod service;
+pub mod tags;
 
 /// A byte range into [`AccountDoc::text`]. Byte offsets, like `rules::Span`
 /// and `aliases::Span`, for the same reason: every one lands on a boundary
@@ -91,24 +99,30 @@ pub struct AccountLine {
     pub line: u32,
     /// The declared account name.
     pub name: String,
-    /// Tags parsed from the comment, in comma order.
+    /// Tags parsed from the comment, in comma order: the directive's own
+    /// line, then each indented `;` line under it (hledger reads those as the
+    /// rest of the comment).
     pub tags: Vec<(String, String)>,
     /// The comment's free-text segments (everything that did not classify as
     /// a tag), rejoined with `", "`. Empty when the comment is only tags, or
     /// there is no comment.
     pub note: String,
-    /// The line's content, without its terminator — what [`AccountDoc::verify`]
-    /// compares an unedited line's bytes against.
+    /// The line's content through its last comment line, without the last
+    /// terminator — what [`AccountDoc::verify`] compares an unedited line's
+    /// bytes against.
     span: Span,
     /// Where a [`AccountEdit::Replace`] splices: from the separator that ends
     /// the account name (or the end of the line, when there is no separator)
-    /// to the end of the line's content. Replacing it with `""` clears the
-    /// comment entirely, leaving a bare `account NAME`.
+    /// to the end of the comment — its last indented `;` line, when it has
+    /// any, so a replaced comment is written on the directive's line alone.
+    /// Replacing it with `""` clears the comment entirely, leaving a bare
+    /// `account NAME`.
     tail: Span,
-    /// The line's content **with** its terminator — what an
+    /// The line and its whole indented block (comment lines and
+    /// subdirectives) **with** the terminator — what an
     /// [`AccountEdit::Delete`] removes, and whose end is where a new
     /// declaration is inserted when it lands after this line. Equal to `span`
-    /// at EOF with no trailing newline.
+    /// at EOF with no trailing newline and no block.
     full: Span,
 }
 
@@ -609,7 +623,8 @@ fn check_name(name: &str) -> Result<(), AccountError> {
 // Scanning
 // ---------------------------------------------------------------------------
 
-/// Every top-level `account` line in `text`.
+/// Every top-level `account` line in `text`, each with the indented lines
+/// that belong to it.
 ///
 /// Skips a `comment`/`end comment` block exactly as
 /// [`crate::parse::skip_comment_block`] does — an `account` line inside one is
@@ -617,41 +632,62 @@ fn check_name(name: &str) -> Result<(), AccountError> {
 /// every declaration below it, landing an edit on the wrong line. Matches
 /// [`crate::aliases::AliasDoc`]'s `scan` in shape, for the same reason.
 fn scan(text: &str) -> Vec<AccountLine> {
-    let mut lines: Vec<AccountLine> = Vec::new();
+    // Each line as (start, content length, length with its terminator).
+    let mut rows: Vec<(usize, usize, usize)> = Vec::new();
     let mut start = 0;
-    let mut number = 0u32;
-    let mut commented = false;
     while start < text.len() {
         let rest = &text[start..];
         let (content_len, full_len) = match rest.find('\n') {
             Some(at) => (at - usize::from(rest[..at].ends_with('\r')), at + 1),
             None => (rest.len(), rest.len()),
         };
-        number = number.saturating_add(1);
-        let content = &rest[..content_len];
-        if commented {
-            commented = content.trim() != "end comment";
-        } else if content.split_whitespace().next() == Some("comment") {
-            commented = true;
-        } else if let Some(line) =
-            account_line(start, content, content_len, full_len, lines.len(), number)
-        {
-            lines.push(line);
-        }
+        rows.push((start, content_len, full_len));
         start += full_len;
+    }
+    let content = |at: usize| -> &str {
+        let (start, len, _) = rows[at];
+        &text[start..start + len]
+    };
+
+    let mut lines: Vec<AccountLine> = Vec::new();
+    let mut commented = false;
+    let mut at = 0;
+    while at < rows.len() {
+        let here = content(at);
+        if commented {
+            commented = here.trim() != "end comment";
+        } else if here.split_whitespace().next() == Some("comment") {
+            commented = true;
+        } else if let Some(line) = account_line(text, &rows, at, lines.len()) {
+            // Its comment and subdirective lines are its own, never a line of
+            // their own.
+            at = line.next_row;
+            lines.push(line.line);
+            continue;
+        }
+        at += 1;
     }
     lines
 }
 
-/// One line, if it is an `account` directive.
+/// One [`scan`]ned declaration and the row after its indented block.
+struct Scanned {
+    line: AccountLine,
+    next_row: usize,
+}
+
+/// The `account` directive at row `at`, if it is one, with the indented `;`
+/// lines under it that hledger reads as the rest of its comment and the
+/// subdirective lines after them ([`crate::parse::account_comment_line`],
+/// the parser's own rule).
 fn account_line(
-    base: usize,
-    content: &str,
-    content_len: usize,
-    full_len: usize,
+    text: &str,
+    rows: &[(usize, usize, usize)],
+    at: usize,
     index: usize,
-    number: u32,
-) -> Option<AccountLine> {
+) -> Option<Scanned> {
+    let (base, content_len, full_len) = rows[at];
+    let content = &text[base..base + content_len];
     let after = content.strip_prefix("account")?;
     if !after.starts_with([' ', '\t']) {
         return None;
@@ -661,32 +697,47 @@ fn account_line(
     let body_base = base + "account".len() + leading_ws;
 
     let (name, comment, tail) = split_account_name(body)?;
-    let (tags, note) = classify(comment.unwrap_or(""));
+    let row_text = |row: usize| {
+        let (start, len, _) = rows[row];
+        &text[start..start + len]
+    };
+    let comments: Vec<&str> = (at + 1..rows.len())
+        .map_while(|row| account_comment_line(row_text(row)))
+        .collect();
+    let last_comment = at + comments.len();
+    let block_end = (last_comment + 1..rows.len())
+        .find(|&row| !account_block_line(row_text(row)))
+        .unwrap_or(rows.len());
+    let (tags, note) = classify(std::iter::once(comment.unwrap_or("")).chain(comments));
 
-    Some(AccountLine {
-        index,
-        line: number,
-        name,
-        tags,
-        note,
-        span: base..base + content_len,
-        tail: (body_base + tail)..base + content_len,
-        full: base..base + full_len,
+    let (last_start, last_len, _) = rows[last_comment];
+    let content_end = last_start + last_len;
+    let full_end = rows[block_end - 1].0 + rows[block_end - 1].2;
+    debug_assert!(full_end >= base + full_len);
+    Some(Scanned {
+        line: AccountLine {
+            index,
+            line: u32::try_from(at + 1).unwrap_or(u32::MAX),
+            name,
+            tags,
+            note,
+            span: base..content_end,
+            tail: (body_base + tail)..content_end,
+            full: base..full_end,
+        },
+        next_row: block_end,
     })
 }
 
-/// Split one account declaration's raw comment (everything after the `;`,
-/// untrimmed at the front) into its tags and free-text note, using the exact
-/// predicate [`crate::parse::parse_tags`] uses — so this is always in
-/// agreement with [`crate::model::AccountDeclaration::tags`].
-fn classify(comment: &str) -> (Vec<(String, String)>, String) {
-    let content = comment.trim();
-    if content.is_empty() {
-        return (Vec::new(), String::new());
-    }
+/// Split one account declaration's comment — each line's text after its
+/// `;`, the directive's own first — into its tags and free-text note, using
+/// the exact predicate [`crate::parse::parse_tags`] uses, line by line as the
+/// parser reads them — so this is always in agreement with
+/// [`crate::model::AccountDeclaration::tags`].
+fn classify<'a>(comments: impl Iterator<Item = &'a str>) -> (Vec<(String, String)>, String) {
     let mut tags = Vec::new();
     let mut note_segments: Vec<&str> = Vec::new();
-    for segment in content.split(',') {
+    for segment in comments.flat_map(|comment| comment.trim().split(',')) {
         if let Some(tag) = tag_in_segment(segment) {
             tags.push(tag);
         } else {
@@ -755,6 +806,74 @@ mod tests {
             line.tail,
             "account assets:cash".len().."account assets:cash".len()
         );
+    }
+
+    #[test]
+    fn tags_on_the_indented_comment_lines_are_the_accounts() {
+        // hledger's rule (`parse::account_comment_line`): the `;` lines
+        // directly under the directive; an indented `#` line ends them.
+        let text = "account mood  ; type: X\n  ; track: score, a note\n\t; unit: pts\n  # later: no\n  ; after: no\naccount b\n";
+        let parsed = doc(text);
+        assert_eq!(parsed.lines().len(), 2);
+        let line = &parsed.lines()[0];
+        assert_eq!(
+            line.tags,
+            vec![
+                ("type".to_string(), "X".to_string()),
+                ("track".to_string(), "score".to_string()),
+                ("unit".to_string(), "pts".to_string()),
+            ]
+        );
+        assert_eq!(line.note, "a note");
+        // The same tags the parser gives the declaration.
+        let journal = parse_journal(text, "t.journal").unwrap();
+        assert_eq!(journal.accounts[0].tags, line.tags);
+        assert_eq!(parsed.lines()[1].line, 6);
+    }
+
+    #[test]
+    fn a_replace_folds_the_comment_lines_onto_the_directive() {
+        let text = "account mood  ; type: X\n  ; track: score\n  note kept\naccount b\n";
+        let parsed = doc(text);
+        let plan = AccountPlan {
+            edits: vec![AccountEdit::Replace {
+                index: 0,
+                tags: vec![
+                    ("type".to_string(), "X".to_string()),
+                    ("track".to_string(), "level".to_string()),
+                ],
+                note: String::new(),
+            }],
+        };
+        let out = parsed.apply(&plan).unwrap();
+        assert_eq!(
+            out,
+            "account mood  ; type: X, track: level\n  note kept\naccount b\n"
+        );
+        parsed.verify(&plan, &out).unwrap();
+    }
+
+    #[test]
+    fn a_delete_takes_the_indented_block_and_a_declare_lands_after_it() {
+        let text = "account a\n  ; type: A\n  alias aa\naccount b\n  ; type: L\n\n2026-01-01 x\n    a  $1\n    b\n";
+        let parsed = doc(text);
+        let plan = AccountPlan {
+            edits: vec![
+                AccountEdit::Delete { index: 0 },
+                AccountEdit::Declare {
+                    name: "c".to_string(),
+                    tags: Vec::new(),
+                    note: String::new(),
+                },
+            ],
+        };
+        let out = parsed.apply(&plan).unwrap();
+        assert_eq!(
+            out,
+            "account b\n  ; type: L\naccount c\n\n2026-01-01 x\n    a  $1\n    b\n"
+        );
+        parsed.verify(&plan, &out).unwrap();
+        parse_journal(&out, "t.journal").unwrap();
     }
 
     #[test]

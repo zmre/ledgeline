@@ -1,0 +1,22 @@
+; Invented workouts and weigh-ins for ledgeline-reporter's tests.
+; Runs are unbalanced virtual postings; weight is a balance assignment
+; (a level: hledger infers each change).
+
+2026-09-02 run  ; type:road
+    (fitness:run)       3.1 mi
+2026-09-02 weigh-in
+    (body:weight)       = 184.6 lb
+2026-09-09 run  ; type:trail
+    (fitness:run)       5.0 mi
+2026-09-20 run  ; type:road
+    (fitness:run)       6.2 mi
+2026-10-03 weigh-in
+    (body:weight)       = 182.4 lb
+2026-10-11 run  ; type:trail
+    (fitness:run)       8.0 mi
+2026-10-25 run  ; type:road
+    (fitness:run)      13.1 mi
+2026-11-05 weigh-in
+    (body:weight)       = 181.0 lb
+2026-11-15 run  ; type:road
+    (fitness:run)       4.0 mi

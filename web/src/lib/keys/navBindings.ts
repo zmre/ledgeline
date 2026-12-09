@@ -10,9 +10,8 @@
 import {goto} from "$app/navigation";
 import {resolve} from "$app/paths";
 import {page} from "$app/state";
-import {assistantChat} from "#lib/assistant/chatStore.svelte.js";
-import {assistantBindings} from "#lib/assistant/keys.js";
-import {assistantStatus} from "#lib/assistant/statusStore.svelte.js";
+import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
+import {assistantBindings} from "#ui/assistant/keys.js";
 import {rulesStore} from "#lib/imports/rulesStore.svelte.js";
 import {isNative} from "#ui/native/detect.js";
 import {keymap} from "#ui/keys/keymap.svelte.js";

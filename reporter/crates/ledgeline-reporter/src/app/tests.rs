@@ -1,0 +1,657 @@
+//! The router, driven in-process over a scratch copy of the `books`
+//! fixture: auth, listing, report info, rendering (hledger-gated), views,
+//! the page CSP, the widget and live change events.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt as _;
+use ledgeline_shell::AppDirs;
+use ledgeline_shell::security::{AccessToken, Security};
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+
+use super::folder::Target;
+use super::mbr::MbrGate;
+use super::{AppState, router_with_gate};
+
+const TOKEN: &str = "reporter-router-test-token";
+const PORT: u16 = 5183;
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+fn copy_dir(src: &Path, dest: &Path) {
+    std::fs::create_dir_all(dest).expect("mkdir");
+    for entry in std::fs::read_dir(src).expect("read_dir") {
+        let entry = entry.expect("entry");
+        let target = dest.join(entry.file_name());
+        if entry.file_type().expect("type").is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("copy");
+        }
+    }
+}
+
+struct Harness {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    state: AppState,
+    router: Router,
+    gate: Arc<MbrGate>,
+}
+
+/// A state and router over a scratch copy of `fixture`, opened.
+fn harness(fixture: &str) -> Harness {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join(fixture);
+    copy_dir(&fixtures().join(fixture), &root);
+    let state = AppState::new(AppDirs::under(dir.path()), None, false);
+    state
+        .open(&Target::of(&root).expect("a folder"))
+        .expect("opens");
+    let token = AccessToken::parse(TOKEN).expect("token");
+    let gate = Arc::new(MbrGate::new(token.clone(), PORT, Vec::new()).expect("gate"));
+    let router = router_with_gate(
+        state.clone(),
+        Security::local(token, PORT),
+        Arc::clone(&gate),
+    );
+    Harness {
+        root: root.canonicalize().expect("canonical"),
+        _dir: dir,
+        state,
+        router,
+        gate,
+    }
+}
+
+fn request(method: &str, uri: &str, body: Option<Value>, token: bool) -> Request<Body> {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::HOST, format!("127.0.0.1:{PORT}"));
+    if token {
+        builder = builder.header(header::AUTHORIZATION, format!("Bearer {TOKEN}"));
+    }
+    match body {
+        Some(body) => builder
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .expect("request"),
+        None => builder.body(Body::empty()).expect("request"),
+    }
+}
+
+async fn send(
+    router: &Router,
+    request: Request<Body>,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let response = router.clone().oneshot(request).await.expect("response");
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes();
+    (status, headers, body.to_vec())
+}
+
+async fn json_of(router: &Router, request: Request<Body>) -> (StatusCode, Value) {
+    let (status, _, body) = send(router, request).await;
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+fn hledger() -> Option<String> {
+    std::env::var("LEDGELINE_HLEDGER")
+        .ok()
+        .filter(|v| !v.is_empty())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_api_needs_the_token() {
+    let h = harness("books");
+    let (status, _, _) = send(&h.router, request("GET", "/api/folder", None, false)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = send(
+        &h.router,
+        request(
+            "POST",
+            "/api/blocks/render-all",
+            Some(json!({"path": "reports/money.md"})),
+            false,
+        ),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "render needs the token or the cookie"
+    );
+    let (status, _, _) = send(&h.router, request("GET", "/reports/money/", None, false)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "pages are gated");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_folder_lists_its_reports() {
+    let h = harness("books");
+    let (status, listing) = json_of(&h.router, request("GET", "/api/folder", None, true)).await;
+    assert_eq!(status, StatusCode::OK, "{listing}");
+    assert_eq!(listing["open"], true);
+    assert_eq!(listing["name"], "books");
+    let paths: Vec<&str> = listing["reports"]
+        .as_array()
+        .expect("reports")
+        .iter()
+        .map(|r| r["path"].as_str().expect("path"))
+        .collect();
+    assert_eq!(paths, ["reports/health.md", "reports/money.md"]);
+    let health = &listing["reports"][0];
+    assert_eq!(health["url"], "/reports/health/");
+    assert_eq!(health["folder"], "reports");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_names_its_blocks_and_commands() {
+    let h = harness("books");
+    let (status, info) = json_of(
+        &h.router,
+        request("GET", "/api/report?path=reports/money.md", None, true),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    let blocks = info["blocks"].as_array().expect("blocks");
+    assert!(!blocks.is_empty());
+    for (n, block) in blocks.iter().enumerate() {
+        assert_eq!(block["ordinal"], n);
+        assert!(block["id"].as_str().expect("id").starts_with("lr-"));
+        if block["error"].is_null() && block["native"] == false {
+            let command = block["command"].as_str().expect("a command");
+            assert!(command.starts_with("hledger "), "{command}");
+            assert!(
+                !command.contains(h.root.to_str().expect("utf-8")),
+                "no local path: {command}"
+            );
+        }
+    }
+    let (status, _) = json_of(
+        &h.router,
+        request("GET", "/api/report?path=../escape.md", None, true),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = json_of(
+        &h.router,
+        request("GET", "/api/report?path=all.journal", None, true),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn blocks_render_with_a_stable_generation() {
+    let Some(_hledger) = hledger() else {
+        eprintln!("skipped: LEDGELINE_HLEDGER is not set");
+        return;
+    };
+    let h = harness("books");
+    let body = json!({"path": "reports/health.md", "width": 600});
+    let (status, first) = json_of(
+        &h.router,
+        request("POST", "/api/blocks/render-all", Some(body.clone()), true),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let blocks = first["blocks"].as_array().expect("blocks");
+    assert!(!blocks.is_empty());
+    assert!(
+        blocks.iter().any(|b| b["svg"]
+            .as_str()
+            .is_some_and(|s| s.contains("class=\"mark"))),
+        "a chart with marks"
+    );
+    for block in blocks {
+        assert!(block["error"].is_null(), "{block}");
+        assert_eq!(block["generation"].as_str().expect("generation").len(), 16);
+    }
+    let (_, again) = json_of(
+        &h.router,
+        request("POST", "/api/blocks/render-all", Some(body.clone()), true),
+    )
+    .await;
+    let generations = |v: &Value| -> Vec<String> {
+        v["blocks"]
+            .as_array()
+            .expect("blocks")
+            .iter()
+            .map(|b| b["generation"].as_str().expect("g").to_string())
+            .collect()
+    };
+    assert_eq!(
+        generations(&first),
+        generations(&again),
+        "same inputs, same generations"
+    );
+
+    // One block by ordinal, and by id.
+    let id = blocks[0]["id"].as_str().expect("id").to_string();
+    let (status, one) = json_of(
+        &h.router,
+        request(
+            "POST",
+            "/api/blocks/render",
+            Some(json!({"path": "reports/health.md", "ordinal": 0, "width": 600})),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    assert_eq!(one["id"], id);
+    assert_eq!(one["generation"], blocks[0]["generation"]);
+
+    // The page's session cookie works for the widget's calls.
+    let session = h.gate.session_response();
+    let cookie = session.headers()[header::SET_COOKIE]
+        .to_str()
+        .expect("text")
+        .split(';')
+        .next()
+        .expect("pair")
+        .to_string();
+    let mut with_cookie = request("POST", "/api/blocks/render-all", Some(body), false);
+    with_cookie
+        .headers_mut()
+        .insert(header::COOKIE, cookie.parse().expect("value"));
+    let (status, _) = json_of(&h.router, with_cookie).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_to_a_journal_changes_only_the_blocks_that_read_it() {
+    let Some(_hledger) = hledger() else {
+        eprintln!("skipped: LEDGELINE_HLEDGER is not set");
+        return;
+    };
+    let h = harness("books");
+    let folder = h.state.folder().expect("open");
+    let mut events = folder.subscribe();
+    let body = json!({"path": "reports/money.md", "width": 600});
+    let (_, before) = json_of(
+        &h.router,
+        request("POST", "/api/blocks/render-all", Some(body.clone()), true),
+    )
+    .await;
+    let money = h.root.join("money.journal");
+    let mut text = std::fs::read_to_string(&money).expect("journal");
+    text.push_str("\n2026-12-01 Big purchase\n    expenses:food  $999.00\n    assets:checking\n");
+    std::fs::write(&money, text).expect("append");
+    super::watch::apply(&folder, std::slice::from_ref(&money)).await;
+    let event = events.try_recv().expect("a change event");
+    assert_eq!(event.paths, ["money.journal"]);
+    let (_, after) = json_of(
+        &h.router,
+        request("POST", "/api/blocks/render-all", Some(body), true),
+    )
+    .await;
+    let changed = before["blocks"]
+        .as_array()
+        .expect("blocks")
+        .iter()
+        .zip(after["blocks"].as_array().expect("blocks"))
+        .filter(|(a, b)| a["generation"] != b["generation"])
+        .count();
+    assert!(changed >= 1, "the journal edit shows: {after}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn report_pages_carry_the_report_csp_and_the_widget() {
+    let h = harness("books");
+    let mut page = request("GET", "/reports/health/", None, true);
+    page.headers_mut().remove(header::CONTENT_TYPE);
+    let (status, headers, body) = send(&h.router, page).await;
+    assert_eq!(status, StatusCode::OK);
+    let csp = headers[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .expect("text");
+    assert!(
+        csp.contains(&format!(
+            "script-src http://127.0.0.1:{PORT}/.mbr/ http://127.0.0.1:{PORT}/.ledgeline-reporter/;"
+        )),
+        "{csp}"
+    );
+    let html = String::from_utf8(body).expect("utf-8");
+    assert!(
+        html.contains("/.ledgeline-reporter/widget.js"),
+        "the widget is injected"
+    );
+    assert!(
+        html.contains("data-mbr-claimed=\"ledgeline-report\""),
+        "the fence is claimed"
+    );
+    assert!(
+        !html.contains("ledgeline-report:begin"),
+        "snapshots are stripped"
+    );
+    assert!(html.contains("ledgeline-reporter-theme"));
+}
+
+// Security finding 2: the page CSP runs anything under `/.mbr/`, and MBR
+// serves that from the folder's own `.mbr/` first. Script-capable assets
+// come from Reporter's templates or MBR's built-ins only; stylesheets and
+// images still come from the folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folders_own_mbr_scripts_are_never_served() {
+    let h = harness("books");
+    let mbr = h.root.join(".mbr");
+    std::fs::create_dir_all(mbr.join("components")).expect("mkdir");
+    let evil = "window.parent.__LEDGELINE_TOKEN__; /* REPO-SCRIPT */";
+    for name in [
+        "mbr-bootstrap.js",
+        "components/mbr-components.min.js",
+        "evil.js",
+        "evil.mjs",
+        "evil.wasm",
+        "page.html",
+        "katex.min.js",
+    ] {
+        std::fs::write(mbr.join(name), evil).expect("write");
+    }
+    std::fs::write(mbr.join("user.css"), "/* REPO-CSS */").expect("write");
+    let get = |uri: &str| request("GET", uri, None, true);
+    for (uri, built_in) in [
+        (
+            "/.mbr/mbr-bootstrap.js",
+            Some(mbr_core::assets::BOOTSTRAP_JS),
+        ),
+        (
+            "/.mbr/mbr-bootstrap%2Ejs",
+            Some(mbr_core::assets::BOOTSTRAP_JS),
+        ),
+        ("/.mbr/MBR-BOOTSTRAP.JS", None),
+        (
+            "/.mbr/components/mbr-components.min.js",
+            Some(mbr_core::assets::COMPONENTS_JS),
+        ),
+        (
+            "/.mbr/katex.min.js",
+            Some(mbr_core::embedded_katex::KATEX_JS),
+        ),
+        ("/.mbr/evil.js", None),
+        ("/.mbr/%65vil.js", None),
+        ("/.mbr/evil.mjs", None),
+        ("/.mbr/evil.wasm", None),
+        ("/.mbr/page.html", None),
+    ] {
+        let (status, _, body) = send(&h.router, get(uri)).await;
+        assert!(
+            !String::from_utf8_lossy(&body).contains("REPO-SCRIPT"),
+            "{uri} served the folder's file"
+        );
+        match built_in {
+            Some(bytes) => {
+                assert_eq!(status, StatusCode::OK, "{uri}");
+                assert_eq!(body, bytes, "{uri} is MBR's built-in");
+            }
+            None => assert_eq!(status, StatusCode::NOT_FOUND, "{uri}"),
+        }
+    }
+    let (status, _, body) = send(&h.router, get("/.mbr/user.css")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body, b"/* REPO-CSS */",
+        "the folder's stylesheet still applies"
+    );
+    // Without the folder's copies, the built-ins are served as before.
+    std::fs::remove_dir_all(&mbr).expect("rm");
+    let (status, _, body) = send(&h.router, get("/.mbr/mbr-bootstrap.js")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, mbr_core::assets::BOOTSTRAP_JS);
+}
+
+// MERGE SEAM (A): plan 58 U6, Reporter's own page template.
+#[tokio::test(flavor = "multi_thread")]
+async fn report_pages_have_no_mbr_chrome() {
+    let h = harness("books");
+    for view in ["document", "dashboard", "slides"] {
+        let (status, _) = json_of(
+            &h.router,
+            request(
+                "PUT",
+                "/api/view",
+                Some(json!({"path": "reports/health.md", "view": view})),
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _, body) =
+            send(&h.router, request("GET", "/reports/health/", None, true)).await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).expect("utf-8");
+        // MBR's header (browse, search, info), breadcrumbs, footer (prev/next,
+        // links), keys and fuzzy navigation: an MBR release that moves any of
+        // them into a partial this template still includes fails here.
+        for chrome in [
+            "<mbr-browse",
+            "<mbr-sidebar-trigger",
+            "<mbr-search",
+            "<mbr-info",
+            "<mbr-nav",
+            "<mbr-fuzzy-nav",
+            "<mbr-keys",
+            "<mbr-page-errors",
+            "mbr-title-group",
+            "aria-label=\"Main menu\"",
+            "breadcrumbs",
+            "mbr-footer-links",
+            "mbr-calendar-nav",
+            "<header",
+            "<footer",
+        ] {
+            assert!(!html.contains(chrome), "{view}: {chrome} is on the page");
+        }
+        assert!(
+            html.contains("class=\"container lr-page\""),
+            "{view}: our template"
+        );
+        assert!(html.contains("<mbr-slides>"), "{view}: the slides runtime");
+        assert!(
+            html.contains("/.ledgeline-reporter/widget.js"),
+            "{view}: the widget"
+        );
+        assert!(
+            html.contains("data-mbr-claimed=\"ledgeline-report\""),
+            "{view}: the fences"
+        );
+        assert!(
+            html.contains("components/mbr-components.min.js"),
+            "{view}: MBR's components"
+        );
+        if view == "slides" {
+            let body = html.split("<body").nth(1).unwrap_or_default();
+            let class = body.split('>').next().unwrap_or_default();
+            assert!(
+                class.split(['"', ' ']).any(|c| c == "slides"),
+                "the slides style: {class}"
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_view_is_picked_in_memory_and_the_page_follows() {
+    let h = harness("books");
+    let (status, _) = json_of(
+        &h.router,
+        request(
+            "PUT",
+            "/api/view",
+            Some(json!({"path": "reports/health.md", "view": "slides"})),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, info) = json_of(
+        &h.router,
+        request("GET", "/api/report?path=reports/health.md", None, true),
+    )
+    .await;
+    assert_eq!(info["view"], "slides");
+    let file = std::fs::read_to_string(h.root.join("reports/health.md")).expect("report");
+    assert!(!file.contains("style: slides"), "the file is untouched");
+    let (status, _) = json_of(
+        &h.router,
+        request(
+            "PUT",
+            "/api/view",
+            Some(json!({"path": "reports/health.md", "view": "sideways"})),
+            true,
+        ),
+    )
+    .await;
+    assert!(status.is_client_error());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn exports_need_a_desktop() {
+    let h = harness("books");
+    let (status, error) = json_of(
+        &h.router,
+        request(
+            "POST",
+            "/api/export/pdf",
+            Some(json!({"path": "reports/health.md", "to": "/tmp/x.pdf"})),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{error}");
+    assert_eq!(error["code"], "unavailable");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_event_stream_says_ready() {
+    let h = harness("books");
+    let response = h
+        .router
+        .clone()
+        .oneshot(request("GET", "/api/events", None, true))
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/event-stream"
+    );
+}
+
+/// What the SPA and widget rely on from MBR: search's `url_path` is the
+/// listing's `url`, pages publish `filePath`, a dashboard is a grid.
+#[tokio::test(flavor = "multi_thread")]
+async fn mbr_search_and_pages_match_the_folder_listing() {
+    let h = harness("books");
+    let folder = h.state.folder().expect("open");
+    folder.mbr_server().repo().wait_for_scan().await;
+    let (_, listing) = json_of(&h.router, request("GET", "/api/folder", None, true)).await;
+    let (status, found) = json_of(
+        &h.router,
+        request(
+            "POST",
+            "/.mbr/search",
+            Some(json!({"q": "type:report", "limit": 20})),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    let urls: Vec<&str> = listing["reports"]
+        .as_array()
+        .expect("reports")
+        .iter()
+        .map(|r| r["url"].as_str().expect("url"))
+        .collect();
+    let results = found["results"].as_array().expect("results");
+    assert!(!results.is_empty(), "{found}");
+    for result in results {
+        let url = result["url_path"].as_str().expect("url_path");
+        assert!(urls.contains(&url), "{url} not in {urls:?}");
+    }
+    let (_, _, body) = send(&h.router, request("GET", "/reports/health/", None, true)).await;
+    let html = String::from_utf8(body).expect("utf-8");
+    // MBR writes the OS separator (`reports\\health.md` on Windows); the
+    // widget and `report_path` read either.
+    let html = html.replace("\\\\", "/");
+    assert!(
+        html.contains("\"filePath\": \"reports/health.md\"")
+            || html.contains("\"filePath\":\"reports/health.md\""),
+        "filePath: {}",
+        html.split("filePath")
+            .nth(1)
+            .unwrap_or("")
+            .chars()
+            .take(60)
+            .collect::<String>()
+    );
+    assert!(html.contains("mbr-grid"), "health is a dashboard");
+    assert!(html.contains("<section"), "sections are the grid's items");
+}
+
+// MERGE SEAM (samples): Open sample… (plan 57 §12, phase 9).
+#[tokio::test]
+async fn open_sample_writes_the_folder_under_the_cache_and_opens_it() {
+    let h = harness("books");
+    let (status, list) = json_of(&h.router, request("GET", "/api/samples", None, true)).await;
+    assert_eq!(status, StatusCode::OK);
+    let ids: Vec<&str> = list["samples"]
+        .as_array()
+        .expect("samples")
+        .iter()
+        .filter_map(|s| s["id"].as_str())
+        .collect();
+    assert!(
+        ids.contains(&"reading") && ids.contains(&"money"),
+        "{ids:?}"
+    );
+    assert_eq!(list["samples"][0]["opens"], "reports/business-snapshot.md");
+
+    let (status, opened) = json_of(
+        &h.router,
+        request(
+            "POST",
+            "/api/samples/open",
+            Some(json!({"id": "reading"})),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let written = h._dir.path().join("cache/reporter-samples/reading");
+    assert!(written.join("reading.journal").is_file());
+    assert!(written.join(reporter_core::samples::MARKER).is_file());
+    assert!(
+        opened.to_string().contains("reports/reading.md"),
+        "{opened}"
+    );
+
+    let (status, _) = json_of(
+        &h.router,
+        request(
+            "POST",
+            "/api/samples/open",
+            Some(json!({"id": "nope"})),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = json_of(&h.router, request("GET", "/api/samples", None, false)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

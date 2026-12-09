@@ -1,0 +1,119 @@
+/*
+ * Design tokens for the accounts-editor mockups.
+ *
+ * Copied, value for value, from the app's theme so the mockups match it.
+ * The app's theme is Tailwind + daisyUI source and needs a build, so it
+ * can't be linked from a plain HTML file. Sources:
+ *   - colours, radii: packages/ui/src/themes/default.css
+ *     (daisyUI "default-light" and "default-dark")
+ *   - --color-muted, --primary-text, --error-text, --color-orange:
+ *     packages/ui/src/theme.css
+ *   - breakpoints (container queries on the app root): packages/ui/src/theme.css
+ *     sm 40rem, md 48rem, lg 64rem, xl 80rem
+ *   - type scale and font stacks: Tailwind v4 defaults (text-xs … text-2xl)
+ *
+ * Mockup-only additions are marked "mockup:". They are not app tokens.
+ */
+
+:root,
+[data-theme="default-light"] {
+    color-scheme: light;
+    --color-base-100: oklch(100% 0 0);
+    --color-base-200: oklch(98% 0 0);
+    --color-base-300: oklch(95% 0 0);
+    --color-base-content: oklch(21% 0.006 285.885);
+    --color-primary: oklch(45% 0.24 277.023);
+    --color-primary-content: oklch(93% 0.034 272.788);
+    --color-secondary: oklch(65% 0.241 354.308);
+    --color-accent: oklch(77% 0.152 181.912);
+    --color-neutral: oklch(14% 0.005 285.823);
+    --color-neutral-content: oklch(92% 0.004 286.32);
+    --color-info: oklch(74% 0.16 232.661);
+    --color-info-content: oklch(29% 0.066 243.157);
+    --color-success: oklch(76% 0.177 163.223);
+    --color-success-content: oklch(37% 0.077 168.94);
+    --color-warning: oklch(82% 0.189 84.429);
+    --color-warning-content: oklch(41% 0.112 45.904);
+    --color-error: oklch(71% 0.194 13.428);
+    --color-error-content: oklch(27% 0.105 12.094);
+    --primary-text: var(--color-primary);
+    --error-text: #d23357;
+    /* mockup: text shades for success/warning on a light base (the fills are too light for text) */
+    --success-text: var(--color-success-content);
+    --warning-text: var(--color-warning-content);
+}
+
+[data-theme="default-dark"] {
+    color-scheme: dark;
+    --color-base-100: oklch(25.33% 0.016 252.42);
+    --color-base-200: oklch(23.26% 0.014 253.1);
+    --color-base-300: oklch(21.15% 0.012 254.09);
+    --color-base-content: oklch(97.807% 0.029 256.847);
+    --color-primary: oklch(58% 0.233 277.117);
+    --color-primary-content: oklch(96% 0.018 272.314);
+    --color-secondary: oklch(65% 0.241 354.308);
+    --color-accent: oklch(77% 0.152 181.912);
+    --color-neutral: oklch(14% 0.005 285.823);
+    --color-neutral-content: oklch(92% 0.004 286.32);
+    --color-info: oklch(74% 0.16 232.661);
+    --color-info-content: oklch(29% 0.066 243.157);
+    --color-success: oklch(76% 0.177 163.223);
+    --color-success-content: oklch(37% 0.077 168.94);
+    --color-warning: oklch(82% 0.189 84.429);
+    --color-warning-content: oklch(41% 0.112 45.904);
+    --color-error: oklch(71% 0.194 13.428);
+    --color-error-content: oklch(27% 0.105 12.094);
+    --primary-text: #777bff;
+    --error-text: var(--color-error);
+    --success-text: var(--color-success);
+    --warning-text: var(--color-warning);
+}
+
+/* No explicit choice: follow the OS, as the app's "default" family does. */
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) {
+        color-scheme: dark;
+        --color-base-100: oklch(25.33% 0.016 252.42);
+        --color-base-200: oklch(23.26% 0.014 253.1);
+        --color-base-300: oklch(21.15% 0.012 254.09);
+        --color-base-content: oklch(97.807% 0.029 256.847);
+        --color-primary: oklch(58% 0.233 277.117);
+        --color-primary-content: oklch(96% 0.018 272.314);
+        --primary-text: #777bff;
+        --error-text: var(--color-error);
+        --success-text: var(--color-success);
+        --warning-text: var(--color-warning);
+    }
+}
+
+:root,
+[data-theme] {
+    --color-muted: color-mix(in oklab, var(--color-base-content) 70%, var(--color-base-100));
+    --color-orange: color-mix(in oklab, var(--color-warning) 50%, var(--color-error));
+    /* mockup: hairlines and quiet fills, as the app writes them (border-base-content/10 etc.) */
+    --line: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    --line-strong: color-mix(in oklab, var(--color-base-content) 18%, transparent);
+    --fill-quiet: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+    --fill-hover: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+    --fill-primary: color-mix(in oklab, var(--color-primary) 14%, transparent);
+    --fill-success: color-mix(in oklab, var(--color-success) 16%, transparent);
+    --fill-warning: color-mix(in oklab, var(--color-warning) 18%, transparent);
+    --fill-error: color-mix(in oklab, var(--color-error) 16%, transparent);
+    --fill-info: color-mix(in oklab, var(--color-info) 16%, transparent);
+
+    --radius-selector: 0.5rem;
+    --radius-field: 0.25rem;
+    --radius-box: 0.5rem;
+
+    /* Tailwind v4 font stacks */
+    --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+    /* Tailwind v4 type scale: size / line height */
+    --text-xs: 0.75rem;   --text-xs-lh: 1rem;
+    --text-sm: 0.875rem;  --text-sm-lh: 1.25rem;
+    --text-base: 1rem;    --text-base-lh: 1.5rem;
+    --text-lg: 1.125rem;  --text-lg-lh: 1.75rem;
+    --text-xl: 1.25rem;   --text-xl-lh: 1.75rem;
+    --text-2xl: 1.5rem;   --text-2xl-lh: 2rem;
+}

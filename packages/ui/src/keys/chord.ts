@@ -97,6 +97,11 @@ function keepsShift(mods: ReadonlySet<string>, key: string): boolean {
 function commandKey(event: KeyEventLike): string {
     const {key, code} = event;
     if (isAltLetter(event)) return /^Key([A-Z])$/.exec(code ?? "")?.[1] ?? key;
+    // WebKit (Safari, and the desktop app's webview) reports Cmd+Shift+P as
+    // `"p"`; Chromium as `"P"`. Shift decides the case of a Ctrl/Cmd letter,
+    // so `mod+P` (the palette) matches in both. The letter itself still comes
+    // from `key`, so AZERTY's Cmd+A stays `a`.
+    if ((event.ctrlKey || event.metaKey) && /^[a-zA-Z]$/.test(key)) return event.shiftKey ? key.toUpperCase() : key.toLowerCase();
     if (!(event.ctrlKey || event.metaKey) || key.length !== 1 || key.charCodeAt(0) < 0x80 || code === undefined) return key;
     const letter = /^Key([A-Z])$/.exec(code);
     if (letter !== null) return event.shiftKey ? letter[1] : letter[1].toLowerCase();
@@ -158,6 +163,8 @@ export function normalizeToken(token: string, mac: boolean = IS_MAC): string {
 
 /** Split a binding's `keys` into its canonical steps. `"g j"` → two steps; `"gj"` → one. */
 export function steps(keys: string, mac: boolean = IS_MAC): string[] {
+    // The space bar is spelled `" "`, which splitting on spaces would erase.
+    if (keys === " ") return [" "];
     return keys
         .split(" ")
         .filter((s) => s !== "")

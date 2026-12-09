@@ -15,39 +15,43 @@ notarization fails.
 
 ## What ships
 
-Two DMGs, four MSIs and two portable zips, attached to one GitHub Release with
-one `SHA256SUMS.txt` covering all eight, plus five crates on crates.io (see
+Three DMGs, six MSIs and two portable zips, attached to one GitHub Release with
+one `SHA256SUMS.txt` covering all eleven, plus eight crates on crates.io (see
 [Publishing to crates.io](#publishing-to-cratesio)):
 
-| Installer                                    | App                      | Built by                                                     |
-|----------------------------------------------|--------------------------|--------------------------------------------------------------|
-| `Ledgeline-X.Y.Z-arm64.dmg`                  | `Ledgeline.app`          | `package` leg, `flake.nix` `macApp`                          |
-| `LedgelineInvoicer-X.Y.Z-arm64.dmg`          | `Ledgeline Invoicer.app` | `package` leg, `flake.nix` `invoicerMacApp`                  |
-| `Ledgeline-X.Y.Z-windows-x64.msi`            | `ledgeline.exe`          | `windows` leg (x64), `assets/windows/ledgeline.wxs`          |
-| `Ledgeline-X.Y.Z-windows-arm64.msi`          | `ledgeline.exe`          | `windows` leg (arm64), the same                              |
-| `LedgelineInvoicer-X.Y.Z-windows-x64.msi`    | `ledgeline-invoicer.exe` | `windows` leg (x64), `assets/windows/ledgeline-invoicer.wxs` |
-| `LedgelineInvoicer-X.Y.Z-windows-arm64.msi`  | `ledgeline-invoicer.exe` | `windows` leg (arm64), the same                              |
-| `Ledgeline-X.Y.Z-windows-x64-portable.zip`   | both `.exe`s + `hledger` | `windows` leg (x64), `assets/windows/portable/`              |
-| `Ledgeline-X.Y.Z-windows-arm64-portable.zip` | both `.exe`s + `hledger` | `windows` leg (arm64), the same                              |
+| Installer                                    | App                                  | Built by                                                     |
+|----------------------------------------------|--------------------------------------|--------------------------------------------------------------|
+| `Ledgeline-X.Y.Z-arm64.dmg`                  | `Ledgeline.app`                      | `package` leg, `flake.nix` `macApp`                          |
+| `LedgelineInvoicer-X.Y.Z-arm64.dmg`          | `Ledgeline Invoicer.app`             | `package` leg, `flake.nix` `invoicerMacApp`                  |
+| `LedgelineReporter-X.Y.Z-arm64.dmg`          | `Ledgeline Reporter.app`             | `package` leg, `flake.nix` `reporterMacApp`                  |
+| `Ledgeline-X.Y.Z-windows-x64.msi`            | `ledgeline.exe` + `hledger`          | `windows` leg (x64), `assets/windows/ledgeline.wxs`          |
+| `Ledgeline-X.Y.Z-windows-arm64.msi`          | `ledgeline.exe` + `hledger`          | `windows` leg (arm64), the same                              |
+| `LedgelineInvoicer-X.Y.Z-windows-x64.msi`    | `ledgeline-invoicer.exe`             | `windows` leg (x64), `assets/windows/ledgeline-invoicer.wxs` |
+| `LedgelineInvoicer-X.Y.Z-windows-arm64.msi`  | `ledgeline-invoicer.exe`             | `windows` leg (arm64), the same                              |
+| `LedgelineReporter-X.Y.Z-windows-x64.msi`    | `ledgeline-reporter.exe` + `hledger` | `windows` leg (x64), `assets/windows/ledgeline-reporter.wxs` |
+| `LedgelineReporter-X.Y.Z-windows-arm64.msi`  | `ledgeline-reporter.exe` + `hledger` | `windows` leg (arm64), the same                              |
+| `Ledgeline-X.Y.Z-windows-x64-portable.zip`   | all three `.exe`s + `hledger`        | `windows` leg (x64), `assets/windows/portable/`              |
+| `Ledgeline-X.Y.Z-windows-arm64-portable.zip` | all three `.exe`s + `hledger`        | `windows` leg (arm64), the same                              |
 
-The release job fails unless all eight, and their checksums, are there. See
+The release job fails unless all eleven, and their checksums, are there. See
 [Windows](#windows) for the MSIs and [Portable zip](#portable-zip).
 
 The DMGs are Apple Silicon only. Intel Macs were dropped in 0.4.0 (see
-[No Intel build](#no-intel-build)). The same `mkMacApp` assembles both apps,
-and they are signed with the same Developer ID certificate and notary key.
-Nothing about signing is per-app. The release job fails unless both DMGs, and
-their checksums, are there.
+[No Intel build](#no-intel-build)). The same `mkMacApp` assembles all three
+apps, and they are signed with the same Developer ID certificate and notary
+key. Nothing about signing is per-app. The release job fails unless every DMG,
+and its checksum, is there.
 
 Each app is:
 
-- **Self-contained.** Every load command in both Mach-O files resolves against
+- **Self-contained.** Every load command in every Mach-O file resolves against
   the base OS (`/usr/lib/*` and system frameworks). `flake.nix` asserts this at
   build time, so a bundle that would only launch on the build machine fails the
   build instead of failing on a user's Mac.
-- **Complete for imports.** `hledger` 2.0 is bundled in
-  `Contents/MacOS/hledger`, beside the app binary, with its four non-system
-  dylibs in `Contents/Frameworks/`. Users install nothing else.
+- **Complete for imports and reports.** In Ledgeline and Reporter, `hledger`
+  2.0 is bundled in `Contents/MacOS/hledger`, beside the app binary, with its
+  four non-system dylibs in `Contents/Frameworks/`. Users install nothing
+  else. The invoicer runs no hledger and bundles none.
 - **Signed and notarized.** The ticket is stapled into *both* the app and the
   DMG, so a downloaded copy opens normally, including offline.
 
@@ -64,6 +68,9 @@ matrix:
     - {app: invoicer, appName: Ledgeline Invoicer, exe: ledgeline-invoicer,
        flakeAttr: invoicerMacApp, dmgPrefix: LedgelineInvoicer,
        arch: arm64, nixSystem: aarch64-darwin}
+    - {app: reporter, appName: Ledgeline Reporter, exe: ledgeline-reporter,
+       flakeAttr: reporterMacApp, dmgPrefix: LedgelineReporter,
+       arch: arm64, nixSystem: aarch64-darwin}
 ```
 
 Everything downstream reads the matrix entry. The job builds
@@ -77,26 +84,27 @@ Rosetta (no Intel runner can install Nix) from a second nixpkgs input pinned
 to 26.05, because nixpkgs 26.11 refuses to evaluate on `x86_64-darwin`. 26.05
 stops receiving fixes at the end of 2026, so 0.4.0 dropped the leg, the
 `nixpkgs-x86-darwin` input and every `x86_64-darwin` pin. An Intel Mac can
-still `cargo install` either app.
+still `cargo install` any of the apps.
 
 ### Windows
 
-The `windows` job builds both apps per architecture on a native runner
+The `windows` job builds all three apps per architecture on a native runner
 (`windows-2025` for x64, `windows-11-arm` for arm64), then packages each into
 an MSI with WiX. Those runners have no Nix, so the leg differs from the Mac legs in three ways:
 
-- **The SPAs come from Linux.** The `spas` job builds `.#spaBuild` and
-  `.#invoicerSpaBuild` with Nix and hands them over as an artifact, so the
-  MSIs embed the same bytes as the DMGs. The leg checks that neither binary embeds
-  build.rs's placeholder.
+- **The SPAs come from Linux.** The `spas` job builds `.#spaBuild`,
+  `.#invoicerSpaBuild` and `.#reporterSpaBuild` with Nix and hands them over
+  as an artifact, so the MSIs embed the same bytes as the DMGs. The leg checks
+  that no binary embeds build.rs's placeholder.
 - **It uses rustup, not the flake's toolchain.** `rust-toolchain.toml` says `stable`,
   so a Windows build can be a newer stable than the flake's pinned one.
 - **It fetches hledger by version.** The leg downloads `hledger-windows-x64.zip` for
   `HLEDGER_VERSION` and checks it against `HLEDGER_WINDOWS_SHA256` (both in
   `release.yml` and `ci.yml`). `scripts/release.sh check` fails when
   `HLEDGER_VERSION` differs from `flake.nix`'s `bundledHledgerVersion`.
-  hledger publishes x64 only; the arm64 MSI carries the x64 hledger, which
-  Windows on Arm runs emulated.
+  hledger publishes x64 only; the arm64 MSIs carry the x64 hledger, which
+  Windows on Arm runs emulated. Ledgeline's and Reporter's MSIs each carry
+  their own copy, since each installs into its own folder.
 
 The installers (`assets/windows/*.wxs`) are per-user, into
 `%LOCALAPPDATA%\Programs\<App>`, so they need no administrator prompt. They
@@ -118,7 +126,7 @@ the run's page and install them to test.
 
 #### Portable zip
 
-The same leg zips the same two binaries, the same `hledger.exe`, and the two
+The same leg zips the same three binaries, the same `hledger.exe`, and the two
 READMEs in `assets/windows/portable/` into one `Ledgeline` folder with an
 empty-but-for-a-README `data` subfolder. That folder is the whole switch:
 `AppDirs::from_env` (`crates/ledgeline-shell/src/app_dirs.rs`) sees a `data`
@@ -142,7 +150,8 @@ read-only media) stops the app with a dialog saying why
 (`AppDirs::portable_problem`), rather than running without saving anything.
 
 **Signing the zip.** The zip itself can't be signed; its exes can. When there
-is a certificate, sign `ledgeline.exe` and `ledgeline-invoicer.exe` once, after
+is a certificate, sign `ledgeline.exe`, `ledgeline-invoicer.exe` and
+`ledgeline-reporter.exe` once, after
 `cargo build` and before both `wix build` and the zip step, so the MSIs and
 the zip carry the same signed binaries (then sign the MSIs too).
 `hledger.exe` is upstream's, unsigned, and Ledgeline starts it with
@@ -232,9 +241,9 @@ scripts/release.sh notes 0.5.0          # the exact body the release will publis
 | Location                                                                                                              | Kept in step by            | What a stale value does                                                                                                                                                             |
 |-----------------------------------------------------------------------------------------------------------------------|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `Cargo.toml` `[workspace.package] version`                                                                            | **source of truth**        | —                                                                                                                                                                                   |
-| `Cargo.toml` `[workspace.dependencies] ledgeline-core.version`, `ledgeline-shell.version` and `invoicer-core.version` | `release.sh set`           | Nothing locally, because `path` wins inside the workspace. Breaks `cargo publish`, at the end of a release                                                                          |
+| `Cargo.toml` `[workspace.dependencies]` `version`s of `ledgeline-core`, `-shell`, `-assistant`, `-invoicer-core`, `-reporter-core` | `release.sh set` | Nothing locally, because `path` wins inside the workspace. Breaks `cargo publish`, at the end of a release                                                                          |
 | `Cargo.lock`                                                                                                          | `cargo update --workspace` | Fails `--locked` builds in CI                                                                                                                                                       |
-| `web/package.json`, `invoicer/web/package.json` and their `bun.lock` entries                                          | `release.sh set`           | Nothing at all. It had already drifted to `0.0.1` against a `0.1.0` workspace before this script existed                                                                            |
+| `web/package.json`, `invoicer/web/package.json`, `reporter/web/package.json` and their `bun.lock` entries              | `release.sh set`           | Nothing at all. It had already drifted to `0.0.1` against a `0.1.0` workspace before this script existed                                                                            |
 | `docs/changelog.md` `## X.Y.Z` section                                                                                | you (`/release-notes`)     | `check` fails; the release has no notes                                                                                                                                             |
 | The git tag                                                                                                           | you                        | Publishes `Ledgeline-0.2.0.dmg` containing an app that reports `0.1.0` in About and in every crash report forever, because `Info.plist` comes from `Cargo.toml`, not from the tag |
 
@@ -346,8 +355,8 @@ where to look first, and the entitlements plist goes in `assets/`.
 
 ## Publishing to crates.io
 
-The `publish` job runs after the GitHub Release on every tag and pushes five
-crates, so non-Mac users (and Intel Macs) can install either app:
+The `publish` job runs after the GitHub Release on every tag and pushes eight
+crates, so non-Mac users (and Intel Macs) can install any of the apps:
 
 ```sh
 # Ledgeline, headless — serves the UI over HTTP. Open the
@@ -365,15 +374,23 @@ cargo install ledgeline-invoicer --no-default-features --features server
 
 # Ledgeline Invoicer with the desktop window (the same Linux libraries).
 cargo install ledgeline-invoicer
+
+# Ledgeline Reporter with the desktop window (the same Linux libraries).
+# Needs hledger 2 on PATH (or $LEDGELINE_HLEDGER); only the DMG, the MSIs
+# and the Nix install bring their own.
+cargo install ledgeline-reporter
 ```
 
 | Crate                     | Directory                          | What it is                                   |
 |---------------------------|------------------------------------|----------------------------------------------|
 | `ledgeline-core`          | `crates/ledgeline-core/`           | The engine both apps use                     |
 | `ledgeline-shell`         | `crates/ledgeline-shell/`          | The desktop/server shell both apps use       |
+| `ledgeline-assistant`     | `crates/ledgeline-assistant/`      | The assistant Ledgeline hosts (plan 57 R2)   |
 | `ledgeline`               | `crates/ledgeline-server/`         | Ledgeline (the binary)                       |
 | `ledgeline-invoicer-core` | `invoicer/crates/invoicer-core/`   | The invoicer's documents and booking engine  |
 | `ledgeline-invoicer`      | `invoicer/crates/ledgeline-invoicer/` | Ledgeline Invoicer (the binary)           |
+| `ledgeline-reporter-core` | `reporter/crates/reporter-core/`   | Reporter's report model, grammar and engines |
+| `ledgeline-reporter`      | `reporter/crates/ledgeline-reporter/` | Ledgeline Reporter (the binary)           |
 
 Package and directory names differ on purpose: cargo does not tie them
 together, and the package name is what a user types. `invoicer-core` is
@@ -382,9 +399,9 @@ every name starts with `ledgeline`, which is what the CI token is scoped to.
 The libraries have to be published even though nobody installs them directly,
 because `cargo publish` rejects a package whose dependency is not on the registry.
 
-`scripts/publish-crates.sh` stages both real SPAs (`.#spaBuild`,
-`.#invoicerSpaBuild`) into their crates, refuses build.rs's placeholder, and
-publishes all five in ONE `cargo publish`, which (cargo 1.90+) packages and
+`scripts/publish-crates.sh` stages the three real SPAs (`.#spaBuild`,
+`.#invoicerSpaBuild`, `.#reporterSpaBuild`) into their crates, refuses
+build.rs's placeholder, and publishes all eight in ONE `cargo publish`, which (cargo 1.90+) packages and
 verify-builds every crate before uploading any. CI runs it with `--dry-run` in
 the release workflow's `crates-dry-run` job on every run, dry or tagged, and
 for real in `publish`. `release` needs `crates-dry-run`, so a crate that will
@@ -411,7 +428,7 @@ claiming names outside the project. A new crate whose name does not start with
 
 Rerunning the failed `publish` job can't finish it. The script tries the
 crates that already went up first, and cargo stops at "already exists". Finish
-from a checkout of the tag instead: stage both SPAs exactly as
+from a checkout of the tag instead: stage the SPAs exactly as
 `scripts/publish-crates.sh` does, then `cargo publish` only the crates still
 missing, with `--allow-dirty` (the staged `spa/` folders are git-ignored by
 design):
@@ -419,8 +436,9 @@ design):
 ```sh
 git worktree add ../ledgeline-vX.Y.Z vX.Y.Z && cd ../ledgeline-vX.Y.Z
 # stage .#spaBuild → crates/ledgeline-server/spa and
-# .#invoicerSpaBuild → invoicer/crates/ledgeline-invoicer/spa, and check
-# neither index.html says "SPA not built"
+# .#invoicerSpaBuild → invoicer/crates/ledgeline-invoicer/spa and
+# .#reporterSpaBuild → reporter/crates/ledgeline-reporter/spa, and check
+# no index.html says "SPA not built"
 cargo publish --dry-run -p <missing> … --allow-dirty
 cargo publish -p <missing> … --allow-dirty
 ```
@@ -448,7 +466,7 @@ These details are easy to undo by accident:
 Rehearse the whole thing locally without publishing anything:
 
 ```sh
-just package-crates   # builds both SPAs, packages the five crates, counts each crate's spa/ files
+just package-crates   # builds both SPAs, packages the six crates, counts each crate's spa/ files
 ```
 
 ## Bumping the bundled hledger
@@ -475,7 +493,7 @@ app (plan 55 D2). To move to a new release:
 Once nixpkgs' own `hledger` reaches 2.x, the `haskellPackages` override can go
 and `hledger2` can be `pkgs.hledger`.
 
-Keep it at or above `MIN_HLEDGER` in `crates/ledgeline-server/src/hledger.rs`
+Keep it at or above `MIN_HLEDGER` in `crates/ledgeline-core/src/hledger/process.rs`
 (currently 1.40, the release that renamed `--rules-file` to `--rules`).
 
 ## How the app finds hledger

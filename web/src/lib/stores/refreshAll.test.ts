@@ -129,7 +129,7 @@ function respond(url: string): Response {
     if (url.endsWith("/api/aliases")) return aliasesUnreachable ? new Response("boom", {status: 500}) : json(ALIAS_LISTING);
     // Ahead of the bare `/accounts` case below (the hledger-compat account-tree
     // route), which would otherwise swallow this one too.
-    if (url.endsWith("/api/accounts")) return json(ACCOUNT_LISTING);
+    if (url.split("?")[0]?.endsWith("/api/accounts")) return json(ACCOUNT_LISTING);
     if (url.endsWith("/api/hledger-conf")) return json(HLEDGER_CONF);
     if (url.endsWith("/api/rules")) return json(RULES_INDEX);
     // The preview is decoration and `loadPreview` swallows its failure, so it is

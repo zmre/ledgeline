@@ -1,0 +1,278 @@
+; Juniper Studio's hours (timedot: a number is hours, a dot a quarter hour).
+; Invented sample data for Ledgeline Reporter (plan 57 §12): no real
+; people, accounts or numbers. Written by reporter_core::samples as of
+; 2026-12-08; `just reporter-samples` rewrites the checked-in copy.
+
+2026-09-30
+time:clients:northwind-traders  3.75  ; invoice: 1109
+time:clients:harbor-dental      2.25  ; invoice: 1111
+time:studio:admin                ..
+time:studio:shopfront            1.25
+
+2026-10-01
+time:clients:bluebird-bakery    3  ; invoice: 1115
+time:clients:northwind-traders  4  ; invoice: 1109
+time:studio:admin                ..
+time:studio:shopfront            1.5
+
+2026-10-02
+time:clients:harbor-dental      2  ; invoice: 1111
+time:clients:cedar-and-pine     1  ; invoice: 1112
+time:studio:admin                ...
+time:studio:shopfront            1
+
+2026-10-05
+time:clients:bluebird-bakery    2  ; invoice: 1115
+time:clients:northwind-traders  1.25  ; invoice: 1109
+time:studio:admin                ...
+
+2026-10-06
+time:clients:northwind-traders  4  ; invoice: 1109
+time:clients:harbor-dental      2.5  ; invoice: 1111
+time:studio:admin                ...
+time:studio:shopfront            2
+
+2026-10-07
+time:clients:cedar-and-pine     3.75  ; invoice: 1112
+time:clients:bluebird-bakery    3.5  ; invoice: 1115
+time:studio:admin                .
+
+2026-10-08
+time:clients:harbor-dental      4  ; invoice: 1111
+time:clients:cedar-and-pine     2.75  ; invoice: 1112
+time:studio:admin                ...
+
+2026-10-09
+time:clients:northwind-traders  1  ; invoice: 1109
+time:clients:harbor-dental      1.25  ; invoice: 1111
+time:studio:admin                .
+time:studio:shopfront            1.75
+
+2026-10-12
+time:clients:cedar-and-pine     3.25  ; invoice: 1112
+time:clients:bluebird-bakery    1  ; invoice: 1115
+time:studio:admin                ..
+time:studio:shopfront            1.75
+
+2026-10-13
+time:clients:northwind-traders  3  ; invoice: 1110
+time:clients:harbor-dental      1  ; invoice: 1111
+time:studio:admin                ..
+
+2026-10-14
+time:clients:northwind-traders  4  ; invoice: 1110
+time:clients:harbor-dental      3.25  ; invoice: 1111
+time:studio:admin                ..
+
+2026-10-15
+time:clients:harbor-dental      1  ; invoice: 1111
+time:clients:cedar-and-pine     3  ; invoice: 1112
+time:studio:admin                .
+
+2026-10-16
+time:clients:northwind-traders  3.25  ; invoice: 1110
+time:clients:harbor-dental      2.5  ; invoice: 1111
+time:studio:admin                ...
+
+2026-10-19
+time:clients:northwind-traders  3.25  ; invoice: 1110
+time:clients:harbor-dental      3  ; invoice: 1111
+time:studio:admin                .
+time:studio:shopfront            1.5
+
+2026-10-20
+time:clients:cedar-and-pine     2.5  ; invoice: 1112
+time:clients:bluebird-bakery    3.25  ; invoice: 1115
+time:studio:admin                .
+
+2026-10-21
+time:clients:harbor-dental      2  ; invoice: 1111
+time:clients:cedar-and-pine     2  ; invoice: 1112
+time:studio:admin                ...
+
+2026-10-22
+time:clients:harbor-dental      3.75  ; invoice: 1111
+time:clients:cedar-and-pine     1.5  ; invoice: 1112
+time:studio:admin                ...
+time:studio:shopfront            1.75
+
+2026-10-23
+time:clients:northwind-traders  3  ; invoice: 1113
+time:clients:harbor-dental      1  ; invoice: 1111
+time:studio:admin                .
+time:studio:shopfront            0.75
+
+2026-10-26
+time:clients:harbor-dental      3.25  ; invoice: 1111
+time:clients:cedar-and-pine     2.25  ; invoice: 1112
+time:studio:admin                .
+time:studio:shopfront            1.25
+
+2026-10-27
+time:clients:bluebird-bakery    3.25  ; invoice: 1115
+time:clients:northwind-traders  2.75  ; invoice: 1113
+time:studio:admin                ..
+
+2026-10-28
+time:clients:cedar-and-pine     3.25  ; invoice: 1112
+time:clients:bluebird-bakery    3.75  ; invoice: 1115
+time:studio:admin                ...
+
+2026-10-29
+time:clients:bluebird-bakery    3.5  ; invoice: 1115
+time:clients:northwind-traders  1.25  ; invoice: 1113
+time:studio:admin                .
+time:studio:shopfront            1.75
+
+2026-10-30
+time:clients:cedar-and-pine     1.75  ; invoice: 1112
+time:clients:bluebird-bakery    2.25  ; invoice: 1115
+time:studio:admin                ...
+
+2026-11-02
+time:clients:harbor-dental      3.75  ; invoice: 1114
+time:clients:cedar-and-pine     2.25  ; invoice: 1112
+time:studio:admin                .
+time:studio:shopfront            1.25
+
+2026-11-03
+time:clients:northwind-traders  1.25  ; invoice: 1113
+time:clients:harbor-dental      2.25  ; invoice: 1114
+time:studio:admin                .
+
+2026-11-04
+time:clients:northwind-traders  3.75  ; invoice: 1113
+time:clients:harbor-dental      2.5  ; invoice: 1114
+time:studio:admin                ...
+time:studio:shopfront            1.75
+
+2026-11-05
+time:clients:harbor-dental      1  ; invoice: 1114
+time:clients:cedar-and-pine     1.75  ; invoice: 1112
+time:studio:admin                .
+
+2026-11-06
+time:clients:harbor-dental      1.75  ; invoice: 1114
+time:clients:cedar-and-pine     1
+time:studio:admin                .
+time:studio:shopfront            0.75
+
+2026-11-09
+time:clients:harbor-dental      3  ; invoice: 1114
+time:clients:cedar-and-pine     2
+time:studio:admin                ..
+
+2026-11-10
+time:clients:harbor-dental      2.25  ; invoice: 1114
+time:clients:cedar-and-pine     3
+time:studio:admin                ...
+
+2026-11-11
+time:clients:harbor-dental      3.25  ; invoice: 1114
+time:clients:cedar-and-pine     4
+time:studio:admin                .
+
+2026-11-12
+time:clients:harbor-dental      2.75  ; invoice: 1114
+time:clients:cedar-and-pine     1
+time:studio:admin                ...
+time:studio:shopfront            0.5
+
+2026-11-13
+time:clients:cedar-and-pine     1.75
+time:clients:bluebird-bakery    2.5  ; invoice: 1115
+time:studio:admin                ..
+
+2026-11-16
+time:clients:harbor-dental      3.25  ; invoice: 1114
+time:clients:cedar-and-pine     4
+time:studio:admin                .
+
+2026-11-17
+time:clients:bluebird-bakery    1.5
+time:clients:northwind-traders  3
+time:studio:admin                ...
+time:studio:shopfront            1
+
+2026-11-18
+time:clients:northwind-traders  3.75
+time:clients:harbor-dental      1
+time:studio:admin                ...
+
+2026-11-19
+time:clients:cedar-and-pine     1.75
+time:clients:bluebird-bakery    2
+time:studio:admin                ...
+
+2026-11-20
+time:clients:bluebird-bakery    2.5
+time:clients:northwind-traders  4
+time:studio:admin                .
+time:studio:shopfront            1.5
+
+2026-11-23
+time:clients:northwind-traders  2.5
+time:clients:harbor-dental      3.5
+time:studio:admin                .
+time:studio:shopfront            0.75
+
+2026-11-24
+time:clients:bluebird-bakery    4
+time:clients:northwind-traders  1
+time:studio:admin                .
+
+2026-11-25
+time:clients:harbor-dental      3.5
+time:clients:cedar-and-pine     1.25
+time:studio:admin                .
+
+2026-11-26
+time:clients:harbor-dental      3
+time:clients:cedar-and-pine     1.75
+time:studio:admin                .
+time:studio:shopfront            0.5
+
+2026-11-27
+time:clients:harbor-dental      1.5
+time:clients:cedar-and-pine     2.5
+time:studio:admin                .
+time:studio:shopfront            1.75
+
+2026-11-30
+time:clients:northwind-traders  1.75
+time:clients:harbor-dental      3.25
+time:studio:admin                ..
+time:studio:shopfront            2
+
+2026-12-01
+time:clients:cedar-and-pine     3
+time:clients:bluebird-bakery    3.5
+time:studio:admin                ...
+time:studio:shopfront            1.25
+
+2026-12-02
+time:clients:harbor-dental      3.25
+time:clients:cedar-and-pine     3.5
+time:studio:admin                .
+
+2026-12-03
+time:clients:cedar-and-pine     3
+time:clients:bluebird-bakery    4
+time:studio:admin                ..
+
+2026-12-04
+time:clients:bluebird-bakery    2.5
+time:clients:northwind-traders  2.75
+time:studio:admin                .
+time:studio:shopfront            1.75
+
+2026-12-07
+time:clients:harbor-dental      2.75
+time:clients:cedar-and-pine     2.5
+time:studio:admin                ..
+
+2026-12-08
+time:clients:cedar-and-pine     1.75
+time:clients:bluebird-bakery    4
+time:studio:admin                .
+time:studio:shopfront            0.5

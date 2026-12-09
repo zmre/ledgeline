@@ -5,6 +5,7 @@
 import {describe, expect, it} from "vitest";
 import {
     applyPatch,
+    cleanDismissed,
     cleanUiPrefs,
     defaultUiPrefs,
     isRelDir,
@@ -21,9 +22,16 @@ import {
 } from "./uiPrefs";
 
 describe("UNIT uiPrefs", () => {
+    it("keeps dismissed suggestions as the engine does: trimmed, deduplicated, no blanks or control characters (plan 57 R5)", () => {
+        expect(cleanDismissed([" S1 expenses:software ", "S1 expenses:software", "", "S4 a\u0001", 7, "S8 b"])).toEqual(["S1 expenses:software", "S8 b"]);
+        expect(cleanDismissed("S1 a")).toEqual([]);
+        expect(cleanDismissed([`S1 ${"x".repeat(300)}`])).toEqual([]);
+        expect(cleanUiPrefs({}).dismissedSuggestions).toEqual([]);
+    });
+
     it("names every view setting, and never the connection", () => {
         expect([...UI_PREF_KEYS].sort()).toEqual(Object.keys(defaultUiPrefs()).sort());
-        expect(UI_PREF_KEYS).toHaveLength(41);
+        expect(UI_PREF_KEYS).toHaveLength(42);
         expect(UI_PREF_KEYS).not.toContain("serverUrl");
         expect(UI_PREF_KEYS).not.toContain("serverToken");
     });

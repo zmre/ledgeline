@@ -5,10 +5,12 @@ This folder is a complete copy of Ledgeline that installs nothing:
 
   ledgeline.exe           Ledgeline
   ledgeline-invoicer.exe  Ledgeline Invoicer
-  hledger.exe             hledger, which Ledgeline uses for imports
-  data\                   settings, recent files and caches for both apps
+  ledgeline-reporter.exe  Ledgeline Reporter
+  hledger.exe             hledger, which Ledgeline uses for imports and
+                          Reporter for its reports
+  data\                   settings, recent files and caches for all three apps
 
-Run ledgeline.exe or ledgeline-invoicer.exe from here. Keep the folder
+Run ledgeline.exe, ledgeline-invoicer.exe or ledgeline-reporter.exe from here. Keep the folder
 somewhere you can write to (a USB stick, Documents, Desktop), not under
 Program Files, or the apps can't save their settings.
 
@@ -28,7 +30,7 @@ about each app the first time it runs ("Windows protected your PC": More
 info, then Run anyway). To avoid that, right-click the zip, choose
 Properties, tick Unblock, and unzip it again.
 
-Both apps need the Microsoft Edge WebView2 Runtime. Windows 11 includes it;
+All three apps need the Microsoft Edge WebView2 Runtime. Windows 11 includes it;
 on Windows 10 the app offers Microsoft's download page if it's missing.
 
 Prefer a normal install instead? Delete the data folder and the apps keep

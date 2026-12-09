@@ -1,0 +1,28 @@
+; Invented books for ledgeline-reporter's CLI tests (plan 57). No real data.
+; The one standalone journal: everything else here is included from it.
+
+commodity $1,000.00
+commodity 1.0 mi
+commodity 1.0 lb
+
+account assets:checking     ; type: C
+account equity:opening      ; type: E
+account income:consulting   ; type: R
+account expenses:food       ; type: X
+account expenses:rent       ; type: X
+account fitness:run         ; track: sum, unit: mi, better: up
+account body:weight         ; track: level, unit: lb, better: down
+account habits:meditate     ; track: check
+account habits:read         ; track: duration
+
+include money.journal
+include fitness.journal
+include habits.timedot
+include tracking.journal
+
+; Goals: hledger budgets.
+~ monthly from 2026-09
+    expenses:food        $400.00
+    expenses:rent      $1,200.00
+    (fitness:run)          40 mi
+    assets:checking

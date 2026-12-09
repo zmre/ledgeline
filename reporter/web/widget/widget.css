@@ -1,0 +1,310 @@
+/*
+ * Ledgeline Reporter's widget on MBR report pages (plan 57 §4.2, N3).
+ *
+ * The theme's tokens come from the generated theme blocks
+ * (`:where([data-lr-theme=…])`, themeCss.ts). Here Pico's variables (MBR's
+ * CSS) are pointed at them, so prose, tables and charts share one palette.
+ * `html[data-lr-theme]:root` outranks Pico's own `:root:not([data-theme])`
+ * rules but is not `!important`: a folder's `.mbr/user.css` that needs to
+ * override the host theme uses `!important`, as MBR documents (MD5).
+ */
+html[data-lr-theme]:root {
+    --pico-background-color: var(--color-base-100);
+    --pico-color: var(--color-base-content);
+    --pico-muted-color: color-mix(in oklab, var(--color-base-content) 65%, transparent);
+    --pico-muted-border-color: var(--color-base-300);
+    --pico-border-color: var(--color-base-300);
+    --pico-primary: var(--color-primary);
+    --pico-primary-background: var(--color-primary);
+    --pico-primary-border: var(--color-primary);
+    --pico-primary-hover: color-mix(in oklab, var(--color-primary) 85%, var(--color-base-content));
+    --pico-primary-hover-background: color-mix(in oklab, var(--color-primary) 85%, var(--color-base-content));
+    --pico-primary-focus: color-mix(in oklab, var(--color-primary) 35%, transparent);
+    --pico-primary-inverse: var(--color-primary-content);
+    --pico-secondary: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+    --pico-secondary-background: var(--color-base-300);
+    --pico-code-background-color: var(--color-base-200);
+    --pico-code-color: var(--color-base-content);
+    --pico-card-background-color: var(--color-base-200);
+    --pico-card-sectioning-background-color: var(--color-base-200);
+    --pico-table-border-color: var(--color-base-300);
+    --pico-table-row-stripped-background-color: var(--color-base-200);
+    --pico-h1-color: var(--color-base-content);
+    --pico-h2-color: var(--color-base-content);
+    --pico-h3-color: var(--color-base-content);
+    --pico-h4-color: var(--color-base-content);
+    --pico-h5-color: var(--color-base-content);
+    --pico-h6-color: var(--color-base-content);
+}
+
+.lr-block {
+    position: relative;
+    margin: 1rem 0;
+    border-radius: 0.5rem;
+    outline: none;
+}
+
+.lr-block[aria-busy="true"] .lr-body {
+    color: var(--pico-muted-color);
+    font-size: 0.875rem;
+}
+
+/* Plan 58 D2: the selected block (j/k or a click) has the ring; a block
+   refocused after a write made with the mouse is not marked, and the
+   focus-visible ring is for keyboard navigation only. */
+.lr-block.lr-focused,
+html[data-lr-nav="keys"] .lr-block:focus-visible {
+    box-shadow: 0 0 0 2px var(--color-primary, currentColor);
+}
+
+/* Hovering shows which block a click (then `e`, `f`) would select. */
+@media (hover: hover) {
+    .lr-block:not(.lr-focused):hover {
+        box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-primary, currentColor) 45%, transparent);
+    }
+}
+
+/* A block never pushes past its column (a grid area, a narrow window): a
+   wide table or chart scrolls inside it instead. Grid items default to
+   min-width: auto, which lets wide content stretch the track. */
+.lr-block,
+.lr-body {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.lr-content {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.mbr-grid > * {
+    min-width: 0;
+}
+
+/* A dashboard cell's last block fills the rest of the cell's height, so
+   blocks side by side line up (their hover outline and ring too). Content
+   stays at the top; each chart is drawn at its own width (main.ts), so
+   neighbours' charts come out the same height. */
+.mbr-grid > section {
+    display: flex;
+    flex-direction: column;
+    /* MBR's grid aligns its cells to the top (align-items: start). */
+    align-self: stretch;
+}
+.mbr-grid > section > .lr-block:last-child {
+    flex: 1 1 auto;
+}
+/* A flex column doesn't collapse margins: blocks in a cell are spaced by
+   one gap, not two margins. */
+.mbr-grid > section {
+    gap: 0.75rem;
+}
+.mbr-grid > section > .lr-block {
+    margin: 0;
+}
+
+.mbr-grid > * > table,
+.mbr-grid > * > pre {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+/* Drawn at the block's own width (main.ts), so shown at its own size: it
+   only ever shrinks to fit, never grows (a 400px stat tile in a wide cell
+   kept its 400px rather than doubling its text). */
+.lr-content svg {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+}
+
+html[data-lr-nav="keys"] .lr-content svg:focus-visible,
+html[data-lr-nav="keys"] .lr-content g.mark:focus-visible {
+    outline: 2px solid var(--color-primary, currentColor);
+    outline-offset: 2px;
+}
+
+/* A block selected with j/k focuses its chart (for the arrow keys) and
+   already has the block's ring: no second ring inside it. A mark the
+   arrows reach still gets its own. */
+html[data-lr-nav="keys"] .lr-block.lr-focused .lr-content svg:focus-visible {
+    outline: none;
+}
+
+.lr-content svg:focus,
+.lr-content g.mark:focus {
+    outline: none;
+}
+
+.lr-content g.mark.lr-hover {
+    filter: brightness(1.15);
+}
+
+.lr-toolbar {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.25rem;
+    display: flex;
+    gap: 0.25rem;
+    opacity: 0;
+    transition: opacity 0.1s;
+    z-index: 1;
+}
+
+.lr-order {
+    position: absolute;
+    top: 0.25rem;
+    left: 0.25rem;
+    display: flex;
+    gap: 0.125rem;
+    opacity: 0;
+    transition: opacity 0.1s;
+    z-index: 1;
+}
+
+.lr-block:hover .lr-toolbar,
+.lr-block:focus-within .lr-toolbar,
+.lr-block.lr-focused .lr-toolbar,
+.lr-block:hover .lr-order,
+.lr-block:focus-within .lr-order,
+.lr-block.lr-focused .lr-order {
+    opacity: 1;
+}
+
+.lr-tool {
+    margin: 0;
+    padding: 0.125rem 0.5rem;
+    width: auto;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    border-radius: 0.25rem;
+    border: 1px solid var(--color-base-300, currentColor);
+    background: var(--color-base-200, transparent);
+    color: var(--color-base-content, inherit);
+    cursor: pointer;
+}
+
+.lr-warnings {
+    margin: 0.25rem 0 0;
+    padding-left: 1rem;
+    font-size: 0.75rem;
+    color: var(--pico-muted-color);
+}
+
+.lr-needs {
+    padding: 0.5rem 0.75rem;
+    border: 1px dashed var(--pico-muted-border-color, currentColor);
+    border-radius: 0.5rem;
+    color: var(--pico-muted-color);
+    font-size: 0.875rem;
+}
+
+.lr-error {
+    padding: 0.5rem 0.75rem;
+    border-left: 4px solid var(--color-error, #d33);
+    background: color-mix(in oklab, var(--color-error, #d33) 12%, transparent);
+    font-size: 0.875rem;
+    white-space: pre-wrap;
+}
+
+.lr-tooltip {
+    position: absolute;
+    transform: translate(-50%, calc(-100% - 6px));
+    padding: 0.25rem 0.5rem;
+    border-radius: 0.25rem;
+    background: var(--color-neutral, #222);
+    color: var(--color-neutral-content, #fff);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    white-space: nowrap;
+    z-index: 10;
+}
+
+/* Headings don't fold sections here (main.ts keepHeadingsOpen): no
+   pointer cursor suggesting they do. */
+.mbr-collapsible {
+    cursor: auto;
+}
+.sectionhidden {
+    display: revert !important;
+}
+
+/* Slides are for showing: no Edit/Expand, no selection ring or hover
+   outline. A block too big for its slide is shrunk to fit (slides.ts). */
+.reveal .lr-toolbar,
+.reveal .lr-order {
+    display: none;
+}
+.reveal .lr-block,
+.reveal .lr-block.lr-focused,
+.reveal .lr-block:hover,
+html[data-lr-nav="keys"] .reveal .lr-block:focus-visible {
+    box-shadow: none;
+}
+.reveal .lr-content {
+    overflow: visible;
+}
+
+@media print {
+    .lr-order,
+    .lr-toolbar,
+    .lr-tooltip {
+        display: none;
+    }
+}
+
+/* MERGE SEAM (A): plan 58 U6–U8, Reporter's own page template
+ * (`page_templates/index.html`: `main.lr-page`).
+ *
+ * A dashboard, and any page MBR lays out by `grid-template`, takes the
+ * window's whole width (U7): Pico caps `.container` at up to 1450px. */
+@media screen {
+    main.lr-page:has(.mbr-grid-container) {
+        max-width: none;
+        padding-inline: clamp(0.75rem, 2vw, 2rem);
+    }
+}
+
+/* Slides are left with Escape or the app's view switcher (U8); MBR's own
+ * exit button would leave a stopped deck with no way to play it here. */
+.mbr-slides-exit {
+    display: none;
+}
+
+/* MERGE SEAM (app fixes): slides that advance on their own (slideshow.ts):
+ * the play/pause button, bottom left, clear of Reveal's own controls
+ * (bottom right) and its progress bar. Never printed. */
+.reveal .lr-slideshow {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    z-index: 30;
+    padding: 0.2em 0.6em;
+    border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, Canvas 80%, transparent);
+    color: inherit;
+    font:
+        600 13px/1.4 system-ui,
+        sans-serif;
+    letter-spacing: 0.02em;
+    opacity: 0.55;
+    cursor: pointer;
+}
+.reveal .lr-slideshow:hover,
+.reveal .lr-slideshow:focus-visible,
+.reveal .lr-slideshow[aria-pressed="true"] {
+    opacity: 1;
+}
+@media print {
+    .lr-slideshow {
+        display: none !important;
+    }
+}
+html.print-pdf .lr-slideshow {
+    display: none !important;
+}

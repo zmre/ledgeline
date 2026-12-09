@@ -210,20 +210,22 @@ jobs:
       #
       # It also covers `desktop-file-validate`, the MIME XML and the six icon
       # sizes, none of which any other job touches. linuxDist also installs
-      # Ledgeline Invoicer (`invoicerWithSpa`, its icons and desktop entry), so
-      # this is also the Linux build of the invoicer.
+      # Ledgeline Invoicer (`invoicerWithSpa`, its icons and desktop entry)
+      # and Ledgeline Reporter (`reporterWithSpa`, likewise), so this is also
+      # the Linux build of both.
       #
       # NOT free: a full release-profile Rust compile of ledgelineWithSpa, plus
       # the invoicer's (on `.#cargoArtifactsInvoicer`, chained on the release
-      # layer), two
-      # vite builds, and pkgs.mesa's ~1 GiB closure. All cached after the first
+      # layer) and Reporter's (on `.#cargoArtifactsReporter`, chained on the
+      # invoicer's), three SPA builds, and pkgs.mesa's ~1 GiB closure. All cached after the first
       # green run — see the Cachix pin below, which is what keeps it that way.
       - name: Build linuxDist (Linux distributable)
         run: nix build -L --no-link .#linuxDist
 
       # The Linux release-profile deps layer (`.#cargoArtifacts`, reused by
-      # `.#ledgelineWithSpa` and so `e2e`), and the invoicer's
-      # (`.#cargoArtifactsInvoicer`, for linuxDist's invoicer). Pushed here
+      # `.#ledgelineWithSpa` and so `e2e`), the invoicer's
+      # (`.#cargoArtifactsInvoicer`, for linuxDist's invoicer) and Reporter's
+      # (`.#cargoArtifactsReporter`, for linuxDist's Reporter). Pushed here
       # because `tests` now builds only the ci-profile layer. Same rules as the
       # push in `tests`: PRs too, `!cancelled()`, local-store guard, not pinned.
       - name: Push deps layer to Cachix
@@ -238,7 +240,7 @@ jobs:
           # `hledger2` (plan 55 WP7) rides with the deps layers: our hledger 2
           # build, a Haskell compile that `tests` and the apps all need, so a
           # PR that misses the cache pays for it once rather than per job.
-          for attr in cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer hledger2; do
+          for attr in cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer cargoArtifactsReporter hledger2; do
             deps=$(nix eval --raw ".#$attr.outPath")
             if ! nix path-info "$deps" >/dev/null 2>&1; then
               echo "Deps layer $deps was not built in this job — nothing to push."
@@ -432,6 +434,9 @@ jobs:
       #     the release layer, so only the invoicer's extra crates compile),
       #     the icns and the de-nixing checks. Without it the first build of
       #     the bundle would be a release tag.
+      #   * Ledgeline Reporter.app is built by `.#macDist` (it installs all
+      #     three apps), on `.#cargoArtifactsReporter`, chained on the
+      #     invoicer's; it is what the release's reporter leg signs.
       #
       # `--keep-going` so one red check does not hide another: as three jobs, a
       # failing test still let clippy report; without it Nix stops scheduling
@@ -443,13 +448,14 @@ jobs:
       # keeps the one path that makes the next run fast. An indirect root: the
       # out-link lives in the workspace, which survives until the post steps.
       # Same `!cancelled()` + local-store guard as the push below.
-      # All three layers: release (`.#cargoArtifacts`, for macDist), ci
-      # profile (`.#cargoArtifactsCi`, for tests and clippy) and the invoicer's
-      # release delta (`.#cargoArtifactsInvoicer`, for invoicerMacApp).
+      # Every layer: release (`.#cargoArtifacts`, for macDist), ci
+      # profile (`.#cargoArtifactsCi`, for tests and clippy), the invoicer's
+      # release delta (`.#cargoArtifactsInvoicer`, for invoicerMacApp) and
+      # Reporter's (`.#cargoArtifactsReporter`, for the Reporter.app in macDist).
       - name: Root the deps layers (for the store cache)
         if: ${{ !cancelled() }}
         run: |
-          for attr in cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer hledger2; do
+          for attr in cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer cargoArtifactsReporter hledger2; do
             deps=$(nix eval --raw ".#$attr.outPath")
             if ! nix path-info "$deps" >/dev/null 2>&1; then
               echo "Deps layer $deps was not built in this job — nothing to root."
@@ -475,7 +481,7 @@ jobs:
           # `hledger2` (plan 55 WP7) rides with the deps layers: our hledger 2
           # build, a Haskell compile that `tests` and the apps all need, so a
           # PR that misses the cache pays for it once rather than per job.
-          for attr in cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer hledger2; do
+          for attr in cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer cargoArtifactsReporter hledger2; do
             deps=$(nix eval --raw ".#$attr.outPath")
             if ! nix path-info "$deps" >/dev/null 2>&1; then
               echo "Deps layer $deps was not built in this job — nothing to push."
@@ -508,8 +514,8 @@ jobs:
           # (minutes on a runner) wherever they can't be substituted.
           # `invoicerMacApp` and `invoicerWithSpa` likewise (the bundle copies
           # the binary), so `nix build github:zmre/ledgeline#invoicerMacApp`
-          # substitutes too; neither is pinned.
-          attrs=(.#macDist .#ledgelineWithSpa .#bundledHledger .#hledger2 .#invoicerMacApp .#invoicerWithSpa)
+          # substitutes too; neither is pinned. Reporter's two the same way.
+          attrs=(.#macDist .#ledgelineWithSpa .#bundledHledger .#hledger2 .#invoicerMacApp .#invoicerWithSpa .#reporterMacApp .#reporterWithSpa)
           nix build --json "${attrs[@]}" | jq -r '.[].outputs | to_entries[].value' | cachix push zmre
 
       # The darwin twin of `build`'s pin step — see there for why pins exist
@@ -691,6 +697,27 @@ jobs:
 
       - name: Invoicer SPA lint (prettier + eslint)
         working-directory: invoicer/web
+        run: bun run lint
+
+      # MERGE SEAM (packaging): Ledgeline Reporter's SPA and report-page
+      # widget (reporter/web; plan 57 phase 9), in the same bun workspace and
+      # gated the same way. Its Playwright suite (reporter/web/e2e, `just
+      # reporter-e2e`) is not in CI yet: it needs a `--features test-fakes`
+      # build for the assistant spec, which no flake output provides.
+      - name: Reporter SPA build
+        working-directory: reporter/web
+        run: bun run build
+
+      - name: Reporter SPA unit tests (vitest)
+        working-directory: reporter/web
+        run: bun run test:unit
+
+      - name: Reporter SPA type check (svelte-check + tsc)
+        working-directory: reporter/web
+        run: bun run check
+
+      - name: Reporter SPA lint (prettier + eslint)
+        working-directory: reporter/web
         run: bun run lint
 
   # The suites that need a REAL server behind an SPA, sharing one Nix build of

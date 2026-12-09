@@ -48,6 +48,8 @@
         "negative-cash": "Negative cash balance",
         "missing-description": "Missing description",
         "future-date": "Future date",
+        // Plan 57 R5: a posting dated after its account's `closed:` date.
+        "posted-after-closed": "Posting to a closed account",
         // Engine-computed, and the only rule anchored to an ACCOUNT rather than
         // a transaction: an `account` directive whose type:/issection:/bsterm:/
         // holdings:/valuation: value is outside its closed vocabulary. The tag

@@ -1,0 +1,40 @@
+; Invented books for the block editor's e2e specs (plan 57 phase 5). No real data.
+
+account assets:checking   ; type: C
+account expenses:food     ; type: X
+account expenses:rent     ; type: X
+account income:salary     ; type: R
+account fitness:run       ; track: sum, unit: mi
+
+commodity $1,000.00
+commodity 1.0 mi
+
+2026-10-01 Salary
+    assets:checking     $3,000.00
+    income:salary
+
+2026-10-03 Rent
+    expenses:rent       $1,200.00
+    assets:checking
+
+2026-10-05 Grocer
+    expenses:food          $84.20
+    assets:checking
+
+2026-11-01 Salary
+    assets:checking     $3,000.00
+    income:salary
+
+2026-11-03 Rent
+    expenses:rent       $1,200.00
+    assets:checking
+
+2026-11-09 Grocer
+    expenses:food          $97.10
+    assets:checking
+
+2026-11-02 Run
+    (fitness:run)          3.1 mi
+
+2026-11-04 Run
+    (fitness:run)          5.0 mi

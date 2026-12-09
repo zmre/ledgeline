@@ -1,0 +1,166 @@
+[package]
+name = "ledgeline-reporter"
+description = "Ledgeline Reporter: reports and trackers over hledger journals (plan 57): the desktop app, its local server and the CLI."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["hledger", "reports", "accounting", "dashboard", "finance"]
+categories = ["command-line-utilities", "finance"]
+
+# MERGE SEAM (packaging): on crates.io from the first Reporter release (plan
+# 57 phase 9), so Linux and Windows can `cargo install ledgeline-reporter`.
+# An EXPLICIT allowlist for the same reason as Ledgeline's and the
+# invoicer's: `spa/` is the built reporter SPA and widget, git-ignored,
+# which cargo's default packaging would drop. scripts/publish-crates.sh
+# stages the real one in and refuses build.rs's placeholder. `tests/`
+# stays out: it reads the repo's fixtures.
+include = [
+    "src/**/*",
+    "spa/**/*",
+    "build.rs",
+    "Cargo.toml",
+]
+
+[[bin]]
+name = "ledgeline-reporter"
+path = "src/main.rs"
+bench = false
+
+[features]
+# The desktop app is the default, as the invoicer's is (plan 57 §4):
+#
+# - `server-core` — the router and state with nothing that listens or
+#   watches: `/api`, the SPA under `/app`, the widget under
+#   `/.ledgeline-reporter/`, MBR's router at the root.
+# - `server` — the local HTTP server (`--server`, and the GUI's in-process
+#   one) and the watcher that feeds live updates.
+# - `gui` — the wry/tao window around that server, through `ledgeline-shell`,
+#   and PDF export through MBR's webview export.
+#
+# `--no-default-features` is the CLI alone (`query`, `check`, `render`,
+# `embed`): no MBR, no server, no window.
+default = ["gui", "ai"]
+server-core = [
+    "ledgeline-shell/events",
+    "dep:ledgeline-shell",
+    "dep:axum",
+    "dep:tokio",
+    "dep:tower",
+    "dep:arc-swap",
+    "dep:rust-embed",
+    "dep:mbr-core",
+    "dep:mbr-server",
+    "dep:serde",
+    "dep:sha2",
+]
+server = ["server-core", "dep:notify"]
+# MERGE SEAM (assistant): plan 57 §8, the assistant in the app (`src/ai/`):
+# the shared `ledgeline-assistant` crate, hosted over Reporter's books, with
+# hledger (desktop). `keychain` keeps hosted profiles' API keys in the OS
+# keychain, under the same items as Ledgeline's, so a key saved in one app
+# works in the other. `test-fakes` honours LEDGELINE_AI_FAKE (e2e, tests).
+ai = [
+    "server-core",
+    "dep:ledgeline-assistant",
+    "dep:async-trait",
+    "ledgeline-assistant/external-tools",
+    "keychain",
+]
+keychain = [
+    "dep:keyring-core",
+    "dep:apple-native-keyring-store",
+    "dep:zbus-secret-service-keyring-store",
+    "dep:windows-native-keyring-store",
+]
+test-fakes = ["ai", "ledgeline-assistant/test-fakes"]
+gui = [
+    "server",
+    "ledgeline-shell/gui",
+    "dep:wry",
+    "dep:tao",
+    "dep:muda",
+    "dep:rfd",
+    "dep:mbr-markdown-browser",
+]
+
+# Every dependency is already in Cargo.lock (the invoicer's versions), so this
+# adds none.
+[dependencies]
+# Reports, specs, tables, journal resolution and the hledger engine.
+# Versioned through [workspace.dependencies] so the crate is publishable.
+ledgeline-reporter-core = { workspace = true, features = ["hledger"] }
+# Vault paths, hledger discovery (`sibling_hledger`) and UI preferences.
+ledgeline-core = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+serde_json = { workspace = true }
+# `render`'s default `--today` (the local date). The features reporter-core's
+# engine already builds it with.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# The copyable hledger command line quotes journal paths shell-style
+# (reporter-core's own dependency).
+shlex = "2"
+
+# The app (`server-core` and up): the shell's token, Host guard, CSP, SPA
+# serving, events and GUI boot; the invoicer's server stack.
+ledgeline-shell = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+# A block result's `generation` is a hash of what it shows.
+sha2 = { version = "0.11", optional = true }
+axum = { version = "0.8", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"], optional = true }
+tower = { version = "0.5", features = ["util"], optional = true }
+# The open folder, swapped whole on File → Open.
+arc-swap = { version = "1", optional = true }
+# The reporter SPA and widget (`reporter/web/build`), mirrored into `spa/` by
+# build.rs.
+rust-embed = { version = "8", features = ["interpolate-folder-path"], optional = true }
+# MBR renders the report pages. Exact pins, bumped with the invoicer's.
+mbr-core = { version = "=0.9.0", optional = true }
+mbr-server = { version = "=0.9.0", optional = true }
+# The watcher over the folder and its journals (`server`).
+notify = { version = "9", optional = true }
+
+# MERGE SEAM (assistant): the assistant (`ai`) and the keychain its keys
+# live in, the versions Ledgeline uses (no new crates in Cargo.lock).
+ledgeline-assistant = { workspace = true, optional = true }
+async-trait = { version = "0.1", optional = true }
+keyring-core = { version = "1.1", optional = true }
+
+# The desktop window (`gui`). The same versions as ledgeline-shell's.
+wry = { version = "0.58", optional = true }
+tao = { version = "0.38", optional = true }
+muda = { version = "0.22", optional = true }
+rfd = { version = "0.18", optional = true }
+# PDF export: MBR's `pdf_export::ExportSession`, the lean feature set the
+# invoicer uses.
+mbr-markdown-browser = { version = "=0.9.0", default-features = false, features = ["gui"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies.apple-native-keyring-store]
+version = "1.0.3"
+optional = true
+features = ["keychain"]
+
+[target.'cfg(target_os = "linux")'.dependencies.zbus-secret-service-keyring-store]
+version = "1.0.1"
+optional = true
+features = ["rt-async-io-crypto-rust"]
+
+[target.'cfg(windows)'.dependencies.windows-native-keyring-store]
+version = "1.1"
+optional = true
+default-features = false
+
+[dev-dependencies]
+# MERGE SEAM (assistant): the scripted model for the assistant's tests.
+ledgeline-assistant = { workspace = true, features = ["test-fakes"] }
+# Scratch copies of the fixture roots and a stand-in hledger.
+tempfile = "3"
+# Block sources in the native-command tests are split as reports split
+# them (reporter-core's own dependency, so already in Cargo.lock).
+shlex = "2"
+# The router tests drive the app in-process.
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

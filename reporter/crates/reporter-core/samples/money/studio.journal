@@ -1,0 +1,259 @@
+; Juniper Studio, recent months: invoices, bills, sales tax.
+; Invented sample data for Ledgeline Reporter (plan 57 §12): no real
+; people, accounts or numbers. Written by reporter_core::samples as of
+; 2026-12-08; `just reporter-samples` rewrites the checked-in copy.
+
+account income:products              ; type: R
+account liabilities:sales-tax         ; type: L
+account expenses:studio               ; type: X
+account expenses:studio:hosting
+account expenses:studio:software
+account expenses:studio:equipment
+
+2026-07-02 Cedar & Pine Co. | Invoice 1101  ; invoice: 1101, due: 2026-08-01
+    assets:accounts receivable  $3,040.00  ; customer: Cedar & Pine Co.
+    income:consulting           $-3,040.00  ; customer: Cedar & Pine Co., item: Design and development, hours: 32
+
+2026-07-03 Sketchbook Cloud | monthly plan
+    expenses:studio:software  $16.00
+    assets:bank:checking
+
+2026-07-05 Cloudberry Hosting | Bill CH-202607  ; bill: CH-202607, vendor: Cloudberry Hosting, due: 2026-08-04
+    expenses:studio:hosting       $84.00
+    liabilities:accounts payable
+
+2026-07-07 Riley Chen | Bill RC-0151  ; bill: RC-0151, vendor: Riley Chen, due: 2026-07-22, 1099: yes
+    expenses:contractors          $1,200.00
+    liabilities:accounts payable
+
+2026-07-11 Harbor Dental | Invoice 1102  ; invoice: 1102, due: 2026-08-10
+    assets:accounts receivable  $2,280.00  ; customer: Harbor Dental
+    income:consulting           $-2,280.00  ; customer: Harbor Dental, item: Design and development, hours: 24
+
+2026-07-17 Riley Chen | Paid bill RC-0151  ; bill: RC-0151, vendor: Riley Chen, 1099: yes
+    liabilities:accounts payable  $1,200.00
+    assets:bank:checking
+
+2026-07-25 Harbor Dental | Invoice 1103  ; invoice: 1103, due: 2026-08-24
+    assets:accounts receivable  $2,850.00  ; customer: Harbor Dental
+    income:consulting           $-2,850.00  ; customer: Harbor Dental, item: Design and development, hours: 30
+
+2026-07-25 Cloudberry Hosting | Paid bill CH-202607  ; bill: CH-202607, vendor: Cloudberry Hosting
+    liabilities:accounts payable  $84.00
+    assets:bank:checking
+
+2026-08-01 Cedar & Pine Co. | Payment for invoice 1101  ; invoice: 1101
+    assets:bank:checking        $3,040.00
+    assets:accounts receivable  $-3,040.00  ; customer: Cedar & Pine Co.
+
+2026-08-02 Riley Chen | Bill RC-0152  ; bill: RC-0152, vendor: Riley Chen, due: 2026-08-17, 1099: yes
+    expenses:contractors          $1,600.00
+    liabilities:accounts payable
+
+2026-08-03 Sketchbook Cloud | monthly plan
+    expenses:studio:software  $16.00
+    assets:bank:checking
+
+2026-08-05 Cloudberry Hosting | Bill CH-202608  ; bill: CH-202608, vendor: Cloudberry Hosting, due: 2026-09-04
+    expenses:studio:hosting       $84.00
+    liabilities:accounts payable
+
+2026-08-08 Cedar & Pine Co. | Invoice 1104  ; invoice: 1104, due: 2026-09-07
+    assets:accounts receivable  $3,325.00  ; customer: Cedar & Pine Co.
+    income:consulting           $-3,325.00  ; customer: Cedar & Pine Co., item: Design and development, hours: 35
+
+2026-08-10 Harbor Dental | Payment for invoice 1102  ; invoice: 1102
+    assets:bank:checking        $2,280.00
+    assets:accounts receivable  $-2,280.00  ; customer: Harbor Dental
+
+2026-08-10 Pixel Foundry | Bill PF-420  ; bill: PF-420, vendor: Pixel Foundry, due: 2026-09-09, 1099: yes
+    expenses:contractors          $1,850.00
+    liabilities:accounts payable
+
+2026-08-15 Harbor Dental | Payment for invoice 1103  ; invoice: 1103
+    assets:bank:checking        $2,850.00
+    assets:accounts receivable  $-2,850.00  ; customer: Harbor Dental
+
+2026-08-15 Riley Chen | Paid bill RC-0152  ; bill: RC-0152, vendor: Riley Chen, 1099: yes
+    liabilities:accounts payable  $1,600.00
+    assets:bank:checking
+
+2026-08-20 Riley Chen | Bill RC-0153  ; bill: RC-0153, vendor: Riley Chen, due: 2026-09-04, 1099: yes
+    expenses:contractors          $1,100.00
+    liabilities:accounts payable
+
+2026-08-22 Cedar & Pine Co. | Invoice 1105  ; invoice: 1105, due: 2026-09-21
+    assets:accounts receivable  $2,470.00  ; customer: Cedar & Pine Co.
+    income:consulting           $-2,470.00  ; customer: Cedar & Pine Co., item: Design and development, hours: 26
+
+2026-08-25 Cloudberry Hosting | Paid bill CH-202608  ; bill: CH-202608, vendor: Cloudberry Hosting
+    liabilities:accounts payable  $84.00
+    assets:bank:checking
+
+2026-08-31 Riley Chen | Paid bill RC-0153  ; bill: RC-0153, vendor: Riley Chen, 1099: yes
+    liabilities:accounts payable  $1,100.00
+    assets:bank:checking
+
+2026-09-01 Northgate Office Supply | Bill NG-88213  ; bill: NG-88213, vendor: Northgate Office Supply, due: 2026-10-01
+    expenses:studio:equipment     $1,180.00
+    liabilities:accounts payable
+
+2026-09-03 Sketchbook Cloud | monthly plan
+    expenses:studio:software  $16.00
+    assets:bank:checking
+
+2026-09-04 Harbor Dental | Invoice 1106  ; invoice: 1106, due: 2026-10-04
+    assets:accounts receivable  $1,330.00  ; customer: Harbor Dental
+    income:consulting           $-1,330.00  ; customer: Harbor Dental, item: Design and development, hours: 14
+
+2026-09-04 Pixel Foundry | Paid bill PF-420  ; bill: PF-420, vendor: Pixel Foundry, 1099: yes
+    liabilities:accounts payable  $1,850.00
+    assets:bank:checking
+
+2026-09-05 Cloudberry Hosting | Bill CH-202609  ; bill: CH-202609, vendor: Cloudberry Hosting, due: 2026-10-05
+    expenses:studio:hosting       $84.00
+    liabilities:accounts payable
+
+2026-09-07 Riley Chen | Bill RC-0154  ; bill: RC-0154, vendor: Riley Chen, due: 2026-09-22, 1099: yes
+    expenses:contractors          $1,600.00
+    liabilities:accounts payable
+
+2026-09-13 Harbor Dental | Invoice 1107  ; invoice: 1107, due: 2026-10-13
+    assets:accounts receivable  $3,610.00  ; customer: Harbor Dental
+    income:consulting           $-3,610.00  ; customer: Harbor Dental, item: Design and development, hours: 38
+
+2026-09-19 Northgate Office Supply | Paid bill NG-88213  ; bill: NG-88213, vendor: Northgate Office Supply
+    liabilities:accounts payable  $1,180.00
+    assets:bank:checking
+
+2026-09-19 Riley Chen | Paid bill RC-0154  ; bill: RC-0154, vendor: Riley Chen, 1099: yes
+    liabilities:accounts payable  $1,600.00
+    assets:bank:checking
+
+2026-09-20 Harbor Dental | Payment for invoice 1106  ; invoice: 1106
+    assets:bank:checking        $1,330.00
+    assets:accounts receivable  $-1,330.00  ; customer: Harbor Dental
+
+2026-09-21 Cedar & Pine Co. | Payment for invoice 1105  ; invoice: 1105
+    assets:bank:checking        $2,470.00
+    assets:accounts receivable  $-2,470.00  ; customer: Cedar & Pine Co.
+
+2026-09-24 Pixel Foundry | Bill PF-375  ; bill: PF-375, vendor: Pixel Foundry, due: 2026-10-24, 1099: yes
+    expenses:contractors          $1,850.00
+    liabilities:accounts payable
+
+2026-09-25 Riley Chen | Bill RC-0155  ; bill: RC-0155, vendor: Riley Chen, due: 2026-10-10, 1099: yes
+    expenses:contractors          $1,100.00
+    liabilities:accounts payable
+
+2026-09-25 Cloudberry Hosting | Paid bill CH-202609  ; bill: CH-202609, vendor: Cloudberry Hosting
+    liabilities:accounts payable  $84.00
+    assets:bank:checking
+
+2026-09-28 Harbor Dental | Invoice 1108  ; invoice: 1108, due: 2026-10-28
+    assets:accounts receivable  $2,660.00  ; customer: Harbor Dental
+    income:consulting           $-2,660.00  ; customer: Harbor Dental, item: Design and development, hours: 28
+
+2026-10-03 Sketchbook Cloud | monthly plan
+    expenses:studio:software  $16.00
+    assets:bank:checking
+
+2026-10-04 Riley Chen | Paid bill RC-0155  ; bill: RC-0155, vendor: Riley Chen, 1099: yes
+    liabilities:accounts payable  $1,100.00
+    assets:bank:checking
+
+2026-10-05 Harbor Dental | Payment for invoice 1107  ; invoice: 1107
+    assets:bank:checking        $1,805.00
+    assets:accounts receivable  $-1,805.00  ; customer: Harbor Dental
+
+2026-10-05 Cloudberry Hosting | Bill CH-202610  ; bill: CH-202610, vendor: Cloudberry Hosting, due: 2026-11-04
+    expenses:studio:hosting       $84.00
+    liabilities:accounts payable
+
+2026-10-11 Northwind Traders | Invoice 1109  ; invoice: 1109, due: 2026-11-10
+    assets:accounts receivable  $760.00  ; customer: Northwind Traders
+    income:consulting           $-760.00  ; customer: Northwind Traders, item: Design and development, hours: 8
+
+2026-10-19 Riley Chen | Bill RC-0156  ; bill: RC-0156, vendor: Riley Chen, due: 2026-11-03, 1099: yes
+    expenses:contractors          $1,000.00
+    liabilities:accounts payable
+
+2026-10-20 Northwind Traders | Invoice 1110  ; invoice: 1110, due: 2026-11-19
+    assets:accounts receivable  $1,805.00  ; customer: Northwind Traders
+    income:consulting           $-1,805.00  ; customer: Northwind Traders, item: Design and development, hours: 19
+
+2026-10-28 Harbor Dental | Invoice 1111  ; invoice: 1111, due: 2026-11-27
+    assets:accounts receivable  $2,497.00  ; customer: Harbor Dental
+    income:consulting           $-2,280.00  ; customer: Harbor Dental, item: Design and development, hours: 24
+    income:products             $-200.00  ; customer: Harbor Dental, item: Brand kit
+    liabilities:sales-tax       $-17.00  ; customer: Harbor Dental
+
+2026-10-29 Riley Chen | Paid bill RC-0156  ; bill: RC-0156, vendor: Riley Chen, 1099: yes
+    liabilities:accounts payable  $1,000.00
+    assets:bank:checking
+
+2026-11-03 Sketchbook Cloud | monthly plan
+    expenses:studio:software  $16.00
+    assets:bank:checking
+
+2026-11-05 Cedar & Pine Co. | Invoice 1112  ; invoice: 1112, due: 2026-12-05
+    assets:accounts receivable  $2,660.00  ; customer: Cedar & Pine Co.
+    income:consulting           $-2,660.00  ; customer: Cedar & Pine Co., item: Design and development, hours: 28
+
+2026-11-05 Northwind Traders | Payment for invoice 1110  ; invoice: 1110
+    assets:bank:checking        $1,805.00
+    assets:accounts receivable  $-1,805.00  ; customer: Northwind Traders
+
+2026-11-05 Cloudberry Hosting | Bill CH-202611  ; bill: CH-202611, vendor: Cloudberry Hosting, due: 2026-12-05
+    expenses:studio:hosting       $84.00
+    liabilities:accounts payable
+
+2026-11-07 Harbor Dental | Payment for invoice 1108  ; invoice: 1108
+    assets:bank:checking        $2,660.00
+    assets:accounts receivable  $-2,660.00  ; customer: Harbor Dental
+
+2026-11-09 Northwind Traders | Payment for invoice 1109  ; invoice: 1109
+    assets:bank:checking        $760.00
+    assets:accounts receivable  $-760.00  ; customer: Northwind Traders
+
+2026-11-11 Riley Chen | Bill RC-0157  ; bill: RC-0157, vendor: Riley Chen, due: 2026-11-26, 1099: yes
+    expenses:contractors          $1,000.00
+    liabilities:accounts payable
+
+2026-11-16 Northwind Traders | Invoice 1113  ; invoice: 1113, due: 2026-12-16
+    assets:accounts receivable  $2,470.00  ; customer: Northwind Traders
+    income:consulting           $-2,470.00  ; customer: Northwind Traders, item: Design and development, hours: 26
+
+2026-11-20 Department of Revenue | Sales tax for 2026-10
+    liabilities:sales-tax  $17.00
+    assets:bank:checking
+
+2026-11-25 Cloudberry Hosting | Paid bill CH-202611  ; bill: CH-202611, vendor: Cloudberry Hosting
+    liabilities:accounts payable  $84.00
+    assets:bank:checking
+
+2026-11-27 Harbor Dental | Invoice 1114  ; invoice: 1114, due: 2026-12-27
+    assets:accounts receivable  $2,375.00  ; customer: Harbor Dental
+    income:consulting           $-2,375.00  ; customer: Harbor Dental, item: Design and development, hours: 25
+
+2026-11-29 Inkwell Type Co. | Bill INK-2207  ; bill: INK-2207, vendor: Inkwell Type Co., due: 2026-12-29
+    expenses:studio:software      $240.00
+    liabilities:accounts payable
+
+2026-12-03 Sketchbook Cloud | monthly plan
+    expenses:studio:software  $16.00
+    assets:bank:checking
+
+2026-12-05 Cloudberry Hosting | Bill CH-202612  ; bill: CH-202612, vendor: Cloudberry Hosting, due: 2027-01-04
+    expenses:studio:hosting       $84.00
+    liabilities:accounts payable
+
+2026-12-05 Riley Chen | Bill RC-0158  ; bill: RC-0158, vendor: Riley Chen, due: 2026-12-20, 1099: yes
+    expenses:contractors          $1,400.00
+    liabilities:accounts payable
+
+2026-12-06 Bluebird Bakery | Invoice 1115  ; invoice: 1115, due: 2027-01-05
+    assets:accounts receivable  $2,619.00  ; customer: Bluebird Bakery
+    income:consulting           $-2,185.00  ; customer: Bluebird Bakery, item: Design and development, hours: 23
+    income:products             $-400.00  ; customer: Bluebird Bakery, item: Brand kit
+    liabilities:sales-tax       $-34.00  ; customer: Bluebird Bakery

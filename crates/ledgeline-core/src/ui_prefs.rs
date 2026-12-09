@@ -233,6 +233,15 @@ pub enum Kind {
     /// A list of short text filters (`returnIncomeAccounts`: account-name
     /// fragments), deduplicated, in order. An empty list is a value: "none".
     Filters { default: &'static [&'static str] },
+    /// Up to `max` quick-log favourites, in order (Reporter's pinned
+    /// trackers and money pairs, plan 58 U9/U10, and entry templates, plan
+    /// 59 F7): each an account, an optional commodity and an optional `from`
+    /// account, or a template by name. Written as an array of inline tables
+    /// (`{account = "expenses:coffee", from = "assets:cash", commodity =
+    /// "$"}`, `{template = "Lift"}`), absent members left out. Deduplicated;
+    /// each name bounded and free of control characters; the user checks
+    /// them against the journal again.
+    Favourites { max: usize },
 }
 
 /// One preference. `key` is the wire name; a dotted key (`columns.date`) is a
@@ -441,6 +450,143 @@ pub enum PrefValue {
     Tickers(Vec<String>),
     Filters(Vec<String>),
     Names(Vec<String>),
+    Favourites(Vec<Favourite>),
+}
+
+/// One [`Kind::Favourites`] entry: a tracker or money pair by account, or
+/// an entry template by name ([`Favourite::template`]; its account is
+/// empty).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Favourite {
+    /// The account: a tracker's, or the one a money entry goes to; empty for
+    /// a template.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub account: String,
+    /// The commodity a bare number is in, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commodity: Option<String>,
+    /// For a money pair, the account paying.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// An entry template's name (plan 59 F7): the `template:` tag's value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+}
+
+/// The longest [`Favourite::commodity`] kept.
+const MAX_COMMODITY_BYTES: usize = 64;
+
+impl Favourite {
+    /// A favourite from its parts, checked: a non-empty account, a short
+    /// commodity, every part trimmed and free of control characters; an
+    /// empty commodity or `from` is none.
+    ///
+    /// # Errors
+    /// Why a part is refused.
+    pub fn new(
+        account: &str,
+        commodity: Option<&str>,
+        from: Option<&str>,
+    ) -> Result<Self, &'static str> {
+        let account = check_name(account)?;
+        if account.is_empty() {
+            return Err("has an entry with no account");
+        }
+        let optional = |text: Option<&str>| -> Result<Option<String>, &'static str> {
+            Ok(match text.map(check_name).transpose()? {
+                Some(t) if t.is_empty() => None,
+                other => other,
+            })
+        };
+        let commodity = optional(commodity)?;
+        if commodity
+            .as_ref()
+            .is_some_and(|c| c.len() > MAX_COMMODITY_BYTES)
+        {
+            return Err("has a commodity that is too long");
+        }
+        Ok(Self {
+            account,
+            commodity,
+            from: optional(from)?,
+            template: None,
+        })
+    }
+
+    /// An entry template's favourite, by name: trimmed, non-empty, free of
+    /// control characters, bounded.
+    ///
+    /// # Errors
+    /// Why the name is refused.
+    pub fn template(name: &str) -> Result<Self, &'static str> {
+        let name = check_name(name)?;
+        if name.is_empty() {
+            return Err("has a template with no name");
+        }
+        Ok(Self {
+            account: String::new(),
+            commodity: None,
+            from: None,
+            template: Some(name),
+        })
+    }
+
+    /// A favourite from a file's or a patch's members: a template when
+    /// `template` is given (and nothing else is), else an account's.
+    fn from_parts(
+        account: Option<&str>,
+        commodity: Option<&str>,
+        from: Option<&str>,
+        template: Option<&str>,
+    ) -> Result<Self, &'static str> {
+        // An empty member is no member (a client may send `account: ""`).
+        match (
+            given(template),
+            given(account),
+            given(commodity),
+            given(from),
+        ) {
+            (Some(name), None, None, None) => Self::template(name),
+            (Some(_), ..) => Err("has a template entry with other members"),
+            (None, Some(account), ..) => Self::new(account, commodity, from),
+            (None, None, ..) => Err("has an entry with no account"),
+        }
+    }
+
+    fn to_json(&self) -> Json {
+        serde_json::to_value(self).unwrap_or(Json::Null)
+    }
+
+    fn to_toml(&self) -> toml_edit::Value {
+        let mut table = InlineTable::new();
+        if let Some(template) = &self.template {
+            table.insert("template", template.as_str().into());
+            return toml_edit::Value::InlineTable(table);
+        }
+        table.insert("account", self.account.as_str().into());
+        if let Some(from) = &self.from {
+            table.insert("from", from.as_str().into());
+        }
+        if let Some(commodity) = &self.commodity {
+            table.insert("commodity", commodity.as_str().into());
+        }
+        toml_edit::Value::InlineTable(table)
+    }
+}
+
+/// `text` unless it is empty or blank: an empty member is no member.
+fn given(text: Option<&str>) -> Option<&str> {
+    text.filter(|t| !t.trim().is_empty())
+}
+
+/// `favourites` once each, in first-seen order.
+fn dedupe_favourites(favourites: Vec<Favourite>) -> Vec<Favourite> {
+    favourites.into_iter().fold(Vec::new(), |mut kept, f| {
+        if !kept.contains(&f) {
+            kept.push(f);
+        }
+        kept
+    })
 }
 
 /// The most entries a [`Kind::Filters`] list keeps, and the longest entry.
@@ -473,6 +619,7 @@ impl Kind {
                 PrefValue::Filters(default.iter().map(ToString::to_string).collect())
             }
             Self::Names { .. } => PrefValue::Names(Vec::new()),
+            Self::Favourites { .. } => PrefValue::Favourites(Vec::new()),
         }
     }
 
@@ -566,6 +713,35 @@ impl Kind {
                     note,
                 ))
             }
+            Self::Favourites { max } => {
+                let entries = value.as_array().ok_or("must be a list of favourites")?;
+                let read: Vec<Favourite> = entries
+                    .iter()
+                    .filter_map(|entry| {
+                        let table = entry.as_inline_table()?;
+                        let text = |key: &str| table.get(key).and_then(toml_edit::Value::as_str);
+                        Favourite::from_parts(
+                            text("account"),
+                            text("commodity"),
+                            text("from"),
+                            text("template"),
+                        )
+                        .ok()
+                    })
+                    .collect();
+                let kept = dedupe_favourites(read);
+                let note = if kept.len() > max {
+                    Some("has too many entries; only the first ones are used")
+                } else if kept.len() < entries.len() {
+                    Some("has entries that are not favourites; they are ignored")
+                } else {
+                    None
+                };
+                Ok((
+                    PrefValue::Favourites(kept.into_iter().take(max).collect()),
+                    note,
+                ))
+            }
         }
     }
 
@@ -635,8 +811,53 @@ impl Kind {
                     .collect::<Result<Vec<_>, _>>()
                     .map(PrefValue::Names)
             }
+            Self::Favourites { max } => {
+                let entries = value.as_array().ok_or("must be a list of favourites")?;
+                let read = entries
+                    .iter()
+                    .map(favourite_json)
+                    .collect::<Result<Vec<_>, _>>()?;
+                let kept = dedupe_favourites(read);
+                if kept.len() > max {
+                    return Err("has too many entries");
+                }
+                Ok(PrefValue::Favourites(kept))
+            }
         }
     }
+}
+
+/// One favourite from a patch: `{"account": …, "commodity"?: …, "from"?: …}`
+/// or `{"template": …}` (a member may be `null`), nothing else.
+fn favourite_json(value: &Json) -> Result<Favourite, &'static str> {
+    const BAD: &str = "must be a list of {account, commodity, from} or {template} objects";
+    let object = value.as_object().ok_or(BAD)?;
+    if object
+        .keys()
+        .any(|k| !matches!(k.as_str(), "account" | "commodity" | "from" | "template"))
+    {
+        return Err(BAD);
+    }
+    let text = |key: &str| -> Result<Option<&str>, &'static str> {
+        match object.get(key) {
+            None | Some(Json::Null) => Ok(None),
+            Some(Json::String(text)) => Ok(Some(text)),
+            Some(_) => Err(BAD),
+        }
+    };
+    Favourite::from_parts(
+        text("account")?,
+        text("commodity")?,
+        text("from")?,
+        text("template")?,
+    )
+    .map_err(|why| {
+        if why == "has an entry with no account" {
+            BAD
+        } else {
+            why
+        }
+    })
 }
 
 /// `value` rounded to a whole number, when it is a finite float in range.
@@ -728,6 +949,9 @@ impl PrefValue {
             Self::Tickers(symbols) | Self::Filters(symbols) | Self::Names(symbols) => {
                 Json::from(symbols.clone())
             }
+            Self::Favourites(favourites) => {
+                Json::Array(favourites.iter().map(Favourite::to_json).collect())
+            }
         }
     }
 
@@ -741,6 +965,9 @@ impl PrefValue {
             Self::FileId(id) => toml_edit::Value::from(id.as_deref().unwrap_or_default()),
             Self::Tickers(symbols) | Self::Filters(symbols) | Self::Names(symbols) => {
                 toml_edit::Value::Array(symbols.iter().map(String::as_str).collect())
+            }
+            Self::Favourites(favourites) => {
+                toml_edit::Value::Array(favourites.iter().map(Favourite::to_toml).collect())
             }
         }
     }
@@ -2302,9 +2529,7 @@ mod tests {
     fn the_defaults_are_the_spas() {
         let (prefs, issues) = effective("", "");
         assert!(issues.is_empty());
-        assert_eq!(
-            prefs,
-            json!({
+        let mut expected = json!({
                 "columns": {"date": true, "status": true, "description": true, "accounts": true, "amount": true},
                 "insightsOpen": true,
                 "insightsTab": "activity",
@@ -2346,8 +2571,10 @@ mod tests {
                 "journalDetail": false,
                 "journalAmounts": "signed",
                 "lotsNoticeSeen": false,
-            })
-        );
+        });
+        // Past `json!`'s recursion limit, so added on its own.
+        expected["dismissedSuggestions"] = json!([]);
+        assert_eq!(prefs, expected);
     }
 
     #[test]
@@ -2736,6 +2963,115 @@ unknownKey = { deep = [1, 2] }
     }
 
     #[test]
+    fn favourites_round_trip_and_refuse_what_they_cant_keep() {
+        let kind = Kind::Favourites { max: 5 };
+        let ok = kind
+            .check_json(&serde_json::json!([
+                {"account": "fitness:run", "commodity": "mi"},
+                {"account": " expenses:coffee ", "from": "assets:cash", "commodity": "$"},
+                {"account": "habits:floss", "commodity": null, "from": ""},
+                {"account": "fitness:run", "commodity": "mi"},
+            ]))
+            .expect("favourites");
+        let PrefValue::Favourites(list) = &ok else {
+            panic!("{ok:?}")
+        };
+        assert_eq!(list.len(), 3, "deduplicated");
+        assert_eq!(list[1].account, "expenses:coffee", "trimmed");
+        assert_eq!(list[1].from.as_deref(), Some("assets:cash"));
+        assert_eq!(list[2].from, None, "empty is none");
+        // On the wire and in the file, absent members are left out.
+        assert_eq!(
+            ok.to_json()[2],
+            serde_json::json!({"account": "habits:floss"})
+        );
+        assert_eq!(
+            ok.to_toml().to_string(),
+            r#"[{ account = "fitness:run", commodity = "mi" }, { account = "expenses:coffee", from = "assets:cash", commodity = "$" }, { account = "habits:floss" }]"#
+        );
+        // What the file holds reads back as written.
+        let item = Item::Value(ok.to_toml());
+        assert_eq!(kind.check_toml(&item).expect("reads"), (ok.clone(), None));
+
+        for bad in [
+            serde_json::json!("fitness:run"),
+            serde_json::json!([{"commodity": "mi"}]),
+            serde_json::json!([{"account": ""}]),
+            serde_json::json!([{"account": "a\u{7}"}]),
+            serde_json::json!([{"account": "a", "colour": "red"}]),
+            serde_json::json!([{"account": "a", "commodity": 3}]),
+            serde_json::json!([{"account": "a", "commodity": "x".repeat(65)}]),
+            serde_json::json!([{"account": "a"}, {"account": "b"}, {"account": "c"}, {"account": "d"}, {"account": "e"}, {"account": "f"}]),
+        ] {
+            assert!(kind.check_json(&bad).is_err(), "{bad}");
+        }
+        // A hand-edited file: bad entries are dropped with a note, the rest kept.
+        let document = parse(concat!(
+            "list = [{ account = \"fitness:run\" }, \"stray\", { commodity = \"$\" }, ",
+            "{ account = \"a\" }, { account = \"b\" }, { account = \"c\" }, { account = \"d\" }, { account = \"e\" }]\n",
+        ));
+        let (value, note) = kind
+            .check_toml(document.get("list").expect("list"))
+            .expect("lenient");
+        let PrefValue::Favourites(list) = value else {
+            panic!()
+        };
+        assert_eq!(list.len(), 5);
+        assert_eq!(list[0].account, "fitness:run");
+        assert!(note.is_some());
+    }
+
+    #[test]
+    fn template_favourites_sit_beside_the_older_kinds() {
+        let kind = Kind::Favourites { max: 5 };
+        let ok = kind
+            .check_json(&serde_json::json!([
+                {"account": "fitness:run", "commodity": "mi"},
+                {"template": " Lift "},
+                {"template": "Lift", "account": "", "from": null},
+            ]))
+            .expect("favourites");
+        let PrefValue::Favourites(list) = &ok else {
+            panic!("{ok:?}")
+        };
+        assert_eq!(list.len(), 2, "deduplicated");
+        assert_eq!(list[1].template.as_deref(), Some("Lift"), "trimmed");
+        assert_eq!(list[1].account, "");
+        assert_eq!(ok.to_json()[1], serde_json::json!({"template": "Lift"}));
+        assert_eq!(
+            ok.to_toml().to_string(),
+            r#"[{ account = "fitness:run", commodity = "mi" }, { template = "Lift" }]"#
+        );
+        let item = Item::Value(ok.to_toml());
+        assert_eq!(kind.check_toml(&item).expect("reads"), (ok.clone(), None));
+
+        for bad in [
+            serde_json::json!([{"template": ""}]),
+            serde_json::json!([{"template": "a\u{7}"}]),
+            serde_json::json!([{"template": "Lift", "account": "x"}]),
+            serde_json::json!([{"template": "Lift", "commodity": "lb"}]),
+            serde_json::json!([{"template": 3}]),
+        ] {
+            assert!(kind.check_json(&bad).is_err(), "{bad}");
+        }
+        // An older file (accounts only) still reads; a hand-made template
+        // entry with an account too is dropped with a note.
+        let document = parse(concat!(
+            "list = [{ account = \"fitness:run\" }, { template = \"Lift\", account = \"x\" }, ",
+            "{ template = \"Book\" }]\n",
+        ));
+        let (value, note) = kind
+            .check_toml(document.get("list").expect("list"))
+            .expect("lenient");
+        let PrefValue::Favourites(list) = value else {
+            panic!()
+        };
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[1].template.as_deref(), Some("Book"));
+        assert!(note.is_some());
+    }
+
+    #[test]
     fn a_per_ledger_key_is_read_only_from_its_ledgers_table() {
         let document = parse(concat!(
             "lastProjectionId = \"old.journal\"\n",
@@ -2770,6 +3106,26 @@ unknownKey = { deep = [1, 2] }
                 "the top-level spelling is never read"
             );
         }
+    }
+
+    #[test]
+    fn dismissed_suggestions_are_kept_per_ledger() {
+        let patch = Patch::from_json(
+            S,
+            &json!({"dismissedSuggestions": ["S4 assets:receivable:alder-co"]}),
+        )
+        .unwrap();
+        let mut document = DocumentMut::new();
+        patch_global(S, &mut document, Some("/books/a/main.journal"), &patch).unwrap();
+        let a = global_values(S, &document, Some("/books/a/main.journal"));
+        assert_eq!(
+            a.values.get("dismissedSuggestions"),
+            Some(&PrefValue::Names(vec![
+                "S4 assets:receivable:alder-co".to_string()
+            ]))
+        );
+        let b = global_values(S, &document, Some("/books/b/main.journal"));
+        assert!(!b.values.contains_key("dismissedSuggestions"));
     }
 
     #[test]

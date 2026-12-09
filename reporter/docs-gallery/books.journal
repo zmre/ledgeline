@@ -1,0 +1,1551 @@
+; Invented books for the Reporter manual's display-type gallery.
+; Written by generate.py (fixed formulas, no randomness). No real data.
+
+commodity $1,000.00
+commodity 1.0 mi
+commodity 1.0 lb
+
+account assets:checking        ; type: C
+account income:salary          ; type: R
+account expenses               ; type: X
+account expenses:rent
+account expenses:groceries
+account expenses:dining
+account expenses:coffee
+account expenses:utilities
+account expenses:transport
+account expenses:books
+account fitness:run            ; track: sum, unit: mi, tags: type, better: up
+account body:weight            ; track: level, unit: lb, better: down, target: 175
+account habits:meditate        ; track: check
+
+~ monthly from 2026-06-01
+    expenses:groceries        $520.00
+    expenses:dining           $220.00
+    expenses:coffee            $70.00
+    expenses:transport        $120.00
+    assets:checking
+
+~ weekly from 2026-06-01
+    (fitness:run)             12.0 mi
+
+~ daily from 2026-06-01
+    (habits:meditate)            1
+
+2026-06-01 Payroll
+    assets:checking        $4,800.00
+    income:salary
+
+2026-06-01 Transit pass
+    expenses:transport     $95.00
+    assets:checking
+
+2026-06-01 Weigh-in
+    (body:weight)          = 186.0 lb
+
+2026-06-01 Meditate
+    (habits:meditate)      1
+
+2026-06-02 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-06-02 Run
+    (fitness:run)          3.7 mi  ; type:easy
+
+2026-06-02 Meditate
+    (habits:meditate)      1
+
+2026-06-03 Rent
+    expenses:rent          $1,650.00
+    assets:checking
+
+2026-06-03 Meditate
+    (habits:meditate)      1
+
+2026-06-04 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-06-04 Run
+    (fitness:run)          3.3 mi  ; type:easy
+
+2026-06-04 Meditate
+    (habits:meditate)      1
+
+2026-06-06 Green Market
+    expenses:groceries     $96.00
+    assets:checking
+
+2026-06-06 Meditate
+    (habits:meditate)      1
+
+2026-06-07 Long run
+    (fitness:run)          7.8 mi  ; type:long
+
+2026-06-07 Meditate
+    (habits:meditate)      1
+
+2026-06-08 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-06-08 Weigh-in
+    (body:weight)          = 187.2 lb
+
+2026-06-09 Run
+    (fitness:run)          3.2 mi  ; type:easy
+
+2026-06-09 Meditate
+    (habits:meditate)      1
+
+2026-06-10 Corner Bistro
+    expenses:dining        $60.00
+    assets:checking
+
+2026-06-10 Meditate
+    (habits:meditate)      1
+
+2026-06-11 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-06-11 Run
+    (fitness:run)          3.7 mi  ; type:easy
+
+2026-06-11 Meditate
+    (habits:meditate)      1
+
+2026-06-12 City utilities
+    expenses:utilities     $152.00
+    assets:checking
+
+2026-06-12 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-06-12 Meditate
+    (habits:meditate)      1
+
+2026-06-13 Green Market
+    expenses:groceries     $130.00
+    assets:checking
+
+2026-06-13 Corner Bistro
+    expenses:dining        $33.00
+    assets:checking
+
+2026-06-13 Meditate
+    (habits:meditate)      1
+
+2026-06-14 Long run
+    (fitness:run)          7.4 mi  ; type:long
+
+2026-06-15 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-06-15 Weigh-in
+    (body:weight)          = 186.3 lb
+
+2026-06-15 Meditate
+    (habits:meditate)      1
+
+2026-06-16 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-06-16 Run
+    (fitness:run)          3.6 mi  ; type:easy
+
+2026-06-16 Meditate
+    (habits:meditate)      1
+
+2026-06-17 Corner Bistro
+    expenses:dining        $62.00
+    assets:checking
+
+2026-06-17 Meditate
+    (habits:meditate)      1
+
+2026-06-18 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-06-18 Run
+    (fitness:run)          3.2 mi  ; type:easy
+
+2026-06-18 Meditate
+    (habits:meditate)      1
+
+2026-06-19 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-06-19 Meditate
+    (habits:meditate)      1
+
+2026-06-20 Green Market
+    expenses:groceries     $107.00
+    assets:checking
+
+2026-06-20 Corner Bistro
+    expenses:dining        $35.00
+    assets:checking
+
+2026-06-20 Bookshop
+    expenses:books         $38.00
+    assets:checking
+
+2026-06-20 Meditate
+    (habits:meditate)      1
+
+2026-06-21 Long run
+    (fitness:run)          7.0 mi  ; type:long
+
+2026-06-22 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-06-22 Weigh-in
+    (body:weight)          = 185.3 lb
+
+2026-06-22 Meditate
+    (habits:meditate)      1
+
+2026-06-23 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-06-23 Run
+    (fitness:run)          3.1 mi  ; type:easy
+
+2026-06-24 Meditate
+    (habits:meditate)      1
+
+2026-06-25 Run
+    (fitness:run)          3.6 mi  ; type:trail
+
+2026-06-25 Meditate
+    (habits:meditate)      1
+
+2026-06-26 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-06-26 Meditate
+    (habits:meditate)      1
+
+2026-06-27 Green Market
+    expenses:groceries     $141.00
+    assets:checking
+
+2026-06-27 Meditate
+    (habits:meditate)      1
+
+2026-06-28 Long run
+    (fitness:run)          6.6 mi  ; type:long
+
+2026-06-28 Meditate
+    (habits:meditate)      1
+
+2026-06-29 Weigh-in
+    (body:weight)          = 186.5 lb
+
+2026-06-29 Meditate
+    (habits:meditate)      1
+
+2026-06-30 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-06-30 Run
+    (fitness:run)          3.5 mi  ; type:trail
+
+2026-06-30 Meditate
+    (habits:meditate)      1
+
+2026-07-01 Payroll
+    assets:checking        $4,800.00
+    income:salary
+
+2026-07-01 Corner Bistro
+    expenses:dining        $27.00
+    assets:checking
+
+2026-07-01 Meditate
+    (habits:meditate)      1
+
+2026-07-02 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-07-02 Run
+    (fitness:run)          3.1 mi  ; type:easy
+
+2026-07-03 Rent
+    expenses:rent          $1,650.00
+    assets:checking
+
+2026-07-03 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-07-03 Meditate
+    (habits:meditate)      1
+
+2026-07-04 Green Market
+    expenses:groceries     $118.00
+    assets:checking
+
+2026-07-04 Corner Bistro
+    expenses:dining        $39.00
+    assets:checking
+
+2026-07-05 Long run
+    (fitness:run)          6.2 mi  ; type:long
+
+2026-07-05 Meditate
+    (habits:meditate)      1
+
+2026-07-06 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-07-06 Transit pass
+    expenses:transport     $95.00
+    assets:checking
+
+2026-07-06 Weigh-in
+    (body:weight)          = 185.6 lb
+
+2026-07-06 Meditate
+    (habits:meditate)      1
+
+2026-07-07 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-07-07 Run
+    (fitness:run)          3.0 mi  ; type:easy
+
+2026-07-07 Meditate
+    (habits:meditate)      1
+
+2026-07-08 Corner Bistro
+    expenses:dining        $29.00
+    assets:checking
+
+2026-07-08 Meditate
+    (habits:meditate)      1
+
+2026-07-09 Run
+    (fitness:run)          3.5 mi  ; type:easy
+
+2026-07-09 Meditate
+    (habits:meditate)      1
+
+2026-07-10 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-07-10 Meditate
+    (habits:meditate)      1
+
+2026-07-11 Green Market
+    expenses:groceries     $95.00
+    assets:checking
+
+2026-07-11 Corner Bistro
+    expenses:dining        $41.00
+    assets:checking
+
+2026-07-12 City utilities
+    expenses:utilities     $114.00
+    assets:checking
+
+2026-07-12 Long run
+    (fitness:run)          8.3 mi  ; type:long
+
+2026-07-12 Meditate
+    (habits:meditate)      1
+
+2026-07-13 Weigh-in
+    (body:weight)          = 184.7 lb
+
+2026-07-13 Meditate
+    (habits:meditate)      1
+
+2026-07-14 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-07-14 Run
+    (fitness:run)          3.4 mi  ; type:easy
+
+2026-07-14 Meditate
+    (habits:meditate)      1
+
+2026-07-15 Meditate
+    (habits:meditate)      1
+
+2026-07-16 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-07-16 Run
+    (fitness:run)          3.0 mi  ; type:easy
+
+2026-07-16 Meditate
+    (habits:meditate)      1
+
+2026-07-18 Green Market
+    expenses:groceries     $129.00
+    assets:checking
+
+2026-07-18 Meditate
+    (habits:meditate)      1
+
+2026-07-19 Long run
+    (fitness:run)          7.9 mi  ; type:long
+
+2026-07-19 Meditate
+    (habits:meditate)      1
+
+2026-07-20 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-07-20 Weigh-in
+    (body:weight)          = 183.8 lb
+
+2026-07-21 Run
+    (fitness:run)          3.8 mi  ; type:easy
+
+2026-07-21 Meditate
+    (habits:meditate)      1
+
+2026-07-22 Corner Bistro
+    expenses:dining        $33.00
+    assets:checking
+
+2026-07-22 Meditate
+    (habits:meditate)      1
+
+2026-07-23 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-07-23 Run
+    (fitness:run)          3.4 mi  ; type:easy
+
+2026-07-23 Meditate
+    (habits:meditate)      1
+
+2026-07-24 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-07-24 Meditate
+    (habits:meditate)      1
+
+2026-07-25 Green Market
+    expenses:groceries     $106.00
+    assets:checking
+
+2026-07-25 Corner Bistro
+    expenses:dining        $45.00
+    assets:checking
+
+2026-07-25 Meditate
+    (habits:meditate)      1
+
+2026-07-26 Long run
+    (fitness:run)          7.5 mi  ; type:long
+
+2026-07-26 Meditate
+    (habits:meditate)      1
+
+2026-07-27 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-07-27 Weigh-in
+    (body:weight)          = 184.9 lb
+
+2026-07-27 Meditate
+    (habits:meditate)      1
+
+2026-07-28 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-07-28 Run
+    (fitness:run)          3.3 mi  ; type:easy
+
+2026-07-28 Meditate
+    (habits:meditate)      1
+
+2026-07-29 Corner Bistro
+    expenses:dining        $35.00
+    assets:checking
+
+2026-07-30 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-07-30 Run
+    (fitness:run)          3.8 mi  ; type:trail
+
+2026-07-31 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-07-31 Meditate
+    (habits:meditate)      1
+
+2026-08-01 Payroll
+    assets:checking        $4,800.00
+    income:salary
+
+2026-08-01 Green Market
+    expenses:groceries     $140.00
+    assets:checking
+
+2026-08-01 Corner Bistro
+    expenses:dining        $47.00
+    assets:checking
+
+2026-08-01 Meditate
+    (habits:meditate)      1
+
+2026-08-02 Long run
+    (fitness:run)          7.1 mi  ; type:long
+
+2026-08-02 Meditate
+    (habits:meditate)      1
+
+2026-08-03 Rent
+    expenses:rent          $1,650.00
+    assets:checking
+
+2026-08-03 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-08-03 Transit pass
+    expenses:transport     $95.00
+    assets:checking
+
+2026-08-03 Weigh-in
+    (body:weight)          = 184.0 lb
+
+2026-08-03 Meditate
+    (habits:meditate)      1
+
+2026-08-04 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-08-04 Run
+    (fitness:run)          3.7 mi  ; type:easy
+
+2026-08-04 Meditate
+    (habits:meditate)      1
+
+2026-08-05 Corner Bistro
+    expenses:dining        $37.00
+    assets:checking
+
+2026-08-05 Meditate
+    (habits:meditate)      1
+
+2026-08-06 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-08-06 Run
+    (fitness:run)          3.3 mi  ; type:easy
+
+2026-08-06 Meditate
+    (habits:meditate)      1
+
+2026-08-07 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-08-08 Green Market
+    expenses:groceries     $117.00
+    assets:checking
+
+2026-08-08 Corner Bistro
+    expenses:dining        $49.00
+    assets:checking
+
+2026-08-08 Meditate
+    (habits:meditate)      1
+
+2026-08-09 Long run
+    (fitness:run)          6.7 mi  ; type:long
+
+2026-08-09 Meditate
+    (habits:meditate)      1
+
+2026-08-10 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-08-10 Weigh-in
+    (body:weight)          = 183.1 lb
+
+2026-08-10 Meditate
+    (habits:meditate)      1
+
+2026-08-11 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-08-11 Run
+    (fitness:run)          3.2 mi  ; type:easy
+
+2026-08-11 Meditate
+    (habits:meditate)      1
+
+2026-08-12 City utilities
+    expenses:utilities     $121.00
+    assets:checking
+
+2026-08-13 Run
+    (fitness:run)          3.7 mi  ; type:easy
+
+2026-08-13 Meditate
+    (habits:meditate)      1
+
+2026-08-14 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-08-14 Meditate
+    (habits:meditate)      1
+
+2026-08-15 Green Market
+    expenses:groceries     $94.00
+    assets:checking
+
+2026-08-15 Meditate
+    (habits:meditate)      1
+
+2026-08-16 Long run
+    (fitness:run)          6.3 mi  ; type:long
+
+2026-08-17 Weigh-in
+    (body:weight)          = 184.3 lb
+
+2026-08-17 Meditate
+    (habits:meditate)      1
+
+2026-08-18 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-08-18 Run
+    (fitness:run)          3.6 mi  ; type:easy
+
+2026-08-18 Meditate
+    (habits:meditate)      1
+
+2026-08-19 Corner Bistro
+    expenses:dining        $41.00
+    assets:checking
+
+2026-08-19 Meditate
+    (habits:meditate)      1
+
+2026-08-20 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-08-20 Bookshop
+    expenses:books         $40.00
+    assets:checking
+
+2026-08-20 Run
+    (fitness:run)          3.2 mi  ; type:trail
+
+2026-08-20 Meditate
+    (habits:meditate)      1
+
+2026-08-21 Meditate
+    (habits:meditate)      1
+
+2026-08-22 Green Market
+    expenses:groceries     $128.00
+    assets:checking
+
+2026-08-22 Corner Bistro
+    expenses:dining        $53.00
+    assets:checking
+
+2026-08-22 Meditate
+    (habits:meditate)      1
+
+2026-08-23 Long run
+    (fitness:run)          8.4 mi  ; type:long
+
+2026-08-23 Meditate
+    (habits:meditate)      1
+
+2026-08-24 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-08-24 Weigh-in
+    (body:weight)          = 183.4 lb
+
+2026-08-24 Meditate
+    (habits:meditate)      1
+
+2026-08-25 Run
+    (fitness:run)          3.1 mi  ; type:trail
+
+2026-08-26 Corner Bistro
+    expenses:dining        $43.00
+    assets:checking
+
+2026-08-26 Meditate
+    (habits:meditate)      1
+
+2026-08-27 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-08-27 Run
+    (fitness:run)          3.6 mi  ; type:easy
+
+2026-08-27 Meditate
+    (habits:meditate)      1
+
+2026-08-28 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-08-28 Meditate
+    (habits:meditate)      1
+
+2026-08-29 Green Market
+    expenses:groceries     $105.00
+    assets:checking
+
+2026-08-29 Corner Bistro
+    expenses:dining        $55.00
+    assets:checking
+
+2026-08-29 Meditate
+    (habits:meditate)      1
+
+2026-08-30 Long run
+    (fitness:run)          8.0 mi  ; type:long
+
+2026-08-30 Meditate
+    (habits:meditate)      1
+
+2026-08-31 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-08-31 Weigh-in
+    (body:weight)          = 182.4 lb
+
+2026-08-31 Meditate
+    (habits:meditate)      1
+
+2026-09-01 Payroll
+    assets:checking        $4,800.00
+    income:salary
+
+2026-09-01 Run
+    (fitness:run)          3.5 mi  ; type:easy
+
+2026-09-01 Meditate
+    (habits:meditate)      1
+
+2026-09-02 Corner Bistro
+    expenses:dining        $45.00
+    assets:checking
+
+2026-09-02 Meditate
+    (habits:meditate)      1
+
+2026-09-03 Rent
+    expenses:rent          $1,650.00
+    assets:checking
+
+2026-09-03 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-09-03 Run
+    (fitness:run)          3.1 mi  ; type:easy
+
+2026-09-04 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-09-04 Meditate
+    (habits:meditate)      1
+
+2026-09-05 Green Market
+    expenses:groceries     $139.00
+    assets:checking
+
+2026-09-05 Corner Bistro
+    expenses:dining        $57.00
+    assets:checking
+
+2026-09-05 Meditate
+    (habits:meditate)      1
+
+2026-09-06 Long run
+    (fitness:run)          7.6 mi  ; type:long
+
+2026-09-06 Meditate
+    (habits:meditate)      1
+
+2026-09-07 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-09-07 Transit pass
+    expenses:transport     $95.00
+    assets:checking
+
+2026-09-07 Weigh-in
+    (body:weight)          = 181.5 lb
+
+2026-09-08 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-09-08 Run
+    (fitness:run)          3.0 mi  ; type:easy
+
+2026-09-08 Meditate
+    (habits:meditate)      1
+
+2026-09-09 Meditate
+    (habits:meditate)      1
+
+2026-09-10 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-09-10 Run
+    (fitness:run)          3.5 mi  ; type:trail
+
+2026-09-10 Meditate
+    (habits:meditate)      1
+
+2026-09-11 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-09-11 Meditate
+    (habits:meditate)      1
+
+2026-09-12 City utilities
+    expenses:utilities     $128.00
+    assets:checking
+
+2026-09-12 Green Market
+    expenses:groceries     $116.00
+    assets:checking
+
+2026-09-13 Long run
+    (fitness:run)          7.2 mi  ; type:long
+
+2026-09-13 Meditate
+    (habits:meditate)      1
+
+2026-09-14 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-09-14 Weigh-in
+    (body:weight)          = 182.7 lb
+
+2026-09-14 Meditate
+    (habits:meditate)      1
+
+2026-09-15 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-09-15 Run
+    (fitness:run)          3.4 mi  ; type:trail
+
+2026-09-15 Meditate
+    (habits:meditate)      1
+
+2026-09-16 Corner Bistro
+    expenses:dining        $49.00
+    assets:checking
+
+2026-09-16 Meditate
+    (habits:meditate)      1
+
+2026-09-17 Run
+    (fitness:run)          3.0 mi  ; type:easy
+
+2026-09-17 Meditate
+    (habits:meditate)      1
+
+2026-09-18 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-09-18 Meditate
+    (habits:meditate)      1
+
+2026-09-19 Green Market
+    expenses:groceries     $93.00
+    assets:checking
+
+2026-09-19 Corner Bistro
+    expenses:dining        $61.00
+    assets:checking
+
+2026-09-19 Meditate
+    (habits:meditate)      1
+
+2026-09-20 Long run
+    (fitness:run)          6.8 mi  ; type:long
+
+2026-09-21 Weigh-in
+    (body:weight)          = 181.8 lb
+
+2026-09-22 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-09-22 Run
+    (fitness:run)          3.8 mi  ; type:easy
+
+2026-09-22 Meditate
+    (habits:meditate)      1
+
+2026-09-23 Corner Bistro
+    expenses:dining        $51.00
+    assets:checking
+
+2026-09-23 Meditate
+    (habits:meditate)      1
+
+2026-09-24 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-09-24 Run
+    (fitness:run)          3.4 mi  ; type:easy
+
+2026-09-24 Meditate
+    (habits:meditate)      1
+
+2026-09-25 Meditate
+    (habits:meditate)      1
+
+2026-09-26 Green Market
+    expenses:groceries     $127.00
+    assets:checking
+
+2026-09-26 Corner Bistro
+    expenses:dining        $24.00
+    assets:checking
+
+2026-09-26 Meditate
+    (habits:meditate)      1
+
+2026-09-27 Long run
+    (fitness:run)          6.4 mi  ; type:long
+
+2026-09-27 Meditate
+    (habits:meditate)      1
+
+2026-09-28 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-09-28 Weigh-in
+    (body:weight)          = 180.9 lb
+
+2026-09-28 Meditate
+    (habits:meditate)      1
+
+2026-09-29 Run
+    (fitness:run)          3.3 mi  ; type:easy
+
+2026-09-29 Meditate
+    (habits:meditate)      1
+
+2026-10-01 Payroll
+    assets:checking        $4,800.00
+    income:salary
+
+2026-10-01 Run
+    (fitness:run)          3.8 mi  ; type:easy
+
+2026-10-01 Meditate
+    (habits:meditate)      1
+
+2026-10-02 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-10-02 Meditate
+    (habits:meditate)      1
+
+2026-10-03 Rent
+    expenses:rent          $1,650.00
+    assets:checking
+
+2026-10-03 Green Market
+    expenses:groceries     $104.00
+    assets:checking
+
+2026-10-04 Long run
+    (fitness:run)          6.0 mi  ; type:long
+
+2026-10-04 Meditate
+    (habits:meditate)      1
+
+2026-10-05 Transit pass
+    expenses:transport     $95.00
+    assets:checking
+
+2026-10-05 Weigh-in
+    (body:weight)          = 182.0 lb
+
+2026-10-05 Meditate
+    (habits:meditate)      1
+
+2026-10-06 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-10-06 Run
+    (fitness:run)          3.7 mi  ; type:easy
+
+2026-10-06 Meditate
+    (habits:meditate)      1
+
+2026-10-07 Corner Bistro
+    expenses:dining        $55.00
+    assets:checking
+
+2026-10-07 Meditate
+    (habits:meditate)      1
+
+2026-10-08 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-10-08 Run
+    (fitness:run)          3.3 mi  ; type:easy
+
+2026-10-08 Meditate
+    (habits:meditate)      1
+
+2026-10-10 Green Market
+    expenses:groceries     $138.00
+    assets:checking
+
+2026-10-10 Corner Bistro
+    expenses:dining        $28.00
+    assets:checking
+
+2026-10-10 Meditate
+    (habits:meditate)      1
+
+2026-10-11 Long run
+    (fitness:run)          8.1 mi  ; type:long
+
+2026-10-11 Meditate
+    (habits:meditate)      1
+
+2026-10-12 City utilities
+    expenses:utilities     $135.00
+    assets:checking
+
+2026-10-12 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-10-12 Weigh-in
+    (body:weight)          = 181.1 lb
+
+2026-10-12 Meditate
+    (habits:meditate)      1
+
+2026-10-13 Run
+    (fitness:run)          3.2 mi  ; type:easy
+
+2026-10-13 Meditate
+    (habits:meditate)      1
+
+2026-10-14 Corner Bistro
+    expenses:dining        $57.00
+    assets:checking
+
+2026-10-14 Meditate
+    (habits:meditate)      1
+
+2026-10-15 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-10-15 Run
+    (fitness:run)          3.7 mi  ; type:trail
+
+2026-10-15 Meditate
+    (habits:meditate)      1
+
+2026-10-16 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-10-17 Green Market
+    expenses:groceries     $115.00
+    assets:checking
+
+2026-10-17 Corner Bistro
+    expenses:dining        $30.00
+    assets:checking
+
+2026-10-17 Meditate
+    (habits:meditate)      1
+
+2026-10-18 Long run
+    (fitness:run)          7.7 mi  ; type:long
+
+2026-10-19 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-10-19 Weigh-in
+    (body:weight)          = 180.2 lb
+
+2026-10-19 Meditate
+    (habits:meditate)      1
+
+2026-10-20 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-10-20 Bookshop
+    expenses:books         $42.00
+    assets:checking
+
+2026-10-20 Run
+    (fitness:run)          3.6 mi  ; type:trail
+
+2026-10-20 Meditate
+    (habits:meditate)      1
+
+2026-10-21 Meditate
+    (habits:meditate)      1
+
+2026-10-22 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-10-22 Run
+    (fitness:run)          3.2 mi  ; type:easy
+
+2026-10-22 Meditate
+    (habits:meditate)      1
+
+2026-10-23 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-10-23 Meditate
+    (habits:meditate)      1
+
+2026-10-24 Green Market
+    expenses:groceries     $92.00
+    assets:checking
+
+2026-10-24 Meditate
+    (habits:meditate)      1
+
+2026-10-25 Long run
+    (fitness:run)          7.3 mi  ; type:long
+
+2026-10-25 Meditate
+    (habits:meditate)      1
+
+2026-10-26 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-10-26 Weigh-in
+    (body:weight)          = 179.3 lb
+
+2026-10-26 Meditate
+    (habits:meditate)      1
+
+2026-10-27 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-10-27 Run
+    (fitness:run)          3.1 mi  ; type:easy
+
+2026-10-28 Corner Bistro
+    expenses:dining        $61.00
+    assets:checking
+
+2026-10-28 Meditate
+    (habits:meditate)      1
+
+2026-10-29 Run
+    (fitness:run)          3.6 mi  ; type:easy
+
+2026-10-30 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-10-30 Meditate
+    (habits:meditate)      1
+
+2026-10-31 Green Market
+    expenses:groceries     $126.00
+    assets:checking
+
+2026-10-31 Corner Bistro
+    expenses:dining        $34.00
+    assets:checking
+
+2026-10-31 Meditate
+    (habits:meditate)      1
+
+2026-11-01 Payroll
+    assets:checking        $4,800.00
+    income:salary
+
+2026-11-01 Long run
+    (fitness:run)          6.9 mi  ; type:long
+
+2026-11-01 Meditate
+    (habits:meditate)      1
+
+2026-11-02 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-11-02 Transit pass
+    expenses:transport     $95.00
+    assets:checking
+
+2026-11-02 Weigh-in
+    (body:weight)          = 180.5 lb
+
+2026-11-02 Meditate
+    (habits:meditate)      1
+
+2026-11-03 Rent
+    expenses:rent          $1,650.00
+    assets:checking
+
+2026-11-03 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-11-03 Run
+    (fitness:run)          3.5 mi  ; type:easy
+
+2026-11-03 Meditate
+    (habits:meditate)      1
+
+2026-11-04 Corner Bistro
+    expenses:dining        $24.00
+    assets:checking
+
+2026-11-04 Meditate
+    (habits:meditate)      1
+
+2026-11-05 Run
+    (fitness:run)          3.1 mi  ; type:trail
+
+2026-11-06 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-11-06 Meditate
+    (habits:meditate)      1
+
+2026-11-07 Green Market
+    expenses:groceries     $103.00
+    assets:checking
+
+2026-11-07 Corner Bistro
+    expenses:dining        $36.00
+    assets:checking
+
+2026-11-07 Meditate
+    (habits:meditate)      1
+
+2026-11-08 Long run
+    (fitness:run)          6.5 mi  ; type:long
+
+2026-11-08 Meditate
+    (habits:meditate)      1
+
+2026-11-09 Weigh-in
+    (body:weight)          = 179.5 lb
+
+2026-11-09 Meditate
+    (habits:meditate)      1
+
+2026-11-10 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-11-10 Run
+    (fitness:run)          3.0 mi  ; type:trail
+
+2026-11-10 Meditate
+    (habits:meditate)      1
+
+2026-11-11 Corner Bistro
+    expenses:dining        $26.00
+    assets:checking
+
+2026-11-12 City utilities
+    expenses:utilities     $142.00
+    assets:checking
+
+2026-11-12 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-11-12 Run
+    (fitness:run)          3.5 mi  ; type:easy
+
+2026-11-12 Meditate
+    (habits:meditate)      1
+
+2026-11-13 Meditate
+    (habits:meditate)      1
+
+2026-11-14 Green Market
+    expenses:groceries     $137.00
+    assets:checking
+
+2026-11-14 Corner Bistro
+    expenses:dining        $38.00
+    assets:checking
+
+2026-11-15 Long run
+    (fitness:run)          6.1 mi  ; type:long
+
+2026-11-15 Meditate
+    (habits:meditate)      1
+
+2026-11-16 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-11-16 Weigh-in
+    (body:weight)          = 178.6 lb
+
+2026-11-16 Meditate
+    (habits:meditate)      1
+
+2026-11-17 Run
+    (fitness:run)          3.4 mi  ; type:easy
+
+2026-11-17 Meditate
+    (habits:meditate)      1
+
+2026-11-18 Meditate
+    (habits:meditate)      1
+
+2026-11-19 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-11-19 Run
+    (fitness:run)          3.0 mi  ; type:easy
+
+2026-11-19 Meditate
+    (habits:meditate)      1
+
+2026-11-20 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-11-20 Meditate
+    (habits:meditate)      1
+
+2026-11-21 Green Market
+    expenses:groceries     $114.00
+    assets:checking
+
+2026-11-21 Meditate
+    (habits:meditate)      1
+
+2026-11-22 Long run
+    (fitness:run)          8.2 mi  ; type:long
+
+2026-11-22 Meditate
+    (habits:meditate)      1
+
+2026-11-23 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-11-23 Weigh-in
+    (body:weight)          = 179.8 lb
+
+2026-11-23 Meditate
+    (habits:meditate)      1
+
+2026-11-24 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-11-24 Run
+    (fitness:run)          3.8 mi  ; type:easy
+
+2026-11-24 Meditate
+    (habits:meditate)      1
+
+2026-11-25 Corner Bistro
+    expenses:dining        $30.00
+    assets:checking
+
+2026-11-25 Meditate
+    (habits:meditate)      1
+
+2026-11-26 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-11-26 Run
+    (fitness:run)          3.4 mi  ; type:easy
+
+2026-11-26 Meditate
+    (habits:meditate)      1
+
+2026-11-27 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-11-27 Meditate
+    (habits:meditate)      1
+
+2026-11-28 Green Market
+    expenses:groceries     $91.00
+    assets:checking
+
+2026-11-28 Corner Bistro
+    expenses:dining        $42.00
+    assets:checking
+
+2026-11-28 Meditate
+    (habits:meditate)      1
+
+2026-11-29 Long run
+    (fitness:run)          7.8 mi  ; type:long
+
+2026-11-29 Meditate
+    (habits:meditate)      1
+
+2026-11-30 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-11-30 Weigh-in
+    (body:weight)          = 178.9 lb
+
+2026-11-30 Meditate
+    (habits:meditate)      1
+
+2026-12-01 Payroll
+    assets:checking        $4,800.00
+    income:salary
+
+2026-12-01 Run
+    (fitness:run)          3.3 mi  ; type:easy
+
+2026-12-01 Meditate
+    (habits:meditate)      1
+
+2026-12-02 Corner Bistro
+    expenses:dining        $32.00
+    assets:checking
+
+2026-12-02 Meditate
+    (habits:meditate)      1
+
+2026-12-03 Rent
+    expenses:rent          $1,650.00
+    assets:checking
+
+2026-12-03 Bean There
+    expenses:coffee        $6.00
+    assets:checking
+
+2026-12-03 Run
+    (fitness:run)          3.8 mi  ; type:easy
+
+2026-12-03 Meditate
+    (habits:meditate)      1
+
+2026-12-04 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-12-04 Meditate
+    (habits:meditate)      1
+
+2026-12-05 Green Market
+    expenses:groceries     $125.00
+    assets:checking
+
+2026-12-05 Corner Bistro
+    expenses:dining        $44.00
+    assets:checking
+
+2026-12-05 Meditate
+    (habits:meditate)      1
+
+2026-12-06 Long run
+    (fitness:run)          7.4 mi  ; type:long
+
+2026-12-06 Meditate
+    (habits:meditate)      1
+
+2026-12-07 Bean There
+    expenses:coffee        $4.50
+    assets:checking
+
+2026-12-07 Transit pass
+    expenses:transport     $95.00
+    assets:checking
+
+2026-12-07 Weigh-in
+    (body:weight)          = 178.0 lb
+
+2026-12-07 Meditate
+    (habits:meditate)      1
+
+2026-12-08 Bean There
+    expenses:coffee        $5.25
+    assets:checking
+
+2026-12-08 Run
+    (fitness:run)          3.7 mi  ; type:easy
+
+2026-12-08 Meditate
+    (habits:meditate)      1

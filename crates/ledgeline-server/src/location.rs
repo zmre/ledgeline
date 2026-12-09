@@ -112,15 +112,7 @@ impl JournalLocation {
     /// resolves to nothing.
     #[must_use]
     pub fn source_path(&self, journal: &Journal, id: &str) -> Option<VaultPath> {
-        // Only an id that is ALREADY in normal form can match, as only an exact
-        // `root.join(id)` could before: `a/../b` is not a spelling of `b` here.
-        let relative = VaultPath::new(id).ok().filter(|path| path.as_str() == id)?;
-        let candidate = self.root_dir().join_path(&relative);
-        journal
-            .source_files
-            .iter()
-            .any(|key| self.path_of(key).as_ref() == Some(&candidate))
-            .then_some(candidate)
+        ledgeline_core::accounts::service::source_path(&*self.vault, &self.main, journal, id)
     }
 
     /// A real filesystem path for `path`, for handing to `hledger`.

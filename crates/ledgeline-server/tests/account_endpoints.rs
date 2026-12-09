@@ -12,7 +12,7 @@
 //! 2. **A stale revision is a 409**, and nothing is written.
 //! 3. **`accounts.journal` is created and included correctly**, and never
 //!    twice, and never over an existing file.
-//! 4. **The token guard covers all three routes.**
+//! 4. **The token guard covers all five routes.**
 //! 5. **No response body contains an absolute path.**
 
 mod common;
@@ -58,6 +58,21 @@ impl Tree {
 
     fn declared() -> Self {
         Self::with(JOURNAL)
+    }
+
+    /// `main.journal` including `more.journal`, both declaring accounts.
+    fn two_files() -> Self {
+        let dir = TempDir::new().expect("temp dir");
+        std::fs::write(dir.path().join("more.journal"), "account expenses:rent\n")
+            .expect("write more");
+        std::fs::write(
+            dir.path().join("main.journal"),
+            format!("include more.journal\n{JOURNAL}"),
+        )
+        .expect("write journal");
+        let state = AppState::from_journal_path(dir.path().join("main.journal"))
+            .expect("the scratch journal opens");
+        Self { dir, state }
     }
 
     fn router(&self) -> axum::Router {
@@ -530,7 +545,9 @@ async fn every_account_route_requires_the_token() {
     for (method, uri) in [
         ("GET", "/api/accounts"),
         ("PUT", "/api/accounts/main.journal"),
+        ("PUT", "/api/accounts"),
         ("POST", "/api/accounts/file"),
+        ("POST", "/api/accounts/rename"),
     ] {
         assert_eq!(
             probe(method, uri, None).await,
@@ -595,4 +612,270 @@ fn assert_no_absolute_path(tree: &Tree, body: &Value, what: &str) {
             );
         }
     }
+}
+
+// ===========================================================================
+// Plan 57 R5: the overview, bulk saves and rename
+// ===========================================================================
+
+/// `GET /api/accounts` also lists every account the journal knows, with its
+/// effective type and usage, as of the client's `today`.
+#[tokio::test]
+async fn the_listing_carries_an_overview_of_every_account() {
+    let tree = Tree::declared();
+    let (status, body) = get(&tree, "/api/accounts?today=2026-03-01").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let accounts = body["accounts"].as_array().expect("accounts");
+    let checking = accounts
+        .iter()
+        .find(|a| a["name"] == json!("assets:bank:checking"))
+        .expect("checking");
+    assert_eq!(checking["type"], json!("A"));
+    assert_eq!(checking["typeSource"], json!("own"));
+    assert_eq!(checking["postings"], json!(1));
+    assert_eq!(checking["first"], json!("2026-01-01"));
+    assert_eq!(
+        checking["figure"],
+        json!({"label": "Balance", "value": "$1000.00"})
+    );
+    assert_eq!(checking["sparkKind"], json!("line"));
+    assert!(accounts.iter().any(|a| a["name"] == json!("assets")));
+
+    let (status, _) = get(&tree, "/api/accounts?today=yesterday").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// Two files in one save: both written, each answered at its new revision.
+#[tokio::test]
+async fn a_bulk_save_writes_every_file() {
+    let tree = Tree::two_files();
+    let (_, listing) = get(&tree, "/api/accounts").await;
+    let revision_of = |id: &str| {
+        listing["files"]
+            .as_array()
+            .expect("files")
+            .iter()
+            .find(|f| f["journalId"] == json!(id))
+            .expect(id)["revision"]
+            .clone()
+    };
+    let (status, body) = send_json(
+        &tree,
+        "PUT",
+        "/api/accounts",
+        json!({"files": [
+            {"journalId": "main.journal", "revision": revision_of("main.journal"),
+             "edits": [{"kind": "replace", "index": 1, "tags": [{"name": "type", "value": "X"}, {"name": "issection", "value": "opex"}], "note": "groceries and dining"}]},
+            {"journalId": "more.journal", "revision": revision_of("more.journal"),
+             "edits": [{"kind": "replace", "index": 0, "tags": [{"name": "issection", "value": "opex"}], "note": ""}]},
+        ]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["files"].as_array().map(Vec::len), Some(2));
+    assert!(
+        tree.read("main.journal")
+            .contains("account expenses:food  ; type: X, issection: opex, groceries and dining\n")
+    );
+    assert_eq!(
+        tree.read("more.journal"),
+        "account expenses:rent  ; issection: opex\n"
+    );
+}
+
+/// All or nothing: a stale second file means the first is not written either.
+#[tokio::test]
+async fn a_stale_file_in_a_bulk_save_writes_nothing_anywhere() {
+    let tree = Tree::two_files();
+    let main_revision = revision(&tree).await;
+    let before = tree.snapshot();
+    let (status, body) = send_json(
+        &tree,
+        "PUT",
+        "/api/accounts",
+        json!({"files": [
+            {"journalId": "main.journal", "revision": main_revision,
+             "edits": [{"kind": "replace", "index": 0, "tags": [], "note": ""}]},
+            {"journalId": "more.journal", "revision": "not-the-revision",
+             "edits": [{"kind": "replace", "index": 0, "tags": [], "note": "x"}]},
+        ]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(tree.snapshot(), before, "nothing was written");
+
+    // A file named twice is refused before anything is read.
+    let (status, _) = send_json(
+        &tree,
+        "PUT",
+        "/api/accounts",
+        json!({"files": [
+            {"journalId": "main.journal", "revision": "a", "edits": []},
+            {"journalId": "main.journal", "revision": "a", "edits": []},
+        ]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// A rename previews its counts and writes nothing; applied with the preview's
+/// `base`, it rewrites the posting and the declaration.
+#[tokio::test]
+async fn a_rename_previews_then_applies() {
+    let tree = Tree::declared();
+    let before = tree.snapshot();
+    let (status, preview) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "assets:bank:checking", "to": "assets:bank:main"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["transactions"], json!(1));
+    assert_eq!(preview["postings"], json!(1));
+    assert_eq!(preview["declarations"], json!(1));
+    assert_eq!(preview["added"], json!(0));
+    assert_eq!(preview["merge"], json!(false));
+    assert_eq!(preview["leftBehind"], json!(0));
+    assert_eq!(preview["outsideFiles"], json!([]));
+    assert_eq!(
+        preview["files"],
+        json!([{"journalId": "main.journal", "label": "main.journal", "changes": 2}])
+    );
+    assert_eq!(tree.snapshot(), before, "a preview writes nothing");
+
+    let (status, applied) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "assets:bank:checking", "to": "assets:bank:main",
+               "apply": true, "base": preview["base"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    assert_ne!(applied["base"], preview["base"]);
+    let after = tree.read("main.journal");
+    assert!(after.contains("account assets:bank:main  ; type: A\n"));
+    assert!(after.contains("    assets:bank:main   $1000.00\n"));
+    assert!(!after.contains("checking"));
+}
+
+/// Applying against a base the books have moved past is a 409, and so is
+/// applying without one; a bad request is a 400. Nothing is written.
+#[tokio::test]
+async fn a_rename_against_an_old_preview_is_refused() {
+    let tree = Tree::declared();
+    let before = tree.snapshot();
+    for body in [
+        json!({"from": "assets:bank:checking", "to": "assets:x", "apply": true, "base": "0000"}),
+        json!({"from": "assets:bank:checking", "to": "assets:x", "apply": true}),
+    ] {
+        let (status, answer) = send_json(&tree, "POST", "/api/accounts/rename", body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    }
+    for body in [
+        json!({"from": "assets:nothing", "to": "assets:x"}),
+        json!({"from": "assets:bank:checking", "to": "assets:bank:checking:sub"}),
+    ] {
+        let (status, answer) = send_json(&tree, "POST", "/api/accounts/rename", body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    }
+    assert_eq!(tree.snapshot(), before);
+}
+
+/// A merge whose old declaration has `alias` lines under it keeps that
+/// declaration and says so (a warning, not a refusal); tags on its indented
+/// `;` lines still move onto the target.
+#[tokio::test]
+async fn a_merging_rename_keeps_a_declaration_with_alias_lines() {
+    let tree = Tree::with(
+        "account expenses:a\n    ; kpi: food\n    alias groceries\naccount expenses:b\n\
+         account assets:cash  ; type: A\n\n\
+         2026-01-01 x\n    expenses:a  $1.00\n    assets:cash\n",
+    );
+    let (status, preview) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "expenses:a", "to": "expenses:b"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["merge"], json!(true));
+    assert_eq!(preview["carriedTags"], json!(["expenses:b: kpi: food"]));
+    assert_eq!(
+        preview["warnings"],
+        json!([
+            "expenses:a keeps its declaration because it has alias lines under it; remove it by \
+             hand if you no longer need it."
+        ])
+    );
+    let (status, applied) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "expenses:a", "to": "expenses:b", "apply": true, "base": preview["base"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    assert_eq!(applied["warnings"], preview["warnings"]);
+    let after = tree.read("main.journal");
+    assert!(
+        after.starts_with(
+            "account expenses:a\n    ; kpi: food\n    alias groceries\n\
+             account expenses:b  ; kpi: food\n"
+        ),
+        "{after}"
+    );
+    assert!(after.contains("    expenses:b  $1.00\n"), "{after}");
+}
+
+/// A merge carries the old declaration's tags and comment onto the target's
+/// (the preview says which), and is refused when a tag disagrees.
+#[tokio::test]
+async fn a_merging_rename_carries_tags_and_refuses_a_clash() {
+    let tree = Tree::with(
+        "account expenses:a  ; kpi: food, a note\naccount expenses:b  ; type: X\n\
+         account assets:cash  ; type: A\n\n\
+         2026-01-01 x\n    expenses:a  $1.00\n    assets:cash\n",
+    );
+    let (status, preview) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "expenses:a", "to": "expenses:b"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["merge"], json!(true));
+    assert_eq!(preview["carriedTags"], json!(["expenses:b: kpi: food"]));
+    assert_eq!(preview["droppedComments"], json!([]));
+    assert_eq!(preview["warnings"], json!([]));
+    let (status, applied) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "expenses:a", "to": "expenses:b", "apply": true, "base": preview["base"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    let after = tree.read("main.journal");
+    assert!(
+        after.contains("account expenses:b  ; type: X, a note, kpi: food\n"),
+        "{after}"
+    );
+    assert!(!after.contains("expenses:a"), "{after}");
+
+    let before = tree.snapshot();
+    let (status, answer) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "expenses:b", "to": "assets:cash"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(answer.to_string().contains("type: is X"), "{answer}");
+    assert_eq!(tree.snapshot(), before);
 }

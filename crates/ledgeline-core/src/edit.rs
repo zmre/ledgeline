@@ -1350,14 +1350,19 @@ impl JournalEditor {
         let current = candidate.to_string();
         let separator = match (
             current.is_empty(),
-            current.ends_with("\n\n"),
+            current.ends_with("\n\n") || current.ends_with("\n\r\n"),
             current.ends_with('\n'),
         ) {
             (true, _, _) | (_, true, _) => "",
             (_, _, true) => "\n",
             _ => "\n\n",
         };
-        candidate.insert(candidate.len_chars(), &format!("{separator}{text}\n"));
+        // In the file's own line ending, as `append_to` writes: a CRLF
+        // journal gets CRLF lines.
+        let eol = dominant_terminator(&candidate);
+        let added =
+            with_line_terminator(&format!("{separator}{}\n", text.replace("\r\n", "\n")), eol);
+        candidate.insert(candidate.len_chars(), &added);
         let expected = self.journal.transactions.len();
         self.apply(&key, candidate, expected)
     }
@@ -1921,8 +1926,49 @@ impl JournalEditor {
         txn: &Transaction,
         position: InsertPosition,
     ) -> Result<(), EditError> {
+        self.add_placed(txn, &|editor: &Self, body: &str, txn: &Transaction| {
+            editor.placement_for(body, txn, position)
+        })
+    }
+
+    /// [`add_transaction`](Self::add_transaction) into the source file
+    /// `file`, which the caller chose (plan 57 §6: a tracker entry goes to the
+    /// file its `file:` tag names, or the one holding its latest posting).
+    /// Date-ordered within that file: after its latest transaction dated `<=`
+    /// the new one, before its earliest when the new one precedes them all,
+    /// appended when it holds none (a directive-only file is read now, checked
+    /// against the revision the parse read).
+    ///
+    /// The caller's choice is kept even when `file` is outside the main
+    /// journal's folder: that is for the caller to allow (a user's own entry
+    /// may write through a link) or refuse
+    /// ([`is_outside_folder`](Self::is_outside_folder)).
+    ///
+    /// # Errors
+    /// As [`add_transaction`](Self::add_transaction); [`EditError::Internal`]
+    /// when `file` isn't one of the journal's files;
+    /// [`EditError::ExternalChange`] when it changed since the parse.
+    pub fn add_transaction_to(
+        &mut self,
+        txn: &Transaction,
+        file: &VaultPath,
+    ) -> Result<(), EditError> {
+        let key = self.buffer(file)?;
+        self.add_placed(txn, &|editor: &Self, body: &str, txn: &Transaction| {
+            editor.placement_in_file(&key, body, txn)
+        })
+    }
+
+    /// The body of [`add_transaction`](Self::add_transaction) and
+    /// [`add_transaction_to`](Self::add_transaction_to), `place` saying where
+    /// the formatted transaction goes.
+    fn add_placed(
+        &mut self,
+        txn: &Transaction,
+        place: &dyn Fn(&Self, &str, &Transaction) -> Result<Placement, EditError>,
+    ) -> Result<(), EditError> {
         if let Cow::Owned(filled) = balancing_leg_written(txn)? {
-            return self.add_transaction(&filled, position);
+            return self.add_placed(&filled, place);
         }
         if txn.postings.iter().any(|p| p.amounts.len() > 1) {
             return Err(EditError::Unsupported(
@@ -1935,7 +1981,7 @@ impl JournalEditor {
         let Placement {
             file_key,
             insertion,
-        } = self.placement_for(&body, txn, position)?;
+        } = place(self, &body, txn)?;
         let prefix_len = insertion.prefix.chars().count();
         let header_char = insertion.offset + prefix_len;
 
@@ -3360,11 +3406,46 @@ impl JournalEditor {
 
     /// Append `body` to the MAIN file with exactly one blank separator line.
     fn append_to_main(&self, body: &str) -> Result<Placement, EditError> {
-        let main = self.rope_for(&self.main_key)?;
+        self.append_to(&self.main_key, body)
+    }
+
+    /// Append `body` to the buffered file `key` with exactly one blank
+    /// separator line.
+    fn append_to(&self, key: &Path, body: &str) -> Result<Placement, EditError> {
+        let rope = self.rope_for(key)?;
         Ok(Placement {
-            file_key: self.main_key.clone(),
-            insertion: append_insertion(main, body).with_terminator(dominant_terminator(main)),
+            file_key: key.to_path_buf(),
+            insertion: append_insertion(rope, body).with_terminator(dominant_terminator(rope)),
         })
+    }
+
+    /// Where [`add_transaction_to`](Self::add_transaction_to) puts `txn`:
+    /// between its date neighbours among the transactions of file `key`
+    /// only, or at that file's end when it holds none.
+    fn placement_in_file(
+        &self,
+        key: &Path,
+        body: &str,
+        txn: &Transaction,
+    ) -> Result<Placement, EditError> {
+        let in_file = || {
+            self.journal
+                .transactions
+                .iter()
+                .filter(|existing| existing.source_file == key)
+        };
+        // Ties as in `placement_for`: the last predecessor and the first
+        // successor in file order.
+        let predecessor = in_file()
+            .filter(|existing| existing.date.as_str() <= txn.date.as_str())
+            .max_by(|a, b| a.date.cmp(&b.date));
+        let successor = in_file()
+            .filter(|existing| existing.date.as_str() > txn.date.as_str())
+            .min_by(|a, b| a.date.cmp(&b.date));
+        if predecessor.is_none() && successor.is_none() {
+            return self.append_to(key, body);
+        }
+        self.place_between(&txn.date, predecessor, successor, body, &mut HashMap::new())
     }
 
     /// Insert `body` immediately after `predecessor`'s span, IN THE PREDECESSOR'S
@@ -3507,6 +3588,29 @@ pub(crate) struct PinnedWrite {
     pub(crate) text: String,
     /// What the file must still be (what was read).
     pub(crate) expected: Revision,
+}
+
+/// [`write_pinned`] for a caller that planned its own texts outside an editor
+/// (the accounts editor's bulk save, plan 57 R5): every `(path, text,
+/// revision)` is checked against its revision before any is written, then each
+/// is replaced over it.
+///
+/// # Errors
+/// [`EditError::ExternalChange`] when any file changed since it was read
+/// (nothing is written); [`EditError::Io`] for a failed write.
+pub fn write_files_pinned(
+    vault: &dyn Vault,
+    writes: &[(VaultPath, String, Revision)],
+) -> Result<(), EditError> {
+    let writes: Vec<PinnedWrite> = writes
+        .iter()
+        .map(|(path, text, expected)| PinnedWrite {
+            path: path.clone(),
+            text: text.clone(),
+            expected: expected.clone(),
+        })
+        .collect();
+    write_pinned(vault, &writes, |_, _| {})
 }
 
 /// Write every file in `writes`, each only over the revision it was read at:
@@ -7856,6 +7960,22 @@ mod append_directives_tests {
     }
 
     #[test]
+    fn directives_follow_a_crlf_files_line_ending() {
+        let crlf = BOOKS.replace('\n', "\r\n");
+        for (books, gap) in [(crlf.clone(), "\r\n"), (format!("{crlf}\r\n"), "")] {
+            let mut editor =
+                JournalEditor::from_text("/tmp/books.journal", &books).expect("editor");
+            editor
+                .append_directives("commodity 1 HOUSE\naccount assets:home\n")
+                .expect("appended");
+            assert_eq!(
+                editor.text(),
+                format!("{books}{gap}commodity 1 HOUSE\r\naccount assets:home\r\n")
+            );
+        }
+    }
+
+    #[test]
     fn anything_but_directives_is_refused() {
         let mut editor = JournalEditor::from_text("/tmp/books.journal", BOOKS).expect("editor");
         for bad in [
@@ -8066,5 +8186,97 @@ mod edit_lines_tests {
         );
         assert_eq!(editor.source_path(Path::new("/books/other.journal")), None);
         assert_eq!(editor.source_path(Path::new("/etc/passwd")), None);
+    }
+}
+
+#[cfg(test)]
+mod add_transaction_to_tests {
+    use super::*;
+    use crate::parse::parse_journal;
+    use crate::vault::MemVault;
+
+    const MAIN: &str =
+        "include log.journal\ninclude accounts.journal\n\n2026-01-05 main\n    (habits:x)  1\n";
+    const LOG: &str =
+        "2026-01-01 a\n    (fitness:run)  1 mi\n\n2026-01-09 c\n    (fitness:run)  3 mi\n";
+    const ACCOUNTS: &str = "account fitness:run  ; track: sum\n";
+
+    fn editor() -> (Arc<MemVault>, JournalEditor) {
+        let vault = Arc::new(
+            MemVault::with_root("/books")
+                .with_file("main.journal", MAIN)
+                .with_file("log.journal", LOG)
+                .with_file("accounts.journal", ACCOUNTS),
+        );
+        let editor =
+            JournalEditor::open_in(vault.clone(), VaultPath::new("main.journal").expect("path"))
+                .expect("opens");
+        (vault, editor)
+    }
+
+    fn entry(date: &str) -> Transaction {
+        let mut txn = parse_journal(
+            &format!("{date} b\n    (fitness:run)  2 mi\n"),
+            "entry.journal",
+        )
+        .expect("parses")
+        .transactions
+        .remove(0);
+        txn.date = date.to_string();
+        txn
+    }
+
+    fn path(name: &str) -> VaultPath {
+        VaultPath::new(name).expect("path")
+    }
+
+    #[test]
+    fn date_ordered_within_the_chosen_file_only() {
+        let (vault, mut editor) = editor();
+        // Main's 2026-01-05 is the nearest neighbour overall; the chosen file
+        // still gets it, between its own two.
+        editor
+            .add_transaction_to(&entry("2026-01-06"), &path("log.journal"))
+            .expect("added");
+        editor.save().expect("saved");
+        let log = String::from_utf8(vault.read(&path("log.journal")).expect("read")).expect("utf8");
+        assert_eq!(
+            log,
+            "2026-01-01 a\n    (fitness:run)  1 mi\n\n2026-01-06 b\n    (fitness:run)  2 mi\n\n2026-01-09 c\n    (fitness:run)  3 mi\n"
+        );
+        assert_eq!(
+            String::from_utf8(vault.read(&path("main.journal")).expect("read")).expect("utf8"),
+            MAIN
+        );
+    }
+
+    #[test]
+    fn before_the_first_and_into_a_file_with_no_transactions() {
+        let (vault, mut editor) = editor();
+        editor
+            .add_transaction_to(&entry("2025-12-31"), &path("log.journal"))
+            .expect("added first");
+        editor
+            .add_transaction_to(&entry("2026-02-01"), &path("accounts.journal"))
+            .expect("added to a directives-only file");
+        editor.save().expect("saved");
+        let log = String::from_utf8(vault.read(&path("log.journal")).expect("read")).expect("utf8");
+        assert!(log.starts_with("2025-12-31 b\n"), "{log}");
+        let accounts =
+            String::from_utf8(vault.read(&path("accounts.journal")).expect("read")).expect("utf8");
+        assert_eq!(
+            accounts,
+            "account fitness:run  ; track: sum\n\n2026-02-01 b\n    (fitness:run)  2 mi\n"
+        );
+    }
+
+    #[test]
+    fn a_file_outside_the_journal_is_refused() {
+        let (_, mut editor) = editor();
+        let error = editor
+            .add_transaction_to(&entry("2026-01-06"), &path("other.journal"))
+            .expect_err("not one of its files");
+        assert!(matches!(error, EditError::Internal(_)), "{error}");
+        assert_eq!(editor.journal().transactions.len(), 3);
     }
 }

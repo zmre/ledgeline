@@ -28,7 +28,7 @@
 //! # We read a config file; we never delegate to one
 //!
 //! Note what this module does **not** do: pass `--conf`. Every invocation
-//! `hledger.rs` builds carries `--no-conf`, because a config file can replace the
+//! [`crate::hledger`] builds carries `--no-conf`, because a config file can replace the
 //! command hledger runs (its docs say so and the binary agrees), and because a
 //! config may hold `--depth`, `-b`/`-e` or `--forecast`, any of which would
 //! silently change output this crate parses and appends to a journal. Reading the

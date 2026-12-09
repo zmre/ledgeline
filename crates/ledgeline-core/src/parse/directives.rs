@@ -114,26 +114,75 @@ pub(super) fn skip_indented_block(lines: &[&str], start: usize) -> usize {
     j
 }
 
-/// Consume an `account` directive's indented subdirective lines, recording
-/// each `alias NAME` in `aliases`, and return the index of the first line
-/// after them.
+/// The indented lines under an `account` directive, as hledger 2.0 reads them.
 ///
-/// hledger 2 treats an `alias` subdirective as an `alias:` tag; it reads and
-/// ignores Ledger's others (`note`, `default`, `check`, …) and comment lines.
-pub(super) fn account_subdirectives(
-    lines: &[&str],
-    start: usize,
-    aliases: &mut Vec<String>,
-) -> usize {
-    let end = skip_indented_block(lines, start);
-    aliases.extend(lines[start + 1..end].iter().filter_map(|line| {
-        let (main, _comment) = super::split_comment(line);
-        let rest = main.trim_start().strip_prefix("alias")?;
-        rest.starts_with([' ', '\t'])
-            .then(|| rest.trim().to_string())
-            .filter(|name| !name.is_empty())
-    }));
-    end
+/// Checked against the hledger 2.0 binary on invented journals (`hledger tags
+/// --values`, `accounts --declared tag:NAME=VALUE`, `accounts --types`,
+/// `print -O json` for the comment text), 2026-12-09:
+///
+/// - **Comment lines.** The `;` lines DIRECTLY under the directive continue
+///   its comment, exactly as a transaction's or posting's next-line comments
+///   do (hledger's `followingcommentp`): any indentation, one space or a tab
+///   is enough. Their tags are the account's tags, as if written on the
+///   directive's own line, and `type:`, `alias:` and every other tag apply.
+/// - **What ends them.** The first line that is not an indented `;` line: a
+///   blank or whitespace-only line, a line at column 0 (even a `;` comment), an
+///   indented `#` or `*` comment, or a subdirective (`alias NAME`, `note …`).
+///   A tag on any line after that is NOT the account's: hledger reads the rest
+///   of the indented block as subdirectives and ignores all but `alias NAME`.
+/// - **Comment text.** Each line's text after the `;`, whitespace-stripped, in
+///   order, each ending in `\n`; when the directive has no same-line comment
+///   the text starts with an empty line (`"\nbudget: monthly\n"`).
+/// - **Tag values** run to the next comma or the end of the line, per line.
+/// - **A repeated tag** is kept every time it is written, in file order: each
+///   value matches `tag:NAME=VALUE`, and where one value is needed (`type:`,
+///   `--pivot`) the FIRST wins.
+#[must_use]
+pub(crate) fn account_comment_line(line: &str) -> Option<&str> {
+    line.starts_with([' ', '\t'])
+        .then(|| line.trim_start().strip_prefix(';'))
+        .flatten()
+        .map(str::trim)
+}
+
+/// Whether `line` is one of an `account` directive's indented lines: any
+/// indented line that is not blank, as [`skip_indented_block`] reads them.
+#[must_use]
+pub(crate) fn account_block_line(line: &str) -> bool {
+    line.starts_with([' ', '\t']) && !line.trim().is_empty()
+}
+
+/// An `account` directive's indented lines after the directive at `start`:
+/// how many continue its comment ([`account_comment_line`]), and the rest of
+/// the block — its subdirectives — each trimmed. Lines end at the first that
+/// is not indented, or is blank.
+pub(super) fn account_block(lines: &[&str], start: usize) -> (usize, Vec<String>) {
+    let block = &lines[start + 1..skip_indented_block(lines, start)];
+    let comments = block
+        .iter()
+        .take_while(|line| account_comment_line(line).is_some())
+        .count();
+    let rest = block[comments..]
+        .iter()
+        .map(|line| line.trim().to_string())
+        .collect();
+    (comments, rest)
+}
+
+/// The names an account's `alias NAME` subdirectives give it: hledger 2
+/// reads each as an `alias:` tag; it reads and ignores Ledger's other
+/// subdirectives (`note`, `default`, `check`, …) and comment lines.
+pub(super) fn subdirective_aliases(subdirectives: &[String]) -> Vec<String> {
+    subdirectives
+        .iter()
+        .filter_map(|line| {
+            let (main, _comment) = super::split_comment(line);
+            let rest = main.trim_start().strip_prefix("alias")?;
+            rest.starts_with([' ', '\t'])
+                .then(|| rest.trim().to_string())
+                .filter(|name| !name.is_empty())
+        })
+        .collect()
 }
 
 /// The `alias:` tags on a `commodity` directive, as [`CommodityAlias`]es:
@@ -171,6 +220,21 @@ fn unquoted(text: &str) -> &str {
 /// a CSV-family data file or a rules file, by `FORMAT:` prefix or extension.
 const DATA_FORMATS: [&str; 4] = ["csv", "ssv", "tsv", "rules"];
 
+/// Whether `path` (an `include` target as written, or a file a glob include
+/// matched) names CSV data or a rules file: a `FORMAT:` prefix or an
+/// extension from [`DATA_FORMATS`], in any case.
+pub(super) fn is_data_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let by_prefix = DATA_FORMATS
+        .iter()
+        .any(|format| lower.starts_with(&format!("{format}:")));
+    let by_extension = Path::new(&lower)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| DATA_FORMATS.contains(&ext));
+    by_prefix || by_extension
+}
+
 /// When `path` (an `include` target as written) is CSV data or a rules file,
 /// the finding to report instead of reading it.
 ///
@@ -180,15 +244,7 @@ const DATA_FORMATS: [&str; 4] = ["csv", "ssv", "tsv", "rules"];
 /// — which iOS does not have and the parser must never start. So the book
 /// opens without those transactions, and says so. (Plan 55 WP2 decision.)
 pub(super) fn data_include(path: &str) -> Option<String> {
-    let lower = path.to_ascii_lowercase();
-    let by_prefix = DATA_FORMATS
-        .iter()
-        .any(|format| lower.starts_with(&format!("{format}:")));
-    let by_extension = Path::new(&lower)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| DATA_FORMATS.contains(&ext));
-    (by_prefix || by_extension).then(|| {
+    is_data_path(path).then(|| {
         format!(
             "This book includes CSV data or CSV rules ({path}). hledger 2 converts it and reads \
              its transactions; Ledgeline does not convert CSV inside a journal, so those \

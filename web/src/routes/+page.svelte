@@ -7,7 +7,7 @@
     import {expandKeyOf, recognitionExpand} from "#lib/journal/recognitionExpand.svelte.js";
     import ErrorToast from "#ui/components/ErrorToast.svelte";
     import {styleOf} from "#lib/format/amounts.js";
-    import ExportButton from "#lib/reports/ui/ExportButton.svelte";
+    import ExportButton from "#ui/components/ExportButton.svelte";
     import FilterBar from "#lib/filters/FilterBar.svelte";
     import {startUrlSync} from "#lib/filters/urlSync.js";
     import InsightsPanel from "#lib/insights/InsightsPanel.svelte";

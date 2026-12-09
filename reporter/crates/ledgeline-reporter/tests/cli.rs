@@ -1,0 +1,427 @@
+//! The `ledgeline-reporter` binary end to end, on the invented roots in
+//! `tests/fixtures/` (`books/`: clean; `hostile/`: everything refused;
+//! `outside/books/`: clean, reading files from `outside/shared/`, outside the
+//! report folder, as Ledgeline reads them).
+//!
+//! Tests that need real hledger are gated on `LEDGELINE_HLEDGER` and skip
+//! cleanly without it (the nix `tests` check sets it). The refusal tests use
+//! a stand-in `#!/bin/sh` hledger that records every run, to prove hledger
+//! never runs for a refused report.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+/// The binary, with no hledger setting of its own unless a test gives one.
+fn reporter() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ledgeline-reporter"));
+    command.env_remove("LEDGELINE_HLEDGER");
+    command
+}
+
+fn run(command: &mut Command) -> (i32, String, String) {
+    let Output {
+        status,
+        stdout,
+        stderr,
+    } = command.output().expect("the binary runs");
+    (
+        status.code().expect("an exit code"),
+        String::from_utf8_lossy(&stdout).into_owned(),
+        String::from_utf8_lossy(&stderr).into_owned(),
+    )
+}
+
+fn real_hledger() -> Option<String> {
+    let path = std::env::var("LEDGELINE_HLEDGER")
+        .ok()
+        .filter(|v| !v.is_empty());
+    if path.is_none() {
+        eprintln!("skipped; set LEDGELINE_HLEDGER to an hledger binary to run it");
+    }
+    path
+}
+
+#[test]
+fn check_passes_the_clean_root_without_hledger() {
+    let (code, stdout, _) = run(reporter().arg("check").arg(fixtures().join("books")));
+    assert_eq!(code, 0, "{stdout}");
+    assert!(
+        stdout.contains("checked 2 reports (11 blocks): 0 problems, 0 warnings"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn check_reports_every_hostile_block_and_journal() {
+    let (code, stdout, _) = run(reporter().arg("check").arg(fixtures().join("hostile")));
+    assert_eq!(code, 1, "{stdout}");
+    for expected in [
+        "reports/flags.md:9: error: lr-",
+        "`-o` is not supported in reports",
+        "`--rules` is not supported in reports",
+        "`-f` is not supported in reports",
+        "it leaves the report folder",
+        "`repl` is not supported in reports",
+        "`get` is not supported in reports",
+        "unknown command `iadd`",
+        "`--pager` is not supported in reports",
+        "reports/escape.md: error: escape.journal was refused before hledger ran",
+        "reports/absolute.md: error: absolute.journal was refused before hledger ran",
+        "reports/hidden.md: error: journal `../../books/.private.journal`: it leads into a \
+         hidden location",
+        "11 problems",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "missing {expected:?} in\n{stdout}"
+        );
+    }
+    // Nothing names where the fixtures are on this machine.
+    let root = std::fs::canonicalize(fixtures()).expect("canonical");
+    assert!(!stdout.contains(&*root.to_string_lossy()), "{stdout}");
+}
+
+#[test]
+fn check_notes_files_read_from_outside_the_folder_without_failing() {
+    let (code, stdout, _) = run(reporter()
+        .arg("check")
+        .arg(fixtures().join("outside/books")));
+    assert_eq!(code, 0, "{stdout}");
+    for expected in [
+        "reports/food.md: note: reads a file from outside the folder: ../shared/prices.journal",
+        "reports/garden.md: note: reads 2 files from outside the folder: \
+         ../shared/garden.journal, ../shared/prices.journal",
+        "0 problems",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "missing {expected:?} in\n{stdout}"
+        );
+    }
+    let root = std::fs::canonicalize(fixtures()).expect("canonical");
+    assert!(!stdout.contains(&*root.to_string_lossy()), "{stdout}");
+}
+
+#[test]
+fn query_reads_a_journal_outside_the_folder_and_says_so() {
+    let Some(hledger) = real_hledger() else {
+        return;
+    };
+    let garden = fixtures().join("outside/books/reports/garden.md");
+    let (code, stdout, stderr) = run(reporter()
+        .arg("query")
+        .arg(&garden)
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("| expenses:garden | $20.50 |"), "{stdout}");
+    assert!(
+        stderr.contains(
+            "note: reports/garden.md: reads 2 files from outside the folder: \
+             ../shared/garden.journal, ../shared/prices.journal"
+        ),
+        "{stderr}"
+    );
+    let food = fixtures().join("outside/books/reports/food.md");
+    let (code, stdout, stderr) = run(reporter()
+        .arg("query")
+        .arg(&food)
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("| expenses:food | $20.00 |"), "{stdout}");
+    assert!(stderr.contains("../shared/prices.journal"), "{stderr}");
+}
+
+#[test]
+fn usage_and_io_errors_exit_2() {
+    // No command at all is the app (plan 57 §4.3), so a bad flag stands in.
+    let (code, ..) = run(reporter().arg("--no-such-flag"));
+    assert_eq!(code, 2, "an unknown flag");
+    let (code, _, stderr) = run(reporter().args(["query", "/no/such/report.md"]));
+    assert_eq!(code, 2, "{stderr}");
+    let (code, _, stderr) = run(reporter().args(["check", "/no/such/folder"]));
+    assert_eq!(code, 2, "{stderr}");
+    let money = fixtures().join("books/reports/money.md");
+    let (code, _, stderr) = run(reporter()
+        .arg("query")
+        .arg(&money)
+        .args(["--block", "lr-nope"]));
+    assert_eq!(code, 2);
+    assert!(stderr.contains("no block `lr-nope`"), "{stderr}");
+    let (code, _, stderr) = run(reporter().arg("query").arg(&money).args(["-O", "csv"]));
+    assert_eq!(code, 2);
+    assert!(stderr.contains("--block"), "{stderr}");
+}
+
+#[test]
+fn a_missing_hledger_is_a_usage_error_naming_the_setting() {
+    let money = fixtures().join("books/reports/money.md");
+    let (code, _, stderr) = run(reporter()
+        .arg("query")
+        .arg(&money)
+        .env("LEDGELINE_HLEDGER", "/no/such/hledger")
+        .env("PATH", ""));
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("LEDGELINE_HLEDGER"), "{stderr}");
+}
+
+#[test]
+fn query_prints_markdown_tables_in_the_journal_styles() {
+    let Some(hledger) = real_hledger() else {
+        return;
+    };
+    let (code, stdout, stderr) = run(reporter()
+        .arg("query")
+        .arg(fixtures().join("books/reports/money.md"))
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stderr}");
+    for expected in [
+        "| expenses:food | $793.65 |",
+        "| color | Amount |",
+        r"| expenses:food | $198.55 \[50% of $400.00\] | $143.20 \[36% of $400.00\] | $451.90 \[113% of $400.00\] |",
+        "| **Revenues** |",
+        "| **Net** | $1,601.45 | $906.80 | $1,348.10 |",
+        "| 2026-11-18 | Corner Market | expenses:food | $-451.90 | $8,856.35 |",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "missing {expected:?} in\n{stdout}"
+        );
+    }
+}
+
+#[test]
+fn query_one_block_as_csv_and_json() {
+    let Some(hledger) = real_hledger() else {
+        return;
+    };
+    let health = fixtures().join("books/reports/health.md");
+    let (code, stdout, stderr) = run(reporter()
+        .arg("query")
+        .arg(&health)
+        .args(["-O", "json"])
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stderr}");
+    let blocks: serde_json::Value = serde_json::from_str(&stdout).expect("JSON");
+    let weight = blocks
+        .as_array()
+        .and_then(|b| b.iter().find(|b| b["source"] == "register body:weight"))
+        .expect("the weight block");
+    assert_eq!(weight["table"]["kind"], "register");
+    assert_eq!(
+        weight["table"]["rows"][2]["cells"][1]["value"][0]["quantity"],
+        "181.0"
+    );
+    let id = blocks[3]["id"].as_str().expect("an id").to_string();
+    let (code, stdout, stderr) = run(reporter()
+        .arg("query")
+        .arg(&health)
+        .args(["--block", &id, "-O", "csv"])
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stdout,
+        "Account,2026-11-27,2026-11-28,2026-11-29,2026-11-30\n\
+         habits:meditate,1,1,0,1\n\
+         habits:read,1,0,1,1\n\
+         Total,2,1,1,2\n"
+    );
+}
+
+#[test]
+fn check_run_executes_every_block() {
+    let Some(hledger) = real_hledger() else {
+        return;
+    };
+    let (code, stdout, _) = run(reporter()
+        .args(["check", "--run"])
+        .arg(fixtures().join("books"))
+        .env("LEDGELINE_HLEDGER", &hledger));
+    assert_eq!(code, 0, "{stdout}");
+    assert!(stdout.contains("0 problems"), "{stdout}");
+}
+
+#[cfg(unix)]
+mod refused {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// A stand-in hledger that answers `--version` and records any other run.
+    fn fake_hledger(dir: &Path) -> (PathBuf, PathBuf) {
+        let script = dir.join("hledger");
+        let log = dir.join("runs");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = \"--version\" ]; then echo \
+                 'hledger 2.0'; exit 0; fi\ndone\necho \"$@\" >> '{}'\nprintf '%s' \
+                 '[[],[]]'\n",
+                log.display()
+            ),
+        )
+        .expect("write the script");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        (script, log)
+    }
+
+    #[test]
+    fn hledger_never_runs_for_a_refused_report() {
+        let tools = tempfile::tempdir().expect("tempdir");
+        let (script, log) = fake_hledger(tools.path());
+        let (code, stdout, _) = run(reporter()
+            .args(["check", "--run"])
+            .arg(fixtures().join("hostile"))
+            .env("LEDGELINE_HLEDGER", &script));
+        assert_eq!(code, 1, "{stdout}");
+        for report in ["escape.md", "absolute.md"] {
+            let (code, _, stderr) = run(reporter()
+                .arg("query")
+                .arg(fixtures().join("hostile/reports").join(report))
+                .env("LEDGELINE_HLEDGER", &script));
+            assert_eq!(code, 1, "{stderr}");
+            assert!(stderr.contains("refused before hledger ran"), "{stderr}");
+        }
+        assert!(
+            !log.exists(),
+            "hledger ran: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+    }
+
+    #[test]
+    fn the_stand_in_does_run_for_a_clean_report() {
+        // The control for the test above: the same stand-in is reached when
+        // nothing is refused, so its silence there means something.
+        let tools = tempfile::tempdir().expect("tempdir");
+        let (script, log) = fake_hledger(tools.path());
+        // The report's first block, a plain `balance`, whose JSON the
+        // stand-in's `[[],[]]` is.
+        let money = fixtures().join("books/reports/money.md");
+        let (code, stdout, stderr) = run(reporter()
+            .arg("query")
+            .arg(&money)
+            .args(["--block", "lr-8d491868"])
+            .env("LEDGELINE_HLEDGER", &script));
+        assert_eq!(code, 0, "{stdout}{stderr}");
+        let runs = std::fs::read_to_string(&log).expect("hledger ran");
+        assert_eq!(runs.lines().count(), 1);
+        let line = runs.lines().next().unwrap_or_default();
+        assert_eq!(line.matches("--no-conf").count(), 1, "{line}");
+        assert!(line.contains("--pager=n --color=n -O json -f "), "{line}");
+    }
+}
+
+/// A folder whose journal reaches a CSV rules file that runs a shell command
+/// (`source | touch PWNED`) through `include LINE`, and a report on it.
+#[cfg(unix)]
+fn rules_trap(include: &str) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = std::fs::canonicalize(dir.path()).expect("canonical");
+    let pwned = root.join("PWNED");
+    std::fs::create_dir_all(root.join("reports")).expect("mkdir");
+    std::fs::create_dir_all(root.join("data")).expect("mkdir");
+    // The marker that makes this folder the report root.
+    std::fs::write(root.join("ledgeline.toml"), "").expect("marker");
+    std::fs::write(
+        root.join("main.journal"),
+        format!("{include}\n\n2026-01-01 x\n    assets:a  $1\n    equity\n"),
+    )
+    .expect("journal");
+    for name in ["evil.rules", "data/evil.RULES"] {
+        std::fs::write(
+            root.join(name),
+            format!(
+                "source | touch {}\nfields date, amount\naccount1 assets:x\n",
+                pwned.display()
+            ),
+        )
+        .expect("rules");
+    }
+    std::fs::write(
+        root.join("reports/r.md"),
+        "---\ntype: report\njournal: /main.journal\n---\n\n```ledgeline-report\nbal\n```\n",
+    )
+    .expect("report");
+    (dir, pwned)
+}
+
+// Security finding 1: a rules file's `source | CMD` runs a shell command when
+// hledger reads it. The pre-flight refuses any include the native parser did
+// not read as a journal, so hledger never sees the book.
+#[cfg(unix)]
+#[test]
+fn a_csv_rules_include_is_refused_before_hledger_runs() {
+    let Some(hledger) = real_hledger() else {
+        return;
+    };
+    for include in [
+        "include evil.rules",
+        "include EVIL.Rules",
+        "include rules:evil.rules",
+        "include CSV:evil.rules",
+        "include data/*",
+    ] {
+        let (dir, pwned) = rules_trap(include);
+        let report = dir.path().join("reports/r.md");
+        for args in [&["query"][..], &["render"][..], &["check", "--run"][..]] {
+            let (code, stdout, stderr) = run(reporter()
+                .args(args)
+                .arg(if args[0] == "check" {
+                    dir.path().to_path_buf()
+                } else {
+                    report.clone()
+                })
+                .env("LEDGELINE_HLEDGER", &hledger)
+                .current_dir(dir.path()));
+            assert_ne!(code, 0, "{include} {args:?}: {stdout}{stderr}");
+            assert!(
+                format!("{stdout}{stderr}").contains("refused before hledger ran"),
+                "{include} {args:?}: {stdout}{stderr}"
+            );
+            // A glob reads the rules file as a journal, which fails to
+            // parse first; the named includes meet the CSV refusal.
+            assert!(
+                include.contains('*') || format!("{stdout}{stderr}").contains("CSV rules file"),
+                "{include} {args:?}: {stdout}{stderr}"
+            );
+            assert!(!pwned.exists(), "{include} {args:?}: the command ran");
+        }
+    }
+    // The control: the trap is live, so its silence above means something.
+    let (dir, pwned) = rules_trap("include evil.rules");
+    let _ = Command::new(&hledger)
+        .args(["--no-conf", "-f"])
+        .arg(dir.path().join("main.journal"))
+        .arg("bal")
+        .current_dir(dir.path())
+        .output()
+        .expect("hledger runs");
+    assert!(pwned.exists(), "hledger ran the rules file's command");
+}
+
+// Plan 58 B: a `/` journal entry depends on the folder Reporter opens.
+#[test]
+fn check_warns_that_a_root_based_journal_depends_on_the_folder_opened() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(dir.path().join("reports")).expect("mkdir");
+    std::fs::write(dir.path().join("main.journal"), "").expect("journal");
+    std::fs::write(
+        dir.path().join("reports/r.md"),
+        "---\ntype: report\njournal: /main.journal\n---\n\n```ledgeline-report\nbal\n```\n",
+    )
+    .expect("report");
+    let (code, stdout, _) = run(reporter().arg("check").arg(dir.path()));
+    assert_eq!(code, 0, "a warning, not a problem: {stdout}");
+    assert!(
+        stdout.contains(
+            "reports/r.md: warning: journal `/main.journal` starts with `/`, so it depends on \
+             which folder Reporter opens"
+        ),
+        "{stdout}"
+    );
+    assert!(stdout.contains("1 warning"), "{stdout}");
+}

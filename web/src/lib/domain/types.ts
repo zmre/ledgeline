@@ -3,20 +3,15 @@
 // Pure TS: no Svelte/DOM imports (ports to Rust later).
 
 import type {Dec} from "./money";
+import type {AmountStyle} from "#ui/money/format.js";
 
 /** "YYYY-MM-DD" — always compared lexically, never via `new Date(...)`. */
 export type ISODate = string;
 
 export type TxnStatus = "unmarked" | "pending" | "cleared";
 
-export interface AmountStyle {
-    side: "L" | "R";
-    spaced: boolean;
-    precision: number;
-    decimalPoint: string;
-    /** [separator, group sizes right-to-left; last size repeats] */
-    digitGroups: [string, number[]] | null;
-}
+// Shared with the other SPAs (`#ui/money/format`, plan 57 R6).
+export type {AmountStyle} from "#ui/money/format.js";
 
 export interface Amount {
     commodity: string;

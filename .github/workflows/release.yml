@@ -10,7 +10,8 @@
 # that cannot be tested locally, and finding out it is misconfigured while cutting
 # a real release is the worst time to find out.
 #
-# TWO DMGs per tag, both Apple Silicon: Ledgeline and Ledgeline Invoicer.
+# THREE DMGs per tag, all Apple Silicon: Ledgeline, Ledgeline Invoicer and
+# Ledgeline Reporter.
 # Intel Macs were dropped in 0.4.0 (nixpkgs 26.11 no longer supports
 # x86_64-darwin). See the `package` job.
 name: Release
@@ -83,13 +84,14 @@ jobs:
   # Nix) stops receiving fixes at the end of 2026. The matrix still names an
   # arch and a nixSystem per leg, so an architecture is one entry.
   #
-  # ONE LEG PER APP. Ledgeline Invoicer is the second leg, packaged by the
-  # same steps: every name below comes from the matrix entry, so the two apps
-  # cannot drift into two pipelines. Each leg is a whole app on its own runner
+  # ONE LEG PER APP. Ledgeline Invoicer is the second leg and Ledgeline
+  # Reporter the third, packaged by the same steps: every name below comes
+  # from the matrix entry, so the apps cannot drift into separate pipelines. Each leg is a whole app on its own runner
   # rather than a second bundle in the arm64 leg, so a broken invoicer build
   # shows up as its own red leg, and the arm64 Ledgeline leg's time is not the
-  # sum of both. The invoicer leg needs its own release-profile layer
-  # (`cargoArtifactsInvoicer`, chained on Ledgeline's).
+  # sum of all three. The invoicer leg needs its own release-profile layer
+  # (`cargoArtifactsInvoicer`, chained on Ledgeline's), and Reporter's
+  # (`cargoArtifactsReporter`) is chained on the invoicer's.
   #
   # Per-entry keys:
   #   app        artifact-name prefix (`<app>-macos-<arch>`)
@@ -120,11 +122,20 @@ jobs:
             dmgPrefix: LedgelineInvoicer
             arch: arm64
             nixSystem: aarch64-darwin
+          # MERGE SEAM (packaging): plan 57 phase 9. Bundles hledger, as
+          # Ledgeline's does, so it signs nested code the same way.
+          - app: reporter
+            appName: Ledgeline Reporter
+            exe: ledgeline-reporter
+            flakeAttr: reporterMacApp
+            dmgPrefix: LedgelineReporter
+            arch: arm64
+            nixSystem: aarch64-darwin
     env:
       # Was a workflow-level `env` when there was only one architecture.
       DMG_ARCH: ${{ matrix.arch }}
       # The bundle's path under dist/. Contains a space for the invoicer
-      # ("Ledgeline Invoicer.app"), so every use below is quoted.
+      # and Reporter ("Ledgeline Invoicer.app"), so every use below is quoted.
       APP_BUNDLE: dist/${{ matrix.appName }}.app
       APP_NAME: ${{ matrix.appName }}
       APP_EXE: ${{ matrix.exe }}
@@ -181,9 +192,9 @@ jobs:
 
       # Produces result-macapp/Applications/<appName>.app: the real SvelteKit
       # SPA baked in, the phantom libiconv link retargeted at /usr/lib, and
-      # (Ledgeline only) `hledger` bundled beside the binary in
+      # (Ledgeline and Reporter) `hledger` bundled beside the binary in
       # Contents/MacOS/. The flake
-      # (`mkMacApp`, shared by both apps) asserts that no Nix store path
+      # (`mkMacApp`, shared by every app) asserts that no Nix store path
       # survives in either Mach-O, so this cannot silently produce a bundle that
       # only launches on the build machine.
       # `.#packages.<system>.<attr>`, not `.#<attr>`: the bare attribute
@@ -353,7 +364,8 @@ jobs:
           # and libffi plus its trampolines). Dylibs before the binary that
           # links them. With the hardened runtime, library validation then
           # requires each of them to carry this same team's signature, which
-          # it does. The invoicer has no nested code.
+          # it does. Reporter bundles the same hledger and dylibs; the
+          # invoicer has no nested code.
           if [ -d "$APP_BUNDLE/Contents/Frameworks" ]; then
             for dylib in "$APP_BUNDLE"/Contents/Frameworks/*.dylib; do
               sign "$dylib"
@@ -529,9 +541,9 @@ jobs:
       - name: cargo publish --dry-run
         run: ./scripts/publish-crates.sh --dry-run
 
-  # The two SPAs the Windows legs embed, built by Nix exactly as the DMGs'
-  # are (`.#spaBuild`, `.#invoicerSpaBuild`), so every platform ships the same
-  # bytes. Nix doesn't run on Windows; this Linux job hands them over.
+  # The three SPAs the Windows legs embed, built by Nix exactly as the DMGs'
+  # are (`.#spaBuild`, `.#invoicerSpaBuild`, `.#reporterSpaBuild`), so every
+  # platform ships the same bytes. Nix doesn't run on Windows; this Linux job hands them over.
   spas:
     name: SPAs (for Windows)
     runs-on: ubuntu-latest
@@ -551,15 +563,17 @@ jobs:
           extraPullNames: nix-community
           skipPush: true
 
-      - name: Build both SPAs
+      - name: Build the SPAs
         run: |
           set -euo pipefail
           nix build -L .#spaBuild -o result-spa
           nix build -L .#invoicerSpaBuild -o result-invoicer-spa
-          mkdir -p spas/web spas/invoicer
+          nix build -L .#reporterSpaBuild -o result-reporter-spa
+          mkdir -p spas/web spas/invoicer spas/reporter
           cp -RL result-spa/. spas/web/
           cp -RL result-invoicer-spa/. spas/invoicer/
-          for index in spas/web/index.html spas/invoicer/index.html; do
+          cp -RL result-reporter-spa/. spas/reporter/
+          for index in spas/web/index.html spas/invoicer/index.html spas/reporter/index.html; do
             [ -f "$index" ] || { echo "::error::missing $index"; exit 1; }
             ! grep -q "SPA not built" "$index" || { echo "::error::$index is the placeholder"; exit 1; }
           done
@@ -571,9 +585,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Windows MSIs: both apps for each architecture, one leg per architecture
-  # (the two apps share most of their dependency graph, so one `cargo build`
-  # serves both). Native on each runner: ring and aws-lc need a target C
+  # Windows MSIs: every app for each architecture, one leg per architecture
+  # (the apps share most of their dependency graph, so one `cargo build`
+  # serves all three). Native on each runner: ring and aws-lc need a target C
   # toolchain, which the arm64 runner has and a cross build would not.
   #
   # UNSIGNED for now: Windows SmartScreen warns ("Windows protected your PC",
@@ -638,8 +652,8 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           rustc --version
 
-      # Into web/build and invoicer/web/build, where each crate's build.rs
-      # mirrors them into the embedded `spa/`.
+      # Into web/build, invoicer/web/build and reporter/web/build, where each
+      # crate's build.rs mirrors them into the embedded `spa/`.
       - name: Fetch the SPAs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -648,19 +662,20 @@ jobs:
 
       - name: Stage the SPAs
         run: |
-          New-Item -ItemType Directory -Force web/build, invoicer/web/build | Out-Null
+          New-Item -ItemType Directory -Force web/build, invoicer/web/build, reporter/web/build | Out-Null
           Copy-Item -Recurse -Force spas/web/* web/build/
           Copy-Item -Recurse -Force spas/invoicer/* invoicer/web/build/
+          Copy-Item -Recurse -Force spas/reporter/* reporter/web/build/
 
-      - name: Build both apps
-        run: cargo build --release --locked -p ledgeline -p ledgeline-invoicer
+      - name: Build the apps
+        run: cargo build --release --locked -p ledgeline -p ledgeline-invoicer -p ledgeline-reporter
 
       # The embedded SPA is the real one. Checked in the `spa/` folders
       # rust-embed compiled in (build.rs mirrored web/build there), not in the
       # .exe: the shell's own fallback page carries the placeholder's words.
-      - name: Assert neither binary embeds the placeholder
+      - name: Assert no binary embeds the placeholder
         run: |
-          foreach ($index in "crates/ledgeline-server/spa/index.html", "invoicer/crates/ledgeline-invoicer/spa/index.html") {
+          foreach ($index in "crates/ledgeline-server/spa/index.html", "invoicer/crates/ledgeline-invoicer/spa/index.html", "reporter/crates/ledgeline-reporter/spa/index.html") {
             if (-not (Test-Path $index)) { throw "$index is missing" }
             if (Select-String -Path $index -Pattern "SPA not built" -SimpleMatch -Quiet) { throw "$index is the placeholder SPA" }
           }
@@ -668,12 +683,12 @@ jobs:
       # .cargo/config.toml links the C runtime statically. A fresh Windows has
       # no VCRUNTIME140.dll, but every runner does, so nothing else here would
       # notice an .exe that needs it (0.4.0's first dry-run MSIs did).
-      - name: Assert neither binary needs the Visual C++ runtime
+      - name: Assert no binary needs the Visual C++ runtime
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\**\dumpbin.exe" | Select-Object -First 1
           if (-not $dumpbin) { throw "dumpbin.exe not found" }
-          foreach ($exe in "target\release\ledgeline.exe", "target\release\ledgeline-invoicer.exe") {
+          foreach ($exe in "target\release\ledgeline.exe", "target\release\ledgeline-invoicer.exe", "target\release\ledgeline-reporter.exe") {
             $deps = & $dumpbin /nologo /dependents $exe | Out-String
             Write-Output "== $exe"; Write-Output $deps
             if ($deps -match '(?im)^\s*(vcruntime|msvcp|api-ms-win-crt-)\S*\.dll') { throw "$exe imports the C runtime: $($Matches[0].Trim())" }
@@ -701,8 +716,10 @@ jobs:
           $common = @("-arch", $env:ARCH, "-d", "Version=$env:VERSION", "-d", "BinDir=target\release", "-d", "IconDir=assets\windows")
           wix build assets/windows/ledgeline.wxs @common -d "HledgerDir=hledger-dist" -o "dist/Ledgeline-$env:VERSION-windows-$env:ARCH.msi"
           wix build assets/windows/ledgeline-invoicer.wxs @common -o "dist/LedgelineInvoicer-$env:VERSION-windows-$env:ARCH.msi"
+          # Reporter carries hledger.exe beside it too (it runs every hledger block).
+          wix build assets/windows/ledgeline-reporter.wxs @common -d "HledgerDir=hledger-dist" -o "dist/LedgelineReporter-$env:VERSION-windows-$env:ARCH.msi"
           Push-Location dist
-          foreach ($prefix in "Ledgeline", "LedgelineInvoicer") {
+          foreach ($prefix in "Ledgeline", "LedgelineInvoicer", "LedgelineReporter") {
             $msi = "$prefix-$env:VERSION-windows-$env:ARCH.msi"
             $hash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
             # shasum's format, so the release's SHA256SUMS.txt reads as one list.
@@ -713,7 +730,7 @@ jobs:
           Get-Content SHA256SUMS-*.txt
           Pop-Location
 
-      # The portable build: both apps and hledger in one `Ledgeline` folder,
+      # The portable build: all three apps and hledger in one `Ledgeline` folder,
       # with the `data` folder whose presence keeps their settings beside
       # them (portable mode, crates/ledgeline-shell/src/app_dirs.rs). The same
       # binaries as the MSIs; no installer, registry entries or Start menu.
@@ -726,14 +743,14 @@ jobs:
           $zip = "Ledgeline-$env:VERSION-windows-$env:ARCH-portable.zip"
           $stage = "$env:RUNNER_TEMP\portable\Ledgeline"
           New-Item -ItemType Directory -Force "$stage\data" | Out-Null
-          Copy-Item target\release\ledgeline.exe, target\release\ledgeline-invoicer.exe, hledger-dist\hledger.exe $stage
+          Copy-Item target\release\ledgeline.exe, target\release\ledgeline-invoicer.exe, target\release\ledgeline-reporter.exe, hledger-dist\hledger.exe $stage
           Copy-Item assets\windows\portable\README.txt $stage
           Copy-Item assets\windows\portable\data-README.txt "$stage\data\README.txt"
           Compress-Archive -Path $stage -DestinationPath "dist\$zip"
           # What a user unzips must be what portable mode looks for.
           $check = "$env:RUNNER_TEMP\portable-check"
           Expand-Archive "dist\$zip" -DestinationPath $check
-          foreach ($file in "ledgeline.exe", "ledgeline-invoicer.exe", "hledger.exe", "README.txt", "data\README.txt") {
+          foreach ($file in "ledgeline.exe", "ledgeline-invoicer.exe", "ledgeline-reporter.exe", "hledger.exe", "README.txt", "data\README.txt") {
             if (-not (Test-Path "$check\Ledgeline\$file")) { throw "$zip is missing Ledgeline\$file" }
           }
           Push-Location dist
@@ -765,7 +782,7 @@ jobs:
   # finished, is the only shape that cannot half-publish.
   #
   # `needs: package` waits for EVERY leg. Combined with `fail-fast: false`, a
-  # broken Ledgeline or invoicer build, on either OS, therefore blocks the
+  # broken Ledgeline, invoicer or Reporter build, on either OS, therefore blocks the
   # release rather than shipping a partial one under a tag that claims them all — which is the
   # right trade for a signed artifact, and is why the matrix does not set
   # `continue-on-error`. `verify` and `crates-dry-run` are listed too: they run
@@ -808,10 +825,10 @@ jobs:
       # without a corresponding upload step, would otherwise publish silently
       # short — and a GitHub Release, unlike a DMG, is what users actually see.
       #
-      # Exact names, so `Ledgeline-*` cannot be satisfied by an invoicer file
-      # (or the reverse), and nothing else may sneak into the release: the two
-      # DMGs, four MSIs and two portable zips, each with its checksum file, and
-      # nothing more.
+      # Exact names, so `Ledgeline-*` cannot be satisfied by an invoicer or
+      # Reporter file (or the reverse), and nothing else may sneak into the
+      # release: the three DMGs, six MSIs and two portable zips, each with its
+      # checksum file, and nothing more.
       - name: Assert every installer is present
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -822,10 +839,13 @@ jobs:
           files="
             Ledgeline-$VERSION-arm64.dmg|SHA256SUMS-Ledgeline-arm64.txt
             LedgelineInvoicer-$VERSION-arm64.dmg|SHA256SUMS-LedgelineInvoicer-arm64.txt
+            LedgelineReporter-$VERSION-arm64.dmg|SHA256SUMS-LedgelineReporter-arm64.txt
             Ledgeline-$VERSION-windows-x64.msi|SHA256SUMS-Ledgeline-windows-x64.txt
             Ledgeline-$VERSION-windows-arm64.msi|SHA256SUMS-Ledgeline-windows-arm64.txt
             LedgelineInvoicer-$VERSION-windows-x64.msi|SHA256SUMS-LedgelineInvoicer-windows-x64.txt
             LedgelineInvoicer-$VERSION-windows-arm64.msi|SHA256SUMS-LedgelineInvoicer-windows-arm64.txt
+            LedgelineReporter-$VERSION-windows-x64.msi|SHA256SUMS-LedgelineReporter-windows-x64.txt
+            LedgelineReporter-$VERSION-windows-arm64.msi|SHA256SUMS-LedgelineReporter-windows-arm64.txt
             Ledgeline-$VERSION-windows-x64-portable.zip|SHA256SUMS-Ledgeline-portable-windows-x64.txt
             Ledgeline-$VERSION-windows-arm64-portable.zip|SHA256SUMS-Ledgeline-portable-windows-arm64.txt
           "
@@ -840,13 +860,13 @@ jobs:
             sums="$sums $sum"
           done
           n=$(find dist \( -name '*.dmg' -o -name '*.msi' -o -name '*.zip' \) | wc -l | tr -d ' ')
-          [ "$n" = "8" ] || { echo "::error::expected 8 downloads, found $n"; exit 1; }
+          [ "$n" = "11" ] || { echo "::error::expected 11 downloads, found $n"; exit 1; }
           # One checksum file for the release, covering every installer.
           # shellcheck disable=SC2086 # $sums is a list of space-free paths
           cat $sums | tr -d '\r' > dist/SHA256SUMS.txt
           cat dist/SHA256SUMS.txt
-          [ "$(wc -l < dist/SHA256SUMS.txt | tr -d ' ')" = "8" ] \
-            || { echo "::error::SHA256SUMS.txt should have 8 lines"; exit 1; }
+          [ "$(wc -l < dist/SHA256SUMS.txt | tr -d ' ')" = "11" ] \
+            || { echo "::error::SHA256SUMS.txt should have 11 lines"; exit 1; }
 
       - name: Publish
         env:
@@ -861,8 +881,8 @@ jobs:
           ./scripts/release.sh notes "$VERSION" > release-notes.md
           cat release-notes.md
           # `*.dmg`, not `Ledgeline-*.dmg`: that glob misses
-          # `LedgelineInvoicer-…`. The step above has asserted the directory
-          # holds exactly the eight.
+          # `LedgelineInvoicer-…` and `LedgelineReporter-…`. The step above
+          # has asserted the directory holds exactly the eleven.
           gh release create "$GITHUB_REF_NAME" \
             --title "Ledgeline $VERSION" \
             --notes-file release-notes.md \
@@ -910,9 +930,10 @@ jobs:
       - name: Verify the tag and every version reference
         run: ./scripts/release.sh check "$GITHUB_REF_NAME"
 
-      # scripts/publish-crates.sh stages both real SPAs into their crates,
-      # asserts neither is build.rs's placeholder, and publishes all five
-      # crates (Ledgeline's three, then ledgeline-invoicer-core and ledgeline-invoicer)
+      # scripts/publish-crates.sh stages the three real SPAs into their crates,
+      # asserts none is build.rs's placeholder, and publishes all eight
+      # crates (Ledgeline's four, then ledgeline-invoicer-core and
+      # ledgeline-invoicer, then ledgeline-reporter-core and ledgeline-reporter)
       # in ONE `cargo publish`, which verify-builds every one before uploading
       # any. `crates-dry-run` already ran the same script with --dry-run on
       # this commit.

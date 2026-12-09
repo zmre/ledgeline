@@ -7,25 +7,28 @@ dev:
 
 # Run the front-end suite: BOTH vitest projects, `unit` (node) and `components`
 # (jsdom, mounted .svelte files), in web/, the shared packages/ui and
-# invoicer/web (all three have the same two projects). See web/README.md for
+# invoicer/web and reporter/web (all have the same two projects). See web/README.md for
 # which to write.
 # Run unit + component tests (vitest)
 test:
     cd web && bun run test:unit
     cd packages/ui && bun run test:unit
     cd invoicer/web && bun run test:unit
+    cd reporter/web && bun run test:unit
 
 # Run only the pure-function tests (vitest --project=unit)
 test-node:
     cd web && bun run test:node
     cd packages/ui && bun run test:node
     cd invoicer/web && bun run test:node
+    cd reporter/web && bun run test:node
 
 # Run only the mounted-component tests (vitest --project=components)
 test-components:
     cd web && bun run test:components
     cd packages/ui && bun run test:components
     cd invoicer/web && bun run test:components
+    cd reporter/web && bun run test:components
 
 # Without LEDGELINE_API_URL the *.integration.test.ts suites report as SKIPPED, so
 # plain `just test` never exercises the fixture→engine→JSON→decode→rendered-string
@@ -89,6 +92,18 @@ invoicer-e2e:
     cargo build -p ledgeline-invoicer
     cd invoicer/web && bun run test:e2e
 
+# Reporter's suite (reporter/web/e2e, plan 57): servers on 5181 (books),
+# 5182 (live updates) and 5183 (the assistant, with a scripted model), each
+# over a scratch copy under target/. The specs load the SPA the server
+# embeds, so it is built before the binary, with the test fakes the
+# assistant spec needs (LEDGELINE_AI_FAKE). Needs hledger ($LEDGELINE_HLEDGER,
+# else PATH). $LEDGELINE_REPORTER_BIN overrides the binary.
+# Run Reporter's e2e tests (playwright)
+reporter-e2e:
+    cd reporter/web && bun run build
+    cargo build -p ledgeline-reporter --features test-fakes
+    cd reporter/web && bun run test:e2e
+
 # The SPA is built before the binary for the same reason as `e2e`: every docs
 # shot loads the app the engine itself embeds (same-origin, as the packaged app
 # does), so a binary compiled before the SPA would serve the placeholder page.
@@ -111,20 +126,22 @@ demo-video:
     cd web && bunx playwright test -c playwright.demo.config.ts
     scripts/demo-video.sh
 
-# Typecheck + svelte-check (web/, packages/ui and invoicer/web: svelte-check
+# Typecheck + svelte-check (web/, packages/ui, invoicer/web and reporter/web: svelte-check
 # reports only on its own directory, so each is checked in its own right)
 check:
     cd web && bun run check
     cd packages/ui && bun run check
     cd invoicer/web && bun run check
+    cd reporter/web && bun run check
 
 # CI's `spa` job runs the same three `bun run lint`s (invoicer/PLAN.md I20);
 # it is in `pre-push` below too, so a push never finds out from CI.
-# prettier --check + eslint over both SPAs and the shared UI package
+# prettier --check + eslint over the SPAs and the shared UI package
 lint:
     cd web && bun run lint
     cd packages/ui && bun run lint
     cd invoicer/web && bun run lint
+    cd reporter/web && bun run lint
 
 # Advisory scans of Cargo.lock + bun.lock, with exactly CI's ignore lists.
 # Needs the network. The lists, and why each entry is there, live in
@@ -200,12 +217,21 @@ pre-push: version-check spa-hash-check audit engine-check lint check test test-i
 sample-books:
     cargo run -q -p ledgeline-invoicer --example sample_books -- crates/ledgeline-core/src
 
+# MERGE SEAM (samples): Reporter's sample folders (plan 57 §12). Writes the
+# generated journals under reporter/crates/reporter-core/samples/ as of
+# reporter_core::samples::REFERENCE_DATE (the reports there are hand-written);
+# a test fails until you run it after changing reporter-core/src/samples/.
+# Regenerate Reporter's sample journals (reporter/crates/reporter-core/samples/)
+reporter-samples:
+    cargo run -q -p ledgeline-reporter-core --example samples -- reporter/crates/reporter-core/samples
+
 # Regenerate golden report fixtures from fixtures/sample.journal via hledger CLI
 golden:
     ./scripts/gen-golden.sh
 
 # Regenerate the derived logo/icon assets (Assets.car, ledgeline.png, favicons)
 # from graphics-sources/ and assets/Ledgeline.icon. macOS + Xcode 26 only.
+# MERGE SEAM (logo): also Invoicer's and Reporter's icons and the Windows .icos.
 icons:
     ./scripts/gen-icons.sh
 
@@ -267,6 +293,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_WRITER_CHECK=1 cargo test -p ledgeline-core --test writer_roundtrip
     LEDGELINE_HLEDGER_LOTS_CHECK=1 cargo test -p ledgeline-core --test lots_corpus
     LEDGELINE_HLEDGER_BARE_CHECK=1 cargo test -p ledgeline-core --test bare_number_parsing
+    LEDGELINE_HLEDGER_ACCOUNT_TAGS_CHECK=1 cargo test -p ledgeline-core --test account_directive_tags
 
 # Snapshot raw hledger-web JSON API responses into fixtures/api/vVERSION/
 snapshot-api:
@@ -340,6 +367,16 @@ build-invoicer:
 invoicer-server JOURNAL:
     cargo run -p ledgeline-invoicer -- --server {{JOURNAL}}
 
+# Production build of Reporter's SPA and its report-page widget (reporter/web/build)
+build-reporter:
+    cd reporter/web && bun run build
+
+# For the SPA's `vite dev` on 4373, pass `--allow-origin http://127.0.0.1:4373`
+# in ARGS so the dev SPA may frame report pages.
+# Reporter's headless server (port 5180) over a folder or a journal
+reporter-server PATH *ARGS:
+    cargo run -p ledgeline-reporter -- --server {{PATH}} {{ARGS}}
+
 # The SPA is built inside Nix, so no prior `just build` is needed. The bundle
 # also carries its own `hledger` in Contents/MacOS/ (see docs/development/releasing.md).
 # Build the macOS app bundle (Ledgeline.app) with the real SPA embedded, via Nix
@@ -388,23 +425,29 @@ version-check:
 version-set version:
     ./scripts/release.sh set {{version}}
 
-# Builds both SPAs, packages the five published crates, and proves the real
-# UIs — not build.rs's placeholders — are inside the .crates. Publishes NOTHING.
+# Builds the three SPAs, packages the eight published crates, and proves the
+# real UIs — not build.rs's placeholders — are inside the .crates. Publishes
+# NOTHING.
 #
 # `--exclude ledgeline-ffi` / `--exclude invoicer-ffi`: the iOS staticlibs are
 # `publish = false`, but `cargo package --workspace` packages unpublished
 # members anyway and then rejects their version-less path dependencies.
 # Excluding them beats adding version literals for scripts/release.sh to keep
 # in step. `ledgeline-repo-journal` (plan 56) is a nix-only CLI, not on crates.io.
+# MERGE SEAM (packaging): Reporter's two crates are published from plan 57
+# phase 9 on.
 # This rehearses exactly what release.yml publishes: ledgeline-core,
-# ledgeline-shell, ledgeline, ledgeline-invoicer-core, ledgeline-invoicer.
+# ledgeline-shell, ledgeline-assistant, ledgeline, ledgeline-invoicer-core,
+# ledgeline-invoicer, ledgeline-reporter-core, ledgeline-reporter.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build
     cd invoicer/web && bun run build
+    cd reporter/web && bun run build
     cargo package --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --exclude ledgeline-repo-journal --allow-dirty
     @echo "spa files in the packaged ledgeline crate: $(tar tzf target/package/ledgeline-[0-9]*.crate | grep -c '/spa/')"
     @echo "spa files in the packaged invoicer crate: $(tar tzf target/package/ledgeline-invoicer-[0-9]*.crate | grep -c '/spa/')"
+    @echo "spa files in the packaged reporter crate: $(tar tzf target/package/ledgeline-reporter-[0-9]*.crate | grep -c '/spa/')"
 
 # --- Rust engine (crates/) ---
 

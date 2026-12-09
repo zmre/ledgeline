@@ -45,7 +45,7 @@
     import {startHoldingsUrlSync} from "#lib/holdings/ui/urlSync.js";
     import {formatUnitsWith, partitionShortPositions, shortPositionNote} from "#lib/holdings/ui/view.js";
     import {formatChartValue, formatCompactChartValue} from "#lib/insights/series.js";
-    import ExportButton from "#lib/reports/ui/ExportButton.svelte";
+    import ExportButton from "#ui/components/ExportButton.svelte";
     import {holdingsData, holdingsScope, holdingsTab, liveFor, otherHoldingsData} from "#lib/stores/holdings.svelte.js";
     import {intraday} from "#lib/stores/intraday.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";

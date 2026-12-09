@@ -50,6 +50,11 @@ The server is an axum `Router` over an `AppState`. Every host links the library,
   - `gui` (default): the wry/tao desktop window, menus and file dialogs.
   - `watcher` (default): live reload from a `notify` file watcher. Without it, the host calls `refresh()`.
   - `external-tools` (default): running `hledger` as a subprocess. It needs a real path (`Vault::local_path`). Without this feature, the features that call `hledger` report that this build cannot run it.
+  - `ai` (default, and on in the iOS build): the assistant, from `crates/ledgeline-assistant`. `src/ai/` is only Ledgeline's host for it.
+
+## Assistant: `crates/ledgeline-assistant`
+
+The assistant (plan 49) as shared code, so Reporter can host it too (plan 57 R2). It holds the model providers, the agent loop, the `Tool` trait and the built-in tools, datasets, verification, proposals and undo, saved reports and the `/api/ai/*` routes. An app implements `AssistantHost` (prompt text, tools, docs, books, editor, settings, keychain) and merges `ledgeline_assistant::routes()` into its router with `Host: FromRef<AppState>`. Ledgeline's host is `crates/ledgeline-server/src/ai/`; Reporter's is `reporter/crates/ledgeline-reporter/src/ai/` (plan 57 phase 8). A host names itself in its `PromptText` (`app`, `docs`): the shared tools' texts say `{app}` and `{docs}` and are filled in per host. A host's own proposals that write whole files (a report, tracker entries) go through `ledgeline_assistant::files` and use the same card, approval and undo. Its features follow the server's: `external-tools` (the hledger tools) and `test-fakes` (the scripted model). The shared UI is `packages/ui/src/assistant`.
 
 ## Shell: `crates/ledgeline-shell`
 

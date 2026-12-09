@@ -24,7 +24,6 @@
 // reports path runs through decodeMixed, and "absent" silently rendering $0.00
 // was a live bug class (CLEANUP.md DRY-3).
 
-import type {AccountEntry, AccountFile, AccountListing, AccountTag, CreatedAccountsFile} from "#lib/accounts/types.js";
 import {isBudgetPeriod} from "#lib/budget/types.js";
 import {CONF_SECTIONS, DEPTH_COMMANDS} from "#lib/settings/hledgerConfTypes.js";
 import type {ConfOrigin, ConfSection, DepthCommand, DepthSpec, HledgerConf} from "#lib/settings/hledgerConfTypes.js";
@@ -1262,42 +1261,6 @@ interface RawAliasListing {
     files?: RawAliasFile[];
 }
 
-interface RawAccountTag {
-    name?: string;
-    value?: string;
-}
-
-interface RawAccount {
-    journalId?: string;
-    index?: number;
-    line?: number;
-    name?: string;
-    tags?: RawAccountTag[];
-    note?: string;
-}
-
-interface RawAccountFile {
-    journalId?: string;
-    label?: string;
-    revision?: string;
-    writable?: boolean;
-    accounts?: RawAccount[];
-}
-
-interface RawAccountListing {
-    editable?: boolean;
-    canCreateFile?: boolean;
-    createFileName?: string;
-    files?: RawAccountFile[];
-}
-
-interface RawCreatedAccountsFile {
-    journalId?: string;
-    label?: string;
-    includedAs?: string;
-    mainJournalId?: string;
-}
-
 interface RawAliasEffect {
     forwarded?: number;
     renames?: {from?: string; to?: string}[];
@@ -1607,6 +1570,8 @@ interface RawJournalInfo {
     generation?: unknown;
     // Issue #157: files read from outside the main folder; absent from older engines.
     outsideFiles?: unknown;
+    // Plan 57 R5: account → closed date; absent from older engines.
+    closedAccounts?: unknown;
 }
 
 // ---------------------------------------------------------------------------
@@ -4516,64 +4481,14 @@ export function decodeAliasFileResponse(raw: unknown): AliasFile {
     return decodeAliasFile(raw as RawAliasFile, "alias save");
 }
 
-function decodeAccountTag(raw: RawAccountTag | undefined, context: string): AccountTag {
-    if (raw === undefined || raw === null) throw new ApiShapeError(`${context}: missing tag`);
-    return Object.freeze({name: str(raw.name, `${context} name`), value: str(raw.value, `${context} value`)});
-}
-
-function decodeAccount(raw: RawAccount | undefined, context: string): AccountEntry {
-    if (raw === undefined || raw === null) throw new ApiShapeError(`${context}: missing account`);
-    return Object.freeze({
-        journalId: str(raw.journalId, `${context} journalId`),
-        index: num(raw.index, `${context} index`),
-        line: num(raw.line, `${context} line`),
-        name: str(raw.name, `${context} name`),
-        tags: frozen((raw.tags ?? []).map((tag, i) => decodeAccountTag(tag, `${context} tags[${i}]`))),
-        note: str(raw.note, `${context} note`),
-    });
-}
-
-function decodeAccountFile(raw: RawAccountFile | undefined, context: string): AccountFile {
-    if (raw === undefined || raw === null) throw new ApiShapeError(`${context}: missing file`);
-    return Object.freeze({
-        journalId: str(raw.journalId, `${context} journalId`),
-        label: str(raw.label, `${context} label`),
-        revision: str(raw.revision, `${context} revision`),
-        writable: raw.writable === true,
-        accounts: frozen((raw.accounts ?? []).map((account, i) => decodeAccount(account, `${context} accounts[${i}]`))),
-    });
-}
-
-/** `GET /api/accounts` → every account the open journal declares. */
-export function decodeAccountListing(raw: unknown): AccountListing {
-    const listing = raw as RawAccountListing;
-    if (typeof listing !== "object" || listing === null || !Array.isArray(listing.files)) {
-        throw new ApiShapeError("account listing: expected a files array");
-    }
-    return Object.freeze({
-        editable: listing.editable === true,
-        canCreateFile: listing.canCreateFile === true,
-        createFileName: str(listing.createFileName, "account listing createFileName"),
-        files: frozen(listing.files.map((file, i) => decodeAccountFile(file, `account listing files[${i}]`))),
-    });
-}
-
-/** `PUT /api/accounts/{*id}` → the file it just wrote, at its new revision. */
-export function decodeAccountFileResponse(raw: unknown): AccountFile {
-    return decodeAccountFile(raw as RawAccountFile, "account save");
-}
-
-/** `POST /api/accounts/file` → the file it created and the include it wrote. */
-export function decodeCreatedAccountsFile(raw: unknown): CreatedAccountsFile {
-    const created = raw as RawCreatedAccountsFile;
-    if (typeof created !== "object" || created === null) throw new ApiShapeError("accounts file: expected an object");
-    return Object.freeze({
-        journalId: str(created.journalId, "accounts file journalId"),
-        label: str(created.label, "accounts file label"),
-        includedAs: str(created.includedAs, "accounts file includedAs"),
-        mainJournalId: str(created.mainJournalId, "accounts file mainJournalId"),
-    });
-}
+// The account editor's decoders are shared with Ledgeline Reporter (plan 57 R5).
+export {
+    decodeAccountFileResponse,
+    decodeAccountFilesResponse,
+    decodeAccountListing,
+    decodeCreatedAccountsFile,
+    decodeRenamePreview,
+} from "#ui/accounts/decode.js";
 
 /**
  * What the journal's aliases did to a dry run, or null when none is in force.
@@ -5095,6 +5010,12 @@ export interface JournalInfo {
      * Empty when everything is inside the folder (or the engine predates it).
      */
     outsideFiles: readonly string[];
+    /**
+     * Plan 57 R5: every account with an effective `closed:` date (its own or a
+     * parent's), as account → YYYY-MM-DD. After the date the entry pickers
+     * leave it out. Empty from an older engine.
+     */
+    closedAccounts: ReadonlyMap<string, string>;
 }
 
 const ACCOUNT_TYPES: readonly AccountType[] = ["asset", "liability", "equity", "revenue", "expense", "cash", "conversion", "gain"];
@@ -5130,6 +5051,12 @@ function decodeAccountClasses(raw: unknown): AccountClasses {
  * decoded leniently: absent (an older engine) or not an array → none, and a
  * non-string entry is dropped rather than failing the whole journal load.
  */
+/** `closedAccounts`: lenient like `outsideFiles`, since only the pickers read it. A non-date value is dropped. */
+function decodeClosedAccounts(raw: unknown): ReadonlyMap<string, string> {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return new Map();
+    return new Map(Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry[1])));
+}
+
 function decodeOutsideFiles(raw: unknown): readonly string[] {
     if (!Array.isArray(raw)) return Object.freeze([]);
     return Object.freeze(raw.filter((entry): entry is string => typeof entry === "string"));
@@ -5163,6 +5090,7 @@ export function decodeJournalInfo(raw: unknown): JournalInfo {
         accounts: decodeAccountClasses(info.accounts),
         generation: str(info.generation, "journal info generation"),
         outsideFiles: decodeOutsideFiles(info.outsideFiles),
+        closedAccounts: decodeClosedAccounts(info.closedAccounts),
     });
 }
 
@@ -5279,6 +5207,14 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
                 : decodeEnum(JOURNAL_AMOUNTS, prefs.journalAmounts as string | undefined, "ui-prefs journalAmounts"),
         // Plan 55, defaulted when absent like the keys above.
         lotsNoticeSeen: prefs.lotsNoticeSeen === undefined ? false : bool("lotsNoticeSeen"),
+        // Plan 57 R5, defaulted when absent like the keys above.
+        dismissedSuggestions:
+            prefs.dismissedSuggestions === undefined
+                ? []
+                : (() => {
+                      if (!Array.isArray(prefs.dismissedSuggestions)) throw new ApiShapeError("ui-prefs dismissedSuggestions: expected an array");
+                      return decodeStrings(prefs.dismissedSuggestions, "ui-prefs dismissedSuggestions");
+                  })(),
     };
     if (!Array.isArray(body.issues)) throw new ApiShapeError("ui-prefs issues: expected an array");
     const issues = body.issues.map((rawIssue, i): UiPrefsIssue => {

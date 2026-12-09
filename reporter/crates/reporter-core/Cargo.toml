@@ -1,0 +1,89 @@
+[package]
+# `ledgeline-` on crates.io like the invoicer's crates; `reporter_core` in code.
+name = "ledgeline-reporter-core"
+description = "Ledgeline Reporter core: report files, the ledgeline-report block grammar, the hledger allowlist, the SVG renderer, template blocks and snapshots."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["hledger", "reports", "accounting", "markdown", "finance"]
+categories = ["finance"]
+# MERGE SEAM (packaging): on crates.io from the first Reporter release
+# (plan 57 phase 9), with `ledgeline-reporter`, which depends on it. An
+# explicit allowlist: `gallery/` holds the reports `edit::create`
+# `include_str!`s, and `tests/` stays out because its suites read fixtures
+# that a crates.io copy has no use for (as the invoicer's crates do).
+include = [
+    "src/**/*",
+    "samples/**/*",
+    "Cargo.toml",
+]
+
+# Every dependency below is already in Cargo.lock, so this crate adds none.
+# Pure Rust and iOS-safe by default: nothing spawns a process, and files are
+# read only through a `ledgeline_core::vault::Vault` (args files, journals,
+# reports). The `hledger` feature adds the desktop engine.
+[features]
+# `engine::HledgerEngine`: runs report blocks on the hledger binary. Off by
+# default so the iOS build (and anything else without a process to spawn)
+# never links the runner's spawning half; `ledgeline-reporter` turns it on.
+hledger = ["ledgeline-core/process", "dep:chrono"]
+
+[dependencies]
+# Shared hledger rules (query-term checks; later the runner and JSON decoder).
+# Without its `process` feature, so this crate stays iOS-safe.
+ledgeline-core = { workspace = true }
+thiserror = { workspace = true }
+# Unit words agree with their numbers ("1 visitor", "33 visitors"): the npm
+# `pluralize` rules. Pure Rust (regex and once_cell, both already locked).
+pluralizer = "0.6"
+# `ledgeline.toml`'s `[reporter] remember-last-report`, set from the app the
+# way Ledgeline edits the file: comments and other keys kept byte for byte.
+# The version ledgeline-core already builds.
+toml_edit = "0.25"
+# The block source is split shell-style (plan 57 §2). Already in Cargo.lock.
+shlex = "2"
+# Sections and fences are found with the CommonMark parser MBR renders with,
+# so a report splits here exactly as it does on screen. Default features off:
+# no HTML writer and no `getopts` (that is for its binary).
+pulldown-cmark = { version = "0.13", default-features = false }
+# Frontmatter is read with the YAML parser MBR (and invoicer-core) uses, so a
+# report's keys read the same in all three. Default features off, as MBR has
+# them.
+yaml-rust2 = { version = "0.13", default-features = false }
+# Block ids hash the normalised block text. The version the shell and server
+# already use.
+sha2 = "0.11"
+# hledger's `-O json` is decoded through `ledgeline_core::hledger::json`
+# (serde); a `DataTable` is written back out as JSON for the CLI.
+serde = { workspace = true }
+# The redactor's Windows `\\?\C:\` → `C:\` spellings, as core's runner prints.
+dunce = { workspace = true }
+serde_json = { workspace = true }
+# The engine's cache keys on today's date (relative periods such as
+# `-b "this month"` move at midnight). The features ledgeline-server and the
+# invoicer already build it with.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"], optional = true }
+
+# Template blocks (plan 57 §11): `blocks/*.html` are Tera templates, the
+# engine MBR renders pages with (tera 2, already in Cargo.lock through
+# mbr-core and so already in Invoicer's iOS build). No `glob_fs`: Tera never
+# touches the filesystem; Reporter hands it one template's text.
+# `preserve_order` keeps maps in insertion order, so the same input renders
+# the same bytes (a snapshot must be idempotent).
+tera = { version = "2", default-features = false, features = ["preserve_order"] }
+# A template's output is sanitised with MBR's allowlist sanitiser (ammonia 4,
+# in Cargo.lock and Invoicer's iOS build through mbr-core).
+ammonia = "4"
+# Inline snapshot images are `data:image/svg+xml;base64,…` (the version axum
+# already brings).
+base64 = "0.22"
+
+[dev-dependencies]
+proptest = { workspace = true }
+# Scratch report roots for the journal-resolution and cache tests.
+tempfile = "3"
+
+[lib]
+name = "reporter_core"

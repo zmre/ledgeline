@@ -113,11 +113,23 @@
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample.journal" path)
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample-projection.journal" path)
           || (builtins.match ".*/crates/ledgeline-core/src/sample_books(/.*)?" path != null)
+          # MERGE SEAM (samples): Reporter's sample folders (reports and
+          # journals `include_str!`ed by reporter-core, read by its tests) and
+          # the frozen money-sample journal beside its generator.
+          || (builtins.match ".*/reporter/crates/reporter-core/samples(/.*)?" path != null)
+          || (lib.hasSuffix "/reporter/crates/reporter-core/src/samples/money-base.journal" path)
           || (lib.hasSuffix "/crates/ledgeline-core/src/feeds/mcc.tsv" path)
           || (builtins.match ".*/crates/ledgeline-shell/testdata(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/snapshots(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/templates(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/data(/.*)?" path != null)
+          # MERGE SEAM (packaging): Reporter's non-Rust compile-time inputs
+          # (plan 57 phase 9). The report page template (`include_str!`ed by
+          # `page_templates.rs`); the sample folders are kept above
+          # (MERGE SEAM (samples)). Without these
+          # `.#tests`, `.#clippy` and every Reporter build fail to compile
+          # in the sandbox, which drops everything that is not Cargo source.
+          || (builtins.match ".*/crates/ledgeline-reporter/src/app/page_templates(/.*)?" path != null)
           || (builtins.match ".*/src/(app/)?window-icon(-small)?\\.png" path != null)
           || (lib.hasSuffix "/assets" path && type == "directory")
           || (lib.hasSuffix "/assets/Info.plist.in" path)
@@ -447,8 +459,8 @@
       # on EVERY system (macDist on darwin, linuxDist on Linux), so a stale hash
       # here breaks `nix build github:zmre/ledgeline` with no attribute at all.
       spaNodeModulesHashes = {
-        aarch64-darwin = "sha256-wXo11bNxKOWcblSQpcPV7OF+K6Kw+LzdPh/nZ41TCrI=";
-        x86_64-linux = "sha256-EO0Bmg3/Ek1EwYv+bul+KR4kTeWCtDgI3SFpWrHgus4=";
+        aarch64-darwin = "sha256-GNKB7fRxNpdjEnXQk9x/iPOQhxqTLRk2HHjUxYjlZa8=";
+        x86_64-linux = "sha256-26IrjnA71iaeTExnMHA5ALR+llYW2sF5PAiJ2++aBsA=";
       };
 
       # Whether this system can build anything with a real SPA in it. Every
@@ -460,8 +472,8 @@
       # throwing the moment anything touches `default`.
       hasRealSpa = spaNodeModulesHashes ? ${system};
 
-      # The bun WORKSPACE (root package.json: web/, invoicer/web and
-      # packages/*). `bun install` only needs the manifests and the
+      # The bun WORKSPACE (root package.json: web/, invoicer/web,
+      # reporter/web and packages/*). `bun install` only needs the manifests and the
       # one root bun.lock, so the FOD's source is just those: editing any source
       # file leaves this derivation alone. A new workspace member must add its
       # package.json here, or the frozen install fails on a lockfile that names
@@ -474,6 +486,7 @@
           ./bunfig.toml
           ./web/package.json
           ./invoicer/web/package.json
+          ./reporter/web/package.json
           ./packages/ui/package.json
         ];
       };
@@ -498,7 +511,7 @@
         installPhase = ''
           mkdir -p "$out"
           cp -R node_modules "$out/"
-          for member in web invoicer/web packages/*; do
+          for member in web invoicer/web reporter/web packages/*; do
             if [ -d "$member/node_modules" ]; then
               mkdir -p "$out/$member"
               cp -R "$member/node_modules" "$out/$member/"
@@ -556,7 +569,7 @@
             export HOME="$TMPDIR"
             cp -R ${spaNodeModules}/. ./
             chmod -R u+w node_modules
-            for member in web invoicer/web packages/*; do
+            for member in web invoicer/web reporter/web packages/*; do
               [ ! -d "$member/node_modules" ] || chmod -R u+w "$member/node_modules"
             done
             # The `.bin` shims npm/bun generate carry `#!/usr/bin/env node`, and
@@ -595,6 +608,16 @@
         pname = "ledgeline-invoicer-spa";
         member = "invoicer/web";
         memberSrc = ./invoicer/web;
+      };
+
+      # MERGE SEAM (packaging): Ledgeline Reporter's SPA and report-page
+      # widget (`reporter/web/build`; the SPA under `/app`, the widget under
+      # `/.ledgeline-reporter/`), the same way from the same `spaNodeModules`.
+      # Its `bun run build` runs both vite builds.
+      reporterSpaBuild = mkSpaBuild {
+        pname = "ledgeline-reporter-spa";
+        member = "reporter/web";
+        memberSrc = ./reporter/web;
       };
 
       # 3. The `ledgeline` binary with the REAL SPA baked in (rust-embed reads
@@ -674,6 +697,60 @@
             };
         });
 
+      # MERGE SEAM (packaging): 3d. Ledgeline Reporter (`ledgeline-reporter`,
+      #     reporter/; plan 57 phase 9): the same three steps again. Its
+      #     build.rs mirrors `reporter/web/build` into the crate's `spa/`.
+      embedReporterSpa = ''
+        mkdir -p reporter/web/build
+        cp -R ${reporterSpaBuild}/. reporter/web/build/
+      '';
+      reporterOnly = "--locked -p ledgeline-reporter";
+
+      # Reporter's release-profile dependency layer, chained on the
+      # INVOICER's, not on Ledgeline's: Reporter renders its pages with the
+      # same MBR crates (mbr-core, mbr-server, mbr-markdown-browser, the
+      # ~130 crates `-p ledgeline` never resolves), so starting from the
+      # invoicer's layer leaves only Reporter's own difference to compile
+      # (the assistant and keychain crates, and MBR's few feature
+      # differences). Same shape as `cargoArtifactsInvoicer`, for the same
+      # reasons; Ledgeline's and the invoicer's builds never see it.
+      cargoArtifactsReporter = let
+        cargoSrc = craneLib.cleanCargoSource ./.;
+      in
+        craneLib.cargoBuild (commonArgs
+          // {
+            cargoArtifacts = cargoArtifactsInvoicer;
+            pname = "ledgeline-reporter-deps";
+            src = craneLib.mkDummySrc {src = cargoSrc;};
+            cargoVendorDir = craneLib.vendorCargoDeps {src = cargoSrc;};
+            cargoExtraArgs = reporterOnly;
+            doCheck = false;
+          });
+
+      # The `ledgeline-reporter` binary with the REAL reporter SPA and widget
+      # embedded (the counterpart of `invoicerWithSpa`).
+      #
+      # Reporter RUNS hledger (every hledger block), but no `hledgerEnv`:
+      # Reporter reads no compile-time path (its lookup is
+      # $LEDGELINE_HLEDGER, the hledger beside the binary, then $PATH;
+      # `app/blocks.rs`), so baking one in would change nothing. The bundle
+      # ships hledger beside it (`reporterMacApp`), and `linuxDist` sets a
+      # default $LEDGELINE_HLEDGER in its wrapper.
+      reporterWithSpa = craneLib.buildPackage (commonArgs
+        // {
+          pname = "ledgeline-reporter";
+          cargoArtifacts = cargoArtifactsReporter;
+          cargoExtraArgs = reporterOnly;
+          doCheck = false;
+          preBuild = embedReporterSpa;
+          meta =
+            ledgeline.meta
+            // {
+              description = "Ledgeline Reporter — reports and trackers over hledger journals (desktop app and CLI)";
+              mainProgram = "ledgeline-reporter";
+            };
+        });
+
       # 4. Icon: assets/ledgeline.png (1024²) → a multi-resolution
       #    ledgeline.icns. imagemagick downsizes to each icns slot; png2icns
       #    (libicns) assembles them — no macOS `iconutil` required, so it builds
@@ -698,6 +775,14 @@
         big = ./assets/invoicer/ledgeline-invoicer.png;
         small = ./assets/invoicer/ledgeline-invoicer-small.png;
       };
+      # MERGE SEAM (packaging): Reporter's, the same pair under
+      # assets/reporter/ (the logo work, plan 57 phase 9; scripts/gen-icons.sh
+      # from assets/LedgelineReporter.icon), and its layered icon
+      # assets/reporter/Assets.car.
+      reporterIcon = {
+        big = ./assets/reporter/ledgeline-reporter.png;
+        small = ./assets/reporter/ledgeline-reporter-small.png;
+      };
       iconSourceFor = icon: s:
         if s <= 48
         then icon.small
@@ -713,6 +798,7 @@
         '';
       ledgelineIcns = mkIcns "ledgeline.icns" ledgelineIcon;
       invoicerIcns = mkIcns "ledgeline-invoicer.icns" invoicerIcon;
+      reporterIcns = mkIcns "ledgeline-reporter.icns" reporterIcon;
 
       # 5. The `hledger` the DMG SHIPS, so a downloaded Ledgeline can import
       #    without the user installing anything.
@@ -976,8 +1062,9 @@
         # Info.plist's CFBundleIconFile, plus `.icns`.
         icnsFile,
         assetsCar,
-        # Ship hledger beside the binary in Contents/MacOS/ (step 5). Only
-        # Ledgeline runs hledger (imports); the invoicer runs none.
+        # Ship hledger beside the binary in Contents/MacOS/ (step 5).
+        # Ledgeline (imports) and Reporter (its blocks) run hledger; the
+        # invoicer runs none.
         bundleHledger,
       }:
         pkgs.runCommand drvName {
@@ -1120,6 +1207,26 @@
         bundleHledger = false;
       };
 
+      # MERGE SEAM (packaging): `Ledgeline Reporter.app` (plan 57 §13,
+      # bundle id `com.zmre.ledgeline.reporter`, also `APP.bundle_id` in
+      # reporter/crates/ledgeline-reporter/src/app/mod.rs), Apple Silicon
+      # only, as the others. It BUNDLES hledger as Ledgeline does: every
+      # hledger block runs it, and a Finder-launched app has no shell PATH,
+      # so `sibling_hledger` finding this copy is what makes a downloaded
+      # Reporter work (plan 57: "Desktop bundles hledger until the native
+      # switch-over"). The same ~150 MiB as Ledgeline's DMG.
+      reporterMacApp = mkMacApp {
+        drvName = "ledgeline-reporter-app";
+        appName = "Ledgeline Reporter";
+        exe = "ledgeline-reporter";
+        package = reporterWithSpa;
+        infoPlist = ./assets/reporter/Info.plist.in;
+        icns = reporterIcns;
+        icnsFile = "ledgeline-reporter.icns";
+        assetsCar = ./assets/reporter/Assets.car;
+        bundleHledger = true;
+      };
+
       # 7. Combined darwin install: the `Applications/Ledgeline.app` bundle PLUS
       #    a `bin/ledgeline` that is a SYMLINK INTO the bundle
       #    (`Contents/MacOS/ledgeline`) rather than a second, standalone copy of
@@ -1134,16 +1241,20 @@
       #    `bin/ledgeline` link is relative so it keeps resolving into the bundle
       #    within whatever prefix the output is installed under.
       #
-      #    It installs Ledgeline Invoicer.app beside Ledgeline.app, with its
-      #    own `bin/ledgeline-invoicer` link, as `linuxDist` does on Linux: one
-      #    `nix profile install` gives both apps.
+      #    It installs Ledgeline Invoicer.app and Ledgeline Reporter.app
+      #    beside Ledgeline.app, each with its own `bin/` link, as `linuxDist`
+      #    does on Linux: one `nix profile install` gives all three apps.
+      #    MERGE SEAM (packaging): Reporter's link resolves into its bundle,
+      #    so `ledgeline-reporter` run from a terminal finds the bundled
+      #    hledger beside it too.
       macDist = pkgs.symlinkJoin {
         name = "ledgeline-${version}";
-        paths = [macApp invoicerMacApp repoJournal];
+        paths = [macApp invoicerMacApp reporterMacApp repoJournal];
         postBuild = ''
           mkdir -p "$out/bin"
           ln -s ../Applications/Ledgeline.app/Contents/MacOS/ledgeline "$out/bin/ledgeline"
           ln -s "../Applications/Ledgeline Invoicer.app/Contents/MacOS/ledgeline-invoicer" "$out/bin/ledgeline-invoicer"
+          ln -s "../Applications/Ledgeline Reporter.app/Contents/MacOS/ledgeline-reporter" "$out/bin/ledgeline-reporter"
         '';
         meta = ledgeline.meta;
       };
@@ -1227,6 +1338,25 @@
         Keywords=hledger;invoice;invoicing;billing;accounting;receivables;
       '';
 
+      # MERGE SEAM (packaging): Reporter's entry, the same way. No
+      # `MimeType` either: journals open in Ledgeline, and a report is a
+      # Markdown file that belongs to the user's editor; a launcher still
+      # passes a folder or file on the command line through `%f`.
+      reporterDesktopItem = pkgs.writeText "ledgeline-reporter.desktop.in" ''
+        [Desktop Entry]
+        Type=Application
+        Version=1.0
+        Name=Ledgeline Reporter
+        GenericName=Reports
+        Comment=Reports and trackers over hledger journals
+        Exec=@out@/bin/ledgeline-reporter %f
+        Icon=ledgeline-reporter
+        Terminal=false
+        StartupWMClass=ledgeline-reporter
+        Categories=Office;Finance;
+        Keywords=hledger;reports;charts;dashboard;tracker;habits;accounting;
+      '';
+
       # --- Linux desktop install (`.#linuxDist`, and `default` on Linux) ------
       # The runnable Linux artefact, and the counterpart of `macDist`: it wraps
       # `ledgelineWithSpa` — the binary with the REAL SvelteKit UI embedded —
@@ -1255,14 +1385,22 @@
       # way: the same WebKitGTK, the same EGL abort), its hicolor icons and
       # its desktop entry. One package, so `nix profile install` gives both
       # apps; `default` and `nix run .` stay Ledgeline.
-      wrapWithMesa = binary: wrapper: ''
+      #
+      # MERGE SEAM (packaging): and Ledgeline Reporter (plan 57 phase 9),
+      # the same way. Reporter needs hledger at run time and, unlike
+      # Ledgeline, reads no baked path, and a store binary has no sibling
+      # hledger; so its wrapper also sets a DEFAULT $LEDGELINE_HLEDGER (this
+      # flake's hledger 2, already in this closure through Ledgeline's
+      # baked path). `--set-default`: a user's own value still wins.
+      wrapWithMesaAnd = extra: binary: wrapper: ''
         makeBinaryWrapper ${binary} "${wrapper}" \
           --set-default __EGL_VENDOR_LIBRARY_DIRS "${glvndVendorDefaults}" \
           --suffix      __EGL_VENDOR_LIBRARY_DIRS : "${mesaEglVendorDir}" \
           --suffix      LIBGL_DRIVERS_PATH        : "${mesaDriDir}" \
           --set-default GBM_BACKENDS_PATH         "${gbmBackendsDefault}" \
-          --suffix      GBM_BACKENDS_PATH         : "${mesaGbmDir}"
+          --suffix      GBM_BACKENDS_PATH         : "${mesaGbmDir}" ${extra}
       '';
+      wrapWithMesa = wrapWithMesaAnd "";
       # The 1024² sources are downsized into each hicolor slot rather than
       # dropped into one claiming a size they are not; 48x48 is the slot
       # menus actually require. ≤48px uses the small variant, as the icns
@@ -1287,10 +1425,12 @@
           mkdir -p "$out/bin"
           ${wrapWithMesa "${ledgelineWithSpa}/bin/ledgeline" "$out/bin/ledgeline"}
           ${wrapWithMesa "${invoicerWithSpa}/bin/ledgeline-invoicer" "$out/bin/ledgeline-invoicer"}
+          ${wrapWithMesaAnd "--set-default LEDGELINE_HLEDGER ${hledger2}/bin/hledger" "${reporterWithSpa}/bin/ledgeline-reporter" "$out/bin/ledgeline-reporter"}
           ln -s ${repoJournal}/bin/ledgeline-repo-journal "$out/bin/ledgeline-repo-journal"
 
           ${hicolorIcons ledgelineIcon "ledgeline"}
           ${hicolorIcons invoicerIcon "ledgeline-invoicer"}
+          ${hicolorIcons reporterIcon "ledgeline-reporter"}
 
           mkdir -p "$out/share/mime/packages"
           cp ${ledgelineMimeXml} "$out/share/mime/packages/ledgeline.xml"
@@ -1300,12 +1440,15 @@
             --subst-var out
           substitute ${invoicerDesktopItem} "$out/share/applications/ledgeline-invoicer.desktop" \
             --subst-var out
+          substitute ${reporterDesktopItem} "$out/share/applications/ledgeline-reporter.desktop" \
+            --subst-var out
 
           # Catches a bad Categories= list, a missing trailing semicolon and the
           # rest of the entry's sharp edges at BUILD time rather than as an app
           # that silently never appears in a menu.
           desktop-file-validate "$out/share/applications/ledgeline.desktop"
           desktop-file-validate "$out/share/applications/ledgeline-invoicer.desktop"
+          desktop-file-validate "$out/share/applications/ledgeline-reporter.desktop"
         '';
       # --- Push gate: formatters + `just pre-push` ----------------------------
       # Both formatters CI cares about, then everything else a laptop can check
@@ -1410,7 +1553,8 @@
           # `cargoArtifactsCi` is the same for the `ci` profile the checks use;
           # `cargoArtifactsInvoicer` is the invoicer's release-profile layer,
           # chained on `cargoArtifacts`.
-          inherit cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer;
+          # `cargoArtifactsReporter` is Reporter's, chained on the invoicer's.
+          inherit cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer cargoArtifactsReporter;
           # hledger 2 built from source (plan 55 WP7a): the one the baked
           # path, the nix tests and the dev shell use. CI pushes it to cachix.
           inherit hledger2;
@@ -1431,16 +1575,19 @@
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.isLinux && hasRealSpa) {
           inherit linuxDist spaNodeModules spaBuild ledgelineWithSpa;
           inherit invoicerSpaBuild invoicerWithSpa;
+          # MERGE SEAM (packaging): Reporter's pieces (linuxDist installs it).
+          inherit reporterSpaBuild reporterWithSpa;
           default = linuxDist;
         }
         # macOS-only: the app bundle, the combined `macDist` install, and the
         # SPA-in-Nix pieces they are assembled from. Guarded so `nix flake check`
         # / builds on Linux never force the platform-specific (aarch64-darwin) SPA
         # node_modules FOD. On darwin `default` is OVERRIDDEN to `macDist` —
-        # `result/bin/{ledgeline,ledgeline-invoicer}` (CLIs, real SPAs) +
-        # `result/Applications/{Ledgeline.app,Ledgeline Invoicer.app}` — so a
-        # bare `nix build` (or a profile install) puts BOTH binaries on PATH and
-        # both apps where nix-darwin / home-manager pick them up. `.#macApp` is
+        # `result/bin/{ledgeline,ledgeline-invoicer,ledgeline-reporter}` (CLIs,
+        # real SPAs) + `result/Applications/{Ledgeline.app,Ledgeline
+        # Invoicer.app,Ledgeline Reporter.app}` — so a bare `nix build` (or a
+        # profile install) puts all three binaries on PATH and all three apps
+        # where nix-darwin / home-manager pick them up. `.#macApp` is
         # the Ledgeline bundle alone. On Linux `default` is `linuxDist` (above).
         # `.#ledgeline` remains the bare binary on every system (CI).
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.isDarwin && hasRealSpa) {
@@ -1448,6 +1595,9 @@
           # Ledgeline Invoicer.app (`result/Applications/Ledgeline Invoicer.app`)
           # and what it is assembled from. `macDist`/`default` installs it.
           inherit invoicerMacApp invoicerWithSpa invoicerSpaBuild invoicerIcns;
+          # MERGE SEAM (packaging): Ledgeline Reporter.app
+          # (`result/Applications/Ledgeline Reporter.app`), likewise.
+          inherit reporterMacApp reporterWithSpa reporterSpaBuild reporterIcns;
           default = macDist;
         };
 

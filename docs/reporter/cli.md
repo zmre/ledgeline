@@ -1,0 +1,127 @@
+---
+title: Reporter command line
+description: "Reference for the ledgeline-reporter command: the app and --server, query, check, render, embed, export, log and trackers, how it finds the folder and journal, and exit codes."
+order: 110
+tags: [reporter]
+---
+
+# Command line
+
+`ledgeline-reporter` is the app and a command line in one program. With no command it opens the app; with one it runs that command and exits.
+
+```sh
+ledgeline-reporter ~/books                    # open the app on a folder
+ledgeline-reporter query reports/money.md     # print a report's tables
+ledgeline-reporter --help                     # every command
+ledgeline-reporter embed --help               # one command's options
+```
+
+## The app
+
+```sh
+ledgeline-reporter [PATH] [--server] [--host ADDR] [--port N]
+```
+
+`PATH` is a folder of reports, or a journal, which opens its folder. Without one, the window opens the folder of the journal you opened most recently.
+
+`--server` runs without a window and serves the app to your browser at `http://127.0.0.1:5180`. Open the address it prints. `--host` and `--port` change where it listens.
+
+## Finding the folder and journal
+
+Commands that take a report file work out the folder it belongs to: the nearest folder above the report that holds `ledgeline.toml`, `.mbr/` or `.git`, else the report's own folder. The search stops at your home folder. Outside your home folder it also stops at the edge of the disk or volume the report is on, never picks the top of the disk, and never looks in a folder anyone can write to, such as `/tmp`. `--root DIR` sets it.
+
+Reports find their journals as the app does: `journal:` in the frontmatter, else `[reporter] journal` in `ledgeline.toml`, else the folder's only standalone journal. `log` and `trackers` take `--journal` too.
+
+The commands that run hledger find it as the app does: `$LEDGELINE_HLEDGER`, an `hledger` beside the program, then `PATH`. Blocks that use [Reporter's own commands](commands.md#commands-reporter-computes) need no hledger.
+
+## query
+
+```sh
+ledgeline-reporter query FILE.md [--block ID] [-O md|csv|json] [--root DIR]
+```
+
+Prints each block's table, or one block's with `--block lr-…`. `-O md` (the default) prints markdown tables, `-O csv` one block as CSV, and `-O json` exact amounts as JSON. In CSV, a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in front, so a spreadsheet shows it as text instead of running it as a formula. A plain number such as `-12.50` is left as it is. Files read from outside the folder are listed on stderr.
+
+## check
+
+```sh
+ledgeline-reporter check [ROOT] [--run]
+```
+
+Checks every report under the folder without writing anything: frontmatter, block grammar, the [allowlist](security.md), journal resolution and the pre-flight read of each journal. It also lists orphan `.snapshots` folders and `/`-rooted journal paths. `--run` also runs every block, which needs hledger when any block is an hledger report.
+
+## render
+
+```sh
+ledgeline-reporter render FILE.md [--block ID] [-o OUT.svg | --dir DIR] [--width N] [--today DATE] [--live] [--root DIR]
+```
+
+Writes each block's chart as SVG: one file with `-o`, or `ID.svg` for every chart into `--dir`. Tables have no chart and are skipped with a note. `--width` is the layout width in pixels (default 640). `--today` pins the date that streaks, pace and calendars count from. By default the SVGs carry their own light and dark colours, like snapshots; `--live` writes the theme's CSS variables instead, for inlining in a page that defines them.
+
+`render` reads [template blocks](templates.md) as `embed` and the app do. A template is HTML, not a chart, so it writes no SVG and says so with a note; a template that can't be read or rendered warns why and falls back to the table.
+
+## embed
+
+```sh
+ledgeline-reporter embed FILE.md… [--check] [--prune] [--images inline|files] [--today DATE] [--root DIR]
+```
+
+Runs every block and writes [snapshots](snapshots.md) into the reports. A failed block becomes a caution callout in the file and an error on stderr.
+
+- `--check` writes nothing and exits 1 if any report would change.
+- `--prune` also removes orphan `NAME.snapshots/` folders beside the reports, deleting only `lr-*.svg` files.
+- `--images` beats the frontmatter's `snapshot-images:` and `ledgeline.toml`.
+
+## export
+
+```sh
+ledgeline-reporter export FILE.md --pdf OUT.pdf [--root DIR]
+```
+
+Prints the report to PDF in the document view, as the app does. It needs the desktop build. See [Export](export.md).
+
+## log
+
+```sh
+ledgeline-reporter log TRACKER VALUE [--date DATE] [--tag NAME:VALUE]… [--note TEXT] [--sort] [--declare-commodity] [--journal FILE] [--root DIR]
+```
+
+Writes one tracker entry, the way the Metrics tab writes it, for scripts and importers.
+
+- `TRACKER` is the account, a commodity alias, or the end of its name when only one tracker ends that way (`run` for `fitness:run`).
+- `VALUE` is a number (`3.1`, `"3.1 mi"`), a duration (`45m`, `1h30m`, `9:00-10:30`), or `done` for a check.
+- `--date` takes an ISO date, `today`, `yesterday` or a weekday. The default is today.
+- `--sort` puts the file back in date order afterwards. `log` doesn't read Ledgeline's settings, so this stands in for **Keep in date order**.
+- When the unit has no `commodity` directive, `log` says so on stderr; `--declare-commodity` adds one.
+
+```sh
+ledgeline-reporter log run "3.1 mi" --tag type:trail --note "hill loop"
+ledgeline-reporter log meditate done --date yesterday
+```
+
+A running app sees the new entry within about a second and updates the open report.
+
+## trackers
+
+```sh
+ledgeline-reporter trackers [ROOT] [--journal FILE]
+```
+
+Lists the trackers, declared or inferred:
+
+```text
+TRACKER          KIND   UNIT  SOURCE    ENTRIES  LAST
+body:weight      level  lb    declared  28       2026-12-07
+fitness:run      sum    mi    declared  82       2026-12-08
+habits:meditate  check  -     declared  160      2026-12-08
+```
+
+Goals that [stack](goals.md#goals-of-several-periods-add-up) get a warning on stderr.
+
+## Exit codes
+
+| Code | Means |
+| --- | --- |
+| 0 | All went well. |
+| 1 | Problems were found: a block that doesn't validate or run, a journal that can't be resolved or fails pre-flight, a refused entry, or a stale report under `embed --check`. |
+| 2 | A usage or I/O error: a bad argument, an unreadable file, no hledger where one is needed. |

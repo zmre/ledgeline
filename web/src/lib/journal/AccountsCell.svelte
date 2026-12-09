@@ -130,7 +130,7 @@
 {/snippet}
 
 {#if editingAccount !== null}
-    <AccountInput bind:value={draft} accountNames={journal.accountNames} size="xs" autofocus onCommit={commit} onCancel={cancel} />
+    <AccountInput bind:value={draft} accountNames={journal.openAccountNames} size="xs" autofocus onCommit={commit} onCancel={cancel} />
 {:else if flow.kind === "flow"}
     <div class="flex min-w-0 items-center gap-1">
         <!-- `min-w-0` and no max-width: the two chips SHARE the cell by flex

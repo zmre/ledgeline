@@ -40,6 +40,9 @@ http-client = ["dep:reqwest", "dep:webpki-root-certs"]
 # Without it the checker always reports itself unavailable and never makes a
 # request: the iOS builds leave it off.
 update-check = ["http-client"]
+# Live change events (`events`: `GET /api/events` as server-sent events),
+# shared by the invoicer and Reporter (plan 57 R3).
+events = ["dep:tokio", "dep:futures-util"]
 
 [dependencies]
 ledgeline-core = { workspace = true }
@@ -85,8 +88,11 @@ wry = { version = "0.58", optional = true }
 tao = { version = "0.38", optional = true }
 muda = { version = "0.22", optional = true }
 rfd = { version = "0.18", optional = true }
-# The GUI boot binds the in-process server on the app's runtime.
+# The GUI boot binds the in-process server on the app's runtime; `events`
+# broadcasts change events on it.
 tokio = { version = "1", features = ["net", "sync"], optional = true }
+# The change events' stream (`events`). Already in Cargo.lock (axum's own).
+futures-util = { version = "0.3", default-features = false, features = ["alloc"], optional = true }
 # Decodes an app's window icon (`gui::WindowIcon`) for tao. Already in
 # Cargo.lock: muda uses it on macOS and the invoicer's MBR (via `image`)
 # everywhere. Not target-gated so the decoder's tests run on macOS too.
@@ -141,3 +147,5 @@ windows-core = { version = "0.62", optional = true }
 tempfile = "3"
 # The update check's async tests. Already in Cargo.lock.
 tokio = { version = "1", features = ["macros", "rt"] }
+# Reading a whole SSE body in the events test. Already in Cargo.lock.
+http-body-util = "0.1"

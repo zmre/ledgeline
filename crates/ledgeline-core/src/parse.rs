@@ -87,6 +87,7 @@
 
 mod account_aliases;
 mod directives;
+pub(crate) use directives::{account_block_line, account_comment_line};
 mod expr;
 mod lots;
 mod semantics;
@@ -132,6 +133,15 @@ pub enum ParseError {
     /// An `include`d file could not be read.
     #[error("include error: {0}")]
     Include(String),
+    /// An `include` (or a journal a host names, [`admit_named_journal`])
+    /// refused by a guard before anything was read — see [`IncludeRefusal`].
+    /// Reads exactly as [`ParseError::Include`] does; the kind is what a host
+    /// words its own message from, rather than matching this text.
+    #[error("include error: {message}")]
+    IncludeRefused {
+        refusal: IncludeRefusal,
+        message: String,
+    },
     /// More than one posting in a transaction omitted its amount.
     #[error("transaction on line {0} has more than one posting with no amount")]
     MultipleElidedPostings(u32),
@@ -150,13 +160,56 @@ pub enum ParseError {
     /// An empty `line_text` prints no snippet line at all: that is how an
     /// error about a file outside the journal folder reads, whose text is
     /// never shown ([`conceal_outside`]).
+    ///
+    /// `refusal` keeps the [`IncludeRefusal`] of a located
+    /// [`ParseError::IncludeRefused`], which its `message` only spells out.
     #[error("{source_name}:{line}: {message}{}", snippet(*line, line_text))]
     Located {
         source_name: String,
         line: u32,
         line_text: String,
         message: String,
+        refusal: Option<IncludeRefusal>,
     },
+}
+
+/// Which guard refused an `include` — or a journal a host names
+/// ([`admit_named_journal`]) — before anything was read (#157). Carried by
+/// [`ParseError::IncludeRefused`] and a [`ParseError::Located`] wrapping one
+/// ([`ParseError::include_refusal`]), so a host can say why in its own words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IncludeRefusal {
+    /// A hidden location: a file or folder whose name starts with `.`, in the
+    /// folder or reached out of it ([`crate::vault::hidden_beyond`]).
+    Hidden,
+    /// A system location (`/etc`, `/usr`, `C:\Windows`, …) at the target or
+    /// at any hop of a link chain ([`crate::vault::system_location`]).
+    System,
+    /// A network share or a device path (`\\server\…`, `//server/…`,
+    /// `\\?\…`, `/net/…`; [`crate::vault::network_or_device`]).
+    Network,
+    /// Not a regular file: a pipe, a socket or a device.
+    NotRegularFile,
+    /// Written inside a file outside the folder, naming a file hledger reads
+    /// beyond a linked folder, which the folder has no name for
+    /// ([`place_from_linked`]).
+    BeyondLinkedFolder,
+    /// Outside the folder, on a vault that does not follow links out (a
+    /// phone's, an in-memory one): the file can't be read there at all.
+    NotFollowed,
+}
+
+impl ParseError {
+    /// The guard that refused an `include`, when that is what this error is
+    /// (located or not); `None` for every other error.
+    #[must_use]
+    pub fn include_refusal(&self) -> Option<IncludeRefusal> {
+        match self {
+            Self::IncludeRefused { refusal, .. } => Some(*refusal),
+            Self::Located { refusal, .. } => *refusal,
+            _ => None,
+        }
+    }
 }
 
 /// The `    15 | text` line under a [`ParseError::Located`] message, or nothing
@@ -519,6 +572,17 @@ pub(crate) fn resolve_source_file(path: impl AsRef<Path>) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// Whether `path` names a file hledger reads as CSV data or CSV rules rather
+/// than as a journal: a `csv:`/`ssv:`/`tsv:`/`rules:` prefix or a `.csv`,
+/// `.ssv`, `.tsv` or `.rules` extension, in any case. The parser skips such
+/// an `include` (recording [`FindingKind::CsvInclude`]); a caller that hands
+/// the same files to hledger can use this to refuse them, since a rules file
+/// may run a shell command (`source | CMD`).
+#[must_use]
+pub fn is_data_include(path: &str) -> bool {
+    directives::is_data_path(path)
+}
+
 /// One source file a vault parse read, as it was read.
 #[derive(Debug, Clone)]
 pub struct ParsedSource {
@@ -589,7 +653,19 @@ pub(crate) fn parse_in(
         }
     };
     let mut ctx = Ctx::new(vault, main, main_key, Some(overrides));
-    parse_source(&text, source_name, main, &mut ctx)?;
+    // A main file that is itself outside the folder — a journal a host named
+    // by a path or a link out of it ([`admit_named_journal`]) — keeps its text
+    // out of errors, as an included one does. The desktop opens its journal
+    // by its real path ([`crate::vault::LocalVault::for_journal`]), so there
+    // the main file is never one.
+    let main_outside = main.is_outside() || linked_out(main, &ctx).is_some();
+    parse_source(&text, source_name, main, &mut ctx).map_err(|error| {
+        if main_outside {
+            conceal_outside(error, source_name)
+        } else {
+            error
+        }
+    })?;
     let main_read = match (text, revision) {
         (std::borrow::Cow::Owned(text), Some(revision)) => Some((text, revision)),
         _ => None,
@@ -1006,18 +1082,34 @@ fn parse_journal_source(
             "account" => {
                 let mut decl = parse_account_directive(trimmed, line_no, &source_file)
                     .map_err(|e| locate(source_name, line_no, line, e))?;
-                // Ledger-style subdirectives: `alias NAME` is hledger 2's
-                // alias tag; the rest (`note`, `default`, comments) are read
-                // and ignored, as hledger does.
-                let tagged = decl.aliases.len();
-                let next = directives::account_subdirectives(&lines, i, &mut decl.aliases);
-                // hledger 2 reads an `alias NAME` subdirective as an `alias:`
-                // tag, inherited by the account's postings like any other.
-                let from_subdirectives: Vec<(String, String)> = decl.aliases[tagged..]
+                // hledger reads the `;` lines directly under the directive as
+                // the rest of its comment, tags and all; the rest of the
+                // indented block is subdirectives (`directives::account_block`).
+                let (comment_lines, subdirectives) = directives::account_block(&lines, i);
+                for comment in &lines[i + 1..=i + comment_lines] {
+                    if let Some(content) = directives::account_comment_line(comment) {
+                        append_comment_line(&mut decl.comment, &mut decl.tags, content);
+                    }
+                }
+                // hledger 2's `alias:` tag, wherever in the comment, then the
+                // `alias NAME` subdirectives, which it also reads as `alias:`
+                // tags, inherited by the account's postings like any other.
+                decl.aliases = decl
+                    .tags
                     .iter()
-                    .map(|alias| ("alias".to_string(), alias.clone()))
+                    .filter(|(key, value)| key == "alias" && !value.is_empty())
+                    .map(|(_, value)| value.clone())
                     .collect();
-                decl.tags.extend(from_subdirectives);
+                let from_subdirectives = directives::subdirective_aliases(&subdirectives);
+                decl.tags.extend(
+                    from_subdirectives
+                        .iter()
+                        .map(|alias| ("alias".to_string(), alias.clone())),
+                );
+                decl.aliases.extend(from_subdirectives);
+                decl.comment_lines = to_u32(comment_lines);
+                let next = i + 1 + comment_lines + subdirectives.len();
+                decl.subdirectives = subdirectives;
                 if let Some(problem) = empty_account_part(&decl.name.0) {
                     ctx.findings.push(ParseFinding {
                         kind: FindingKind::Strict,
@@ -1313,6 +1405,7 @@ fn locate(source_name: &str, line: u32, line_text: &str, err: ParseError) -> Par
         line,
         line_text: line_text.to_string(),
         message: err.to_string(),
+        refusal: err.include_refusal(),
     }
 }
 
@@ -1413,6 +1506,8 @@ fn parse_account_directive(
         name: AccountName(name),
         tags,
         comment: comment_text,
+        comment_lines: 0,
+        subdirectives: Vec::new(),
         aliases,
         // `account` directives are always top-level, so the keyword sits at
         // column 1 (hledger reports the same).
@@ -1743,7 +1838,7 @@ fn expand_glob(
     ctx: &mut Ctx,
 ) -> Result<Vec<VaultPath>, ParseError> {
     let as_written = pattern;
-    let pattern = admissible_spelling(as_written, ctx)?;
+    let pattern = admissible_spelling(as_written, ctx.vault)?;
     let segments = glob_segments_of(&pattern, cfg!(windows));
     let literal = segments
         .iter()
@@ -2234,7 +2329,7 @@ fn admit_include(
     includer: &VaultPath,
     ctx: &mut Ctx,
 ) -> Result<VaultPath, ParseError> {
-    let written = admissible_spelling(as_written, ctx)?;
+    let written = admissible_spelling(as_written, ctx.vault)?;
     let lexical = place_include(&written, as_written, includer, ctx)?;
     admit_placed(lexical, as_written, includer, ctx)
 }
@@ -2242,11 +2337,11 @@ fn admit_include(
 /// `as_written` as hledger would open it, with `~` expanded — or why it is
 /// refused before any filesystem call: a network or device path
 /// ([`crate::vault::network_or_device`]), as written or once expanded.
-fn admissible_spelling(as_written: &str, ctx: &Ctx) -> Result<String, ParseError> {
+fn admissible_spelling(as_written: &str, vault: &dyn Vault) -> Result<String, ParseError> {
     if crate::vault::network_or_device(as_written) {
         return Err(network_refused(as_written));
     }
-    let expanded = expand_home(as_written, ctx)?;
+    let expanded = expand_home(as_written, vault)?;
     if crate::vault::network_or_device(&expanded) {
         return Err(network_refused(as_written));
     }
@@ -2258,7 +2353,7 @@ fn admissible_spelling(as_written: &str, ctx: &Ctx) -> Result<String, ParseError
 /// directory; `~user/x` is an error ("~USERNAME in paths is not supported").
 /// On a vault that knows no home ([`Vault::home_dir`]: a phone) the spelling is
 /// kept, and [`place_written`] names it home-relative.
-fn expand_home(as_written: &str, ctx: &Ctx) -> Result<String, ParseError> {
+fn expand_home(as_written: &str, vault: &dyn Vault) -> Result<String, ParseError> {
     if !as_written.starts_with('~') {
         return Ok(as_written.to_string());
     }
@@ -2268,7 +2363,7 @@ fn expand_home(as_written: &str, ctx: &Ctx) -> Result<String, ParseError> {
              write the home folder as ~/"
         )));
     }
-    let Some(home) = ctx.vault.home_dir() else {
+    let Some(home) = vault.home_dir() else {
         return Ok(as_written.to_string());
     };
     let rest = as_written[1..].trim_start_matches(['/', '\\']);
@@ -2376,12 +2471,15 @@ fn place_from_linked(
 /// The refusal for an `include` inside a file outside the folder that names a
 /// file only reachable beyond a linked folder ([`place_from_linked`]).
 fn unreachable_from_link(as_written: &str) -> ParseError {
-    ParseError::Include(format!(
-        "'{as_written}' is included from a file outside the journal folder, and the file \
-         hledger reads for it lies beyond a linked folder, where Ledgeline cannot name it \
-         from the journal folder; include it by a path that does not pass through a link, \
-         or link it into the journal folder"
-    ))
+    ParseError::IncludeRefused {
+        refusal: IncludeRefusal::BeyondLinkedFolder,
+        message: format!(
+            "'{as_written}' is included from a file outside the journal folder, and the file \
+             hledger reads for it lies beyond a linked folder, where Ledgeline cannot name it \
+             from the journal folder; include it by a path that does not pass through a link, \
+             or link it into the journal folder"
+        ),
+    }
 }
 
 /// The refusal for an `include` that names no file at all: a name no path
@@ -2394,10 +2492,25 @@ fn unplaceable(as_written: &str) -> ParseError {
 
 /// The refusal for a network or device path ([`admissible_spelling`]).
 fn network_refused(as_written: &str) -> ParseError {
-    ParseError::Include(format!(
-        "'{as_written}' is a network or device path, which includes may not read; copy the \
-         file to this computer and include it from there"
-    ))
+    ParseError::IncludeRefused {
+        refusal: IncludeRefusal::Network,
+        message: format!(
+            "'{as_written}' is a network or device path, which includes may not read; copy \
+             the file to this computer and include it from there"
+        ),
+    }
+}
+
+/// The refusal for an `include` that resolves into a hidden entry inside the
+/// folder ([`hidden_component`]).
+fn hidden_refused(as_written: &str, hidden: &str) -> ParseError {
+    ParseError::IncludeRefused {
+        refusal: IncludeRefusal::Hidden,
+        message: format!(
+            "'{as_written}' resolves into the hidden entry '{hidden}', which includes may not \
+             read; a hidden entry is not a journal file"
+        ),
+    }
 }
 
 /// What a [`ParseError::Located`] about a file outside the journal folder
@@ -2408,15 +2521,44 @@ fn network_refused(as_written: &str) -> ParseError {
 /// The prefix is the only part of a message that is ours rather than the
 /// file's, so it is the only part that may survive. An include gets its own
 /// guidance, because the likeliest reason an `include` inside an outside file
-/// fails is one the user can fix.
-fn concealed_message(message: &str) -> String {
-    let what = if message.starts_with("include error: this included file forms a cycle") {
+/// fails is one the user can fix: a refused one says which guard refused it
+/// (`refusal`, which carries no text of the file's).
+fn concealed_message(message: &str, refusal: Option<IncludeRefusal>) -> String {
+    let refused = refusal.map(|refusal| match refusal {
+        IncludeRefusal::Hidden => {
+            "an include on this line could not be followed: it leads into a hidden location \
+             (a folder or file whose name starts with '.')"
+        }
+        IncludeRefusal::System => {
+            "an include on this line could not be followed: it leads into a system location \
+             (such as /etc, /usr or C:\\Windows)"
+        }
+        IncludeRefusal::Network => {
+            "an include on this line could not be followed: it leads to a network or device path"
+        }
+        IncludeRefusal::NotRegularFile => {
+            "an include on this line could not be followed: it is not a regular file (a pipe, \
+             socket or device)"
+        }
+        IncludeRefusal::BeyondLinkedFolder => {
+            "an include on this line could not be followed: the file hledger reads for it lies \
+             beyond a linked folder, where Ledgeline cannot name it from the journal folder; \
+             include it by a path that does not pass through a link, or link it into the \
+             journal folder"
+        }
+        IncludeRefusal::NotFollowed => {
+            "an include on this line could not be followed: it is outside the folder, and \
+             files outside the shared folder can't be read on this device"
+        }
+    });
+    let what = if let Some(refused) = refused {
+        refused
+    } else if message.starts_with("include error: this included file forms a cycle") {
         "an include on this line forms a cycle (a file that includes itself, perhaps by \
          another name)"
     } else if message.starts_with("include error:") {
-        "an include on this line could not be followed (it leads somewhere Ledgeline does \
-         not read from here: a hidden, system or network location, beyond a linked folder, \
-         or a file this device cannot reach)"
+        "an include on this line could not be followed (the file it names is missing or \
+         can't be read, or it is not a path Ledgeline reads includes from)"
     } else if message.starts_with("malformed amount:") || message.starts_with("decimal error:") {
         "an amount on this line does not parse"
     } else if message.starts_with("malformed date:") {
@@ -2453,12 +2595,14 @@ fn conceal_outside(error: ParseError, source_name: &str) -> ParseError {
             source_name: name,
             line,
             message,
+            refusal,
             ..
         } if name == source_name => ParseError::Located {
             source_name: name,
             line,
             line_text: String::new(),
-            message: concealed_message(&message),
+            message: concealed_message(&message, refusal),
+            refusal,
         },
         located @ ParseError::Located { .. } => located,
         _ => ParseError::Include(format!(
@@ -2478,38 +2622,13 @@ fn admit_placed(
     includer: &VaultPath,
     ctx: &mut Ctx,
 ) -> Result<VaultPath, ParseError> {
-    let (path, target) = if lexical.is_outside() {
-        let target = admit_linked_out(&lexical, as_written, ctx)?;
-        // An outside spelling that leads back into the folder (through a
-        // link out there) is that inside file, by its inside name.
-        if let Some(inside) = crate::vault::place_native(ctx.vault, &target) {
-            return admit_placed(inside, as_written, includer, ctx);
-        }
-        (lexical, Some(target))
-    } else {
-        match crate::vault::canonicalize_existing_prefix(ctx.vault, &lexical) {
-            Ok(resolved) => (resolved, None),
-            // Named inside the tree, resolving outside it: a symlink leads out.
-            Err(VaultError::OutsideRoot { .. }) => {
-                let target = admit_linked_out(&lexical, as_written, ctx)?;
-                (lexical, Some(target))
-            }
-            Err(VaultError::NetworkTarget { .. }) => return Err(network_refused(as_written)),
-            // The vault could not say (a permission error part-way down, say):
-            // the name as written is already inside, and the read reports the
-            // rest.
-            Err(_) => (lexical, None),
-        }
-    };
+    let (path, target) = resolve_placed(ctx.vault, lexical, as_written)?;
     // A file outside the tree had its hidden components judged by the vault,
     // below the directory it shares with the root ([`crate::vault::hidden_beyond`]).
     if target.is_none()
         && let Some(hidden) = hidden_component(&path, &ctx.include_root)
     {
-        return Err(ParseError::Include(format!(
-            "'{as_written}' resolves into the hidden entry '{hidden}', which \
-             includes may not read; a hidden entry is not a journal file"
-        )));
+        return Err(hidden_refused(as_written, hidden));
     }
     // An outside file has no canonical in-tree name, so two spellings of it
     // (two links, a link and a `..` path) are one file: a cycle through them
@@ -2540,6 +2659,71 @@ fn admit_placed(
     Ok(path)
 }
 
+/// Where `lexical`, a placed include, really is: its in-tree name with links
+/// resolved, or — when it is outside the folder or a link leads it there —
+/// the name it was reached by and its target, once the vault has followed it
+/// out under its guards ([`admit_linked_out`]).
+fn resolve_placed(
+    vault: &dyn Vault,
+    lexical: VaultPath,
+    as_written: &str,
+) -> Result<(VaultPath, Option<PathBuf>), ParseError> {
+    if lexical.is_outside() {
+        let target = admit_linked_out(&lexical, as_written, vault)?;
+        // An outside spelling that leads back into the folder (through a
+        // link out there) is that inside file, by its inside name.
+        if let Some(inside) = crate::vault::place_native(vault, &target) {
+            return resolve_placed(vault, inside, as_written);
+        }
+        return Ok((lexical, Some(target)));
+    }
+    match crate::vault::canonicalize_existing_prefix(vault, &lexical) {
+        Ok(resolved) => Ok((resolved, None)),
+        // Named inside the tree, resolving outside it: a symlink leads out.
+        Err(VaultError::OutsideRoot { .. }) => {
+            let target = admit_linked_out(&lexical, as_written, vault)?;
+            Ok((lexical, Some(target)))
+        }
+        Err(VaultError::NetworkTarget { .. }) => Err(network_refused(as_written)),
+        // The vault could not say (a permission error part-way down, say):
+        // the name as written is already inside, and the read reports the
+        // rest.
+        Err(_) => Ok((lexical, None)),
+    }
+}
+
+/// Where a journal a host names by a path the user wrote — Ledgeline
+/// Reporter's frontmatter `journal:` (plan 57 §1) — is read, judged exactly as
+/// an `include` of `written` in a file in `base` would be: `~` expanded
+/// against [`Vault::home_dir`]; `../x`, an absolute path and a link out of the
+/// folder followed only by a vault that follows links out
+/// ([`crate::vault::LocalVault::following_links_out`]), and then never into a
+/// hidden, system or network location nor to anything but a regular file;
+/// a hidden entry inside the folder refused too. The returned path is what
+/// [`parse_journal_in`] then reads — on the same vault, which has followed it.
+///
+/// Neither existence nor the file's kind is checked here beyond the guards:
+/// a missing file is the read's error, as it is for an `include`.
+///
+/// # Errors
+/// [`ParseError::IncludeRefused`] for a guard ([`ParseError::include_refusal`]
+/// says which); [`ParseError::Include`] for a spelling no path can hold.
+pub fn admit_named_journal(
+    vault: &dyn Vault,
+    base: &VaultPath,
+    written: &str,
+) -> Result<VaultPath, ParseError> {
+    let expanded = admissible_spelling(written, vault)?;
+    let lexical = place_written(vault, base, &expanded).ok_or_else(|| unplaceable(written))?;
+    let (path, target) = resolve_placed(vault, lexical, written)?;
+    if target.is_none()
+        && let Some(hidden) = hidden_component(&path, &VaultPath::root())
+    {
+        return Err(hidden_refused(written, hidden));
+    }
+    Ok(path)
+}
+
 /// Admit `lexical`, a file outside the folder — an outside path, or a name
 /// inside the tree that leads out of it through a symlink — returning where it
 /// really is, or say why not, without naming the target.
@@ -2553,9 +2737,9 @@ fn admit_placed(
 fn admit_linked_out(
     lexical: &VaultPath,
     as_written: &str,
-    ctx: &Ctx,
+    vault: &dyn Vault,
 ) -> Result<PathBuf, ParseError> {
-    match ctx.vault.follow_link_out(lexical) {
+    match vault.follow_link_out(lexical) {
         Ok(Some(linked)) => Ok(linked.target),
         // It resolved inside after all (changed under us).
         Ok(None) => Err(ParseError::Include(format!(
@@ -2570,7 +2754,14 @@ fn admit_linked_out(
 /// `by_path` says whether it was reached by a path (`../x`) rather than a link.
 fn outside_refusal(refused: &VaultError, as_written: &str, by_path: bool) -> ParseError {
     let leads = if by_path { "leads" } else { "is a link" };
-    ParseError::Include(match refused {
+    let refusal = match refused {
+        VaultError::HiddenTarget { .. } => IncludeRefusal::Hidden,
+        VaultError::SystemTarget { .. } => IncludeRefusal::System,
+        VaultError::NetworkTarget { .. } => IncludeRefusal::Network,
+        error if error.is_not_regular_file() => IncludeRefusal::NotRegularFile,
+        _ => IncludeRefusal::NotFollowed,
+    };
+    let message = match refused {
         VaultError::HiddenTarget { .. } => format!(
             "'{as_written}' {leads} into a hidden location (a folder or file whose name \
              starts with '.'), which includes may not read; a hidden location is not a \
@@ -2598,7 +2789,8 @@ fn outside_refusal(refused: &VaultError, as_written: &str, by_path: bool) -> Par
              outside the shared folder can't be read on this device; move the file into the \
              folder to read it here"
         ),
-    })
+    };
+    ParseError::IncludeRefused { refusal, message }
 }
 
 /// Parse a timedot or timeclock source into `ctx.time_transactions`, as
@@ -2629,6 +2821,7 @@ fn parse_time_source(
         line: finding.line,
         line_text: line_text.to_string(),
         message: finding.message.clone(),
+        refusal: None,
     };
     let (commodity, style) = match (&ctx.default_commodity, format) {
         (Some((commodity, style)), TimeFormat::Timedot) => (commodity.clone(), style.clone()),
