@@ -130,8 +130,15 @@ export interface EntryInput {
 
 export const fullEntry = (input: EntryInput): Promise<EntryAnswer> => request("POST", "/api/track/entry", input, isEntryAnswer);
 
-export const markTemplate = (input: {journal: string; file: string; line: number; date: string; name: string}): Promise<{file: string; name: string}> =>
-    request("POST", "/api/track/template", input);
+/** "Use as template…": the server checks the entry at `file:line` is still the one listed, by date and `note` (its description). */
+export const markTemplate = (input: {
+    journal: string;
+    file: string;
+    line: number;
+    date: string;
+    note: string;
+    name: string;
+}): Promise<{file: string; name: string}> => request("POST", "/api/track/template", input);
 
 export const setGoal = (
     journal: string,
