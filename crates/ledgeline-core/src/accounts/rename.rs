@@ -15,9 +15,14 @@
 //! - A declaration the rename empties is renamed in place, keeping its
 //!   comment; when its new name is declared already, it is removed instead
 //!   (a merge), and what it said moves onto the new name's declaration: the
-//!   tags that one lacks, and its comment text. A merge whose tag values
-//!   disagree (`type: A` into `type: L`) is refused; comment text that can't
-//!   go onto the directive's line is listed as dropped.
+//!   tags that one lacks (those on its indented `;` lines and `alias`
+//!   subdirectives too: the parser reads them as hledger does), and its
+//!   comment text. A merge whose tag values disagree (`type: A` into
+//!   `type: L`) is refused; comment text that can't go onto the directive's
+//!   line, and a subdirective hledger ignores (`note …`, a `#` comment), are
+//!   listed as dropped. A declaration with `alias NAME` (or another
+//!   subdirective) lines under it is kept instead (its other tags still
+//!   move), with a warning.
 //!   A declaration still used by something the rename leaves (a `~` budget
 //!   line, an `=` rule) stays, and its new name is declared beside it with
 //!   the same `type:`.
@@ -36,9 +41,9 @@ use super::check_name;
 use crate::edit::{EditError, EditOp, JournalEditor, LineEdit};
 use crate::model::{Journal, Posting, Tindex, Transaction};
 use crate::vault::VaultPath;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use thiserror::Error;
 
 /// Whether `account` is `prefix` or below it.
@@ -118,93 +123,10 @@ pub fn line_of(text: &str, line: usize) -> Option<&str> {
         .map(|l| l.strip_suffix('\r').unwrap_or(l))
 }
 
-/// Whether `line` belongs to the directive above it: an indented `;`/`#`
-/// comment, or an indented `alias` subdirective (hledger 2).
-fn directive_follower(line: &str) -> bool {
-    let rest = line.trim_start();
-    line.starts_with([' ', '\t'])
-        && (rest.starts_with([';', '#'])
-            || rest
-                .strip_prefix("alias")
-                .is_some_and(|r| r.starts_with([' ', '\t'])))
-}
-
-/// The indented lines under each `account` directive, by the file the parse
-/// recorded and the directive's line: comments the parse doesn't keep
-/// (hledger reads tags there too), which a merge carries onto the target,
-/// and whether an `alias` subdirective is among them (a merge can't delete
-/// that line, so it refuses).
-#[derive(Debug, Clone, Default)]
-pub struct Followers(HashMap<(PathBuf, usize), Following>);
-
-#[derive(Debug, Clone, Default)]
-struct Following {
-    comments: Vec<String>,
-    subdirective: bool,
-}
-
-impl Followers {
-    /// Read them for every declaration in `editor`'s books (a file the
-    /// editor holds as it holds it, else from the vault: nothing is loaded
-    /// into the editor).
-    #[must_use]
-    pub fn read(editor: &JournalEditor) -> Self {
-        let mut map = HashMap::new();
-        let decls: Vec<(PathBuf, usize)> = editor
-            .journal()
-            .accounts
-            .iter()
-            .map(|d| (d.source_file.clone(), d.position.line as usize))
-            .collect();
-        let mut texts: HashMap<PathBuf, String> = HashMap::new();
-        for (key, line) in decls {
-            if !texts.contains_key(&key) {
-                let Some(path) = editor.source_path(&key) else {
-                    continue;
-                };
-                let Some(text) = editor
-                    .file_text(&path)
-                    .or_else(|| editor.vault().read_to_string(&path).ok())
-                else {
-                    continue;
-                };
-                texts.insert(key.clone(), text);
-            }
-            let text = &texts[&key];
-            let mut following = Following::default();
-            for l in (line + 1..).map_while(|n| line_of(text, n).filter(|l| directive_follower(l)))
-            {
-                match l.trim_start().strip_prefix([';', '#']) {
-                    Some(comment) if !comment.trim().is_empty() => {
-                        following.comments.push(comment.trim().to_string());
-                    }
-                    Some(_) => {}
-                    None => following.subdirective = true,
-                }
-            }
-            if !following.comments.is_empty() || following.subdirective {
-                map.insert((key, line), following);
-            }
-        }
-        Self(map)
-    }
-
-    /// The comment lines (without their marker) under the directive at
-    /// `line` of `key`.
-    #[must_use]
-    pub fn get(&self, key: &Path, line: usize) -> &[String] {
-        self.0
-            .get(&(key.to_path_buf(), line))
-            .map_or(&[], |f| f.comments.as_slice())
-    }
-
-    /// Whether the directive at `line` of `key` has an `alias` subdirective.
-    #[must_use]
-    pub fn has_subdirective(&self, key: &Path, line: usize) -> bool {
-        self.0
-            .get(&(key.to_path_buf(), line))
-            .is_some_and(|f| f.subdirective)
-    }
+/// Whether an `account` subdirective (trimmed) is `alias NAME`.
+fn is_alias_subdirective(line: &str) -> bool {
+    line.strip_prefix("alias")
+        .is_some_and(|rest| rest.starts_with([' ', '\t']))
 }
 
 /// `account` renamed from `from` to `to`, when it is `from` or below it.
@@ -231,7 +153,8 @@ pub fn posting_ops(txn: &Transaction, from: &str, to: &str) -> Vec<EditOp> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeclarationChange {
     /// Delete the directive for `account` at `line` of the file the parse
-    /// recorded as `key`, and the indented comments under it.
+    /// recorded as `key`, and the indented lines under it (its comment lines
+    /// and subdirectives).
     Undeclare {
         key: PathBuf,
         line: usize,
@@ -282,8 +205,13 @@ pub struct Redeclaration {
     /// Tags carried onto a merge's target declaration, `account: name: value`.
     pub carried: Vec<String>,
     /// Comment text of a merged declaration that doesn't fit on the target's
-    /// directive line: deleted with the declaration. A preview lists it.
+    /// directive line, and the subdirectives hledger ignored under it:
+    /// deleted with the declaration. A preview lists it.
     pub dropped: Vec<String>,
+    /// What a caller tells the user but does not refuse for, one sentence
+    /// each: a merged declaration kept because `alias` (or other
+    /// subdirective) lines sit under it.
+    pub warnings: Vec<String>,
 }
 
 /// The longest directive line a merge writes (the editor takes 500).
@@ -325,7 +253,6 @@ pub fn redeclare(
     declared: &BTreeSet<String>,
     (from, to): (&str, &str),
     renamed_txns: &[u32],
-    followers: &Followers,
 ) -> Redeclaration {
     let vacated = postings_naming(books, |a| under(a, from), renamed_txns) == 0;
     let mut seen = BTreeSet::new();
@@ -350,33 +277,49 @@ pub fn redeclare(
             // merge into a name declared already removes it, and carries
             // what it said onto the target's declaration.
             seen.insert(target.clone());
-            out.changes.push(if declared.contains(&target) {
-                if followers.has_subdirective(&decl.source_file, line) {
-                    out.conflicts.push(format!(
-                        "{name} has `alias` lines under its directive; merge it into {target} by hand"
-                    ));
-                }
+            if declared.contains(&target) {
+                // An `alias NAME` line under the directive keeps it: deleting
+                // it would leave the alias to whoever reads the file next, so
+                // the declaration stays (its alias still names it) and the
+                // rename says so. So does any other subdirective the editor
+                // won't delete (`note …`). What else it says still moves.
+                let alias = decl.subdirectives.iter().any(|l| is_alias_subdirective(l));
+                let keep = decl
+                    .subdirectives
+                    .iter()
+                    .any(|l| !l.starts_with([';', '#']));
                 carry(
                     books,
                     decl,
-                    followers.get(&decl.source_file, line),
                     &target,
+                    !keep,
                     &mut carries,
                     &mut out.conflicts,
                 );
-                DeclarationChange::Undeclare {
+                if keep {
+                    let lines = if alias { "alias" } else { "subdirective" };
+                    out.warnings.push(format!(
+                        "{name} keeps its declaration because it has {lines} lines under it; \
+                         remove it by hand if you no longer need it."
+                    ));
+                    continue;
+                }
+                // Its indented comments after the comment lines go with it.
+                // hledger ignored them; a preview lists each as dropped.
+                out.dropped.extend(decl.subdirectives.iter().cloned());
+                out.changes.push(DeclarationChange::Undeclare {
                     key,
                     line,
                     account: name.clone(),
-                }
+                });
             } else {
-                DeclarationChange::Redeclare {
+                out.changes.push(DeclarationChange::Redeclare {
                     key,
                     line,
                     from: name.clone(),
                     to: target,
-                }
-            });
+                });
+            }
         } else if !declared.contains(&target) && seen.insert(target.clone()) {
             let kind = decl
                 .tags
@@ -442,12 +385,13 @@ pub fn redeclare(
 
 /// Gather what `decl` (merged into `target`, a declared account) says that
 /// the target's declarations don't: its tags (a different value is a
-/// conflict), and its comment's free text.
+/// conflict), and its comment's free text. Its aliases only when `aliases`:
+/// a declaration the merge keeps keeps its own.
 fn carry(
     books: &Journal,
     decl: &crate::model::AccountDeclaration,
-    following: &[String],
     target: &str,
+    aliases: bool,
     carries: &mut Vec<(String, Carry)>,
     conflicts: &mut Vec<String>,
 ) {
@@ -474,19 +418,17 @@ fn carry(
         }
     };
     let carry = &mut carries[at].1;
-    // Its tags: the directive's own, those on its indented lines (the parse
-    // doesn't keep them; hledger reads them), and its aliases.
+    // Its tags: those on the directive's line and its comment lines, and its
+    // aliases (an `alias NAME` subdirective's among them).
     let mut tags: Vec<(String, String)> = decl.tags.clone();
-    tags.extend(
-        following
-            .iter()
-            .flat_map(|line| crate::parse::parse_tags(line)),
-    );
     tags.extend(
         decl.aliases
             .iter()
             .map(|a| ("alias".to_string(), a.clone())),
     );
+    if !aliases {
+        tags.retain(|(name, _)| name != "alias");
+    }
     let targets_tags: Vec<(String, String)> = targets
         .iter()
         .flat_map(|d| {
@@ -524,11 +466,7 @@ fn carry(
         }
         carry.tags.push((name.clone(), value.trim().to_string()));
     }
-    for line in decl
-        .comment
-        .lines()
-        .chain(following.iter().map(String::as_str))
-    {
+    for line in decl.comment.lines() {
         for text in crate::edit::free_text(line) {
             if !carry.notes.iter().any(|n| n == text) {
                 carry.notes.push(text.to_string());
@@ -559,10 +497,11 @@ pub fn declaration_line_edits(
                 expected: current.to_string(),
                 replacement: None,
             }];
-            // The indented comments under a directive are its own.
+            // The indented lines under a directive (its comment lines and
+            // subdirectives) are its own.
             let mut next = line + 1;
-            while let Some(comment) = line_of(text, next)
-                .filter(|l| l.starts_with([' ', '\t']) && l.trim_start().starts_with([';', '#']))
+            while let Some(comment) =
+                line_of(text, next).filter(|l| crate::parse::account_block_line(l))
             {
                 found.push(LineEdit {
                     line: next,
@@ -684,8 +623,13 @@ pub struct RenameSummary {
     /// Tags a merge carries onto the target's declaration, `account: name: value`.
     pub carried: Vec<String>,
     /// Comment text of a merged declaration that goes with it (too long to
-    /// carry onto the target's directive line).
+    /// carry onto the target's directive line), and subdirectives hledger
+    /// ignored under it.
     pub dropped: Vec<String>,
+    /// Said but not refused: a merged declaration kept because it has
+    /// `alias` (or other subdirective) lines under it
+    /// ([`Redeclaration::warnings`]).
+    pub warnings: Vec<String>,
     /// The changed files outside the books' folder. The user's own edit writes
     /// through to them; the caller says so before it does.
     pub outside: Vec<VaultPath>,
@@ -749,8 +693,7 @@ pub fn rename_account(
     }
     let renamed_txns: Vec<u32> = batch.iter().map(|(index, _)| index.0).collect();
     let declared: BTreeSet<String> = books.accounts.iter().map(|d| d.name.0.clone()).collect();
-    let followers = Followers::read(&*editor);
-    let redeclaration = redeclare(&books, &declared, (from, to), &renamed_txns, &followers);
+    let redeclaration = redeclare(&books, &declared, (from, to), &renamed_txns);
     if !redeclaration.conflicts.is_empty() {
         return invalid(redeclaration.conflicts.join("; "));
     }
@@ -832,6 +775,7 @@ pub fn rename_account(
         merge,
         carried: redeclaration.carried,
         dropped: redeclaration.dropped,
+        warnings: redeclaration.warnings,
         outside,
     })
 }
@@ -998,8 +942,8 @@ mod tests {
     }
 
     #[test]
-    fn a_tag_on_an_indented_line_counts_and_alias_lines_are_refused() {
-        // hledger reads tags on the directive's indented lines too.
+    fn a_tag_on_an_indented_line_counts_and_alias_lines_keep_the_declaration() {
+        // hledger reads tags on the directive's indented `;` lines too.
         let Books { dir: _dir, editor } = editor_over(&[(
             "main.journal",
             "account assets:a\n    ; type: A\naccount liabilities:b  ; type: L\n\n\
@@ -1008,13 +952,87 @@ mod tests {
         let error = rename_account(&mut editor.clone(), "assets:a", "liabilities:b").unwrap_err();
         assert!(error.to_string().contains("type: is A"), "{error}");
 
-        let Books { dir: _dir, editor } = editor_over(&[(
+        // An `alias` line under it keeps the declaration, alias and all, with
+        // a warning; its other tags still move onto the target.
+        let journal = "account expenses:a\n    ; budget: monthly\n    alias groceries\n    note weekly shop\n\
+                       account expenses:b\n\n\
+                       2026-01-01 x\n    expenses:a  $1\n    assets:cash\n";
+        let Books { dir, mut editor } = editor_over(&[("main.journal", journal)]);
+        let summary = rename_account(&mut editor, "expenses:a", "expenses:b").expect("ok");
+        assert!(summary.merge);
+        assert_eq!(summary.declarations, 0);
+        assert_eq!(
+            summary.warnings,
+            [
+                "expenses:a keeps its declaration because it has alias lines under it; remove \
+              it by hand if you no longer need it."
+                    .to_string()
+            ]
+        );
+        assert_eq!(summary.carried, ["expenses:b: budget: monthly".to_string()]);
+        assert!(summary.dropped.is_empty());
+        let after = text(&mut editor, &dir, "main.journal");
+        assert!(
+            after.starts_with(
+                "account expenses:a\n    ; budget: monthly\n    alias groceries\n    note weekly shop\n\
+                 account expenses:b  ; budget: monthly\n\n"
+            ),
+            "{after}"
+        );
+        assert!(after.contains("    expenses:b  $1\n"), "{after}");
+    }
+
+    #[test]
+    fn a_note_line_keeps_the_declaration_too() {
+        // The editor never deletes a subdirective line, so a `note` keeps the
+        // declaration as an alias does, with a warning; nothing is left
+        // dangling and the journal still parses.
+        let Books { dir, mut editor } = editor_over(&[(
             "main.journal",
-            "account expenses:a\n    alias groceries\naccount expenses:b\n\n\
+            "account expenses:a\n    ; budget: monthly\n    note weekly shop\n\
+             account expenses:b\n\n\
              2026-01-01 x\n    expenses:a  $1\n    assets:cash\n",
         )]);
-        let error = rename_account(&mut editor.clone(), "expenses:a", "expenses:b").unwrap_err();
-        assert!(error.to_string().contains("`alias` lines"), "{error}");
+        let summary = rename_account(&mut editor, "expenses:a", "expenses:b").expect("ok");
+        assert_eq!(
+            summary.warnings,
+            [
+                "expenses:a keeps its declaration because it has subdirective lines under it; \
+              remove it by hand if you no longer need it."
+                    .to_string()
+            ]
+        );
+        assert!(summary.dropped.is_empty());
+        let after = text(&mut editor, &dir, "main.journal");
+        assert!(
+            after.starts_with(
+                "account expenses:a\n    ; budget: monthly\n    note weekly shop\n\
+                 account expenses:b  ; budget: monthly\n\n"
+            ),
+            "{after}"
+        );
+        crate::parse_journal(&after, "main.journal").expect("parses");
+    }
+
+    #[test]
+    fn a_tag_below_a_hash_comment_is_not_the_accounts() {
+        // hledger: an indented `#` line ends the comment, so `type: A` after
+        // it is not a tag of assets:a and the merge has nothing to refuse.
+        let Books { dir, mut editor } = editor_over(&[(
+            "main.journal",
+            "account assets:a\n    # old\n    ; type: A\naccount liabilities:b  ; type: L\n\n\
+             2026-01-01 x\n    assets:a  $1\n    equity:open\n",
+        )]);
+        let summary = rename_account(&mut editor, "assets:a", "liabilities:b").expect("ok");
+        assert_eq!(
+            summary.dropped,
+            ["# old".to_string(), "; type: A".to_string()]
+        );
+        let after = text(&mut editor, &dir, "main.journal");
+        assert!(
+            after.starts_with("account liabilities:b  ; type: L\n\n"),
+            "{after}"
+        );
     }
 
     #[test]

@@ -187,8 +187,10 @@ export interface RenamePreview {
     readonly merge: boolean;
     /** Tags a merge carries onto the target's declaration (`account: name: value`). */
     readonly carriedTags: readonly string[];
-    /** Comment text of a merged declaration too long to carry: it goes with it. */
+    /** Comment text of a merged declaration too long to carry, and indented comments hledger ignored under it: they go with it. */
     readonly droppedComments: readonly string[];
+    /** Said, not refused: e.g. a merged declaration kept because it has `alias` lines under it. One sentence each. */
+    readonly warnings: readonly string[];
     /** Files outside the journal's folder the rename writes through to. */
     readonly outsideFiles: readonly string[];
     /** Echo it back to apply: the journal as the preview read it. */

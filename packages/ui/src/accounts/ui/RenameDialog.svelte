@@ -143,12 +143,17 @@
                         {/if}
                         {#if preview.droppedComments.length > 0}
                             <div class="text-xs" data-testid="accounts-rename-dropped">
-                                <p>Too long to move, so these comments go with {from}'s declaration:</p>
+                                <p>These comments can't move, so they go with {from}'s declaration:</p>
                                 <ul class="list-inside list-disc">
                                     {#each preview.droppedComments as comment, i (i)}<li><code class="break-all">{comment}</code></li>{/each}
                                 </ul>
                             </div>
                         {/if}
+                    {/if}
+                    {#if preview.warnings.length > 0}
+                        <ul class="list-inside list-disc text-xs text-warning-content" data-testid="accounts-rename-warnings">
+                            {#each preview.warnings as warning, i (i)}<li>{warning}</li>{/each}
+                        </ul>
                     {/if}
                     {#if preview.leftBehind > 0}
                         <p class="text-xs">

@@ -427,8 +427,12 @@ pub struct WireRenamed {
     merge: bool,
     /// Tags a merge carries onto the target's declaration, `account: name: value`.
     carried_tags: Vec<String>,
-    /// Comment text of a merged declaration too long to carry: it goes.
+    /// Comment text of a merged declaration too long to carry, and the
+    /// indented comments hledger ignored under it: they go.
     dropped_comments: Vec<String>,
+    /// Said, not refused: a merged declaration kept because it has `alias`
+    /// (or other subdirective) lines under it. One sentence each.
+    warnings: Vec<String>,
     /// Changed files outside the books' folder, by `journalId`: the rename
     /// writes through to them, as any edit of yours does.
     outside_files: Vec<String>,
@@ -1054,6 +1058,7 @@ fn renamed_body(
         merge: summary.merge,
         carried_tags: summary.carried.clone(),
         dropped_comments: summary.dropped.clone(),
+        warnings: summary.warnings.clone(),
         outside_files,
         base,
     }

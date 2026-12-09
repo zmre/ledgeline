@@ -784,6 +784,53 @@ async fn a_rename_against_an_old_preview_is_refused() {
     assert_eq!(tree.snapshot(), before);
 }
 
+/// A merge whose old declaration has `alias` lines under it keeps that
+/// declaration and says so (a warning, not a refusal); tags on its indented
+/// `;` lines still move onto the target.
+#[tokio::test]
+async fn a_merging_rename_keeps_a_declaration_with_alias_lines() {
+    let tree = Tree::with(
+        "account expenses:a\n    ; kpi: food\n    alias groceries\naccount expenses:b\n\
+         account assets:cash  ; type: A\n\n\
+         2026-01-01 x\n    expenses:a  $1.00\n    assets:cash\n",
+    );
+    let (status, preview) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "expenses:a", "to": "expenses:b"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["merge"], json!(true));
+    assert_eq!(preview["carriedTags"], json!(["expenses:b: kpi: food"]));
+    assert_eq!(
+        preview["warnings"],
+        json!([
+            "expenses:a keeps its declaration because it has alias lines under it; remove it by \
+             hand if you no longer need it."
+        ])
+    );
+    let (status, applied) = send_json(
+        &tree,
+        "POST",
+        "/api/accounts/rename",
+        json!({"from": "expenses:a", "to": "expenses:b", "apply": true, "base": preview["base"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    assert_eq!(applied["warnings"], preview["warnings"]);
+    let after = tree.read("main.journal");
+    assert!(
+        after.starts_with(
+            "account expenses:a\n    ; kpi: food\n    alias groceries\n\
+             account expenses:b  ; kpi: food\n"
+        ),
+        "{after}"
+    );
+    assert!(after.contains("    expenses:b  $1.00\n"), "{after}");
+}
+
 /// A merge carries the old declaration's tags and comment onto the target's
 /// (the preview says which), and is refused when a tag disagrees.
 #[tokio::test]
@@ -804,6 +851,7 @@ async fn a_merging_rename_carries_tags_and_refuses_a_clash() {
     assert_eq!(preview["merge"], json!(true));
     assert_eq!(preview["carriedTags"], json!(["expenses:b: kpi: food"]));
     assert_eq!(preview["droppedComments"], json!([]));
+    assert_eq!(preview["warnings"], json!([]));
     let (status, applied) = send_json(
         &tree,
         "POST",
