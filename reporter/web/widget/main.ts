@@ -13,7 +13,7 @@ import {claimToken, forwards, isEditable} from "./keys";
 import {focusMark, markRef, marksOf, nextMarkIndex, tooltipText} from "./marks";
 import {setNavigation, trackNavigation} from "./navigation";
 import {findFences, pageInfo} from "./page";
-import {shouldReload, type ReloadMemory} from "./stale";
+import {shouldReload, windowNameMemory, type ReloadMemory} from "./stale";
 import {applyTheme, themePref} from "./theme";
 
 export const VERSION = "1";
@@ -37,11 +37,19 @@ export interface StartOptions {
     storage?: ReloadMemory | null;
 }
 
+/** sessionStorage when it works (it can exist and still throw on use), else `window.name`. */
 function sessionMemory(win: Window): ReloadMemory | null {
     try {
-        return win.sessionStorage;
+        const storage = win.sessionStorage;
+        storage.setItem("lr-probe", "1");
+        storage.removeItem("lr-probe");
+        return storage;
     } catch {
-        return null;
+        try {
+            return windowNameMemory(win);
+        } catch {
+            return null;
+        }
     }
 }
 
