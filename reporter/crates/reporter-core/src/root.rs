@@ -93,8 +93,10 @@ const REPORTER_HEADER: &str = concat!(
     "# [reporter] keys are Reporter's. Docs: \"Settings files\".\n",
     "\n",
 );
+use ledgeline_core::model::FindingKind;
 use ledgeline_core::parse::{
-    IncludeRefusal, ParseError, ParsedJournal, admit_named_journal, parse_journal_in,
+    IncludeRefusal, ParseError, ParsedJournal, admit_named_journal, is_data_include,
+    parse_journal_in,
 };
 use ledgeline_core::vault::{
     LinkedOut, LocalVault, Vault, VaultError, VaultPath, canonicalize_existing_prefix,
@@ -601,6 +603,9 @@ impl ReportRoot {
             })
             .collect();
         let redactor = self.outside_names(&sources, &outside, base);
+        if let Some(error) = data_includes(journals, &parsed, &redactor) {
+            return Err(error);
+        }
         let local_files = journals
             .iter()
             .map(|journal| self.vault().local_path(journal))
@@ -1008,6 +1013,51 @@ impl ReportRoot {
 }
 
 /// A guard's refusal of a journal entry.
+/// The pre-flight's refusal of a journal that reaches CSV data or a CSV
+/// rules file — an `include` the native parser skipped
+/// ([`FindingKind::CsvInclude`]: `.csv`/`.ssv`/`.tsv`/`.rules` or a `FORMAT:`
+/// prefix, in any case), or a file a glob include matched that hledger would
+/// read as one. The native parse is the gate, so hledger must never read a
+/// file the parse did not read as a journal: hledger converts such a file
+/// through its rules, and a rules file's `source | COMMAND` runs a shell
+/// command. Only the file and line are named, never the include's text
+/// (which, in a file outside the folder, is that file's text).
+fn data_includes(
+    journals: &[VaultPath],
+    parsed: &[ParsedJournal],
+    redactor: &Redactor,
+) -> Option<InputsError> {
+    const WHY: &str = "Reporter does not read CSV data or CSV rules files, because hledger would \
+                       convert them and a rules file can run commands. Import the CSV into a \
+                       journal instead, and include that";
+    journals.iter().zip(parsed).find_map(|(journal, parsed)| {
+        let at = parsed
+            .journal
+            .findings
+            .iter()
+            .find(|finding| finding.kind == FindingKind::CsvInclude)
+            .map(|finding| {
+                format!(
+                    "{}:{} includes CSV data or a CSV rules file",
+                    redactor.apply(&finding.source_file.to_string_lossy()),
+                    finding.line
+                )
+            })
+            .or_else(|| {
+                parsed
+                    .sources
+                    .iter()
+                    .find(|source| is_data_include(source.path.as_str()))
+                    .map(|source| format!("{} is CSV data or a CSV rules file", source.path))
+            })?;
+        Some(InputsError::Refused {
+            journal: journal.to_string(),
+            message: format!("{at}. {WHY}."),
+            refusal: None,
+        })
+    })
+}
+
 fn refused(refusal: IncludeRefusal) -> (String, Option<IncludeRefusal>) {
     (refusal_reason(refusal).to_string(), Some(refusal))
 }

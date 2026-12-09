@@ -315,6 +315,94 @@ mod refused {
     }
 }
 
+/// A folder whose journal reaches a CSV rules file that runs a shell command
+/// (`source | touch PWNED`) through `include LINE`, and a report on it.
+#[cfg(unix)]
+fn rules_trap(include: &str) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = std::fs::canonicalize(dir.path()).expect("canonical");
+    let pwned = root.join("PWNED");
+    std::fs::create_dir_all(root.join("reports")).expect("mkdir");
+    std::fs::create_dir_all(root.join("data")).expect("mkdir");
+    // The marker that makes this folder the report root.
+    std::fs::write(root.join("ledgeline.toml"), "").expect("marker");
+    std::fs::write(
+        root.join("main.journal"),
+        format!("{include}\n\n2026-01-01 x\n    assets:a  $1\n    equity\n"),
+    )
+    .expect("journal");
+    for name in ["evil.rules", "data/evil.RULES"] {
+        std::fs::write(
+            root.join(name),
+            format!(
+                "source | touch {}\nfields date, amount\naccount1 assets:x\n",
+                pwned.display()
+            ),
+        )
+        .expect("rules");
+    }
+    std::fs::write(
+        root.join("reports/r.md"),
+        "---\ntype: report\njournal: /main.journal\n---\n\n```ledgeline-report\nbal\n```\n",
+    )
+    .expect("report");
+    (dir, pwned)
+}
+
+// Security finding 1: a rules file's `source | CMD` runs a shell command when
+// hledger reads it. The pre-flight refuses any include the native parser did
+// not read as a journal, so hledger never sees the book.
+#[cfg(unix)]
+#[test]
+fn a_csv_rules_include_is_refused_before_hledger_runs() {
+    let Some(hledger) = real_hledger() else {
+        return;
+    };
+    for include in [
+        "include evil.rules",
+        "include EVIL.Rules",
+        "include rules:evil.rules",
+        "include CSV:evil.rules",
+        "include data/*",
+    ] {
+        let (dir, pwned) = rules_trap(include);
+        let report = dir.path().join("reports/r.md");
+        for args in [&["query"][..], &["render"][..], &["check", "--run"][..]] {
+            let (code, stdout, stderr) = run(reporter()
+                .args(args)
+                .arg(if args[0] == "check" {
+                    dir.path().to_path_buf()
+                } else {
+                    report.clone()
+                })
+                .env("LEDGELINE_HLEDGER", &hledger)
+                .current_dir(dir.path()));
+            assert_ne!(code, 0, "{include} {args:?}: {stdout}{stderr}");
+            assert!(
+                format!("{stdout}{stderr}").contains("refused before hledger ran"),
+                "{include} {args:?}: {stdout}{stderr}"
+            );
+            // A glob reads the rules file as a journal, which fails to
+            // parse first; the named includes meet the CSV refusal.
+            assert!(
+                include.contains('*') || format!("{stdout}{stderr}").contains("CSV rules file"),
+                "{include} {args:?}: {stdout}{stderr}"
+            );
+            assert!(!pwned.exists(), "{include} {args:?}: the command ran");
+        }
+    }
+    // The control: the trap is live, so its silence above means something.
+    let (dir, pwned) = rules_trap("include evil.rules");
+    let _ = Command::new(&hledger)
+        .args(["--no-conf", "-f"])
+        .arg(dir.path().join("main.journal"))
+        .arg("bal")
+        .current_dir(dir.path())
+        .output()
+        .expect("hledger runs");
+    assert!(pwned.exists(), "hledger ran the rules file's command");
+}
+
 // Plan 58 B: a `/` journal entry depends on the folder Reporter opens.
 #[test]
 fn check_warns_that_a_root_based_journal_depends_on_the_folder_opened() {

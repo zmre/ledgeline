@@ -34,6 +34,10 @@ A result over 5,000 cells is refused, and the block asks you to narrow the query
 
 hledger follows every `include`, wherever it points. So before hledger runs, Reporter reads each journal itself, with the same rules Ledgeline's desktop app uses for opening journals. If any include is refused, hledger never runs, and the block says which rule refused it.
 
+hledger must never read a file Reporter didn't read itself as a journal. So a journal that includes CSV data or a CSV rules file is refused too: an `include` of a `.csv`, `.ssv`, `.tsv` or `.rules` file, or one with a `csv:`, `ssv:`, `tsv:` or `rules:` prefix, in any mix of upper and lower case, and any such file a wildcard include matches. hledger would convert those files, and a rules file's `source | COMMAND` line runs a shell command. The error names the file and line of the include, never its text. To report on CSV data, import it into a journal and include that.
+
+The same check guards every way Reporter runs hledger: blocks in the app, automatic and manual snapshots, the `query`, `render`, `embed` and `check --run` commands, and the assistant. The assistant's `run_source` is its only way to report numbers; Ledgeline's raw `hledger` and `totals` tools, which run hledger past the allowlist and this check, aren't offered in Reporter. Its proposal checks (`hledger check` on a copy of the books, before and after) don't run for books the check refuses.
+
 ## Files outside the folder
 
 A report's `journal:` and a journal's `include` may leave the folder: `../shared/x.journal`, `~/x.journal`, a drive path on Windows, or a symbolic link out. Reporter reads them as Ledgeline does, and refuses:

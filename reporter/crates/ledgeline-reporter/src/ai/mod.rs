@@ -395,6 +395,21 @@ impl AssistantHost for ReporterHost {
     }
 
     fn resolve_hledger(&self) -> Result<Hledger, AiError> {
+        // The assistant's own hledger runs (a proposal's before/after
+        // `hledger check`, on a scratch copy that still holds every
+        // `include`) pass the same pre-flight as a report: books that reach
+        // CSV data or a rules file, or anything else it refuses, get no
+        // hledger at all.
+        if let (Some(folder), Some((_, main))) = (self.0.folder(), books_of(&self.0)) {
+            folder
+                .inputs(std::slice::from_ref(&main))
+                .map_err(|error| {
+                    AiError::Unavailable(format!(
+                        "hledger won't run on these books: {}",
+                        self.redact(&error.to_string())
+                    ))
+                })?;
+        }
         Hledger::resolve(crate::app::blocks::candidates())
             .map_err(|error| AiError::Unavailable(format!("hledger isn't available: {error}")))
     }

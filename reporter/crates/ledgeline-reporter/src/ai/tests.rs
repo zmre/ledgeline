@@ -234,12 +234,12 @@ async fn the_tools_are_reporters_and_the_prompt_names_the_folder() {
         "propose_entries",
         "propose_changes",
         "transactions",
-        "totals",
         "search_docs",
     ] {
         assert!(names.contains(&want), "{want}: {names:?}");
     }
-    for gone in ["hledger", "ledgeline_report"] {
+    // `totals` runs hledger past the validator and the pre-flight.
+    for gone in ["hledger", "ledgeline_report", "totals"] {
         assert!(!names.contains(&gone), "{gone}");
     }
     let host = super::ReporterHost(tree.state.clone());
@@ -253,6 +253,26 @@ async fn the_tools_are_reporters_and_the_prompt_names_the_folder() {
             .is_some_and(|b| b.main().as_str() == "all.journal"),
         "the books are the folder's main journal"
     );
+}
+
+// Security finding 1: the assistant's own hledger runs (a proposal's
+// before/after `hledger check` on a scratch copy, which still follows an
+// absolute `include`) pass the report pre-flight, so books that reach a CSV
+// rules file never get hledger.
+#[tokio::test]
+async fn hledger_is_unavailable_to_the_assistant_for_books_with_a_rules_include() {
+    let tree = Tree::scripted(&[]);
+    let main = tree.root.join("all.journal");
+    let text = std::fs::read_to_string(&main).expect("journal");
+    std::fs::write(&main, format!("{text}\ninclude /elsewhere/evil.rules\n")).expect("write");
+    tree.state
+        .open(&Target::of(&tree.root).expect("a folder"))
+        .expect("reopens");
+    let host = super::ReporterHost(tree.state.clone());
+    let error = ledgeline_assistant::AssistantHost::resolve_hledger(&host).expect_err("refused");
+    let text = error.to_string();
+    assert!(text.contains("CSV rules file"), "{text}");
+    assert!(!text.contains(&*tree.root.to_string_lossy()), "{text}");
 }
 
 #[tokio::test]

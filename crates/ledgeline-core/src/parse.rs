@@ -571,6 +571,17 @@ pub(crate) fn resolve_source_file(path: impl AsRef<Path>) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// Whether `path` names a file hledger reads as CSV data or CSV rules rather
+/// than as a journal: a `csv:`/`ssv:`/`tsv:`/`rules:` prefix or a `.csv`,
+/// `.ssv`, `.tsv` or `.rules` extension, in any case. The parser skips such
+/// an `include` (recording [`FindingKind::CsvInclude`]); a caller that hands
+/// the same files to hledger can use this to refuse them, since a rules file
+/// may run a shell command (`source | CMD`).
+#[must_use]
+pub fn is_data_include(path: &str) -> bool {
+    directives::is_data_path(path)
+}
+
 /// One source file a vault parse read, as it was read.
 #[derive(Debug, Clone)]
 pub struct ParsedSource {

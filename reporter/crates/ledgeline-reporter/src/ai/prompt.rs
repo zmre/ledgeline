@@ -101,8 +101,8 @@ fn guidance(tier: Tier) -> &'static str {
             "\n\nsearch_docs covers the hledger manual and Reporter's docs \
              (blocks, display types and their options, commands, trackers).\n\
              For numbers: run_source runs a block source exactly as a report \
-             would (\"bal expenses -M -b 2026-01\"); totals and transactions \
-             answer quick questions about the books. list_reports shows the \
+             would (\"bal expenses -M -b 2026-01\"), and is the way to any \
+             total; transactions answers quick questions about the books. list_reports shows the \
              folder's reports and their blocks; list_trackers the trackers, \
              their kinds, units and goals. Results are datasets: transform, \
              show_table and show_chart use them without fetching again."
