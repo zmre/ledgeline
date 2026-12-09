@@ -18,7 +18,7 @@
 # Usage (inside: nix-shell -p hyperfine coreutils python3):
 #   bench.sh SIZE...            e.g. bench.sh 1k 10k 100k 1M
 #   python3 summarize.py $ROOT/results
-# Env: SETS="hl ll" (hledger-generated corpus, Ledgeline corpus), REPORTS, OUT, HL, RL, LL, ROOT.
+# Env: SETS="hl ll" (hledger-generated corpus, Ledgeline corpus), REPORTS, TOOLS, OUT, HL, RL, LL, ROOT.
 set -uo pipefail
 
 HL=${HL:-$(command -v hledger)}
@@ -28,6 +28,8 @@ ROOT=${ROOT:-/tmp/hledger-bench}
 OUT=${OUT:-$ROOT/results}
 SETS=${SETS:-"hl ll"}
 REPORTS=${REPORTS:-"balance print register stats"}
+TOOLS=${TOOLS:-"hledger rledger ledgeline"}
+has() { case " $TOOLS " in *" $1 "*) return 0 ;; esac; return 1; }
 LIMIT=300 # seconds, like the hledger page's 5-minute kill
 mkdir -p "$OUT"
 export LEDGELINE_IGNORE_USER_HLEDGER_CONF=1
@@ -60,17 +62,23 @@ for size in "$@"; do
         J=$(file_for "$set" "$size" journal)
         B=$(file_for "$set" "$size" beancount)
         for r in $REPORTS; do
-            measure "$set-$size-$r-hledger" "$HL -n -f $J $r"
-            measure "$set-$size-$r-rledger" "$RL report $B $(rl_report "$r") --no-cache"
-            # populate the on-disk cache, then time the cached path
-            "$RL" report "$B" "$(rl_report "$r")" >/dev/null 2>&1
-            measure "$set-$size-$r-rledger_cached" "$RL report $B $(rl_report "$r")"
-            measure "$set-$size-$r-ledgeline" "$LL bench $r $J"
-            # warm: hledger run (parse once) with the report twice minus once = one warm report
-            measure "$set-$size-$r-hledger_run1" "$HL -n -f $J run -- $r"
-            measure "$set-$size-$r-hledger_run2" "$HL -n -f $J run -- $r -- $r"
-            # warm: ledgeline in-process, report step only (min/median on stderr)
-            "$LL" bench "$r" "$J" --warm --repeat 5 >/dev/null 2>"$OUT/$set-$size-$r-ledgeline_warm.txt"
+            if has hledger; then
+                measure "$set-$size-$r-hledger" "$HL -n -f $J $r"
+                # warm: hledger run (parse once) with the report twice minus once = one warm report
+                measure "$set-$size-$r-hledger_run1" "$HL -n -f $J run -- $r"
+                measure "$set-$size-$r-hledger_run2" "$HL -n -f $J run -- $r -- $r"
+            fi
+            if has rledger; then
+                measure "$set-$size-$r-rledger" "$RL report $B $(rl_report "$r") --no-cache"
+                # populate the on-disk cache, then time the cached path
+                "$RL" report "$B" "$(rl_report "$r")" >/dev/null 2>&1
+                measure "$set-$size-$r-rledger_cached" "$RL report $B $(rl_report "$r")"
+            fi
+            if has ledgeline; then
+                measure "$set-$size-$r-ledgeline" "$LL bench $r $J"
+                # warm: ledgeline in-process, report step only (min/median on stderr)
+                "$LL" bench "$r" "$J" --warm --repeat 5 >/dev/null 2>"$OUT/$set-$size-$r-ledgeline_warm.txt"
+            fi
         done
     done
 done
