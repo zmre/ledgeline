@@ -993,6 +993,14 @@ fn counts(commodity: &str, values: &[i128]) -> DataTable {
 }
 
 #[test]
+fn axis_ticks_use_the_unit_word_too() {
+    let t = counts("visitor", &[3, 20, 40]);
+    let svg = render_text("Bar\n  unit=clone", &t).svg.unwrap();
+    assert!(svg.contains(" clones<"), "{svg}");
+    assert!(!svg.contains("visitor"), "{svg}");
+}
+
+#[test]
 fn a_word_commodity_agrees_with_its_number_and_unit_replaces_it() {
     let svg = |text: &str, t: &DataTable| render_text(text, t).svg.unwrap_or_default();
     assert!(svg("Value", &counts("visitor", &[33])).contains("33 visitors"));
@@ -1024,13 +1032,22 @@ fn a_value_says_the_time_it_covers_unless_all_time() {
 
 #[test]
 fn periods_read_naturally() {
-    use super::dates::period_text;
+    use super::dates::period_text as text;
     let d = |s: &str| dates::Day::parse(s);
+    let period_text = |a, b| text(a, b, d("2026-06-15"));
     assert_eq!(period_text(d("2026-11-01"), d("2026-12-01")).as_deref(), Some("Nov 2026"));
-    assert_eq!(period_text(d("2026-01-01"), d("2027-01-01")).as_deref(), Some("2026"));
+    assert_eq!(period_text(d("2025-01-01"), d("2026-01-01")).as_deref(), Some("2025"));
     assert_eq!(period_text(d("2026-11-29"), d("2026-11-30")).as_deref(), Some("2026-11-29"));
     assert_eq!(period_text(d("2026-10-31"), d("2026-11-30")).as_deref(), Some("2026-10-31 to 2026-11-29"));
     assert_eq!(period_text(d("2026-10-31"), None).as_deref(), Some("since 2026-10-31"));
     assert_eq!(period_text(None, None), None);
+    // Under way on 2026-12-08 (a week from Monday the 7th): it stops at today.
+    let today = d("2026-12-08");
+    assert_eq!(text(d("2026-12-07"), d("2026-12-14"), today).as_deref(), Some("2026-12-07 to today"));
+    assert_eq!(text(d("2026-12-08"), d("2026-12-15"), today).as_deref(), Some("today"));
+    assert_eq!(text(d("2026-12-01"), d("2027-01-01"), today).as_deref(), Some("Dec 2026 so far"));
+    assert_eq!(text(d("2026-01-01"), d("2027-01-01"), today).as_deref(), Some("2026 so far"));
+    // Twelve weeks to this one.
+    assert_eq!(text(d("2026-09-14"), d("2026-12-14"), today).as_deref(), Some("2026-09-14 to today"));
 }
 

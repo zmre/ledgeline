@@ -121,11 +121,15 @@ pub fn month_name(month: u32) -> &'static str {
 
 /// A period for people: `Nov 2026` (a calendar month), `2026` (a year),
 /// `2026-11-29` (a day), else `2026-10-31 to 2026-11-29`; `since …` or
-/// `until …` when open at one end. `end` is the day after the last. None
-/// when neither end is known: all time, which needs no saying.
+/// `until …` when open at one end. `end` is the day after the last. A
+/// period still under way on `today` stops there: `Dec 2026 so far`,
+/// `2026-12-07 to today`, `today`. None when neither end is known: all
+/// time, which needs no saying.
 #[must_use]
-pub fn period_text(start: Option<Day>, end: Option<Day>) -> Option<String> {
+pub fn period_text(start: Option<Day>, end: Option<Day>, today: Option<Day>) -> Option<String> {
     let last = end.map(|e| e.plus(-1));
+    // Under way: today is inside it, so its last day hasn't come yet.
+    let open = matches!((start, last, today), (Some(s), Some(l), Some(t)) if s <= t && t < l);
     match (start, last) {
         (None, None) => None,
         (Some(s), None) => Some(format!("since {}", s.iso())),
@@ -133,12 +137,17 @@ pub fn period_text(start: Option<Day>, end: Option<Day>) -> Option<String> {
         (Some(s), Some(l)) => {
             let (sy, sm, sd) = s.ymd();
             let (ly, lm, ld) = l.ymd();
+            let so_far = if open { " so far" } else { "" };
             Some(if s == l {
                 s.iso()
             } else if sd == 1 && end == Some(s.next_month()) {
-                format!("{} {sy}", month_name(sm))
+                format!("{} {sy}{so_far}", month_name(sm))
             } else if (sm, sd, lm, ld) == (1, 1, 12, 31) && sy == ly {
-                sy.to_string()
+                format!("{sy}{so_far}")
+            } else if open && today == Some(s) {
+                "today".to_string()
+            } else if open {
+                format!("{} to today", s.iso())
             } else {
                 format!("{} to {}", s.iso(), l.iso())
             })

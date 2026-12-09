@@ -7,7 +7,7 @@
 use ledgeline_core::Dec;
 
 use super::super::data::{Fmt, Frame, Series, abs, mean, px, sub};
-use super::super::dates::period_text;
+use super::super::dates::{Day, period_text};
 use super::super::metrics;
 use super::super::options::{
     AverageOptions, AverageRange, Better, ChangeOptions, Common, Compare, ShowChange, ValueOf,
@@ -180,7 +180,8 @@ pub(super) fn value(
             _ => None,
         },
     };
-    let period = covered.and_then(|(start, end)| period_text(start, end));
+    let today = ctx.today.as_deref().and_then(Day::parse);
+    let period = covered.and_then(|(start, end)| period_text(start, end, today));
     let label_text = common.title.clone().unwrap_or_else(|| match &scope {
         // The period line says when; the label keeps "average per month".
         Some(scope) if frame.points.len() > 1 && (period.is_none() || o.of == ValueOf::Average) => format!("{} · {scope}", s.label),

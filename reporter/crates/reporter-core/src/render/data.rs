@@ -770,10 +770,7 @@ impl Fmt {
                 // A word after the number (`unit=`, else a word commodity
                 // such as `visitor`) agrees with it: "1 visitor", "33 visitors".
                 // `unit=` replaces the journal's commodity in the label.
-                let word = self.unit.as_deref().or_else(|| {
-                    (self.style.side == CommoditySide::Right && is_word(&self.commodity)).then_some(self.commodity.as_str())
-                });
-                match word {
+                match self.word() {
                     Some(word) => {
                         let number = format_amount("", value, &style, max);
                         format!("{} {}", number.trim(), unit_word(word, value))
@@ -839,6 +836,13 @@ impl Fmt {
             ""
         };
         let number = format!("{sign}{number}{suffix}");
+        // The same word as the labels (`unit=`, or a word commodity), agreeing
+        // with the tick: "1 clone", "20 clones".
+        if let Some(word) = self.word() {
+            let one = (value.abs() - 1.0).abs() < 1e-9 && suffix.is_empty();
+            let count = if one { Dec::new(1, 0) } else { Dec::new(2, 0) };
+            return format!("{number} {}", unit_word(word, count));
+        }
         if self.commodity.is_empty() {
             return number;
         }
@@ -849,6 +853,14 @@ impl Fmt {
         }
     }
 
+
+    /// The word after a number: `unit=`, else a word commodity written
+    /// after the amount (`visitor`); `None` for a symbol or code (`$`, `USD`).
+    fn word(&self) -> Option<&str> {
+        self.unit
+            .as_deref()
+            .or_else(|| (self.style.side == CommoditySide::Right && is_word(&self.commodity)).then_some(self.commodity.as_str()))
+    }
 }
 
 /// Unit abbreviations that never take an `s` (`3 mi`, `2 kcal`).
