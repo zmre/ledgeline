@@ -1280,7 +1280,7 @@ async fn detail(State(state): State<AppState>, Query(query): Query<DetailQuery>)
             &path,
             &report,
             query.width,
-            &[],
+            &blocks::Sizes::default(),
             &Selector::All,
         )?;
         let titles = reporter_core::track::report::blocks(tracker, &tracker_goals, interval);

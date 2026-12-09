@@ -4,7 +4,7 @@
 // block's rendered chart or table, keeps them current, makes charts readable
 // by keyboard, and hands every other key to the SPA around the frame.
 import {hostMessage, keyMessage, type FrameMessage, type ScrollAction} from "../src/lib/protocol";
-import {isRenderAll, type RenderAll} from "../src/lib/types";
+import {isRenderAll, type BlockResult, type RenderAll} from "../src/lib/types";
 import {applyResult, mountBlocks, showFailure, type BlockView} from "./blocks";
 import {isExporting, renderAllSync} from "./exportMode";
 import {watchSlides} from "./slides";
@@ -107,6 +107,9 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     keepHeadingsOpen(doc);
     const fitSlides = watchSlides(win);
     let inflight: AbortController | null = null;
+    // `fill=yes` blocks (plan 58 feedback): the height each asks for, by
+    // ordinal, measured from the spare room in its dashboard cell.
+    let fillHeights: number[] = [];
     const render = async (): Promise<void> => {
         inflight?.abort();
         const abort = new AbortController();
@@ -115,7 +118,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
             const response = await win.fetch("/api/blocks/render-all", {
                 method: "POST",
                 headers: {"Content-Type": "application/json", Accept: "application/json"},
-                body: JSON.stringify({path: info.path, width: width(), widths: widths()}),
+                body: JSON.stringify({path: info.path, width: width(), widths: widths(), heights: fillHeights}),
                 credentials: "same-origin",
                 signal: abort.signal,
             });
@@ -130,6 +133,12 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
             }
             const errors = show(body);
             fitSlides();
+            // A fill block with room to spare is drawn again, taller.
+            const grown = fillTargets(views, body.blocks, fillHeights);
+            if (grown !== null) {
+                fillHeights = grown;
+                queueMicrotask(() => void render());
+            }
             post({lr: 1, type: "settled", errors});
         } catch (error) {
             if (abort.signal.aborted) return;
@@ -149,6 +158,9 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
             const now = widths();
             if (now.every((w, i) => Math.abs(w - (lastWidths[i] ?? 0)) < 8)) return;
             lastWidths = now;
+            // New widths reflow the row: fill blocks start from their own
+            // height again and grow into what the row has to spare.
+            fillHeights = [];
             clearTimeout(resizeTimer);
             resizeTimer = setTimeout(() => void render(), RESIZE_DEBOUNCE_MS);
         });
@@ -380,4 +392,33 @@ export function keepHeadingsOpen(doc: Document): void {
         },
         true
     );
+}
+
+/**
+ * The heights `fill=yes` blocks should be drawn at, or null when none
+ * changes by 8px or more. A fill block in a dashboard cell stretches to the
+ * row (CSS); the room below its content is what it may grow by. Its chart
+ * is drawn at its own width, so a CSS pixel is about an SVG unit; the ratio
+ * corrects the rest. Never shrinks below the drawing's own height.
+ */
+export function fillTargets(views: readonly BlockView[], results: readonly BlockResult[], current: readonly number[]): number[] | null {
+    const next = [...current];
+    let changed = false;
+    for (const result of results) {
+        if (result.fill !== true) continue;
+        const view = views[result.ordinal];
+        if (view === undefined || view.root.closest(".mbr-grid") === null) continue;
+        const svg = view.body.querySelector("svg");
+        const drawn = Number(svg?.getAttribute("height") ?? "0");
+        const shown = svg?.getBoundingClientRect().height ?? 0;
+        if (svg == null || drawn <= 0 || shown <= 0) continue;
+        const spare = view.root.clientHeight - view.body.offsetHeight;
+        if (spare < 8) continue;
+        const target = Math.round(drawn + spare * (drawn / shown));
+        if (Math.abs(target - (next[result.ordinal] ?? 0)) < 8) continue;
+        while (next.length < result.ordinal) next.push(0);
+        next[result.ordinal] = target;
+        changed = true;
+    }
+    return changed ? next : null;
 }

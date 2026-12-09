@@ -225,8 +225,8 @@ pub(super) fn value(
     }
     if let Some(period) = &period {
         let text = metrics::truncate(period, SMALL, w - 2.0 * PAD);
-        c.text(PAD, y + 6.0, &text, Anchor::Start, Font::plain(SMALL), "tm");
-        y += 14.0;
+        c.text(PAD, y + 12.0, &text, Anchor::Start, Font::plain(SMALL), "tm");
+        y += 18.0;
     }
     if let (Some(g), Some(text)) = (goal, &goal_text) {
         c.text(PAD, y + 8.0, text, Anchor::Start, Font::num(BODY), "tm");

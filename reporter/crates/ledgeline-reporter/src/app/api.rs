@@ -330,6 +330,9 @@ struct RenderBody {
     /// `render-all`: each block's width, by ordinal (a dashboard's differ).
     #[serde(default)]
     widths: Vec<u32>,
+    /// `render-all`: a `fill=yes` block's height, by ordinal (0: its own).
+    #[serde(default)]
+    heights: Vec<u32>,
 }
 
 /// The gate's check for the page routes.
@@ -367,7 +370,7 @@ async fn render_one(
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
     let mut rendered =
-        blocking(move || Ok(blocks::render(&folder, &engines, &path, width, &[], &selector)?)).await?;
+        blocking(move || Ok(blocks::render(&folder, &engines, &path, width, &blocks::Sizes::default(), &selector)?)).await?;
     let block = rendered
         .blocks
         .pop()
@@ -386,9 +389,12 @@ async fn render_all(
         path,
         width,
         mut widths,
+        mut heights,
         ..
     } = body(payload)?;
     widths.truncate(MAX_BLOCK_WIDTHS);
+    heights.truncate(MAX_BLOCK_WIDTHS);
+    let sizes = blocks::Sizes { widths, heights };
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
@@ -398,7 +404,7 @@ async fn render_all(
             &engines,
             &path,
             width,
-            &widths,
+            &sizes,
             &Selector::All,
         )?)
     })

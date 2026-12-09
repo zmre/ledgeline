@@ -93,6 +93,8 @@ export interface BlockResult {
     htmlFirst?: boolean;
     /** A name for people (see BlockInfo.title). */
     title?: string;
+    /** `fill=yes`: grow to the dashboard cell's spare height (the widget asks again). */
+    fill?: boolean;
     alt: string;
     table: Record<string, unknown> | null;
     grid: Grid | null;

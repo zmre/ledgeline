@@ -106,6 +106,10 @@ const fn opt(name: &'static str, kind: ValueKind) -> OptionDef {
     OptionDef { name, kind }
 }
 
+/// `fill=yes`: the chart grows to the height its dashboard cell has to
+/// spare (the page measures the cell and asks again; never stretched).
+pub const FILL_OPTION: &str = "fill";
+
 /// The option every display block takes that isn't about display: `id=`
 /// pins the block id (plan 57 §2). Validated by the grammar, not here.
 pub const ID_OPTION: &str = "id";
@@ -127,6 +131,7 @@ pub const COMMON_OPTIONS: &[OptionDef] = &[
     opt("commodity", ValueKind::Text),
     opt("invert", ValueKind::Bool),
     opt("limit", ValueKind::Count),
+    opt(FILL_OPTION, ValueKind::Bool),
 ];
 
 /// What an option does, in a line, for the block editor's form (and the
@@ -146,6 +151,7 @@ pub fn option_help(name: &str) -> Option<&'static str> {
         "commodity" => "Which commodity to show when the data has several (USD, mi); it doesn't rename it — that's unit",
         "invert" => "Flip the signs (income and liabilities show positive)",
         "limit" => "At most this many series; the rest are left out",
+        "fill" => "In a dashboard, grow the chart to the height its cell has to spare (for a big pie, or height= for a fixed size)",
         "of" => "Which number: the last period, the first, the total or the average",
         "goal" => "A target to measure against",
         "better" => "Which way is good: up or down",

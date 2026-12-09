@@ -299,3 +299,23 @@ test("a cell with a heading and a short block still fills the row beside a tall 
     const [a, b] = await Promise.all([blocks.nth(1).boundingBox(), blocks.nth(2).boundingBox()]);
     expect(Math.abs(a!.y + a!.height - (b!.y + b!.height))).toBeLessThan(2);
 });
+
+test("fill=yes grows a chart into the room its dashboard cell has to spare", async ({page}) => {
+    await page.setViewportSize({width: 1500, height: 900});
+    await openApp(page, EDITOR_SERVER_URL, "reports/fill.md");
+    await blocksRendered(page);
+    const frame = reportFrame(page);
+    const pie = frame.locator(".lr-block").nth(2);
+    const svg = pie.locator("svg");
+    // Drawn taller than a pie's own 240, until the chart reaches the cell's foot.
+    await expect.poll(async () => Number(await svg.getAttribute("height"))).toBeGreaterThan(300);
+    await expect
+        .poll(async () => {
+            const [block, chart] = await Promise.all([pie.boundingBox(), svg.boundingBox()]);
+            return block!.y + block!.height - (chart!.y + chart!.height);
+        })
+        .toBeLessThan(24);
+    // Never stretched: drawn at the size it is shown.
+    const box = await svg.boundingBox();
+    expect(Math.abs(box!.height - Number(await svg.getAttribute("height")))).toBeLessThan(4);
+});

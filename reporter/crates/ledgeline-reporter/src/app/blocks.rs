@@ -415,6 +415,9 @@ pub(crate) struct BlockResult {
     pub html_first: bool,
     /// A name for people (the Excel sheet's): see [`BlockInfo::title`].
     pub title: String,
+    /// A display asks for `fill=yes`: the page measures the cell's spare
+    /// height and asks for the block again at that height.
+    pub fill: bool,
     pub alt: String,
     /// The table (exact amounts and styles).
     pub table: Option<Value>,
@@ -453,11 +456,20 @@ pub(crate) fn render(
     engines: &Engines,
     path: &VaultPath,
     width: Option<u32>,
-    widths: &[u32],
+    sizes: &Sizes,
     selector: &Selector,
 ) -> Result<ReportRender, Missing> {
     let report = load(folder, path)?;
-    render_report(folder, engines, path, &report, width, widths, selector)
+    render_report(folder, engines, path, &report, width, sizes, selector)
+}
+
+/// Each block's own size, by ordinal (0 or missing: the default): its
+/// width (a dashboard's blocks differ) and, for a `fill=yes` block, the
+/// height its cell has to spare.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Sizes {
+    pub widths: Vec<u32>,
+    pub heights: Vec<u32>,
 }
 
 /// [`render`] over a report already in memory: the editor's live preview
@@ -468,7 +480,7 @@ pub(crate) fn render_report(
     path: &VaultPath,
     report: &Report,
     width: Option<u32>,
-    widths: &[u32],
+    sizes: &Sizes,
     selector: &Selector,
 ) -> Result<ReportRender, Missing> {
     let blocks: Vec<&Block> = match selector {
@@ -542,7 +554,7 @@ pub(crate) fn render_report(
         journals: &journals,
         inputs: &inputs,
         base: &base,
-        widths,
+        sizes,
     };
     let results: Vec<BlockResult> = std::thread::scope(|scope| {
         let handles: Vec<_> = blocks
@@ -607,8 +619,8 @@ struct Job<'a> {
     journals: &'a [VaultPath],
     inputs: &'a Arc<Inputs>,
     base: &'a RenderContext,
-    /// Each block's own width, by ordinal (0 or missing: the base width).
-    widths: &'a [u32],
+    /// Each block's own width and fill height, by ordinal.
+    sizes: &'a Sizes,
 }
 
 impl Job<'_> {
@@ -627,7 +639,14 @@ impl Job<'_> {
         let mut ctx = RenderContext {
             id: block.id.clone(),
             templates: BTreeMap::new(),
+            height: self
+                .sizes
+                .heights
+                .get(block.ordinal)
+                .filter(|h| **h > 0)
+                .map_or(self.base.height, |h| Some((*h).clamp(60, 2400))),
             width: self
+                .sizes
                 .widths
                 .get(block.ordinal)
                 .filter(|w| **w > 0)
@@ -670,6 +689,11 @@ impl Job<'_> {
             html: (!html.is_empty()).then(|| html.concat()),
             html_first,
             title: String::new(),
+            fill: block
+                .body
+                .displays
+                .iter()
+                .any(|d| d.option(reporter_core::blocks::FILL_OPTION).and_then(reporter_core::blocks::parse_bool) == Some(true)),
             alt: render.alt_text,
             table: Some(table.to_json()),
             grid: Some(table.to_grid_json()),
@@ -692,6 +716,7 @@ fn failed(block: &Block, command: Option<String>, native: bool, error: String) -
         html: None,
         html_first: false,
         title: String::new(),
+        fill: false,
         alt: String::new(),
         table: None,
         grid: None,

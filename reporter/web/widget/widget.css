@@ -95,6 +95,14 @@ html[data-lr-nav="keys"] .lr-block:focus-visible {
 .mbr-grid > section > .lr-block:last-child {
     flex: 1 1 auto;
 }
+/* A flex column doesn't collapse margins: blocks in a cell are spaced by
+   one gap, not two margins. */
+.mbr-grid > section {
+    gap: 0.75rem;
+}
+.mbr-grid > section > .lr-block {
+    margin: 0;
+}
 
 .mbr-grid > * > table,
 .mbr-grid > * > pre {
@@ -103,9 +111,12 @@ html[data-lr-nav="keys"] .lr-block:focus-visible {
     overflow-x: auto;
 }
 
+/* Drawn at the block's own width (main.ts), so shown at its own size: it
+   only ever shrinks to fit, never grows (a 400px stat tile in a wide cell
+   kept its 400px rather than doubling its text). */
 .lr-content svg {
     display: block;
-    width: 100%;
+    width: auto;
     height: auto;
     max-width: 100%;
 }
