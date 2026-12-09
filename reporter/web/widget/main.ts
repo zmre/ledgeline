@@ -98,6 +98,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     const reload = options.reload ?? (() => win.location.reload());
     const memory = options.storage === undefined ? sessionMemory(win) : options.storage;
     trackNavigation(win);
+    keepHeadingsOpen(doc);
     const fitSlides = watchSlides(win);
     let inflight: AbortController | null = null;
     const render = async (): Promise<void> => {
@@ -343,4 +344,32 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     post({lr: 1, type: "ready", path: info.path, blocks: views.map((v) => ({id: v.id ?? "", ordinal: v.ordinal}))});
     void render().then(() => post({lr: 1, type: "ready", path: info.path, blocks: views.map((v) => ({id: v.id ?? "", ordinal: v.ordinal}))}));
     return global;
+}
+
+/**
+ * MBR folds a section when its heading is clicked (or Enter/space on it).
+ * In a report that only ever hides things by accident (plan 58 feedback),
+ * so the clicks and keys stop here, before MBR's own listener on the
+ * heading sees them; a permalink inside the heading still works.
+ */
+export function keepHeadingsOpen(doc: Document): void {
+    const heading = (event: Event): Element | null => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target === null || target.closest("a") !== null) return null;
+        return target.closest(".mbr-collapsible");
+    };
+    doc.addEventListener(
+        "click",
+        (event) => {
+            if (heading(event) !== null) event.stopPropagation();
+        },
+        true
+    );
+    doc.addEventListener(
+        "keydown",
+        (event) => {
+            if ((event.key === "Enter" || event.key === " ") && heading(event) !== null) event.stopPropagation();
+        },
+        true
+    );
 }

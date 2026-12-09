@@ -7,6 +7,7 @@
 use ledgeline_core::Dec;
 
 use super::super::data::{Fmt, Frame, Series, abs, mean, px, sub};
+use super::super::dates::period_text;
 use super::super::metrics;
 use super::super::options::{
     AverageOptions, AverageRange, Better, ChangeOptions, Common, Compare, ShowChange, ValueOf,
@@ -169,8 +170,20 @@ pub(super) fn value(
     };
     let goal = o.goal.or_else(|| ctx.hint(&s.name).and_then(|h| h.target));
     let better = direction(o.better, &s, ctx).unwrap_or(Better::Up);
+    // The time the number covers, under it: the period shown (`Last`,
+    // `First`) or the whole span (`Total`, `Average`). None for all time.
+    let covered = match o.of {
+        ValueOf::Last => frame.points.last().map(|p| (p.start, p.end)),
+        ValueOf::First => frame.points.first().map(|p| (p.start, p.end)),
+        ValueOf::Total | ValueOf::Average => match (frame.points.first(), frame.points.last()) {
+            (Some(a), Some(b)) => Some((a.start, b.end)),
+            _ => None,
+        },
+    };
+    let period = covered.and_then(|(start, end)| period_text(start, end));
     let label_text = common.title.clone().unwrap_or_else(|| match &scope {
-        Some(scope) if frame.points.len() > 1 => format!("{} · {scope}", s.label),
+        // The period line says when; the label keeps "average per month".
+        Some(scope) if frame.points.len() > 1 && (period.is_none() || o.of == ValueOf::Average) => format!("{} · {scope}", s.label),
         _ => s.label.clone(),
     });
     let formatted = frame.fmt.exact(value);
@@ -180,9 +193,10 @@ pub(super) fn value(
             .unwrap_or_default();
         format!("{share}{} goal", frame.fmt.exact(g))
     });
+    let when = period.as_ref().map(|p| format!(" ({p})")).unwrap_or_default();
     let aria = match &goal_text {
-        Some(g) => format!("{label_text}: {formatted}, {g}"),
-        None => format!("{label_text}: {formatted}"),
+        Some(g) => format!("{label_text}: {formatted}{when}, {g}"),
+        None => format!("{label_text}: {formatted}{when}"),
     };
     let w = tile_width(ctx);
     let mut c = Canvas::new(w, 0.0);
@@ -207,6 +221,11 @@ pub(super) fn value(
     );
     if spark {
         sparkline(&mut c, top, &s.values);
+    }
+    if let Some(period) = &period {
+        let text = metrics::truncate(period, SMALL, w - 2.0 * PAD);
+        c.text(PAD, y + 6.0, &text, Anchor::Start, Font::plain(SMALL), "tm");
+        y += 14.0;
     }
     if let (Some(g), Some(text)) = (goal, &goal_text) {
         c.text(PAD, y + 8.0, text, Anchor::Start, Font::num(BODY), "tm");

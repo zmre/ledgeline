@@ -333,11 +333,10 @@ export class EditorStore {
         await this.#write("The block wasn't deleted", (path, revision) => api.deleteBlock(path, id, revision), "Deleted the block.");
     }
 
-    /** A tracker's one-click block, added at once after the focused block. */
+    /** A tracker's one-click block, added at once at the end of the report (where it doesn't move the others). */
     async addBody(body: string): Promise<void> {
         this.addOpen = false;
-        const after = app.focusedBlock;
-        await this.#write("The block wasn't added", (path, revision) => api.addBlock(path, after, body, revision), "Added the block.");
+        await this.#write("The block wasn't added", (path, revision) => api.addBlock(path, null, body, revision), "Added the block.");
     }
 
     // ---- the source view ----

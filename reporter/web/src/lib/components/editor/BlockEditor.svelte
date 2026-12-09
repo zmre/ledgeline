@@ -37,7 +37,7 @@
         priority: PRIORITY.overlay,
         modal: true,
         bindings: [
-            {keys: "mod+1", label: "Source tab", group: "Block", fields: true, run: () => draft.showTab("source")},
+            {keys: "mod+1", label: "Data tab", group: "Block", fields: true, run: () => draft.showTab("source")},
             {keys: "mod+2", label: "Display tab", group: "Block", fields: true, run: () => draft.showTab("display")},
             {keys: "mod+s", label: "Save the block", group: "Block", fields: true, run: () => void editor.saveDraft()},
             {keys: "mod+]", label: "Next builder step", group: "Block", fields: true, run: () => step(1)},
@@ -57,8 +57,8 @@
     use:dismissible={{onDismiss: () => editor.requestCloseDraft(), trap: true}}
 >
     <div class="flex h-full w-full max-w-3xl flex-col border-l border-base-300 bg-base-100 shadow-xl">
-        <header class="flex flex-wrap items-center gap-2 border-b border-base-300 px-3 py-2">
-            <h3 class="mr-auto font-semibold">{draft.id === null ? "New block" : "Edit block"}</h3>
+        <header class="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-base-300 px-3 py-2">
+            <h3 class="font-semibold">{draft.id === null ? "New block" : "Edit block"}</h3>
             <div class="join" role="tablist" aria-label="Editor tabs">
                 <button
                     type="button"
@@ -66,11 +66,11 @@
                     data-control
                     class="btn join-item btn-xs {draft.tab === 'source' ? 'btn-primary' : ''}"
                     aria-selected={draft.tab === "source"}
-                    title="Source (mod+1)"
+                    title="Data: where the numbers come from (mod+1)"
                     data-testid="tab-source"
                     onclick={() => draft.showTab("source")}
                 >
-                    Source
+                    Data
                 </button>
                 <button
                     type="button"
@@ -85,18 +85,20 @@
                     Display
                 </button>
             </div>
-            <button
-                type="button"
-                class="btn btn-primary btn-xs"
-                data-control
-                title="Save (mod+s)"
-                data-testid="editor-save"
-                disabled={draft.saving}
-                onclick={() => void editor.saveDraft()}
-            >
-                Save
-            </button>
-            <button type="button" class="btn btn-xs" data-control title="Cancel (Escape)" onclick={() => editor.requestCloseDraft()}>Cancel</button>
+            <div class="flex justify-end gap-2">
+                <button
+                    type="button"
+                    class="btn btn-primary btn-xs"
+                    data-control
+                    title="Save (mod+s)"
+                    data-testid="editor-save"
+                    disabled={draft.saving}
+                    onclick={() => void editor.saveDraft()}
+                >
+                    Save
+                </button>
+                <button type="button" class="btn btn-xs" data-control title="Cancel (Escape)" onclick={() => editor.requestCloseDraft()}>Cancel</button>
+            </div>
         </header>
 
         {#if draft.confirmDiscard}

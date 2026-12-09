@@ -1,7 +1,7 @@
 <!-- A small outline icon (24 × 24, the stroke in currentColor) for the
      options bars. Decorative: the button around it carries the label. -->
 <script lang="ts">
-    export type IconName = "sidebar" | "plus" | "blocks" | "chevron-down" | "folder" | "share";
+    export type IconName = "sidebar" | "plus" | "blocks" | "chevron-down" | "chevron-up" | "folder" | "share";
 
     let {name, class: className = "size-4"}: {name: IconName; class?: string} = $props();
 
@@ -10,6 +10,7 @@
         plus: ["M12 5v14", "M5 12h14"],
         blocks: ["M4 4h6v6H4z", "M14 4h6v6h-6z", "M4 14h6v6H4z", "M14 14h6v6h-6z"],
         "chevron-down": ["m6 9 6 6 6-6"],
+        "chevron-up": ["m6 15 6-6 6 6"],
         folder: ["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"],
         share: ["M12 15V3", "m8 7 4-4 4 4", "M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"],
     };

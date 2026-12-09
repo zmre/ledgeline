@@ -28,6 +28,9 @@ hledger = ["ledgeline-core/process", "dep:chrono"]
 # Without its `process` feature, so this crate stays iOS-safe.
 ledgeline-core = { workspace = true }
 thiserror = { workspace = true }
+# Unit words agree with their numbers ("1 visitor", "33 visitors"): the npm
+# `pluralize` rules. Pure Rust (regex and once_cell, both already locked).
+pluralizer = "0.6"
 # `ledgeline.toml`'s `[reporter] remember-last-report`, set from the app the
 # way Ledgeline edits the file: comments and other keys kept byte for byte.
 # The version ledgeline-core already builds.

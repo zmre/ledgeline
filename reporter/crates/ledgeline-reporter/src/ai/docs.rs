@@ -25,7 +25,10 @@ pub(crate) fn sections() -> Vec<Section> {
 fn options(list: &[OptionDef]) -> String {
     list.iter()
         .filter(|o| o.name != "id")
-        .map(|o| format!("- `{}`: {}", o.name, o.kind.describe()))
+        .map(|o| match reporter_core::blocks::option_help(o.name) {
+            Some(help) => format!("- `{}`: {} — {help}", o.name, o.kind.describe()),
+            None => format!("- `{}`: {}", o.name, o.kind.describe()),
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }

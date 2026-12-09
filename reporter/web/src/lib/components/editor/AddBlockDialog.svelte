@@ -37,7 +37,7 @@
     }
 
     function pick(index: number): void {
-        if (index === 0) void editor.openNewBlock(app.focusedBlock);
+        if (index === 0) void editor.openNewBlock(null);
         else {
             const tracker = shown[index - 1];
             if (tracker !== undefined) void editor.addBody(tracker.body);

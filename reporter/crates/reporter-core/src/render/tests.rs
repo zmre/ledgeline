@@ -978,3 +978,59 @@ fn regex_like_handler(markup: &str) -> bool {
         letters > 0 && rest.as_bytes().get(letters) == Some(&b'=')
     })
 }
+
+// ---------------------------------------------------------------- units and periods
+
+/// One row of `commodity` amounts per month.
+fn counts(commodity: &str, values: &[i128]) -> DataTable {
+    let mut t = table(
+        TableKind::Periodic,
+        months(values.len()),
+        vec![row("visits", values.iter().map(|v| cell(&[(commodity, *v, 0)])).collect())],
+    );
+    t.styles.learn(commodity, &style(CommoditySide::Right, true, 0));
+    t
+}
+
+#[test]
+fn a_word_commodity_agrees_with_its_number_and_unit_replaces_it() {
+    let svg = |text: &str, t: &DataTable| render_text(text, t).svg.unwrap_or_default();
+    assert!(svg("Value", &counts("visitor", &[33])).contains("33 visitors"));
+    assert!(svg("Value", &counts("visitor", &[1])).contains("1 visitor<"));
+    assert!(svg("Value", &counts("person", &[3])).contains("3 people"));
+    // Abbreviations and codes stay as written.
+    assert!(svg("Value", &counts("kcal", &[1200])).contains("1200 kcal"));
+    assert!(svg("Value", &counts("mi", &[3])).contains(">3.0 mi<"));
+    // `unit=` relabels: the journal says `visitor`, the tile says cloners.
+    let relabelled = svg("Value\n  unit=cloner", &counts("visitor", &[33]));
+    assert!(relabelled.contains("33 cloners"), "{relabelled}");
+    assert!(!relabelled.contains("visitor"), "{relabelled}");
+}
+
+#[test]
+fn a_value_says_the_time_it_covers_unless_all_time() {
+    let one_month = counts("visitor", &[5]);
+    assert!(render_text("Value", &one_month).svg.unwrap().contains(">Jan 2026<"));
+    let three = counts("visitor", &[1, 2, 3]);
+    assert!(render_text("Value\n  of=total", &three).svg.unwrap().contains(">2026-01-01 to 2026-03-31<"));
+    let mut undated = counts("visitor", &[5]);
+    for c in &mut undated.columns {
+        c.period = None;
+    }
+    let svg = render_text("Value", &undated).svg.unwrap();
+    // Only the label is muted text: no period line.
+    assert_eq!(svg.matches("class=\"tm\"").count(), 1, "{svg}");
+}
+
+#[test]
+fn periods_read_naturally() {
+    use super::dates::period_text;
+    let d = |s: &str| dates::Day::parse(s);
+    assert_eq!(period_text(d("2026-11-01"), d("2026-12-01")).as_deref(), Some("Nov 2026"));
+    assert_eq!(period_text(d("2026-01-01"), d("2027-01-01")).as_deref(), Some("2026"));
+    assert_eq!(period_text(d("2026-11-29"), d("2026-11-30")).as_deref(), Some("2026-11-29"));
+    assert_eq!(period_text(d("2026-10-31"), d("2026-11-30")).as_deref(), Some("2026-10-31 to 2026-11-29"));
+    assert_eq!(period_text(d("2026-10-31"), None).as_deref(), Some("since 2026-10-31"));
+    assert_eq!(period_text(None, None), None);
+}
+

@@ -119,6 +119,33 @@ pub fn month_name(month: u32) -> &'static str {
     MONTHS[usize::try_from(month.clamp(1, 12) - 1).unwrap_or(0)]
 }
 
+/// A period for people: `Nov 2026` (a calendar month), `2026` (a year),
+/// `2026-11-29` (a day), else `2026-10-31 to 2026-11-29`; `since …` or
+/// `until …` when open at one end. `end` is the day after the last. None
+/// when neither end is known: all time, which needs no saying.
+#[must_use]
+pub fn period_text(start: Option<Day>, end: Option<Day>) -> Option<String> {
+    let last = end.map(|e| e.plus(-1));
+    match (start, last) {
+        (None, None) => None,
+        (Some(s), None) => Some(format!("since {}", s.iso())),
+        (None, Some(l)) => Some(format!("until {}", l.iso())),
+        (Some(s), Some(l)) => {
+            let (sy, sm, sd) = s.ymd();
+            let (ly, lm, ld) = l.ymd();
+            Some(if s == l {
+                s.iso()
+            } else if sd == 1 && end == Some(s.next_month()) {
+                format!("{} {sy}", month_name(sm))
+            } else if (sm, sd, lm, ld) == (1, 1, 12, 31) && sy == ly {
+                sy.to_string()
+            } else {
+                format!("{} to {}", s.iso(), l.iso())
+            })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

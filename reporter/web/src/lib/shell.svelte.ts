@@ -7,6 +7,8 @@ export class ShellState {
     browse = $state<{folder: string} | null>(null);
     /** The Problems drawer (U14). */
     problemsOpen = $state(false);
+    /** The top bar, the options bar and the + button hidden: the page alone (a wall dashboard, slides). */
+    chromeHidden = $state(false);
     /** The tab URL's query Settings returns to (`?tab=reports&report=…`). */
     returnTo = $state("");
 

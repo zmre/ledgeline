@@ -136,7 +136,8 @@ export class TrackStore {
 
     /** How many journals the trackers come from: cards name theirs when it is more than one. */
     get journalCount(): number {
-        return new Set(this.trackers.map((t) => t.journal)).size;
+        const journals = this.trackers.map((t) => t.journal);
+        return journals.filter((j, i) => journals.indexOf(j) === i).length;
     }
 
     /**

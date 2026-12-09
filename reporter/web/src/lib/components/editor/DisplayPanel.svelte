@@ -3,6 +3,7 @@
      block's displays (several stack) and an option form for the one picked,
      generated from the type's schema. -->
 <script lang="ts">
+    import KindIcon from "./KindIcon.svelte";
     import {optionValue, setOption} from "#lib/editor/body.js";
     import {editor, type BlockDraft} from "#lib/editor/editor.svelte.js";
     import type {OptionInfo} from "#lib/editor/types.js";
@@ -57,7 +58,7 @@
                         : 'border-base-300 hover:bg-base-200'}"
                     onclick={() => draft.pickType(k.name)}
                 >
-                    <span class="text-xs font-semibold">{k.name}</span>
+                    <span class="flex items-center gap-1 text-xs font-semibold"><KindIcon kind={k.name} />{k.name}</span>
                     <span class="pointer-events-none min-h-0 flex-1 overflow-hidden [&_svg]:h-full [&_svg]:max-w-full [&_table]:text-[0.5rem]">
                         {#if thumb?.svg}
                             <!-- eslint-disable-next-line svelte/no-at-html-tags -- reporter-core's SVG -->
@@ -99,6 +100,7 @@
                     {@const value = optionValue(current, option.name)}
                     <label class="flex flex-col gap-1">
                         <span>{option.name} <span class="text-xs text-base-content/60">{option.describe}</span></span>
+                        {#if option.help}<span class="text-xs text-base-content/60" data-testid="option-help-{option.name}">{option.help}</span>{/if}
                         {#if option.kind === "bool" || option.kind === "choice" || option.kind === "bool-or"}
                             <select class="select select-sm" data-testid="option-{option.name}" {value} onchange={(e) => set(option.name, inputValue(e))}>
                                 <option value="">Default</option>

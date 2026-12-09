@@ -3,7 +3,7 @@
        the breadcrumb, drawn here from the report's root-relative path (a
        folder crumb opens Browse on that folder; nothing navigates inside MBR);
      - middle, the view: Dashboard, Document, Slides;
-     - right, the open report: Blocks (Layout, Add block, Edit each block,
+     - right, the open report: Blocks (Add block, Layout, Edit each block,
        Edit markdown), Manage file (rename or move) and Export.
      Every button is a registered action but the per-block items, which open
      the block editor on their block; an action whose id isn't registered
@@ -42,6 +42,7 @@
 
 <div
     class="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-base-300 px-3 py-1.5"
+    class:hidden={shell.chromeHidden}
     role="toolbar"
     aria-label="Report"
     data-testid="reports-bar"
@@ -106,8 +107,8 @@
                         onclick={() => (app.blocksMenuOpen = false)}
                     >
                         <!-- MERGE SEAM (E): the dashboard layout editor (plan 58 E). -->
-                        <ActionButton action="report.layout" class={item}>Layout</ActionButton>
                         <ActionButton action="new-block" class={item}>Add block</ActionButton>
+                        <ActionButton action="report.layout" class={item}>Layout</ActionButton>
                         {#if blocks.length > 0}
                             <hr class="my-1 border-base-300" />
                             {#each blocks as block (block.id)}

@@ -178,6 +178,15 @@ html[data-lr-nav="keys"] .lr-content g.mark:focus-visible {
     z-index: 10;
 }
 
+/* Headings don't fold sections here (main.ts keepHeadingsOpen): no
+   pointer cursor suggesting they do. */
+.mbr-collapsible {
+    cursor: auto;
+}
+.sectionhidden {
+    display: revert !important;
+}
+
 /* Slides are for showing: no Edit/Expand, no selection ring or hover
    outline. A block too big for its slide is shrunk to fit (slides.ts). */
 .reveal .lr-toolbar {

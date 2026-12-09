@@ -4,12 +4,14 @@
 <script lang="ts">
     import type {Snippet} from "svelte";
     import {tabHref} from "#lib/nav.js";
+    import {shell} from "#lib/shell.svelte.js";
 
     let {tracker = null, children}: {tracker?: string | null; children?: Snippet} = $props();
 </script>
 
 <div
     class="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-base-300 px-3 py-1.5"
+    class:hidden={shell.chromeHidden}
     role="toolbar"
     aria-label="Metrics"
     data-testid="metrics-bar"

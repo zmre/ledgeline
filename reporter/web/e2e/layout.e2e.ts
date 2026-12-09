@@ -240,3 +240,15 @@ test("slides hide the block tools and ring, and shrink a block that won't fit it
             .evaluate((el) => getComputedStyle(el).boxShadow)
     ).toBe("none");
 });
+
+test("a click on a heading in a dashboard doesn't fold its section", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL, "reports/wide.md");
+    await blocksRendered(page);
+    const frame = reportFrame(page);
+    const heading = frame.locator("main h2").first();
+    await expect(heading).toHaveClass(/mbr-heading-enhanced/);
+    await heading.click();
+    await heading.press("Enter");
+    await expect(frame.locator(".sectionhidden")).toHaveCount(0);
+    await expect(frame.locator(".lr-block").first()).toBeVisible();
+});

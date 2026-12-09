@@ -24,6 +24,8 @@
     import BrowseDrawer from "#lib/components/BrowseDrawer.svelte";
     import ProblemsDrawer from "#lib/components/ProblemsDrawer.svelte";
     import TopBar from "#lib/components/TopBar.svelte";
+    import Icon from "#lib/components/Icon.svelte";
+    import ActionButton from "#lib/components/ActionButton.svelte";
     import {goSettings, goTab} from "#lib/nav.js";
     import {problems} from "#lib/problems.svelte.js";
     import {folderProblems} from "#lib/reportProblems.js";
@@ -63,6 +65,7 @@
         !page.url.pathname.startsWith(resolve("/settings")) && tabOf(page.url.searchParams, folderOpen() ? app.reports.length : null) === "reports";
     provideActions({
         help: {run: () => keymap.toggleHelp()},
+        "toggle-chrome": {run: () => (shell.chromeHidden = !shell.chromeHidden)},
         palette: {run: () => (app.paletteOpen = true), enabled: () => noOverlay() && !app.paletteOpen},
         chooser: {run: () => (app.chooserOpen = true), enabled: () => noOverlay() && folderOpen()},
         "open-folder": {run: () => void app.openFolder(), enabled: () => app.capabilities.dialogs},
@@ -148,12 +151,23 @@
 
 <!-- MERGE SEAM (A): the top bar over the page (plan 58 U1); no sidebar. -->
 <div class="flex h-screen flex-col bg-base-100 text-base-content">
-    <div bind:clientHeight={topBarHeight}><TopBar /></div>
+    <div bind:clientHeight={topBarHeight} class:hidden={shell.chromeHidden}><TopBar /></div>
     <!-- The assistant docks beside the page (md and up) instead of covering its options bar. -->
     <main class="flex min-h-0 min-w-0 flex-1 flex-col {assistantDocked ? 'md:pr-[28rem]' : ''}">
         {@render children()}
     </main>
 </div>
+
+<!-- The bars hidden: one quiet way back, top right. -->
+{#if shell.chromeHidden}
+    <ActionButton
+        action="toggle-chrome"
+        class="btn fixed top-2 right-2 z-30 btn-square btn-ghost opacity-40 btn-xs hover:opacity-100 focus-visible:opacity-100 print:hidden"
+    >
+        <Icon name="chevron-down" />
+        <span class="sr-only">Show the bars</span>
+    </ActionButton>
+{/if}
 
 {#if app.chooserOpen}<Chooser />{/if}
 {#if app.paletteOpen}<Palette />{/if}

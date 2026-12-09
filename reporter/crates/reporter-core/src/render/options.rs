@@ -164,9 +164,10 @@ pub struct Common {
     pub format: NumberFormat,
     /// `precision=`: decimals shown.
     pub precision: Option<u32>,
-    /// `unit=`: a word after bare numbers.
+    /// `unit=`: the word after the number, in place of the commodity's name
+    /// (agreeing with the number: `1 cloner`, `33 cloners`).
     pub unit: Option<String>,
-    /// `commodity=`: which commodity to show.
+    /// `commodity=`: which commodity to show (it picks; `unit=` renames).
     pub commodity: Option<String>,
     /// `invert=`: flip signs (income shown positive).
     pub invert: bool,

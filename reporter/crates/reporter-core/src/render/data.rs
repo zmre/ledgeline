@@ -767,8 +767,19 @@ impl Fmt {
                     }
                     None => MAX_QUANTITY_DECIMALS,
                 };
-                let text = format_amount(&self.commodity, value, &style, max);
-                self.with_unit(text)
+                // A word after the number (`unit=`, else a word commodity
+                // such as `visitor`) agrees with it: "1 visitor", "33 visitors".
+                // `unit=` replaces the journal's commodity in the label.
+                let word = self.unit.as_deref().or_else(|| {
+                    (self.style.side == CommoditySide::Right && is_word(&self.commodity)).then_some(self.commodity.as_str())
+                });
+                match word {
+                    Some(word) => {
+                        let number = format_amount("", value, &style, max);
+                        format!("{} {}", number.trim(), unit_word(word, value))
+                    }
+                    None => format_amount(&self.commodity, value, &style, max),
+                }
             }
         }
     }
@@ -838,13 +849,36 @@ impl Fmt {
         }
     }
 
-    /// The unit word after a bare number.
-    fn with_unit(&self, text: String) -> String {
-        match &self.unit {
-            Some(unit) if self.commodity.is_empty() => format!("{text} {unit}"),
-            _ => text,
-        }
+}
+
+/// Unit abbreviations that never take an `s` (`3 mi`, `2 kcal`).
+const ABBREVIATIONS: &[&str] = &[
+    "mi", "km", "m", "cm", "mm", "ft", "in", "yd", "lb", "lbs", "kg", "g", "mg", "oz", "l", "ml", "kcal", "cal", "kj", "h", "hr", "hrs",
+    "min", "mins", "s", "sec", "secs", "ms", "pts", "pt", "mph", "kph", "bpm", "kwh", "wh", "kw", "w", "gb", "mb", "kb", "tb", "loc",
+];
+
+/// Whether `commodity` reads as a word that agrees with its number: letters
+/// only, three or more, and not a unit abbreviation (`mi`, `kcal`, `USD` —
+/// upper case is a code, not a word).
+fn is_word(commodity: &str) -> bool {
+    commodity.chars().count() >= 3
+        && commodity.chars().all(|c| c.is_alphabetic())
+        && commodity.chars().any(char::is_lowercase)
+        && !ABBREVIATIONS.contains(&commodity.to_ascii_lowercase().as_str())
+}
+
+/// `word` agreeing with `value`: singular for exactly one, else plural
+/// (`pluralizer`, the npm `pluralize` rules: `issue`→`issues`,
+/// `person`→`people`). Abbreviations and non-words are left alone.
+fn unit_word(word: &str, value: Dec) -> String {
+    if !word.chars().all(|c| c.is_alphabetic() || c == ' ' || c == '-')
+        || ABBREVIATIONS.contains(&word.to_ascii_lowercase().as_str())
+        || word.chars().count() < 3
+    {
+        return word.to_string();
     }
+    let one = matches!(plain_decimal(value.normalized()).as_str(), "1" | "-1");
+    pluralizer::pluralize(word, if one { 1 } else { 2 }, false)
 }
 
 /// Hours as `1h 30m` (`45m`, `2h`), rounded to the minute.

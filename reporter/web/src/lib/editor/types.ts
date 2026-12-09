@@ -7,6 +7,8 @@ export interface OptionInfo {
     kind: "bool" | "count" | "number" | "text" | "choice" | "bool-or";
     choices: string[];
     describe: string;
+    /** What it does, in a line. */
+    help?: string | null;
 }
 
 export interface KindInfo {

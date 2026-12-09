@@ -345,10 +345,14 @@ pub(crate) fn info(folder: &OpenFolder, path: &VaultPath) -> Result<ReportInfo, 
         .iter()
         .map(ToString::to_string)
         .chain(report.blocks.iter().flat_map(|b| {
-            b.body
-                .warnings
-                .iter()
-                .map(move |w| format!("{}: {w}", b.id))
+            // "Block “Visitors” (line 42): Line has no option `show`": the
+            // block by its name, the line in the file (a body line counts
+            // from the line after the opening fence).
+            let name = titles.get(b.ordinal).cloned().unwrap_or_else(|| b.id.clone());
+            b.body.warnings.iter().map(move |w| match w.line {
+                Some(line) => format!("Block “{name}” (line {}): {}", b.line + line, w.message),
+                None => format!("Block “{name}”: {}", w.message),
+            })
         }))
         .collect();
     let default_view = View::default_of(&report.frontmatter);

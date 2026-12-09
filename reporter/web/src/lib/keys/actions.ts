@@ -56,6 +56,7 @@ export const ACTIONS = [
     // Ledgeline" is gone (U12); Settings is a page with Accounts in it.
     {id: "settings", label: "Settings", group: "Global", scope: "global", keys: ["mod+,"]},
     {id: "browse", label: "Browse reports", group: "Global", scope: "global", keys: ["b"]},
+    {id: "toggle-chrome", label: "Hide or show the bars", group: "Global", scope: "global", keys: ["mod+."], fields: true},
     {id: "problems", label: "Show problems", group: "Global", scope: "global", keys: ["g p"]},
     {id: "prev-report", label: "Previous report in the folder", group: "Go to", scope: "global", keys: ["H"]},
     {id: "next-report", label: "Next report in the folder", group: "Go to", scope: "global", keys: ["L"]},
@@ -100,7 +101,7 @@ export const ACTIONS = [
     {id: "copy-command", label: "Copy the hledger command", group: "Block", scope: "report", keys: ["y"]},
     // MERGE SEAM (editor): phase 5's block and report editing.
     {id: "edit-block", label: "Edit the block", group: "Block", scope: "report", keys: ["e"]},
-    {id: "new-block", label: "New block after this one", group: "Block", scope: "report", keys: ["n"]},
+    {id: "new-block", label: "Add a block at the end", group: "Block", scope: "report", keys: ["n"]},
     {id: "move-block-up", label: "Move the block up", group: "Block", scope: "report", keys: ["alt+ArrowUp"]},
     {id: "move-block-down", label: "Move the block down", group: "Block", scope: "report", keys: ["alt+ArrowDown"]},
     {id: "delete-block", label: "Delete the block", group: "Block", scope: "report", keys: ["mod+Backspace"]},

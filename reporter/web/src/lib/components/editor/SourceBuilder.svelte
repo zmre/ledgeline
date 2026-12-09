@@ -70,7 +70,7 @@
 
 <div class="flex flex-col gap-3 text-sm" data-testid="source-builder" bind:this={root}>
     {#if form === null}
-        <p class="rounded bg-base-200 p-2 text-base-content/70">Fix the source below to use the builder.</p>
+        <p class="rounded bg-base-200 p-2 text-base-content/70">Fix the command below to use the builder.</p>
     {:else}
         <nav class="flex flex-wrap gap-1" aria-label="Builder steps">
             {#each STEPS as step, i (step)}
@@ -129,7 +129,7 @@
 
     <div class="flex flex-col gap-1">
         <div class="flex items-center gap-2">
-            <span class="mr-auto">Source</span>
+            <span class="mr-auto">Command</span>
             <button
                 type="button"
                 class="btn btn-ghost btn-xs"
@@ -139,7 +139,7 @@
                 data-testid="builder-raw-toggle"
                 onclick={() => (rawOpen = !rawOpen)}
             >
-                {rawOpen ? "Hide" : "Show"} the source
+                {rawOpen ? "Hide" : "Show"} the command
             </button>
         </div>
         <textarea
@@ -148,7 +148,7 @@
             class:hidden={!rawOpen}
             rows="2"
             spellcheck="false"
-            aria-label="Source"
+            aria-label="Command"
             data-testid="raw-source"
             aria-describedby="{uid}-error"
             aria-invalid={draft.sourceError !== null}

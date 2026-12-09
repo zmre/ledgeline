@@ -411,6 +411,8 @@ pub struct KindInfo {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OptionInfo {
+    /// What it does, in a line (`None`: the name says).
+    pub help: Option<&'static str>,
     /// `name=`.
     pub name: &'static str,
     /// `bool`, `count`, `number`, `text`, `choice` or `bool-or`.
@@ -435,6 +437,7 @@ fn option_info(name: &'static str, kind: ValueKind) -> OptionInfo {
         kind: word,
         choices: choices.to_vec(),
         describe: kind.describe(),
+        help: crate::blocks::option_help(name),
     }
 }
 

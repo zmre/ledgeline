@@ -129,6 +129,36 @@ pub const COMMON_OPTIONS: &[OptionDef] = &[
     opt("limit", ValueKind::Count),
 ];
 
+/// What an option does, in a line, for the block editor's form (and the
+/// assistant's docs): the common options and the ones whose name alone
+/// doesn't say. `None`: the name says enough.
+#[must_use]
+pub fn option_help(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "title" => "The heading over the chart",
+        "height" => "The chart's height in pixels",
+        "colors" => "Series colours: palette numbers (1,3,5) or CSS colours",
+        "legend" => "Show the series names: yes, no, bottom or right",
+        "labels" => "Print each value on its mark",
+        "format" => "number, duration (hours as 1h 30m) or percent",
+        "precision" => "Decimal places shown",
+        "unit" => "The word after the number, in place of the journal's commodity (cloners); it agrees with the number",
+        "commodity" => "Which commodity to show when the data has several (USD, mi); it doesn't rename it — that's unit",
+        "invert" => "Flip the signs (income and liabilities show positive)",
+        "limit" => "At most this many series; the rest are left out",
+        "of" => "Which number: the last period, the first, the total or the average",
+        "goal" => "A target to measure against",
+        "better" => "Which way is good: up or down",
+        "compare" => "Against the previous period or the same one a year ago",
+        "show" => "The change as an amount, a percentage or both",
+        "totals" => "Add a totals row",
+        "transpose" => "Swap rows and columns",
+        "goal-line" => "Draw a line at this value",
+        "cumulative" => "Add up the periods as it goes (a running total)",
+        _ => return None,
+    })
+}
+
 /// Which built-in display a [`BlockKind`] is: what [`crate::render`]
 /// dispatches on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

@@ -5,6 +5,7 @@
      (quick log, New tracker, the commodity question). Kept out of +layout.svelte so
      the layout's edit is one line. -->
 <script lang="ts">
+    import {shell} from "#lib/shell.svelte.js";
     import {app} from "#lib/app.svelte.js";
     import ActionButton from "#lib/components/ActionButton.svelte";
     import {provideActions} from "#lib/keys/registry.svelte.js";
@@ -24,7 +25,10 @@
 </script>
 
 {#if folderOpen()}
-    <ActionButton action="quick-log" class="btn fixed right-6 bottom-6 z-20 btn-circle text-2xl shadow-lg btn-lg btn-primary print:hidden">
+    <ActionButton
+        action="quick-log"
+        class="btn fixed right-6 bottom-6 z-20 btn-circle text-2xl shadow-lg btn-lg btn-primary print:hidden {shell.chromeHidden ? 'hidden' : ''}"
+    >
         <span aria-hidden="true">+</span><span class="sr-only">Quick log</span>
     </ActionButton>
 {/if}

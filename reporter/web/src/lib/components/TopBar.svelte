@@ -9,6 +9,7 @@
     import {app} from "#lib/app.svelte.js";
     import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
     import ActionButton from "./ActionButton.svelte";
+    import Icon from "./Icon.svelte";
     import {tabHref} from "#lib/nav.js";
     import {problems} from "#lib/problems.svelte.js";
     import {TABS, tabOf, type Tab} from "#lib/shell.js";
@@ -85,6 +86,10 @@
                 <span class="sr-only">Assistant</span>
             </ActionButton>
         {/if}
+        <ActionButton action="toggle-chrome" class="btn btn-circle btn-ghost btn-xs">
+            <Icon name="chevron-up" />
+            <span class="sr-only">Hide the bars</span>
+        </ActionButton>
         <span class="indicator" data-testid="problems-button">
             {#if problems.count > 0}
                 <span class="indicator-item badge badge-xs {badge} font-semibold" data-testid="problems-count">{problems.count}</span>

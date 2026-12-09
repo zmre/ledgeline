@@ -209,3 +209,22 @@ test("Slides play at once and Escape leaves them (U8)", async ({page}) => {
     await expect(pressed).toHaveAttribute("data-action", "view-document");
     await expect(page.getByTestId("report-frame")).not.toHaveAttribute("src", /#\//);
 });
+
+test("mod+. hides the bars and the + button; the corner chevron brings them back", async ({page}) => {
+    await openApp(page, SHELL_SERVER_URL, "reports/ok.md");
+    await blocksRendered(page);
+    await page.keyboard.press("ControlOrMeta+.");
+    await expect(page.getByTestId("top-bar")).toBeHidden();
+    await expect(page.getByTestId("reports-bar")).toBeHidden();
+    await expect(page.locator('[data-action="quick-log"]')).toBeHidden();
+    const show = page.getByRole("button", {name: "Show the bars"});
+    await expect(show).toBeVisible();
+    await show.click();
+    await expect(page.getByTestId("top-bar")).toBeVisible();
+    await expect(page.getByTestId("reports-bar")).toBeVisible();
+    // The top bar's own button hides them again; so does the key, on Metrics too.
+    await page.getByTestId("top-bar").locator('[data-action="toggle-chrome"]').click();
+    await expect(page.getByTestId("top-bar")).toBeHidden();
+    await page.keyboard.press("ControlOrMeta+.");
+    await expect(page.getByTestId("top-bar")).toBeVisible();
+});
