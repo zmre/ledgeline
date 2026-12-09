@@ -296,7 +296,9 @@ fn an_unbalanced_transaction_never_blocks_the_journal() {
     ));
     assert_eq!(parsed.transactions.len(), 2);
     assert_eq!(
-        parsed.transactions[1].postings[1].amounts[0].commodity.0,
+        parsed.transactions[1].postings[1].amounts[0]
+            .commodity
+            .as_str(),
         "$"
     );
     assert_eq!(check_transaction_balances(&parsed).unwrap().len(), 1);

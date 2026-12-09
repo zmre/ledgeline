@@ -80,7 +80,7 @@ type BudgetBucket = (BTreeMap<String, MixedAmount>, BTreeMap<String, MixedAmount
 /// Every commodity of a `MixedAmount` with its exact wire representation.
 fn exact_ma(ma: &MixedAmount) -> ExactMa {
     ma.iter()
-        .map(|(commodity, qty)| (commodity.0.clone(), qty.mantissa, qty.places))
+        .map(|(commodity, qty)| (commodity.to_string(), qty.mantissa, qty.places))
         .collect()
 }
 
@@ -532,7 +532,7 @@ fn zero_netting_commodity_keeps_its_scale_across_buckets() {
         .iter()
         .map(|ma| {
             ma.iter()
-                .find(|(commodity, _)| commodity.0 == "$")
+                .find(|(commodity, _)| commodity.as_str() == "$")
                 .map_or((0, 0), |(_, qty)| exact(*qty))
         })
         .collect();
@@ -611,7 +611,7 @@ fn cash_flow_honors_posting_date_overrides_in_the_single_pass() {
         .iter()
         .map(|ma| {
             ma.iter()
-                .find(|(commodity, _)| commodity.0 == "$")
+                .find(|(commodity, _)| commodity.as_str() == "$")
                 .map_or((0, 0), |(_, qty)| exact(*qty))
         })
         .collect();

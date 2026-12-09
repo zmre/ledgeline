@@ -283,7 +283,7 @@ pub fn export_qif(journal: &Journal, options: &QifOptions) -> Result<QifExport, 
             );
             loss.files.push(FileSummary {
                 file_name: file_name.clone(),
-                commodity: commodity.0.clone(),
+                commodity: commodity.to_string(),
                 records: builder.records,
             });
             loss.records += builder.records;
@@ -352,7 +352,7 @@ impl Classifier {
                     .iter()
                     .find(|(name, _)| name == QIF_TYPE_TAG)
                     .and_then(|(_, value)| QifAccountType::parse(value))
-                    .map(|ty| (decl.name.0.clone(), ty))
+                    .map(|ty| (decl.name.to_string(), ty))
             })
             .collect();
         let invest = invst::Investments::new(journal, applied, &types, &overrides);
@@ -368,7 +368,7 @@ impl Classifier {
 
     /// The `qif:` override on `account` or its nearest declared ancestor.
     fn override_for(&self, account: &str) -> Option<QifAccountType> {
-        crate::model::AccountName(account.to_string())
+        crate::model::AccountName::from(account.to_string())
             .self_and_ancestors()
             .iter()
             .find_map(|name| self.overrides.get(name).copied())
@@ -393,7 +393,7 @@ impl Classifier {
                 .postings
                 .iter()
                 .filter(|p| p.ptype != PostingType::Virtual)
-                .map(|p| p.account.0.as_str())
+                .map(|p| p.account.as_str())
                 .collect();
             if accounts
                 .iter()
@@ -469,14 +469,14 @@ impl Classifier {
         applied
             .accounts
             .iter()
-            .map(|decl| decl.name.0.as_str())
+            .map(|decl| decl.name.as_str())
             .chain(
                 applied
                     .transactions
                     .iter()
                     .flat_map(|txn| &txn.postings)
                     .filter(|p| p.ptype != PostingType::Virtual)
-                    .map(|p| p.account.0.as_str()),
+                    .map(|p| p.account.as_str()),
             )
             .filter_map(|account| match self.role(account) {
                 Role::Category { income } => Some((names.qif(account), income)),
@@ -824,7 +824,7 @@ fn export_transaction(
             && posting
                 .amounts
                 .iter()
-                .any(|amount| ctx.classifier.invest.is_security(&amount.commodity.0));
+                .any(|amount| ctx.classifier.invest.is_security(amount.commodity.as_str()));
         let tags: Vec<(String, String)> = posting
             .tags
             .iter()
@@ -834,7 +834,7 @@ fn export_transaction(
         if has_dropped_tags(&tags) {
             ctx.loss.posting_tags += 1;
         }
-        let account = posting.account.0.as_str();
+        let account = posting.account.as_str();
         if ctx.classifier.is_untyped(account) {
             untyped.insert(account.to_string());
         }
@@ -1268,7 +1268,7 @@ fn security_prices(
 ) -> BTreeMap<Commodity, Vec<String>> {
     let mut out: BTreeMap<Commodity, Vec<String>> = BTreeMap::new();
     for price in &journal.prices {
-        let symbol = price.commodity.0.as_str();
+        let symbol = price.commodity.as_str();
         let target = &price.price.commodity;
         let listed = files
             .get(target)
@@ -1591,13 +1591,13 @@ mod tests {
     #[test]
     fn commodity_slugs_are_file_safe_and_unique() {
         let used = &mut HashSet::new();
-        assert_eq!(unique_slug(&Commodity("$".into()), used), "dollar");
-        assert_eq!(unique_slug(&Commodity("€".into()), used), "euro");
+        assert_eq!(unique_slug(&Commodity::from("$"), used), "dollar");
+        assert_eq!(unique_slug(&Commodity::from("€"), used), "euro");
         assert_eq!(
-            unique_slug(&Commodity("\"ABC 1\"".into()), used),
+            unique_slug(&Commodity::from("\"ABC 1\""), used),
             "u0022ABCu00201u0022"
         );
-        assert_eq!(unique_slug(&Commodity(String::new()), used), "no-commodity");
-        assert_eq!(unique_slug(&Commodity("dollar".into()), used), "dollar-2");
+        assert_eq!(unique_slug(&Commodity::default(), used), "no-commodity");
+        assert_eq!(unique_slug(&Commodity::from("dollar"), used), "dollar-2");
     }
 }

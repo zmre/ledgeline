@@ -506,7 +506,7 @@ impl<'a> TxnKey<'a> {
             accounts: txn
                 .postings
                 .iter()
-                .map(|posting| posting.account.0.as_str())
+                .map(|posting| posting.account.as_str())
                 .collect(),
         }
     }

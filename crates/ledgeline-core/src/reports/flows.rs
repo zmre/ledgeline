@@ -492,7 +492,7 @@ fn transaction_nets<'a>(
         if date < window.from.as_str() || date > window.to.as_str() {
             continue;
         }
-        let entry = nets.entry(posting.account.0.as_str()).or_default();
+        let entry = nets.entry(posting.account.as_str()).or_default();
         for amount in &posting.amounts {
             entry.accumulate(&amount.commodity, amount.quantity)?;
         }

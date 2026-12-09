@@ -219,7 +219,7 @@ impl Config {
                 .find(|(name, _)| name.eq_ignore_ascii_case("lots"))
             {
                 account_lots
-                    .entry(decl.name.0.clone())
+                    .entry(decl.name.to_string())
                     .or_insert_with(|| value.clone());
             }
         }
@@ -370,7 +370,8 @@ impl Config {
     pub(crate) fn tracks(&self, posting: &Posting, amount: &Amount) -> bool {
         posting.ptype == PostingType::Regular
             && (amount.lot.is_some()
-                || (self.is_lotful(&amount.commodity) && !self.uses_no_lots(&posting.account.0)))
+                || (self.is_lotful(&amount.commodity)
+                    && !self.uses_no_lots(posting.account.as_str())))
     }
 
     /// The canonical style of `commodity`, if known.
@@ -554,7 +555,7 @@ fn account_types(
                 .iter()
                 .find(|(name, _)| name == "type")
                 .and_then(|(_, value)| AcctType::parse(value))
-                .map(|ty| (decl.name.0.as_str(), ty))
+                .map(|ty| (decl.name.as_str(), ty))
         })
         .collect();
     let declared_kinds: BTreeSet<AcctType> = declared.values().copied().collect();
@@ -563,11 +564,11 @@ fn account_types(
     // postings, so expanding each posting's ancestors repeats the same work.
     let used: HashSet<&str> = accounts
         .iter()
-        .map(|decl| decl.name.0.as_str())
+        .map(|decl| decl.name.as_str())
         .chain(
             txns.iter()
                 .flat_map(|txn| &txn.postings)
-                .map(|posting| posting.account.0.as_str()),
+                .map(|posting| posting.account.as_str()),
         )
         .collect();
     let names: BTreeSet<&str> = used.into_iter().flat_map(self_and_ancestors).collect();
@@ -608,7 +609,7 @@ fn gain_account(accounts: &[AccountDeclaration], types: &BTreeMap<String, AcctTy
                 .and_then(|(_, value)| AcctType::parse(value))
                 == Some(AcctType::Gain)
         })
-        .map(|decl| decl.name.0.clone())
+        .map(|decl| decl.name.to_string())
         .or_else(|| {
             types
                 .iter()

@@ -171,7 +171,7 @@ pub(crate) fn bucket_totals(
             let Some(index) = bucket_of(ranges, date) else {
                 continue;
             };
-            let account = posting.account.0.as_str();
+            let account = posting.account.as_str();
             if !*admitted.entry(account).or_insert_with(|| include(account)) {
                 continue;
             }
@@ -475,7 +475,7 @@ mod tests {
                 "assets:broker:taxable:aapl",
             ]
         );
-        let aapl = MixedAmount::single(Commodity("AAPL".into()), Dec::new(2, 0));
+        let aapl = MixedAmount::single(Commodity::from("AAPL"), Dec::new(2, 0));
         let by_account = |name: &str| {
             report
                 .rows

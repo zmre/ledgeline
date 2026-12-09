@@ -127,7 +127,7 @@ fn sample(name: &str) -> String {
 fn usd(mantissa: i128, places: u32, precision: u32) -> Amount {
     Amount {
         commodity_as_written: None,
-        commodity: Commodity("$".to_string()),
+        commodity: Commodity::from("$"),
         quantity: Dec::new(mantissa, places),
         style: AmountStyle {
             side: CommoditySide::Left,
@@ -150,7 +150,7 @@ fn line(group: &str, id: &str, account: &str, amount: Amount, period: &str) -> S
         id: id.to_string(),
         group: group.to_string(),
         role: LineRole::Flow,
-        account: AccountName(account.to_string()),
+        account: AccountName::from(account.to_string()),
         amount,
         period: parse_period_spec(period),
         growth: None,
@@ -878,12 +878,9 @@ fn cross_check_scenario() -> Scenario {
             date: "2027-03-01".to_string(),
             description: "Series A".to_string(),
             postings: vec![
+                virtual_posting(AccountName::from("assets:cash"), usd(200_000_000, 2, 2)),
                 virtual_posting(
-                    AccountName("assets:cash".to_string()),
-                    usd(200_000_000, 2, 2),
-                ),
-                virtual_posting(
-                    AccountName("equity:preferred".to_string()),
+                    AccountName::from("equity:preferred"),
                     usd(-200_000_000, 2, 2),
                 ),
             ],
@@ -1297,7 +1294,7 @@ fn the_committed_asset_fixture_reads_and_rewrites_unchanged() {
     let roles: Vec<(&str, LineRole)> = scenario
         .lines
         .iter()
-        .map(|line| (line.account.0.as_str(), line.role))
+        .map(|line| (line.account.as_str(), line.role))
         .collect();
     assert_eq!(
         roles,
@@ -1367,7 +1364,7 @@ fn hledger_forecasts_a_balanced_scenario_into_the_counter_account() {
         return;
     };
     let scratch = Scratch::new("hledger-balanced");
-    let counter = Some(AccountName("assets:checking".to_string()));
+    let counter = Some(AccountName::from("assets:checking"));
     let scenario = Scenario {
         auto_rules: Vec::new(),
         name: "Balanced".to_string(),
@@ -1952,8 +1949,8 @@ impl Parity {
                         .map(move |amount| {
                             posting_key(
                                 &txn.date,
-                                &posting.account.0,
-                                &amount.commodity.0,
+                                posting.account.as_str(),
+                                amount.commodity.as_str(),
                                 amount.quantity,
                             )
                         })
@@ -2125,7 +2122,7 @@ fn posting_key(date: &str, account: &str, commodity: &str, quantity: Dec) -> Str
 fn put(table: &mut Table, account: &str, amount: &MixedAmount, column: usize, columns: usize) {
     for (commodity, quantity) in amount.iter() {
         let row = table
-            .entry((account.to_string(), commodity.0.clone()))
+            .entry((account.to_string(), commodity.to_string()))
             .or_insert_with(|| vec![Dec::zero(); columns]);
         row[column] = row[column].add(*quantity).expect("no overflow");
     }
@@ -2886,10 +2883,10 @@ impl Parity {
                         let mut amounts: Vec<(String, i128)> = posting
                             .amounts
                             .iter()
-                            .map(|amount| (amount.commodity.0.clone(), cents(amount.quantity)))
+                            .map(|amount| (amount.commodity.to_string(), cents(amount.quantity)))
                             .collect();
                         amounts.sort();
-                        (posting.account.0.clone(), amounts)
+                        (posting.account.to_string(), amounts)
                     })
                     .collect();
                 (
@@ -3048,8 +3045,11 @@ fn parity_auto_posting_rules_on_the_forecast() {
             .txns
             .iter()
             .filter_map(|txn| {
-                let at = txn.postings.iter().position(|p| p.account.0 == account)?;
-                (at > 0 && txn.postings[at - 1].account.0 == matched)
+                let at = txn
+                    .postings
+                    .iter()
+                    .position(|p| p.account.as_str() == account)?;
+                (at > 0 && txn.postings[at - 1].account.as_str() == matched)
                     .then(|| format!("{} {:?}", txn.date, txn.postings[at].amounts[0].quantity))
             })
             .collect()

@@ -603,7 +603,7 @@ fn check_balanced(cfg: &Config, t: &WorkTxn, group: PostingType) -> Result<()> {
              expense(s).",
             mismatch
                 .iter()
-                .map(|c| c.0.as_str())
+                .map(|c| c.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
         )

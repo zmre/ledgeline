@@ -153,7 +153,7 @@ impl Report {
 
 /// `$x.yz` from hledger's own printed figure.
 fn usd(cents: i128) -> MixedAmount {
-    MixedAmount::single(Commodity("$".into()), Dec::new(cents, 2))
+    MixedAmount::single(Commodity::from("$"), Dec::new(cents, 2))
 }
 
 fn commodity(symbol: &str) -> Commodity {
@@ -179,7 +179,7 @@ fn canon(ma: &MixedAmount) -> BTreeMap<String, (i128, u32)> {
                 mantissa /= 10;
                 places -= 1;
             }
-            (symbol.0.clone(), (mantissa, places))
+            (symbol.to_string(), (mantissa, places))
         })
         .collect()
 }

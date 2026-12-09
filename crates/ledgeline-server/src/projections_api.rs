@@ -170,7 +170,7 @@ struct WireAmount {
 impl From<&Amount> for WireAmount {
     fn from(amount: &Amount) -> Self {
         Self {
-            commodity: amount.commodity.0.clone(),
+            commodity: amount.commodity.to_string(),
             quantity: WireDec::from(amount.quantity),
             precision: amount.style.precision,
         }
@@ -293,18 +293,18 @@ struct WireScenarioLine {
 impl WireScenarioLine {
     fn new(line: &ScenarioLine, declared: &BTreeMap<String, AccountType>) -> Self {
         Self {
-            section: line_section(line.role, &line.period.raw, &line.account.0, declared),
+            section: line_section(line.role, &line.period.raw, line.account.as_str(), declared),
             id: line.id.clone(),
             group: line.group.clone(),
             role: line.role.as_str(),
-            account: line.account.0.clone(),
+            account: line.account.to_string(),
             amount: WireAmount::from(&line.amount),
             period: WireScenarioPeriod::from(&line.period),
             growth: line.growth.as_ref().map(WireGrowth::from),
             opening: line.opening.as_ref().map(WireAmount::from),
             note: line.note.clone(),
-            counter: line.counter.as_ref().map(|account| account.0.clone()),
-            gains: line.gains.as_ref().map(|account| account.0.clone()),
+            counter: line.counter.as_ref().map(|account| account.to_string()),
+            gains: line.gains.as_ref().map(|account| account.to_string()),
             source: line.source.as_str(),
             comment: line.comment.clone(),
             rule_comment: line.rule_comment.clone(),
@@ -359,7 +359,7 @@ impl From<&ScenarioEvent> for WireScenarioEvent {
                         .iter()
                         .enumerate()
                         .map(move |(at, amount)| WireEventPosting {
-                            account: posting.account.0.clone(),
+                            account: posting.account.to_string(),
                             amount: WireAmount::from(amount),
                             // A save writes a posting's comment once, on its
                             // first amount, so that is where it travels.
@@ -374,7 +374,7 @@ impl From<&ScenarioEvent> for WireScenarioEvent {
                         })
                 })
                 .collect(),
-            counter: event.counter.as_ref().map(|account| account.0.clone()),
+            counter: event.counter.as_ref().map(|account| account.to_string()),
             comment: event.comment.clone(),
         }
     }
@@ -581,7 +581,7 @@ impl WireScenario {
                 .iter()
                 .map(WireScenarioEvent::from)
                 .collect(),
-            cash: scenario.cash.as_ref().map(|account| account.0.clone()),
+            cash: scenario.cash.as_ref().map(|account| account.to_string()),
             auto_rules: {
                 let types = AccountTypes::from_declared(declared);
                 scenario
@@ -724,12 +724,12 @@ impl From<&ForecastDefaults> for WireForecastDefaults {
     fn from(defaults: &ForecastDefaults) -> Self {
         let names = |map: &BTreeMap<String, AccountName>| {
             map.iter()
-                .map(|(key, account)| (key.clone(), account.0.clone()))
+                .map(|(key, account)| (key.clone(), account.to_string()))
                 .collect()
         };
         Self {
-            cash: defaults.cash.0.clone(),
-            gains: defaults.gains.0.clone(),
+            cash: defaults.cash.to_string(),
+            gains: defaults.gains.to_string(),
             lines: names(&defaults.lines),
             events: names(&defaults.events),
         }
@@ -1386,7 +1386,7 @@ fn amount_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
     }
     Ok(Amount {
         commodity_as_written: None,
-        commodity: Commodity(commodity.to_string()),
+        commodity: Commodity::from(commodity.to_string()),
         quantity,
         // A style with only `precision` load-bearing. The engine reads nothing
         // else from it (the file WRITER in Phase 3 will, and takes the
@@ -1410,7 +1410,7 @@ fn account_from_wire(account: &str) -> Result<AccountName, AppError> {
             "a scenario line needs an account".to_string(),
         ));
     }
-    Ok(AccountName(trimmed.to_string()))
+    Ok(AccountName::from(trimmed.to_string()))
 }
 
 /// An optional account: absent, `null` and blank all mean "none".
@@ -1523,8 +1523,8 @@ impl DecodedScenario {
             .collect::<Result<_, AppError>>()?;
         for (line, entry) in scenario.lines.iter_mut().zip(entries) {
             if let Some(entry) = entry {
-                line.amount.quantity =
-                    signed_entry(&line.account.0, entry, &declared).map_err(|error| {
+                line.amount.quantity = signed_entry(line.account.as_str(), entry, &declared)
+                    .map_err(|error| {
                         AppError::BadRequest(format!(
                             "line '{}' has an amount out of range: {error}",
                             line.id
@@ -1965,7 +1965,7 @@ pub(crate) async fn run(
         .value_in
         .map(|symbol| symbol.trim().to_string())
         .filter(|symbol| !symbol.is_empty())
-        .map(Commodity);
+        .map(Commodity::from);
     // Decoded (and bounded) BEFORE a `compute` slot is claimed: a scenario we
     // are going to refuse must not first wait for a core.
     let decoded = scenario_from_wire(

@@ -229,7 +229,7 @@ fn invoice_101_matches_reg() {
                 .map(move |p| {
                     (
                         txn.date.clone(),
-                        p.account.0.clone(),
+                        p.account.to_string(),
                         p.amounts[0].quantity.floating_point(),
                     )
                 })

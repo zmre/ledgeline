@@ -200,7 +200,7 @@ impl<'a> RowContext<'a> {
             commodity_tags: journal
                 .commodity_tags
                 .iter()
-                .map(|(commodity, tags)| (commodity.0.as_str(), tags.as_slice()))
+                .map(|(commodity, tags)| (commodity.as_str(), tags.as_slice()))
                 .collect(),
         }
     }
@@ -229,7 +229,7 @@ impl<'a> RowContext<'a> {
 
     fn posting(&self, posting: &Posting) -> RowPosting {
         RowPosting {
-            account: posting.account.0.clone(),
+            account: posting.account.to_string(),
             amounts: posting
                 .amounts
                 .iter()
@@ -291,7 +291,7 @@ impl<'a> RowContext<'a> {
     fn written_amount(&self, amount: &Amount) -> RowAmount {
         RowAmount {
             cost: amount.cost.as_deref().map(|cost| RowCost {
-                commodity: cost.amount.commodity.0.clone(),
+                commodity: cost.amount.commodity.to_string(),
                 qty: magnitude(cost.amount.quantity).into(),
                 per: cost.kind == CostKind::Unit,
             }),
@@ -325,12 +325,12 @@ impl<'a> RowContext<'a> {
 
     fn amount(&self, amount: &Amount) -> RowAmount {
         RowAmount {
-            commodity: amount.commodity.0.clone(),
+            commodity: amount.commodity.to_string(),
             qty: amount.quantity.into(),
             style: WireStyle::from(&self.declared.display_style(amount)),
             // WP6: show the lot itself; until then its derived per-unit cost.
             cost: amount.effective_cost().map(|cost| RowCost {
-                commodity: cost.amount.commodity.0.clone(),
+                commodity: cost.amount.commodity.to_string(),
                 qty: cost
                     .amount
                     .quantity
@@ -343,7 +343,7 @@ impl<'a> RowContext<'a> {
                 date: lot.date.clone(),
                 label: lot.label.clone(),
                 cost: lot.cost.as_ref().map(|cost| RowCost {
-                    commodity: cost.amount.commodity.0.clone(),
+                    commodity: cost.amount.commodity.to_string(),
                     qty: magnitude(cost.amount.quantity).into(),
                     per: cost.kind == CostKind::Unit,
                 }),
@@ -402,12 +402,12 @@ pub fn haystack(txn: &Transaction, declared: &DeclaredStyles) -> String {
         js_trim_end(&txn.comment).to_string(),
     ];
     for posting in &txn.postings {
-        parts.push(posting.account.0.clone());
+        parts.push(posting.account.to_string());
         parts.push(js_trim_end(&posting.comment).to_string());
         for amount in &posting.amounts {
             let style = declared.display_style(amount);
             let shown = format_amount(
-                &amount.commodity.0,
+                amount.commodity.as_str(),
                 amount.quantity,
                 &style,
                 MAX_DISPLAY_DECIMALS,
@@ -420,7 +420,7 @@ pub fn haystack(txn: &Transaction, declared: &DeclaredStyles) -> String {
                     ..style
                 };
                 format_amount(
-                    &amount.commodity.0,
+                    amount.commodity.as_str(),
                     amount.quantity,
                     &plain,
                     MAX_DISPLAY_DECIMALS,
@@ -430,7 +430,7 @@ pub fn haystack(txn: &Transaction, declared: &DeclaredStyles) -> String {
             if let Some(plain) = plain.filter(|plain| parts.last() != Some(plain)) {
                 parts.push(plain);
             }
-            parts.push(amount.commodity.0.clone());
+            parts.push(amount.commodity.to_string());
         }
     }
     parts
@@ -881,7 +881,9 @@ fn debit_totals(journal: &Journal, positions: &[u32]) -> BTreeMap<String, Dec> {
         .filter(|amount| amount.quantity.mantissa > 0)
         // Borrowed keys while summing; one owned key per commodity at the end.
         .fold(BTreeMap::<&str, Dec>::new(), |mut totals, amount| {
-            let sum = totals.entry(&amount.commodity.0).or_insert(Dec::zero());
+            let sum = totals
+                .entry(amount.commodity.as_str())
+                .or_insert(Dec::zero());
             *sum = sum.add(amount.quantity).unwrap_or(*sum);
             totals
         })

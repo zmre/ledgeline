@@ -594,7 +594,7 @@ mod tests {
             assert_eq!(journal.accounts.len(), chart(kind).len(), "{kind:?}");
             assert_eq!(journal.leading_comment.as_deref(), Some("Test books"));
             assert_eq!(
-                journal.default_commodity.as_ref().map(|c| c.0.as_str()),
+                journal.default_commodity.as_ref().map(|c| c.as_str()),
                 Some("$")
             );
             assert!(journal.transactions.is_empty());
@@ -677,7 +677,7 @@ mod tests {
         assert!(files.main.contains("include accounts.journal\n"));
         assert_eq!(files.accounts, ACCOUNTS_FILE_HEADER);
         assert_eq!(
-            parsed(&files).default_commodity.map(|c| c.0),
+            parsed(&files).default_commodity.map(|c| c.to_string()),
             Some("€".to_string())
         );
     }

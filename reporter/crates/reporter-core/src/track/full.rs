@@ -362,7 +362,7 @@ fn says_what_was_asked(
         } else {
             PostingType::Virtual
         };
-        if posting.account.0 != row.account || posting.ptype != ptype {
+        if posting.account.as_str() != row.account || posting.ptype != ptype {
             return differs(&format!("the account {}", row.account));
         }
         let read = if row.level {
@@ -372,7 +372,7 @@ fn says_what_was_asked(
         };
         if let Some(asked) = row.amount {
             let commodity = row.commodity.as_deref().unwrap_or_default();
-            if read.is_none_or(|a| a.quantity != asked || a.commodity.0 != commodity) {
+            if read.is_none_or(|a| a.quantity != asked || a.commodity.as_str() != commodity) {
                 return differs(&format!("the amount of {}", row.account));
             }
         }
@@ -415,7 +415,7 @@ pub fn full_target(
     let declaration = journal
         .accounts
         .iter()
-        .find(|d| d.name.0 == account)
+        .find(|d| d.name.as_str() == account)
         .map(|d| d.source_file.as_path());
     Ok([
         (latest_posting_file(journal, account), Why::LatestPosting),
@@ -514,7 +514,7 @@ pub const MAX_ACCOUNTS: usize = 5000;
 pub fn entry_accounts(journal: &Journal) -> Vec<EntryAccount> {
     let mut latest: BTreeMap<&str, Option<(&str, &str)>> = BTreeMap::new();
     for declaration in &journal.accounts {
-        latest.entry(declaration.name.0.as_str()).or_insert(None);
+        latest.entry(declaration.name.as_str()).or_insert(None);
     }
     for txn in &journal.transactions {
         for posting in txn.postings.iter().filter(|p| p.generated.is_none()) {
@@ -522,14 +522,14 @@ pub fn entry_accounts(journal: &Journal) -> Vec<EntryAccount> {
             let commodity = posting
                 .amounts
                 .first()
-                .map(|a| a.commodity.0.as_str())
+                .map(|a| a.commodity.as_str())
                 .or_else(|| {
                     posting
                         .balance_assertion
                         .as_ref()
-                        .map(|b| b.amount.commodity.0.as_str())
+                        .map(|b| b.amount.commodity.as_str())
                 });
-            let slot = latest.entry(posting.account.0.as_str()).or_insert(None);
+            let slot = latest.entry(posting.account.as_str()).or_insert(None);
             if let Some(commodity) = commodity
                 && slot.is_none_or(|(at, _)| at <= date)
             {

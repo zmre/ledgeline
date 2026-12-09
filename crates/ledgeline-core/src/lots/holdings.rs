@@ -135,7 +135,7 @@ pub(crate) fn held_lots_with(
                 };
                 let key = (fragment.account.clone(), amount.commodity.clone());
                 let entry = lots.entry(key).or_insert_with(|| Running {
-                    account: posting.account.0.clone(),
+                    account: posting.account.to_string(),
                     commodity: amount.commodity.clone(),
                     date: basis.date.clone().unwrap_or_else(|| txn.date.clone()),
                     label: basis.label.clone(),
@@ -291,7 +291,7 @@ pub fn realised_gains(
                     continue;
                 };
                 let key = (
-                    posting.account.0.clone(),
+                    posting.account.to_string(),
                     amount.commodity.clone(),
                     profit.commodity.clone(),
                 );

@@ -220,7 +220,7 @@ fn price_db(journal: &Journal) -> PriceDb {
 }
 
 fn usd() -> Commodity {
-    Commodity("$".to_string())
+    Commodity::from("$")
 }
 
 /// `inclusive(a) == own(a) + Σ inclusive(direct children of a)` for every row
@@ -1185,7 +1185,7 @@ fn holdings_reconcile_with_the_balance_sheet_broker_subtree() {
         for holding in &holdings.holdings {
             assert_eq!(
                 Some(holding.shares),
-                row.get(&Commodity(holding.symbol.clone())),
+                row.get(&Commodity::from(holding.symbol.as_str())),
                 "{} shares at {as_of} match the balance sheet",
                 holding.symbol
             );
@@ -1239,7 +1239,7 @@ fn holdings_reconcile_even_when_a_short_position_is_open() {
     let row = broker_row(&journal, as_of);
 
     // The short position exists on the balance sheet…
-    let tsla = Commodity("TSLA".to_string());
+    let tsla = Commodity::from("TSLA");
     assert_eq!(row.get(&tsla), Some(Dec::new(-2, 0)));
     // …and is now reported by the holdings engine too, at the SAME share count
     // and the same value the balance sheet assigns it.

@@ -199,7 +199,7 @@ pub fn most_posted_commodity(txns: &[Transaction], keep: impl Fn(&str) -> bool) 
     let mut counts: Vec<(&str, usize)> = Vec::new();
     let mut slot: HashMap<&str, usize> = HashMap::new();
     for amount in written_amounts(txns).map(|(_, amount)| amount) {
-        let symbol = amount.commodity.0.as_str();
+        let symbol = amount.commodity.as_str();
         if !keep(symbol) {
             continue;
         }
@@ -324,7 +324,7 @@ mod tests {
             "2026-01-01 a\n    x  10 AAPL\n    y  -10 AAPL\n\n2026-01-02 b\n    x  9.5 AAPL\n    y  -9.5 AAPL\n",
         );
         let styles = report_styles(&j);
-        assert_eq!(styles[&Commodity("AAPL".into())].precision, 1);
+        assert_eq!(styles[&Commodity::from("AAPL")].precision, 1);
     }
 
     #[test]
@@ -335,14 +335,14 @@ mod tests {
             "2026-01-01 buy\n    x  3 AAPL @ $10.333\n    cash\n\n",
             "2026-01-02 b\n    e  $1.5\n    cash  $-1.5\n",
         ));
-        assert_eq!(report_styles(&j)[&Commodity("$".into())].precision, 1);
+        assert_eq!(report_styles(&j)[&Commodity::from("$")].precision, 1);
         // With no `$` written anywhere, the inferred places are all there is.
         let j = journal("2026-01-01 buy\n    x  3 AAPL @ $10.333\n    cash\n");
-        assert_eq!(report_styles(&j)[&Commodity("$".into())].precision, 3);
+        assert_eq!(report_styles(&j)[&Commodity::from("$")].precision, 3);
     }
 
     fn dollar_groups(text: &str) -> Option<(char, Vec<u8>)> {
-        digit_grouping(&journal(text))[&Commodity("$".into())]
+        digit_grouping(&journal(text))[&Commodity::from("$")]
             .as_deref()
             .map(|groups| (groups.mark, groups.sizes.clone()))
     }
@@ -357,7 +357,7 @@ mod tests {
         );
         assert_eq!(dollar_groups(text), Some((',', vec![3])));
         let styles = report_styles(&journal(text));
-        let style = &styles[&Commodity("$".into())];
+        let style = &styles[&Commodity::from("$")];
         assert_eq!(
             crate::display::format_amount("$", Dec::new(1_514_615, 2), style, 2),
             "$15,146.15"
@@ -378,15 +378,15 @@ mod tests {
             Some((',', vec![3]))
         );
         let j = journal("2026-01-01 a\n    x  1,50 EUR\n    cash\n");
-        let eur = digit_grouping(&j)[&Commodity("EUR".into())].clone();
+        let eur = digit_grouping(&j)[&Commodity::from("EUR")].clone();
         assert_eq!(eur.map(|groups| groups.mark), Some('.'));
     }
 
     #[test]
     fn a_declared_commodity_keeps_its_own_grouping() {
         let j = journal("commodity $1000.00\n\n2026-01-01 a\n    x  $300.48\n    cash\n");
-        assert!(!digit_grouping(&j).contains_key(&Commodity("$".into())));
-        assert_eq!(report_styles(&j)[&Commodity("$".into())].digit_groups, None);
+        assert!(!digit_grouping(&j).contains_key(&Commodity::from("$")));
+        assert_eq!(report_styles(&j)[&Commodity::from("$")].digit_groups, None);
     }
 
     #[test]

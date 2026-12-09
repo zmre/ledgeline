@@ -803,7 +803,7 @@ fn accumulate_journal(
                 && debits(posting)
                 && span_complete.is_some_and(|(a, b)| (a..=b).contains(&month))
             {
-                clearing.accounts.insert(posting.account.0.as_str());
+                clearing.accounts.insert(posting.account.as_str());
             }
         }
     }
@@ -868,7 +868,7 @@ fn accumulate_journal(
                 Some(KpiRole::Ga) => accumulate(&mut acc.ga[i], posting)?,
                 Some(KpiRole::Recurring) => {
                     let is_clearing =
-                        clearing.is_clearing(&posting.account.0, month, posting, &shape);
+                        clearing.is_clearing(posting.account.as_str(), month, posting, &shape);
                     recurring_posting(
                         &mut acc,
                         &RecurringPosting {
@@ -938,8 +938,8 @@ fn recurring_horizon(
         .flat_map(|txn| txn.postings.iter().map(move |posting| (txn, posting)))
         .filter(|(_, posting)| {
             *recurring
-                .entry(posting.account.0.as_str())
-                .or_insert_with(|| kpi(&posting.account.0) == Some(KpiRole::Recurring))
+                .entry(posting.account.as_str())
+                .or_insert_with(|| kpi(posting.account.as_str()) == Some(KpiRole::Recurring))
         })
         .map(|(txn, posting)| effective_date(txn, posting))
         .filter(|date| *date <= end)
@@ -958,7 +958,7 @@ fn resolve_legs<'j>(
 ) {
     legs.clear();
     for posting in &txn.postings {
-        let account = posting.account.0.as_str();
+        let account = posting.account.as_str();
         let id = *ids.entry(account).or_insert_with(|| {
             infos.push(info(account));
             infos.len() - 1
@@ -1758,7 +1758,7 @@ pub fn saas_metrics(journal: &Journal, opts: &SaasOpts) -> Result<SaasReport, Re
 
     Ok(SaasReport {
         period,
-        base: base.0.clone(),
+        base: base.to_string(),
         available: SaasAvailability {
             recurring,
             customers: customers_available,

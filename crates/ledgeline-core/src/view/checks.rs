@@ -213,7 +213,7 @@ fn uncategorized<'a>(
     let mut seen: HashSet<&str> = HashSet::new();
     txn.postings
         .iter()
-        .map(|posting| posting.account.0.as_str())
+        .map(|posting| posting.account.as_str())
         .filter(|account| {
             // Memoized per account: a few hundred names behind every posting.
             *verdicts
@@ -378,7 +378,7 @@ fn posted_after_closed<'a>(
                 .filter(|p| p.generated.is_none())
                 .find_map(|posting| {
                     let date = posting.date.as_deref().unwrap_or(&txn.date);
-                    let since = crate::accounts::closed::effective_closed(closed, &posting.account.0)?;
+                    let since = crate::accounts::closed::effective_closed(closed, posting.account.as_str())?;
                     (date > since).then(|| {
                         Finding::txn(
                             at,
@@ -601,7 +601,7 @@ pub fn recognition_findings(
             .and_then(|s| s.rules.first())
             .and_then(|&rule| book.rules.get(rule))
             .and_then(|rule| rule.postings.first())
-            .map(|posting| posting.account.0.clone());
+            .map(|posting| posting.account.to_string());
         match position {
             Some(position) => (Some(position), None),
             None => (None, account),

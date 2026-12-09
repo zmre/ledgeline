@@ -248,7 +248,7 @@ pub(crate) fn net_worth_with_db(
             let Some(bucket) = first_bucket(&as_ofs, date) else {
                 continue;
             };
-            let account = posting.account.0.as_str();
+            let account = posting.account.as_str();
             let side = *membership
                 .entry(account)
                 .or_insert_with(|| balance_side(account, declared));

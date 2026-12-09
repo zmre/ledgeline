@@ -85,11 +85,11 @@ impl DeclaredStyles {
             styles: journal
                 .commodity_styles
                 .iter()
-                .map(|(Commodity(symbol), style)| (symbol.clone(), normalized(style)))
+                .map(|(Commodity(symbol), style)| (symbol.to_string(), normalized(style)))
                 .collect(),
             grouping: journal_meta::digit_grouping(journal)
                 .into_iter()
-                .map(|(Commodity(symbol), groups)| (symbol, groups))
+                .map(|(Commodity(symbol), groups)| (symbol.to_string(), groups))
                 .collect(),
         }
     }
@@ -104,13 +104,13 @@ impl DeclaredStyles {
     #[must_use]
     pub fn display_style(&self, amount: &Amount) -> AmountStyle {
         let places = amount.quantity.places;
-        match self.styles.get(amount.commodity.0.as_str()) {
+        match self.styles.get(amount.commodity.as_str()) {
             Some(declared) if places <= declared.precision => declared.clone(),
             Some(declared) => AmountStyle {
                 precision: places,
                 ..declared.clone()
             },
-            None => match self.grouping.get(amount.commodity.0.as_str()) {
+            None => match self.grouping.get(amount.commodity.as_str()) {
                 Some(groups) => normalized(&AmountStyle {
                     digit_groups: groups.clone(),
                     ..amount.style.clone()

@@ -1460,7 +1460,7 @@ fn build_posting(
         account_as_written: None,
         status: input.status.map_or(Status::Unmarked, Status::from),
         ptype: input.ptype.map_or(PostingType::Regular, PostingType::from),
-        account: AccountName(input.account.clone()),
+        account: AccountName::from(input.account.clone()),
         amounts,
         balance_assertion,
         date: None,
@@ -1536,7 +1536,7 @@ fn build_amount(
     lots_as_sent: bool,
 ) -> Result<Amount, AppError> {
     check_text("a commodity", &input.commodity, MAX_COMMODITY_BYTES, NONE)?;
-    let commodity = Commodity(input.commodity.clone());
+    let commodity = Commodity::from(input.commodity.clone());
     let quantity = dec_from_wire(&input.quantity)?;
     let style = infer_style(journal, &commodity, quantity.places);
     let cost = match &input.cost {
@@ -1602,7 +1602,7 @@ fn build_cost(journal: &Journal, input: &CostIn) -> Result<Cost, AppError> {
 /// the two places an amount can appear without a nested cost of its own.
 fn build_priced_amount(journal: &Journal, input: &PricedAmountIn) -> Result<Amount, AppError> {
     check_text("a commodity", &input.commodity, MAX_COMMODITY_BYTES, NONE)?;
-    let commodity = Commodity(input.commodity.clone());
+    let commodity = Commodity::from(input.commodity.clone());
     let quantity = dec_from_wire(&input.quantity)?;
     let style = infer_style(journal, &commodity, quantity.places);
     Ok(Amount {
@@ -1748,7 +1748,7 @@ fn native_transaction(txn: &Transaction) -> NativeTransaction {
 
 fn native_posting(posting: &Posting) -> NativePosting {
     NativePosting {
-        account: posting.account.0.clone(),
+        account: posting.account.to_string(),
         amounts: posting.amounts.iter().map(native_amount).collect(),
         status: status_str(posting.status),
         ptype: ptype_str(posting.ptype),
@@ -1764,7 +1764,7 @@ fn native_posting(posting: &Posting) -> NativePosting {
 
 fn native_amount(amount: &Amount) -> NativeAmount {
     NativeAmount {
-        commodity: amount.commodity.0.clone(),
+        commodity: amount.commodity.to_string(),
         quantity: amount.quantity.into(),
         cost: amount.cost.as_ref().map(|cost| {
             Box::new(NativeCost {
@@ -1893,7 +1893,7 @@ mod tests {
     fn dollars(mantissa: i128, places: u32) -> Amount {
         Amount {
             commodity_as_written: None,
-            commodity: Commodity("$".into()),
+            commodity: Commodity::from("$"),
             quantity: Dec::new(mantissa, places),
             style: dollar_style(),
             cost: None,

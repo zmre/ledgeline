@@ -160,7 +160,7 @@ pub(crate) fn add_or_check(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
         &Posting {
             status: Status::Unmarked,
             ptype: PostingType::Regular,
-            account: AccountName(cfg.gain_account.clone()),
+            account: AccountName::from(cfg.gain_account.clone()),
             account_as_written: None,
             amounts,
             balance_assertion: None,

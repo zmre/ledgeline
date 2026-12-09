@@ -40,7 +40,7 @@ fn first_amount(text: &str) -> (String, i128, u32) {
     assert_eq!(amounts.len(), 1, "expected exactly one amount in {text:?}");
     let amount = &amounts[0];
     (
-        amount.commodity.0.clone(),
+        amount.commodity.to_string(),
         amount.quantity.mantissa,
         amount.quantity.places,
     )
@@ -171,13 +171,13 @@ fn first_amount_with_cost(text: &str) -> AmountParts {
     let cost = amount.cost.as_ref().map(|cost| {
         (
             cost.kind,
-            cost.amount.commodity.0.clone(),
+            cost.amount.commodity.to_string(),
             cost.amount.quantity.mantissa,
             cost.amount.quantity.places,
         )
     });
     (
-        amount.commodity.0.clone(),
+        amount.commodity.to_string(),
         amount.quantity.mantissa,
         amount.quantity.places,
         cost,
@@ -218,7 +218,7 @@ fn first_lot(text: &str) -> Option<LotParts> {
 fn first_at_cost(text: &str) -> (String, i128, u32) {
     let amounts = first_amounts(text);
     let (commodity, quantity) = amounts[0].at_cost().expect("no overflow");
-    (commodity.0.clone(), quantity.mantissa, quantity.places)
+    (commodity.to_string(), quantity.mantissa, quantity.places)
 }
 
 #[test]
@@ -314,7 +314,7 @@ fn lots_and_plain_holdings_are_the_same_commodity() {
         .iter()
         .flat_map(|txn| &txn.postings)
         .flat_map(|posting| &posting.amounts)
-        .map(|amount| amount.commodity.0.clone())
+        .map(|amount| amount.commodity.to_string())
         .filter(|commodity| commodity != "$")
         .collect();
     assert_eq!(commodities, vec!["AAPL", "AAPL", "AAPL"]);
@@ -365,7 +365,7 @@ fn a_quoted_commodity_in_a_price_directive_associates_with_the_posting() {
     );
     let journal = parse_journal(&text, "t.journal").expect("parses");
     assert_eq!(journal.prices.len(), 1);
-    assert_eq!(journal.prices[0].commodity.0, "green apples");
+    assert_eq!(journal.prices[0].commodity.as_str(), "green apples");
     assert_eq!(journal.prices[0].price.quantity, Dec::new(100, 2));
     assert_eq!(
         journal.prices[0].commodity, journal.transactions[0].postings[0].amounts[0].commodity,

@@ -498,7 +498,7 @@ pub fn account_decls_from(accounts: &[AccountDeclaration]) -> Vec<AccountDecl> {
                 .find(|(key, _)| key == ACCOUNT_TYPE_TAG)
                 .and_then(|(_, value)| parse_account_type_tag(value));
             AccountDecl {
-                name: decl.name.0.clone(),
+                name: decl.name.to_string(),
                 account_type,
             }
         })

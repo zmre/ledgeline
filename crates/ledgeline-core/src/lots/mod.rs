@@ -396,7 +396,7 @@ fn declaration_finding(journal: &Journal, site: &TagSite, message: String) -> Pa
                 source_file: decl.source_file.clone(),
                 line: decl.position.line,
                 transaction: None,
-                account: Some(decl.name.0.clone()),
+                account: Some(decl.name.to_string()),
                 message,
             }
         }
@@ -419,7 +419,7 @@ fn method_coherence(cfg: &Config, journal: &Journal) -> Vec<ParseFinding> {
     for posting in journal.transactions.iter().flat_map(|t| &t.postings) {
         for amount in &posting.amounts {
             if cfg.tracks(posting, amount) {
-                let account = posting.account.0.clone();
+                let account = posting.account.to_string();
                 let entry = holdings
                     .entry((amount.commodity.clone(), cfg.direction_or_long(&account)))
                     .or_default();

@@ -63,7 +63,7 @@ fn sign(mantissa: i128) -> i8 {
 fn net_sign(posting: &crate::model::Posting) -> Option<i8> {
     let mut net: Vec<(&str, crate::decimal::Dec)> = Vec::with_capacity(posting.amounts.len());
     for amount in &posting.amounts {
-        let commodity = amount.commodity.0.as_str();
+        let commodity = amount.commodity.as_str();
         match net.iter_mut().find(|(c, _)| *c == commodity) {
             Some((_, sum)) => *sum = sum.add(amount.quantity).ok()?,
             None => net.push((commodity, amount.quantity)),
@@ -93,7 +93,7 @@ pub fn is_flow(txn: &Transaction) -> bool {
             Some(1) => &mut dests,
             Some(_) => continue,
         };
-        let account = posting.account.0.as_str();
+        let account = posting.account.as_str();
         if !side.contains(&account) {
             side.push(account);
         }
@@ -390,7 +390,7 @@ mod tests {
             posting.amounts = amounts
                 .iter()
                 .map(|(commodity, cents)| crate::model::Amount {
-                    commodity: crate::model::Commodity((*commodity).to_string()),
+                    commodity: crate::model::Commodity::from((*commodity).to_string()),
                     quantity: crate::decimal::Dec::new(*cents, 2),
                     ..template.clone()
                 })

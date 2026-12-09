@@ -41,7 +41,7 @@ fn dec_of(value: &Value) -> Dec {
 fn mixed_of(value: &Value) -> MixedAmount {
     let mut out = MixedAmount::new();
     for (commodity, qty) in value.as_object().expect("mixed amount object") {
-        out.accumulate(&Commodity(commodity.clone()), dec_of(qty))
+        out.accumulate(&Commodity::from(commodity.clone()), dec_of(qty))
             .expect("accumulates");
     }
     out.drop_zeros();

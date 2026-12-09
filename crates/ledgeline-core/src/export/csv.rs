@@ -100,7 +100,7 @@ pub fn export_csv(journal: &Journal) -> CsvExport {
 /// `0`).
 fn posting_rows(txn: &Transaction, posting: &Posting) -> Vec<Vec<String>> {
     let account = match posting.ptype {
-        PostingType::Regular => posting.account.0.clone(),
+        PostingType::Regular => posting.account.to_string(),
         PostingType::Virtual => format!("({})", posting.account.0),
         PostingType::BalancedVirtual => format!("[{}]", posting.account.0),
     };
@@ -214,7 +214,7 @@ fn amount_cells(amount: &Amount, computed: bool) -> (String, String, Dec) {
     };
     (
         render_dec(shown, mark),
-        amount.commodity.0.clone(),
+        amount.commodity.to_string(),
         quantity,
     )
 }

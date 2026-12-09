@@ -246,7 +246,7 @@ impl RunningBalance {
         let mut asserting = Vec::new();
         for at in order {
             let (_, posting) = at.resolve(journal);
-            if !account_matches(root, &posting.account.0) {
+            if !account_matches(root, posting.account.as_str()) {
                 continue;
             }
             if posting.balance_assertion.is_some() {
@@ -361,7 +361,7 @@ impl RunningBalance {
     fn stream(&self, commodity: &str) -> Option<&Stream> {
         self.streams
             .iter()
-            .find(|stream| stream.commodity.0 == commodity)
+            .find(|stream| stream.commodity.as_str() == commodity)
     }
 
     /// The cell for the transaction at `position` in `commodity`; `None` when
@@ -513,7 +513,7 @@ impl RunningBalance {
                         style: AmountStyle| {
                 AssertionMark {
                     at: *at,
-                    account: posting.account.0.clone(),
+                    account: posting.account.to_string(),
                     operator: operator(assertion.total, assertion.inclusive),
                     commodity: commodity.clone(),
                     asserted,
@@ -671,7 +671,7 @@ impl<'a> WireRunningSummary<'a> {
                             }
                         })
                         .collect();
-                    (commodity.0.as_str(), stops)
+                    (commodity.as_str(), stops)
                 })
                 .collect(),
         }

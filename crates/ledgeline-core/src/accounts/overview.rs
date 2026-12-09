@@ -205,7 +205,7 @@ pub fn overview(journal: &Journal, today: &str) -> Vec<AccountOverview> {
     let closed = declared_closed(&journal.accounts);
     let mut styles: BTreeMap<String, AmountStyle> = report_styles(journal)
         .into_iter()
-        .map(|(commodity, style)| (commodity.0, style))
+        .map(|(commodity, style)| (commodity.to_string(), style))
         .collect();
 
     let mut usage: BTreeMap<&str, Usage<'_>> = BTreeMap::new();
@@ -218,7 +218,7 @@ pub fn overview(journal: &Journal, today: &str) -> Vec<AccountOverview> {
     for (txn, from_time) in txns {
         for posting in txn.postings.iter().filter(|p| p.generated.is_none()) {
             let entry = usage
-                .entry(posting.account.0.as_str())
+                .entry(posting.account.as_str())
                 .or_insert_with(|| Usage {
                     virtual_only: true,
                     all_ones: true,
@@ -227,7 +227,7 @@ pub fn overview(journal: &Journal, today: &str) -> Vec<AccountOverview> {
             record(entry, txn, posting, from_time);
             for amount in &posting.amounts {
                 styles
-                    .entry(amount.commodity.0.clone())
+                    .entry(amount.commodity.to_string())
                     .or_insert_with(|| amount.style.clone());
             }
         }
@@ -359,7 +359,7 @@ fn record<'j>(entry: &mut Usage<'j>, txn: &'j Transaction, posting: &'j Posting,
     entry.invoice |= has_tag("invoice");
     entry.bill |= has_tag("bill");
     for amount in &posting.amounts {
-        let commodity = amount.commodity.0.as_str();
+        let commodity = amount.commodity.as_str();
         if !entry.commodities.contains(&commodity) {
             entry.commodities.push(commodity);
         }
@@ -498,7 +498,7 @@ fn recent_tags(usage: &Usage<'_>) -> Vec<(String, usize)> {
 /// `~ weekly  (fitness:run)  20 mi`.
 fn goal(journal: &Journal, name: &str) -> Option<String> {
     journal.periodic_transactions.iter().find_map(|rule| {
-        let posting = rule.postings.iter().find(|p| p.account.0 == name)?;
+        let posting = rule.postings.iter().find(|p| p.account.as_str() == name)?;
         let account = match posting.ptype {
             PostingType::Virtual => format!("({name})"),
             PostingType::BalancedVirtual => format!("[{name}]"),

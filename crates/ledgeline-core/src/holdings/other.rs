@@ -292,7 +292,7 @@ fn row_roots(
     let posted: BTreeSet<&str> = txns
         .iter()
         .flat_map(|txn| txn.postings.iter())
-        .map(|posting| posting.account.0.as_str())
+        .map(|posting| posting.account.as_str())
         .collect();
 
     // Accounts that ever post a non-currency amount: untagged, those are the
@@ -305,9 +305,9 @@ fn row_roots(
             posting
                 .amounts
                 .iter()
-                .any(|amount| !currencies.is_currency(&amount.commodity.0))
+                .any(|amount| !currencies.is_currency(amount.commodity.as_str()))
         })
-        .map(|posting| posting.account.0.as_str())
+        .map(|posting| posting.account.as_str())
         .collect();
 
     // Whether `account` could be one half of a rule-2 merge: untagged (a tag
@@ -403,7 +403,7 @@ fn value_or_nothing(
 
 /// The nearest declared `name:` for `account`, else its last path segment.
 fn display_name(account: &str, tags: &HashMap<&str, &[(String, String)]>) -> String {
-    let name = AccountName(account.to_string());
+    let name = AccountName::from(account.to_string());
     inherited_account_tags(&name, tags)
         .into_iter()
         .find(|(key, value)| key == "name" && !value.trim().is_empty())
@@ -484,7 +484,7 @@ fn ever_held<'s>(
 ) -> Result<BTreeSet<&'s str>, ReportError> {
     let mut gross: BTreeMap<&str, MixedAmount> = BTreeMap::new();
     for posting in inputs.txns.iter().flat_map(|txn| txn.postings.iter()) {
-        let entry = gross.entry(posting.account.0.as_str()).or_default();
+        let entry = gross.entry(posting.account.as_str()).or_default();
         for amount in &posting.amounts {
             entry.accumulate(&amount.commodity, amount.quantity.abs()?)?;
         }
@@ -537,7 +537,7 @@ impl OtherInputs<'_> {
             .filter(|txn| {
                 txn.postings
                     .iter()
-                    .any(|posting| qualifies.contains(posting.account.0.as_str()))
+                    .any(|posting| qualifies.contains(posting.account.as_str()))
             })
             .map(|txn| txn.date.clone())
             .min())
@@ -681,7 +681,7 @@ pub fn other_holdings(
 
     for row in rows {
         if !row.unpriced.is_empty() {
-            let names: Vec<&str> = row.unpriced.iter().map(|c| c.0.as_str()).collect();
+            let names: Vec<&str> = row.unpriced.iter().map(|c| c.as_str()).collect();
             warnings.push(OtherHoldingsWarning {
                 account: row.account.clone(),
                 kind: OtherWarningKind::Unpriced,
@@ -697,7 +697,7 @@ pub fn other_holdings(
             // Only when the value itself is priced: an unpriced value already
             // excluded the row and warned wholesale, and a second warning about
             // its (equally unpriceable) cost would restate the first.
-            let names: Vec<&str> = row.unpriced_cost.iter().map(|c| c.0.as_str()).collect();
+            let names: Vec<&str> = row.unpriced_cost.iter().map(|c| c.as_str()).collect();
             warnings.push(OtherHoldingsWarning {
                 account: row.account.clone(),
                 kind: OtherWarningKind::UnpricedCost,
@@ -780,7 +780,7 @@ pub fn other_holdings(
     };
     Ok(OtherHoldingsReport {
         as_of: scope.as_of.clone(),
-        base: base.0,
+        base: base.to_string(),
         holdings,
         accounts: candidate_accounts(&inputs)?,
         totals,
@@ -867,7 +867,7 @@ impl OtherInputs<'_> {
         let flows = self.point_flows(scope, &points, &base)?;
         attach_point_flows(&mut points, &flows)?;
         Ok(HoldingsSeries {
-            base: base.0,
+            base: base.to_string(),
             points,
             has_basis,
         })
@@ -925,13 +925,13 @@ impl OtherInputs<'_> {
             if !txn
                 .postings
                 .iter()
-                .any(|posting| members.contains(posting.account.0.as_str()))
+                .any(|posting| members.contains(posting.account.as_str()))
             {
                 continue;
             }
             let mut outside = MixedAmount::default();
             for posting in txn.postings.iter().filter(|posting| {
-                let account = posting.account.0.as_str();
+                let account = posting.account.as_str();
                 !members.contains(account) && balance_sheet(account)
             }) {
                 for amount in &posting.amounts {

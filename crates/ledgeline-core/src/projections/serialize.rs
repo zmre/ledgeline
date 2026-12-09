@@ -433,7 +433,7 @@ fn read_scenario(
     let own_accounts = journal
         .accounts
         .iter()
-        .map(|account| account.name.0.clone())
+        .map(|account| account.name.to_string())
         .collect();
     // The file's own `=` rules, by the same rule and the same fallback as its
     // `~` rules above: never an includee's.
@@ -502,7 +502,7 @@ fn read_scenario(
             .unwrap_or_else(|| fallback_name.to_string()),
         created: header.created.clone(),
         updated: header.updated.clone(),
-        cash: header.cash.clone().map(AccountName),
+        cash: header.cash.as_deref().map(AccountName::new),
         is_default: header.default,
         ..Scenario::default()
     };
@@ -603,7 +603,7 @@ fn read_scenario(
         own_commodities: journal
             .commodity_styles
             .iter()
-            .map(|(commodity, _)| commodity.0.clone())
+            .map(|(commodity, _)| commodity.to_string())
             .collect(),
         own_types,
         lead: scan.lead,
@@ -1557,13 +1557,14 @@ impl ProjectionDoc {
                     .iter()
                     .flat_map(|event| event.postings.iter().flat_map(|posting| &posting.amounts)),
             )
-            .map(|amount| amount.commodity.0.as_str())
+            .map(|amount| amount.commodity.as_str())
             .filter(|commodity| !commodity.is_empty())
             .collect();
         self.inherited
             .iter()
             .filter(|(commodity, _)| {
-                used.contains(commodity.0.as_str()) && !self.own_commodities.contains(&commodity.0)
+                used.contains(commodity.as_str())
+                    && !self.own_commodities.contains(commodity.as_str())
             })
             .map(|(commodity, style)| crate::display::commodity_directive(&commodity.0, style))
             .collect()
@@ -1587,7 +1588,7 @@ impl ProjectionDoc {
             .map(|line| {
                 line.gains
                     .as_ref()
-                    .map_or(DEFAULT_GAINS_ACCOUNT, |gains| gains.0.as_str())
+                    .map_or(DEFAULT_GAINS_ACCOUNT, |gains| gains.as_str())
             })
             .filter(|gains| {
                 !self.declared.contains_key(*gains) && !self.own_accounts.contains(*gains)
@@ -1641,7 +1642,7 @@ impl ProjectionDoc {
                     .enumerate()
                     .map(|(at, line)| {
                         Ok(Row {
-                            account: &line.account.0,
+                            account: line.account.as_str(),
                             amount: Some(&line.amount),
                             tags: line_tags(tags.of(key, at, line), line)?,
                             // A line with a counter is a REGULAR posting the
@@ -1676,7 +1677,7 @@ impl ProjectionDoc {
                             ""
                         };
                         rows.push(Row {
-                            account: &posting.account.0,
+                            account: posting.account.as_str(),
                             amount: Some(amount),
                             // An event's postings carry no `line:` — the event
                             // IS the row, and its id is its block's index.
@@ -2553,8 +2554,8 @@ fn chunk_print(chunk: &Chunk<'_>, tags: &Tags<'_>) -> Result<Vec<String>, Serial
                     line.period.raw,
                     line.counter
                         .as_ref()
-                        .map_or("-", |counter| counter.0.as_str()),
-                    line.gains.as_ref().map_or("-", |gains| gains.0.as_str()),
+                        .map_or("-", |counter| counter.as_str()),
+                    line.gains.as_ref().map_or("-", |gains| gains.as_str()),
                     normal_comment(&line.comment),
                 ));
             }
@@ -2567,7 +2568,7 @@ fn chunk_print(chunk: &Chunk<'_>, tags: &Tags<'_>) -> Result<Vec<String>, Serial
                 event
                     .counter
                     .as_ref()
-                    .map_or("-", |counter| counter.0.as_str()),
+                    .map_or("-", |counter| counter.as_str()),
                 normal_comment(&event.comment)
             ));
             for (index, posting) in event.postings.iter().enumerate() {
@@ -2652,7 +2653,7 @@ fn line_tag_values(scenario: &Scenario) -> BTreeMap<String, String> {
             if keeps_its_id(&line.id) {
                 return (line.id.clone(), line.id.clone());
             }
-            let base = readable_id(&line.account.0);
+            let base = readable_id(line.account.as_str());
             let value = std::iter::once(base.clone())
                 .chain((2..).map(|n| format!("{base}-{n}")))
                 .find(|candidate| !taken.contains(candidate))
@@ -2980,7 +2981,7 @@ fn render_growth(growth: &Growth) -> String {
 fn render_dec_plain(value: Dec) -> String {
     render_amount(&Amount {
         commodity_as_written: None,
-        commodity: crate::model::Commodity(String::new()),
+        commodity: crate::model::Commodity::default(),
         quantity: value,
         style: crate::model::AmountStyle {
             side: crate::model::CommoditySide::Left,
@@ -3586,7 +3587,7 @@ mod tests {
     fn usd(quantity: Dec, precision: u32) -> Amount {
         Amount {
             commodity_as_written: None,
-            commodity: Commodity("$".to_string()),
+            commodity: Commodity::from("$"),
             quantity,
             style: AmountStyle {
                 side: CommoditySide::Left,
@@ -3609,7 +3610,7 @@ mod tests {
             id: id.to_string(),
             group: group.to_string(),
             role: LineRole::Flow,
-            account: AccountName(account.to_string()),
+            account: AccountName::from(account.to_string()),
             amount,
             period: parse_period_spec(period),
             growth: None,
@@ -3648,7 +3649,7 @@ mod tests {
         assert_eq!(scenario.lines.len(), 6);
         assert_eq!(scenario.lines[0].group, "rule:0");
         assert_eq!(scenario.lines[0].id, "rule:0:0");
-        assert_eq!(scenario.lines[0].account.0, "revenues:salary");
+        assert_eq!(scenario.lines[0].account.as_str(), "revenues:salary");
         assert_eq!(scenario.lines[0].note, "projection");
 
         // The `growth:` tag, read as a FRACTION.
@@ -3796,12 +3797,9 @@ mod tests {
                 date: "2027-03-01".to_string(),
                 description: "Series A".to_string(),
                 postings: vec![
+                    virtual_posting(AccountName::from("assets:cash"), usd(Dec::new(200, 0), 0)),
                     virtual_posting(
-                        AccountName("assets:cash".to_string()),
-                        usd(Dec::new(200, 0), 0),
-                    ),
-                    virtual_posting(
-                        AccountName("equity:preferred".to_string()),
+                        AccountName::from("equity:preferred"),
                         usd(Dec::new(-200, 0), 0),
                     ),
                 ],
@@ -3859,7 +3857,7 @@ mod tests {
         let roles: Vec<(&str, LineRole)> = scenario
             .lines
             .iter()
-            .map(|line| (line.account.0.as_str(), line.role))
+            .map(|line| (line.account.as_str(), line.role))
             .collect();
         assert_eq!(
             roles,
@@ -3886,7 +3884,7 @@ mod tests {
         assert_eq!(scenario.lines[0].opening, None);
         let house = scenario.lines[2].opening.as_ref().expect("an override");
         assert_eq!(house.quantity, Dec::new(50_000_000, 2));
-        assert_eq!(house.commodity.0, "$");
+        assert_eq!(house.commodity.as_str(), "$");
 
         // It survives text and back, byte for byte and field for field.
         let text = write_scenario(
@@ -3937,7 +3935,7 @@ mod tests {
             scenario
                 .lines
                 .iter()
-                .map(|line| (line.account.0.as_str(), line.role))
+                .map(|line| (line.account.as_str(), line.role))
                 .collect::<Vec<_>>()
         );
         assert!(scenario.lines.iter().all(|line| line.opening.is_none()));
@@ -3965,7 +3963,7 @@ mod tests {
         let rent = scenario
             .lines
             .iter()
-            .find(|line| line.account.0 == "expenses:rent")
+            .find(|line| line.account.as_str() == "expenses:rent")
             .expect("the rent line");
         assert_eq!(rent.role, LineRole::Flow);
         assert_eq!(
@@ -4052,7 +4050,7 @@ account activo:inversiones  ; type: A
             "monthly",
         );
         row.opening = Some(Amount {
-            commodity: Commodity("EUR".to_string()),
+            commodity: Commodity::from("EUR"),
             ..usd(Dec::new(100_000, 2), 2)
         });
         let cross_commodity = Scenario {
@@ -4532,7 +4530,7 @@ account expenses:rent    ; type: X
         let order: Vec<&str> = reread
             .lines
             .iter()
-            .map(|line| line.account.0.as_str())
+            .map(|line| line.account.as_str())
             .collect();
         assert_eq!(
             order,
@@ -4601,7 +4599,7 @@ account expenses:rent    ; type: X
         let payroll: Vec<&ScenarioLine> = reread
             .lines
             .iter()
-            .filter(|line| line.account.0 == "expenses:payroll")
+            .filter(|line| line.account.as_str() == "expenses:payroll")
             .collect();
         assert_eq!(payroll.len(), 2);
         assert_eq!(payroll[0].id, "payroll");
@@ -4610,7 +4608,7 @@ account expenses:rent    ; type: X
         let solo = reread
             .lines
             .iter()
-            .find(|line| line.account.0 == "expenses:solo")
+            .find(|line| line.account.as_str() == "expenses:solo")
             .unwrap();
         assert_eq!(solo.id, "rule:2:0");
     }
@@ -4835,17 +4833,14 @@ account equity:unrealized gains  ; type: E
     #[test]
     fn a_balanced_file_reads_its_counters_gains_and_cash_header() {
         let scenario = read(BALANCED);
-        assert_eq!(
-            scenario.cash,
-            Some(AccountName("assets:checking".to_string()))
-        );
+        assert_eq!(scenario.cash, Some(AccountName::from("assets:checking")));
         let counters: Vec<(&str, Option<&str>)> = scenario
             .lines
             .iter()
             .map(|line| {
                 (
-                    line.account.0.as_str(),
-                    line.counter.as_ref().map(|c| c.0.as_str()),
+                    line.account.as_str(),
+                    line.counter.as_ref().map(|c| c.as_str()),
                 )
             })
             .collect();
@@ -4861,12 +4856,12 @@ account equity:unrealized gains  ; type: E
         assert_eq!(scenario.lines[2].role, LineRole::Asset);
         assert_eq!(
             scenario.lines[2].gains,
-            Some(AccountName("equity:home gains".to_string()))
+            Some(AccountName::from("equity:home gains"))
         );
         assert_eq!(scenario.events.len(), 1);
         assert_eq!(
             scenario.events[0].counter,
-            Some(AccountName("equity:preferred".to_string()))
+            Some(AccountName::from("equity:preferred"))
         );
         assert_eq!(
             scenario.events[0].postings.len(),
@@ -4932,7 +4927,7 @@ account equity:unrealized gains  ; type: E
         let legacy = "~ monthly  plan\n    (expenses:rent)      $4200.00\n    (revenues:salary)  $-12000.00\n";
         let mut scenario = read(legacy);
         assert!(scenario.lines.iter().all(|line| line.counter.is_none()));
-        scenario.lines[0].counter = Some(AccountName("assets:checking".to_string()));
+        scenario.lines[0].counter = Some(AccountName::from("assets:checking"));
         let doc = ProjectionDoc::parse(legacy, "p.journal", &declared()).unwrap();
         let text = write_scenario(&doc, &scenario, "p.journal").expect("it writes");
         assert!(
@@ -4979,7 +4974,7 @@ account equity:unrealized gains  ; type: E
     #[test]
     fn two_counters_in_one_rule_are_refused() {
         let mut scenario = read(BALANCED);
-        scenario.lines[1].counter = Some(AccountName("assets:savings".to_string()));
+        scenario.lines[1].counter = Some(AccountName::from("assets:savings"));
         let error = new_file(&scenario, "p.journal", &declared()).unwrap_err();
         assert!(error.to_string().contains("counter-account"), "{error}");
     }
@@ -4988,7 +4983,7 @@ account equity:unrealized gains  ; type: E
     #[test]
     fn a_gains_account_on_a_flow_line_is_refused() {
         let mut scenario = read(BALANCED);
-        scenario.lines[0].gains = Some(AccountName("equity:gains".to_string()));
+        scenario.lines[0].gains = Some(AccountName::from("equity:gains"));
         let error = new_file(&scenario, "p.journal", &declared()).unwrap_err();
         assert!(error.to_string().contains("gains"), "{error}");
     }
@@ -5484,7 +5479,7 @@ end comment
         let acme = scenario
             .lines
             .iter_mut()
-            .find(|line| line.account.0 == "revenues:acme")
+            .find(|line| line.account.as_str() == "revenues:acme")
             .expect("acme");
         acme.amount = usd(Dec::new(-5_000_000, 2), 2);
         let text = save_full(PIECES, &scenario);

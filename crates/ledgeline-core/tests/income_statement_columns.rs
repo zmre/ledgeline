@@ -78,7 +78,7 @@ fn total_mode(
 }
 
 fn usd(cents: i128) -> MixedAmount {
-    MixedAmount::single(Commodity("$".into()), Dec::new(cents, 2))
+    MixedAmount::single(Commodity::from("$"), Dec::new(cents, 2))
 }
 
 /// Trailing zeros stripped and zero commodities dropped, so exact-decimal
@@ -92,7 +92,7 @@ fn canon(ma: &MixedAmount) -> Vec<(String, i128, u32)> {
                 mantissa /= 10;
                 places -= 1;
             }
-            (symbol.0.clone(), mantissa, places)
+            (symbol.to_string(), mantissa, places)
         })
         .collect()
 }

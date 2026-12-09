@@ -130,8 +130,8 @@ fn cleanup_repro_is_no_longer_silently_accepted() {
          \x20   a   $1.00 = $99.00\n\
          \x20   b   $-1.00\n",
     );
-    assert_eq!(failure.account.0, "a");
-    assert_eq!(failure.commodity.0, "$");
+    assert_eq!(failure.account.as_str(), "a");
+    assert_eq!(failure.commodity.as_str(), "$");
     assert_eq!(failure.operator(), "=");
     assert_eq!(
         failure.message(),
@@ -219,7 +219,7 @@ fn total_assertion_requires_every_other_commodity_to_be_zero() {
          \x20   eq  $-1.00\n",
     );
     assert_eq!(failure.operator(), "==");
-    assert_eq!(failure.commodity.0, "EUR");
+    assert_eq!(failure.commodity.as_str(), "EUR");
     assert!(
         failure
             .message()
@@ -422,7 +422,7 @@ fn total_inclusive_checks_a_commodity_zeroed_in_the_accounts_own_balance() {
          \x20   a     $0.00 ==* $1.00\n\
          \x20   eq    $0.00\n",
     );
-    assert_eq!(failure.commodity.0, "EUR");
+    assert_eq!(failure.commodity.as_str(), "EUR");
     assert!(
         failure
             .message()
@@ -462,7 +462,7 @@ fn total_assertion_on_an_absent_commodity_still_checks_the_present_one() {
          \x20   a   0 EUR == 0 EUR\n\
          \x20   b   0 EUR\n",
     );
-    assert_eq!(failure.commodity.0, "$");
+    assert_eq!(failure.commodity.as_str(), "$");
     assert!(
         failure
             .message()
@@ -509,7 +509,7 @@ fn a_cost_never_contributes_to_the_asserted_commoditys_balance() {
          \x20   assets:stock   10 AAA @ $5.00 = $50.00\n\
          \x20   assets:cash    $-50.00\n",
     );
-    assert_eq!(failure.commodity.0, "$");
+    assert_eq!(failure.commodity.as_str(), "$");
     assert!(
         failure
             .message()
@@ -855,7 +855,7 @@ fn independent_failures_are_all_reported() {
     );
     let accounts: Vec<&str> = found
         .iter()
-        .map(|failure| failure.account.0.as_str())
+        .map(|failure| failure.account.as_str())
         .collect();
     assert_eq!(accounts, ["a", "b"]);
 }
@@ -880,7 +880,7 @@ fn the_first_failure_for_a_posting_is_the_one_hledger_reports() {
     );
     let commodities: Vec<&str> = found
         .iter()
-        .map(|failure| failure.commodity.0.as_str())
+        .map(|failure| failure.commodity.as_str())
         .collect();
     assert_eq!(commodities, ["$", "EUR", "GBP"]);
 }
@@ -1104,7 +1104,7 @@ fn a_rule_posting_s_assertion_fails_at_the_rule_s_line_in_the_rule_s_file() {
     let [failure] = failures.as_slice() else {
         panic!("one failure, got {failures:?}")
     };
-    assert_eq!(failure.account.0, "assets:x");
+    assert_eq!(failure.account.as_str(), "assets:x");
     assert_eq!(
         failure.source_file,
         std::fs::canonicalize(&rules).expect("canonical")

@@ -179,7 +179,7 @@ impl Work {
     }
 
     pub(crate) fn account(&self) -> &str {
-        &self.posting.account.0
+        self.posting.account.as_str()
     }
 
     /// hledger's `isReal`.
@@ -472,7 +472,7 @@ impl Sum {
 pub(crate) fn show_amount(amount: &Amount) -> String {
     let style = &amount.style;
     let number = show_quantity(amount.quantity, style);
-    let symbol = quoted_symbol(&amount.commodity.0);
+    let symbol = quoted_symbol(amount.commodity.as_str());
     if symbol.is_empty() {
         return number;
     }

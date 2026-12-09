@@ -104,6 +104,7 @@ use crate::model::{
 };
 use crate::time::{TimeFormat, timeclock, timedot};
 use crate::vault::{EntryKind, LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
@@ -321,13 +322,20 @@ struct AccountNaming<'a> {
 impl AccountNaming<'_> {
     /// `written` as the journal names it. An alias that can't be applied
     /// (hledger 2 refuses the journal) leaves the name unaliased, with why.
-    fn name(&self, written: &str) -> (String, Option<String>) {
-        let (aliased, problem) = match account_aliases::apply(self.aliases, written) {
-            Ok(aliased) => (aliased, None),
-            Err(problem) => (written.to_string(), Some(problem)),
+    ///
+    /// Borrowed when nothing renames it, which is nearly every posting: the
+    /// caller interns the slice without allocating a copy first.
+    fn name<'w>(&self, written: &'w str) -> (Cow<'w, str>, Option<String>) {
+        let (aliased, problem) = if self.aliases.is_empty() {
+            (Cow::Borrowed(written), None)
+        } else {
+            match account_aliases::apply(self.aliases, written) {
+                Ok(aliased) => (Cow::Owned(aliased), None),
+                Err(problem) => (Cow::Borrowed(written), Some(problem)),
+            }
         };
         let named = match &self.prefix {
-            Some(prefix) => format!("{prefix}:{aliased}"),
+            Some(prefix) => Cow::Owned(format!("{prefix}:{aliased}")),
             None => aliased,
         };
         (named, problem)
@@ -416,6 +424,9 @@ struct Ctx<'v> {
     apply_years: Vec<Option<i32>>,
     /// Each open `apply account`'s parent, outermost first.
     account_prefixes: Vec<String>,
+    /// Shares one spelling of each account and commodity name among every
+    /// posting, amount and directive this parse reads ([`crate::intern`]).
+    _names: crate::intern::InternScope,
 }
 
 impl<'v> Ctx<'v> {
@@ -461,6 +472,7 @@ impl<'v> Ctx<'v> {
             notes: RefCell::new(Vec::new()),
             apply_years: Vec::new(),
             account_prefixes: Vec::new(),
+            _names: crate::intern::InternScope::open(),
         }
     }
 
@@ -503,7 +515,7 @@ impl<'v> Ctx<'v> {
                         && matches!(value.trim().to_lowercase().as_str(), "g" | "gain" | "gains")
                 })
             })
-            .map(|decl| decl.name.0.clone())
+            .map(|decl| decl.name.to_string())
             .collect()
     }
 
@@ -1110,24 +1122,24 @@ fn parse_journal_source(
                 decl.comment_lines = to_u32(comment_lines);
                 let next = i + 1 + comment_lines + subdirectives.len();
                 decl.subdirectives = subdirectives;
-                if let Some(problem) = empty_account_part(&decl.name.0) {
+                if let Some(problem) = empty_account_part(decl.name.as_str()) {
                     ctx.findings.push(ParseFinding {
                         kind: FindingKind::Strict,
                         source_file: source_file.clone(),
                         line: line_no,
                         transaction: None,
-                        account: Some(decl.name.0.clone()),
+                        account: Some(decl.name.to_string()),
                         message: problem,
                     });
                 }
                 // The account's own `alias:` names stand for it as written,
                 // before any alias or parent applies (hledger 2).
-                let written = decl.name.0.clone();
+                let written = decl.name.to_string();
                 let (name, problem) = ctx.naming().name(&written);
                 if let Some(problem) = problem {
                     ctx.find(FindingKind::Strict, &source_file, line_no, problem);
                 }
-                decl.name = AccountName(name);
+                decl.name = AccountName::new(&name);
                 ctx.alias_rules.extend(
                     decl.aliases
                         .iter()
@@ -1503,7 +1515,7 @@ fn parse_account_directive(
         .map(|(_, value)| value.clone())
         .collect();
     Ok(AccountDeclaration {
-        name: AccountName(name),
+        name: AccountName::from(name),
         tags,
         comment: comment_text,
         comment_lines: 0,
@@ -1641,7 +1653,7 @@ fn parse_commodity_directive(
         Ok((commodity, style)) => Ok((commodity, Some(style), tags)),
         // A symbol alone, quoted or not (`commodity "PEPE24478"`).
         Err(_) => Ok((
-            Commodity(
+            Commodity::from(
                 split_quoted_commodity(spec)
                     .filter(|(_, rest)| rest.trim().is_empty())
                     .map_or_else(|| spec.to_string(), |(name, _)| name),
@@ -1678,7 +1690,7 @@ fn parse_commodity_style_spec(spec: &str) -> Result<(Commodity, AmountStyle), Pa
         // zeros here set the width every amount in the commodity laid out to.
         precision: precision.min(MAX_PARSE_PLACES),
     };
-    Ok((Commodity(commodity), style))
+    Ok((Commodity::from(commodity), style))
 }
 
 /// Parse a `decimal-mark .` / `decimal-mark ,` directive into its mark char.
@@ -2825,10 +2837,8 @@ fn parse_time_source(
     };
     let (commodity, style) = match (&ctx.default_commodity, format) {
         (Some((commodity, style)), TimeFormat::Timedot) => (commodity.clone(), style.clone()),
-        (_, TimeFormat::Timedot) => (Commodity(String::new()), time_style(CommoditySide::Left)),
-        (_, TimeFormat::Timeclock) => {
-            (Commodity("h".to_string()), time_style(CommoditySide::Right))
-        }
+        (_, TimeFormat::Timedot) => (Commodity::default(), time_style(CommoditySide::Left)),
+        (_, TimeFormat::Timeclock) => (Commodity::from("h"), time_style(CommoditySide::Right)),
     };
     let aliases = ctx.alias_rules.clone();
     // hledger 2 keeps a duration exact and styles it by its own places
@@ -2846,7 +2856,7 @@ fn parse_time_source(
             account_as_written: (aliased != account).then(|| account.to_string()),
             status: Status::Unmarked,
             ptype: PostingType::Virtual,
-            account: AccountName(aliased),
+            account: AccountName::from(aliased),
             amounts: vec![Amount {
                 commodity_as_written: None,
                 commodity: commodity.clone(),
@@ -3049,7 +3059,7 @@ fn parse_price_directive(
     let price = parse_amount(price_str, amt)?;
     Ok(PriceDirective {
         date: normalize_date(date, default_year)?,
-        commodity: Commodity(commodity),
+        commodity: Commodity::from(commodity),
         price,
         source_file: source_file.to_path_buf(),
     })
@@ -3380,7 +3390,7 @@ fn parse_auto_rule(
             amt.note(problem);
             amt.stamp(amt.note_count() - 1, line_no);
         }
-        posting.account = account;
+        posting.account = account.into_owned();
         postings.push(posting);
         j += 1;
     }
@@ -3465,7 +3475,7 @@ fn parse_auto_posting(line: &str, line_no: u32, amt: AmountCtx) -> Result<AutoPo
     Ok(AutoPosting {
         status,
         ptype,
-        account,
+        account: account.to_string(),
         amount,
         balance_assertion,
         comment,
@@ -4021,7 +4031,7 @@ struct Header {
 struct RawPosting {
     status: Status,
     ptype: PostingType,
-    account: String,
+    account: AccountName,
     /// The account as the line writes it, when aliases or the `apply
     /// account` parent changed it ([`Posting::account_as_written`]).
     account_as_written: Option<String>,
@@ -4284,7 +4294,7 @@ fn parse_posting(
 
     let (account_part, amount_part) = split_account_amount(after_status);
     let (ptype, written_account) = posting_type_and_account(account_part.trim());
-    if let Some(problem) = empty_account_part(&written_account) {
+    if let Some(problem) = empty_account_part(written_account) {
         amt.note(problem);
     }
     let amount_expr = amount_part.trim();
@@ -4303,7 +4313,7 @@ fn parse_posting(
         Some(amount) => lot_subaccount(written_account, amount, amt)?,
         None => written_account,
     };
-    let (named, problem) = naming.name(&account);
+    let (named, problem) = naming.name(account);
     if let Some(problem) = problem {
         amt.note(problem);
     }
@@ -4312,8 +4322,8 @@ fn parse_posting(
     Ok(RawPosting {
         status,
         ptype,
-        account_as_written: (named != account).then_some(account),
-        account: named,
+        account_as_written: (named != account).then(|| account.to_string()),
+        account: AccountName::new(&named),
         amount,
         balance_assertion,
         date: None,
@@ -4341,11 +4351,11 @@ fn empty_account_part(name: &str) -> Option<String> {
 /// the lot moves onto `amount` and the parent is returned. A name whose final
 /// `{…}` part is not a complete lot (date and cost, label if any) stays as
 /// written, with a finding, since hledger 2 refuses it.
-fn lot_subaccount(
-    account: String,
+fn lot_subaccount<'a>(
+    account: &'a str,
     amount: &mut Amount,
     amt: AmountCtx,
-) -> Result<String, ParseError> {
+) -> Result<&'a str, ParseError> {
     let Some((parent, inner)) = account
         .strip_suffix('}')
         .and_then(|rest| rest.rsplit_once(":{"))
@@ -4359,7 +4369,7 @@ fn lot_subaccount(
         Some(mut lot) if amount.lot.is_none() => {
             lot.notation = LotNotation::Subaccount;
             amount.lot = Some(Box::new(lot));
-            Ok(parent.to_string())
+            Ok(parent)
         }
         // Written both ways, the two merge (hledger 2's
         // `journalInferBasisFromAccountNames`): the subaccount fills in what
@@ -4371,7 +4381,7 @@ fn lot_subaccount(
                 if let Some(lot) = amount.lot.as_deref_mut() {
                     lot.notation = LotNotation::Subaccount;
                 }
-                Ok(parent.to_string())
+                Ok(parent)
             }
             Err(problem) => {
                 amt.note(problem);
@@ -4434,13 +4444,13 @@ fn merge_lot(annotation: Option<&mut Lot>, named: Lot) -> Result<(), String> {
 /// Classify a posting's account field by its wrapping brackets and return the
 /// bare account name: `(a)` -> unbalanced virtual, `[a]` -> balanced virtual,
 /// anything else (including parens/brackets in the middle) -> regular.
-fn posting_type_and_account(account: &str) -> (PostingType, String) {
+fn posting_type_and_account(account: &str) -> (PostingType, &str) {
     if let Some(inner) = account.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-        (PostingType::Virtual, inner.trim().to_string())
+        (PostingType::Virtual, inner.trim())
     } else if let Some(inner) = account.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        (PostingType::BalancedVirtual, inner.trim().to_string())
+        (PostingType::BalancedVirtual, inner.trim())
     } else {
-        (PostingType::Regular, account.to_string())
+        (PostingType::Regular, account)
     }
 }
 
@@ -4820,7 +4830,7 @@ fn parse_amount(token: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
         });
     }
 
-    let commodity = Commodity(symbol);
+    let commodity = Commodity::new(&symbol);
     // The text's own declaration first; then one inherited from outside it,
     // unless the text set its own `decimal-mark` (which then outranks a style
     // it never saw).
@@ -5230,7 +5240,7 @@ fn finalize_posting(raw: RawPosting, sums: &[CommoditySum]) -> Result<Posting, P
     Ok(Posting {
         status: raw.status,
         ptype: raw.ptype,
-        account: AccountName(raw.account),
+        account: raw.account,
         account_as_written: raw.account_as_written,
         amounts,
         balance_assertion: raw.balance_assertion,
@@ -5877,13 +5887,16 @@ fn split_commodity_spec(spec: &str) -> Result<(String, String, CommoditySide, bo
 /// shared with [`crate::assert_rules`], whose `balance:`/`change:` terms name
 /// an amount.
 pub(crate) fn split_amount_token(token: &str) -> Result<(String, String), ParseError> {
-    split_commodity_number(token).map(|(symbol, number, _, _)| (symbol, number))
+    split_commodity_number(token).map(|(symbol, number, _, _)| (symbol.into_owned(), number))
 }
 
 /// Split an amount token into `(commodity, number, side, spaced)`.
+///
+/// The commodity borrows from `token` unless it was quoted, so the parser can
+/// intern it without first copying it.
 fn split_commodity_number(
     token: &str,
-) -> Result<(String, String, CommoditySide, bool), ParseError> {
+) -> Result<(Cow<'_, str>, String, CommoditySide, bool), ParseError> {
     let token = token.trim();
     let first = token
         .chars()
@@ -5901,7 +5914,7 @@ fn split_commodity_number(
         if number.is_empty() {
             return Err(ParseError::MalformedAmount(token.to_string()));
         }
-        return Ok((commodity, number, CommoditySide::Left, spaced));
+        return Ok((Cow::Owned(commodity), number, CommoditySide::Left, spaced));
     }
 
     if is_commodity_char(first) {
@@ -5909,7 +5922,7 @@ fn split_commodity_number(
             .char_indices()
             .find(|(_, c)| !is_commodity_char(*c))
             .map_or(token.len(), |(idx, _)| idx);
-        let commodity = token[..end].to_string();
+        let commodity = Cow::Borrowed(&token[..end]);
         let rest = &token[end..];
         let spaced = rest.starts_with(char::is_whitespace);
         let number = rest.trim().to_string();
@@ -5932,7 +5945,7 @@ fn split_commodity_number(
                 .char_indices()
                 .find(|(_, c)| !is_commodity_char(*c))
                 .map_or(after_sign.len(), |(idx, _)| idx);
-            let commodity = after_sign[..end].to_string();
+            let commodity = Cow::Borrowed(&after_sign[..end]);
             let rest = &after_sign[end..];
             let spaced = rest.starts_with(char::is_whitespace);
             let number = format!("{}{}", &token[..sign_len], rest.trim());
@@ -5952,14 +5965,14 @@ fn split_commodity_number(
         if trailing.is_empty() {
             // A bare number with no commodity symbol: hledger models this as the
             // empty commodity, displayed left-side with no spacing.
-            return Ok((String::new(), number, CommoditySide::Left, false));
+            return Ok((Cow::Borrowed(""), number, CommoditySide::Left, false));
         }
         let spaced = rest.starts_with(char::is_whitespace);
         let commodity = if trailing.starts_with('"') {
             // A quoted right-side commodity (`3 "green apples"`) may contain
             // spaces, but nothing may follow the closing quote.
             match split_quoted_commodity(trailing) {
-                Some((commodity, after)) if after.trim().is_empty() => commodity,
+                Some((commodity, after)) if after.trim().is_empty() => Cow::Owned(commodity),
                 _ => return Err(ParseError::MalformedAmount(token.to_string())),
             }
         } else {
@@ -5976,7 +5989,7 @@ fn split_commodity_number(
             if trailing.starts_with(|c: char| !is_commodity_char(c) || c == '*') {
                 return Err(ParseError::MalformedAmount(token.to_string()));
             }
-            trailing.to_string()
+            Cow::Borrowed(trailing)
         };
         Ok((commodity, number, CommoditySide::Right, spaced))
     }
@@ -6156,7 +6169,7 @@ mod tests {
         fn parsed(line: &str) -> (String, Vec<(String, String)>) {
             let decl =
                 parse_account_directive(line, 1, Path::new("t.journal")).expect("directive parses");
-            (decl.name.0, decl.tags)
+            (decl.name.to_string(), decl.tags)
         }
 
         #[test]
@@ -6270,7 +6283,7 @@ mod tests {
     fn commodity_directive_dollar_style() {
         let (commodity, style, _tags) = parse_commodity_directive("commodity $1,000.00").unwrap();
         let style = style.unwrap();
-        assert_eq!(commodity, Commodity("$".to_string()));
+        assert_eq!(commodity, Commodity::from("$"));
         assert_eq!(style.side, CommoditySide::Left);
         assert!(!style.spaced);
         assert_eq!(style.decimal_mark, Some('.'));
@@ -6290,7 +6303,7 @@ mod tests {
     #[test]
     fn a_bare_number_commodity_directive_styles_the_empty_commodity() {
         let (commodity, style, _tags) = parse_commodity_directive("commodity 1,000.00").unwrap();
-        assert_eq!(commodity, Commodity(String::new()));
+        assert_eq!(commodity, Commodity::default());
         let style = style.expect("a bare number is a full style spec");
         assert_eq!(style.side, CommoditySide::Left);
         assert!(!style.spaced);
@@ -6304,7 +6317,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             journal.commodity_styles,
-            vec![(Commodity(String::new()), {
+            vec![(Commodity::default(), {
                 let (_, style, _) = parse_commodity_directive("commodity 1.000,000").unwrap();
                 style.unwrap()
             })]
@@ -6312,11 +6325,11 @@ mod tests {
         // The declared `,` decimal mark governs the bare amounts, as in hledger
         // (`1.234,500`): `1234,5` is one thousand two hundred, not 12345.
         let amount = &journal.transactions[0].postings[0].amounts[0];
-        assert_eq!(amount.commodity, Commodity(String::new()));
+        assert_eq!(amount.commodity, Commodity::default());
         assert_eq!(amount.quantity, Dec::new(12345, 1));
         // A symbol alone is still a symbol-only declaration.
         let (commodity, style, _) = parse_commodity_directive("commodity AAPL").unwrap();
-        assert_eq!((commodity.0.as_str(), style), ("AAPL", None));
+        assert_eq!((commodity.as_str(), style), ("AAPL", None));
     }
 
     /// A quoted symbol is a symbol, on either side or alone, and keeps the
@@ -6326,7 +6339,7 @@ mod tests {
         let (commodity, style, tags) =
             parse_commodity_directive(r#"commodity 1. "PEPE24478"  ; yahoo: PEPE24478-USD"#)
                 .unwrap();
-        assert_eq!(commodity, Commodity("PEPE24478".to_string()));
+        assert_eq!(commodity, Commodity::from("PEPE24478"));
         let style = style.expect("a style");
         assert_eq!(style.side, CommoditySide::Right);
         assert!(style.spaced);
@@ -6336,7 +6349,7 @@ mod tests {
         );
 
         let (left, style, _) = parse_commodity_directive(r#"commodity "AB 1"1.00"#).unwrap();
-        assert_eq!(left, Commodity("AB 1".to_string()));
+        assert_eq!(left, Commodity::from("AB 1"));
         let style = style.expect("a style");
         assert_eq!(
             (style.side, style.spaced, style.precision),
@@ -6344,7 +6357,7 @@ mod tests {
         );
 
         let (alone, style, _) = parse_commodity_directive(r#"commodity "UNI7083""#).unwrap();
-        assert_eq!(alone, Commodity("UNI7083".to_string()));
+        assert_eq!(alone, Commodity::from("UNI7083"));
         assert!(style.is_none());
     }
 
@@ -6353,7 +6366,7 @@ mod tests {
         let (commodity, style, _tags) =
             parse_commodity_directive("commodity 1.000,00 EUR").unwrap();
         let style = style.unwrap();
-        assert_eq!(commodity, Commodity("EUR".to_string()));
+        assert_eq!(commodity, Commodity::from("EUR"));
         assert_eq!(style.side, CommoditySide::Right);
         assert!(style.spaced);
         assert_eq!(style.decimal_mark, Some(','));
@@ -6462,7 +6475,7 @@ mod tests {
         assert_eq!(journal.transactions.len(), 1);
         let postings = &journal.transactions[0].postings;
         let amount = &postings[0].amounts[0];
-        assert_eq!(amount.commodity, Commodity("CHF".to_string()));
+        assert_eq!(amount.commodity, Commodity::from("CHF"));
         assert_eq!(amount.quantity, Dec::new(123450, 2));
         assert_eq!(amount.style.decimal_mark, Some(','));
         assert_eq!(
@@ -6527,12 +6540,12 @@ mod tests {
         assert_eq!(periodic.postings.len(), 2);
         assert_eq!(
             periodic.postings[0].account,
-            AccountName("expenses:rent".into())
+            AccountName::from("expenses:rent")
         );
         assert_eq!(periodic.postings[0].amounts[0].quantity, Dec::new(1000, 0));
         assert_eq!(
             periodic.postings[1].account,
-            AccountName("assets:bank".into())
+            AccountName::from("assets:bank")
         );
         assert_eq!(periodic.postings[1].amounts[0].quantity, Dec::new(-1000, 0));
     }
@@ -7311,7 +7324,7 @@ mod tests {
         assert_eq!(journal.transactions.len(), 1);
         assert_eq!(
             journal.transactions[0].postings[0].account,
-            AccountName("expenses:renamed".into())
+            AccountName::from("expenses:renamed")
         );
         // The reparsed txn is still attributed to the sub file.
         assert_eq!(
@@ -7382,7 +7395,7 @@ mod tests {
         // `b = c`, the plain alias split at its FIRST `=`.
         assert_eq!(
             journal.transactions[0].postings[0].account,
-            AccountName("b = c".into())
+            AccountName::from("b = c")
         );
     }
 
@@ -7509,8 +7522,8 @@ mod tests {
         assert_eq!(journal.prices.len(), 1);
         let price = &journal.prices[0];
         assert_eq!(price.date, "2026-06-30");
-        assert_eq!(price.commodity, Commodity("AAPL".to_string()));
-        assert_eq!(price.price.commodity, Commodity("$".to_string()));
+        assert_eq!(price.commodity, Commodity::from("AAPL"));
+        assert_eq!(price.price.commodity, Commodity::from("$"));
         // Capped to 10 places, half-to-even — matches hledger (…5625 rounds up).
         assert_eq!(price.price.quantity, Dec::new(2_893_599_853_516, 10));
     }
@@ -7557,7 +7570,7 @@ mod tests {
         // `$` amount — both this and `$-1,658.91` are valid hledger.
         let styles = HashMap::new();
         let amount = parse_amount("-$1,658.91", ctx(&styles)).unwrap();
-        assert_eq!(amount.commodity, Commodity("$".to_string()));
+        assert_eq!(amount.commodity, Commodity::from("$"));
         assert_eq!(amount.quantity, Dec::new(-165_891, 2));
         assert_eq!(amount.style.side, CommoditySide::Left);
         assert!(!amount.style.spaced);

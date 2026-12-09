@@ -244,7 +244,7 @@ fn lots_parity(path: &Path, journal: &Journal) -> Result<(), String> {
                     add(
                         &mut actual,
                         &fragment.account,
-                        &fragment.amount.commodity.0,
+                        fragment.amount.commodity.as_str(),
                         fragment.amount.quantity,
                     );
                 }
@@ -253,8 +253,8 @@ fn lots_parity(path: &Path, journal: &Journal) -> Result<(), String> {
                 for amount in &posting.amounts {
                     add(
                         &mut actual,
-                        &posting.account.0,
-                        &amount.commodity.0,
+                        posting.account.as_str(),
+                        amount.commodity.as_str(),
                         amount.quantity,
                     );
                 }
@@ -271,7 +271,7 @@ fn lots_parity(path: &Path, journal: &Journal) -> Result<(), String> {
         .filter(|p| p.generated.is_none())
         .flat_map(|p| &p.amounts)
     {
-        let entry = precision.entry(amount.commodity.0.clone()).or_insert(0);
+        let entry = precision.entry(amount.commodity.to_string()).or_insert(0);
         *entry = (*entry).max(amount.style.precision);
     }
     for amounts in actual.values_mut() {

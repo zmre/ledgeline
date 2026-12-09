@@ -55,7 +55,7 @@ fn refusal(text: &str) -> String {
 /// `-5 EUR`, `100 EUR @ $1.10`.
 fn show(amount: &Amount) -> String {
     let number = number(amount.quantity);
-    let symbol = &amount.commodity.0;
+    let symbol = amount.commodity.as_str();
     let base = if symbol.chars().all(char::is_alphabetic) && !symbol.is_empty() {
         format!("{number} {symbol}")
     } else {
@@ -610,7 +610,11 @@ fn budget_goals(j: &Journal, end: &str, count: usize) -> Vec<(String, Vec<String
                                 .iter()
                                 .filter(|(_, quantity)| !quantity.is_zero())
                                 .map(|(commodity, quantity)| {
-                                    format!("{}{}", commodity.0, number(quantity.normalized()))
+                                    format!(
+                                        "{}{}",
+                                        commodity.as_str(),
+                                        number(quantity.normalized())
+                                    )
                                 })
                                 .collect();
                             if parts.is_empty() {

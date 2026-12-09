@@ -134,7 +134,7 @@ fn series(values: &[ledgeline_core::reports::MixedAmount]) -> Vec<i128> {
         .iter()
         .map(|value| {
             value
-                .get(&Commodity("$".into()))
+                .get(&Commodity::from("$"))
                 .unwrap_or_else(Dec::zero)
                 .mantissa
         })
@@ -305,7 +305,7 @@ fn every_buckets_total_is_the_sum_of_that_buckets_rows() {
             .filter(|row| row.depth == 1)
             .map(|row| {
                 row.values[bucket]
-                    .get(&Commodity("$".into()))
+                    .get(&Commodity::from("$"))
                     .unwrap_or_else(Dec::zero)
                     .mantissa
             })

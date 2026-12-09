@@ -58,13 +58,13 @@ pub(crate) fn account_names(journal: &Journal) -> BTreeSet<String> {
     journal
         .accounts
         .iter()
-        .map(|decl| decl.name.0.as_str())
+        .map(|decl| decl.name.as_str())
         .chain(
             journal
                 .transactions
                 .iter()
                 .flat_map(|t| t.postings.iter())
-                .map(|p| p.account.0.as_str()),
+                .map(|p| p.account.as_str()),
         )
         .flat_map(|name| {
             name.match_indices(':')
@@ -811,7 +811,7 @@ fn mixed_of(posting: &ledgeline_core::model::Posting) -> Mixed {
         .amounts
         .iter()
         .fold(Mixed::default(), |sum, amount| {
-            sum.add(&Mixed::single(&amount.commodity.0, amount.quantity))
+            sum.add(&Mixed::single(amount.commodity.as_str(), amount.quantity))
                 .unwrap_or(sum)
         })
 }
@@ -852,7 +852,7 @@ fn account_tags(journal: &Journal) -> AccountTags<'_> {
     journal
         .accounts
         .iter()
-        .map(|decl| (decl.name.0.as_str(), decl.tags.as_slice()))
+        .map(|decl| (decl.name.as_str(), decl.tags.as_slice()))
         .collect()
 }
 
@@ -867,13 +867,12 @@ fn tagged(
 ) -> bool {
     want.hit(&posting.tags)
         || want.hit(&txn.tags)
-        || std::iter::once(posting.account.0.as_str())
+        || std::iter::once(posting.account.as_str())
             .chain(
                 posting
                     .account
-                    .0
                     .match_indices(':')
-                    .map(|(at, _)| &posting.account.0[..at]),
+                    .map(|(at, _)| &posting.account[..at]),
             )
             .filter_map(|name| account_tags.get(name))
             .any(|tags| want.hit(tags))
@@ -901,7 +900,7 @@ fn find(journal: &Journal, selection: &Selection, filter: &Filter) -> Found {
         let kept: Vec<&ledgeline_core::model::Posting> = txn
             .postings
             .iter()
-            .filter(|p| selection.includes(&p.account.0))
+            .filter(|p| selection.includes(p.account.as_str()))
             .filter(|p| filter.tag.as_ref().is_none_or(|want| tagged(txn, p, want)))
             .filter(|p| in_range(p, filter))
             .collect();
@@ -931,7 +930,7 @@ fn find(journal: &Journal, selection: &Selection, filter: &Filter) -> Found {
                     Cell::Int(i64::from(txn.index.0)),
                     Cell::Date(txn.date.clone()),
                     Cell::Text(txn.description.clone()),
-                    Cell::Text(posting.account.0.clone()),
+                    Cell::Text(posting.account.to_string()),
                     if posting.amounts.is_empty() {
                         Cell::Empty
                     } else {

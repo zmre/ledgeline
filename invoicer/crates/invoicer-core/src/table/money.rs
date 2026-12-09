@@ -61,7 +61,7 @@ impl MoneyStyle {
     #[must_use]
     pub fn new(commodity: &str, style: AmountStyle) -> Self {
         Self {
-            commodity: Commodity(commodity.to_string()),
+            commodity: Commodity::from(commodity.to_string()),
             style,
         }
     }
@@ -70,7 +70,7 @@ impl MoneyStyle {
     /// [`MoneyStyle::fallback`] when it declares no style for it.
     #[must_use]
     pub fn from_styles(styles: &JournalStyles<'_>, commodity: &str) -> Self {
-        let key = Commodity(commodity.to_string());
+        let key = Commodity::from(commodity.to_string());
         styles.declared_style(&key).map_or_else(
             || Self::fallback(commodity),
             |style| Self::new(commodity, style.clone()),
@@ -105,7 +105,7 @@ impl MoneyStyle {
     /// The commodity symbol.
     #[must_use]
     pub fn commodity(&self) -> &str {
-        &self.commodity.0
+        self.commodity.as_str()
     }
 
     /// The display style.

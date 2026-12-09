@@ -393,7 +393,7 @@ fn an_asserted_amount_may_carry_a_cost() {
         .balance_assertion
         .as_ref()
         .expect("assertion parsed");
-    assert_eq!(assertion.amount.commodity, Commodity("AAA".to_string()));
+    assert_eq!(assertion.amount.commodity, Commodity::from("AAA"));
     assert_eq!(assertion.amount.quantity, Dec::new(10, 0));
     let cost = assertion.amount.cost.as_ref().expect("cost recorded");
     assert_eq!(cost.amount.quantity, Dec::new(500, 2));
@@ -488,7 +488,7 @@ fn an_inferred_posting_drops_a_zero_commodity_only_from_a_mixed_amount() {
     ));
     let inferred = &parsed.transactions[0].postings[3].amounts;
     assert_eq!(inferred.len(), 1);
-    assert_eq!(inferred[0].commodity, Commodity("AAPL".to_string()));
+    assert_eq!(inferred[0].commodity, Commodity::from("AAPL"));
     assert_eq!(inferred[0].quantity, Dec::new(-3, 0));
 
     // An amount that is zero in EVERY commodity keeps them all, in both

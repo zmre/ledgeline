@@ -129,6 +129,8 @@ fn apply_counted_with(
 /// keeps its own postings; nothing realistic reaches that.
 #[must_use]
 pub fn apply_journal(journal: &Journal) -> Journal {
+    // Every generated posting of one rule names the same account: share it.
+    let _names = crate::intern::InternScope::open();
     // Destructured so a new `Journal` field is a compile error here rather
     // than a silently dropped one.
     let Journal {
@@ -429,21 +431,21 @@ fn known_accounts(journal: &Journal) -> std::collections::HashSet<&str> {
     let names = journal
         .accounts
         .iter()
-        .map(|decl| decl.name.0.as_str())
+        .map(|decl| decl.name.as_str())
         .chain(
             journal
                 .transactions
                 .iter()
                 .flat_map(|txn| &txn.postings)
                 .filter(|posting| posting.generated.is_none())
-                .map(|posting| posting.account.0.as_str()),
+                .map(|posting| posting.account.as_str()),
         )
         .chain(
             journal
                 .periodic_transactions
                 .iter()
                 .flat_map(|periodic| &periodic.postings)
-                .map(|posting| posting.account.0.as_str()),
+                .map(|posting| posting.account.as_str()),
         );
     let mut known = std::collections::HashSet::new();
     for name in names {
@@ -481,7 +483,11 @@ fn generate(
                 account_as_written: None,
                 status: auto.status,
                 ptype: auto.ptype,
-                account: AccountName(auto.account.replace("%account", &matched.account.0)),
+                account: if auto.account.contains("%account") {
+                    AccountName::from(auto.account.replace("%account", matched.account.as_str()))
+                } else {
+                    AccountName::new(&auto.account)
+                },
                 amounts: amounts(auto, matched)?,
                 balance_assertion: auto.balance_assertion.clone(),
                 date: matched.date.clone(),
@@ -613,7 +619,7 @@ mod tests {
                     .iter()
                     .map(|amount| format!("{}{}", amount.commodity.0, show(amount.quantity)))
                     .collect();
-                (posting.account.0.clone(), amounts.join("+"))
+                (posting.account.to_string(), amounts.join("+"))
             })
             .collect()
     }
@@ -806,12 +812,12 @@ mod tests {
         .expect("parses");
         let txn = apply(&journal.auto_rules, &journal.transactions[0]).expect("applies");
         let exponent = &txn.postings[1].amounts[0];
-        assert_eq!(exponent.commodity.0, "EUR");
+        assert_eq!(exponent.commodity.as_str(), "EUR");
         assert_eq!(show(exponent.quantity), "1000");
         let cost = exponent.cost.as_deref().expect("the matched cost is kept");
         assert_eq!(cost.kind, CostKind::Total);
         assert_eq!(
-            (cost.amount.commodity.0.as_str(), show(cost.amount.quantity)),
+            (cost.amount.commodity.as_str(), show(cost.amount.quantity)),
             ("$", "1200".to_string())
         );
     }
@@ -869,7 +875,7 @@ mod tests {
         let [failure] = fixed.as_slice() else {
             panic!("one failure, got {fixed:?}")
         };
-        assert_eq!(failure.account.0, "assets:x");
+        assert_eq!(failure.account.as_str(), "assets:x");
         assert_eq!(
             (show(failure.asserted), show(failure.calculated)),
             ("5".into(), "1".into())
@@ -884,7 +890,7 @@ mod tests {
             panic!("one failure, got {scaled:?}")
         };
         assert_eq!(failure.transaction_index, 1);
-        assert_eq!(failure.commodity.0, "$");
+        assert_eq!(failure.commodity.as_str(), "$");
         assert_eq!(
             (show(failure.asserted), show(failure.calculated)),
             ("1".into(), "2".into())

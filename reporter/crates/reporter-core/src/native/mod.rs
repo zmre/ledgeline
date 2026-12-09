@@ -346,7 +346,7 @@ impl<'a> Ctx<'a> {
                 Status::Pending => "!".to_string(),
                 Status::Unmarked => String::new(),
             },
-            "acct" => posting.account.0.clone(),
+            "acct" => posting.account.to_string(),
             tag => tag_of(&posting.tags, tag)
                 .or_else(|| tag_of(&txn.tags, tag))
                 .map(str::to_string)
@@ -411,7 +411,7 @@ fn query_of(terms: &[String]) -> Result<Option<Query>, String> {
 fn styles_of(journal: &Journal) -> Styles {
     let mut styles = Styles::default();
     for (commodity, style) in &journal.commodity_styles {
-        styles.learn(&commodity.0, style);
+        styles.learn(commodity.as_str(), style);
     }
     for amount in journal
         .transactions
@@ -419,9 +419,9 @@ fn styles_of(journal: &Journal) -> Styles {
         .flat_map(|t| &t.postings)
         .flat_map(|p| &p.amounts)
     {
-        styles.learn(&amount.commodity.0, &amount.style);
+        styles.learn(amount.commodity.as_str(), &amount.style);
         if let Some(cost) = &amount.cost {
-            styles.learn(&cost.amount.commodity.0, &cost.amount.style);
+            styles.learn(cost.amount.commodity.as_str(), &cost.amount.style);
         }
     }
     styles
@@ -434,7 +434,7 @@ pub(crate) fn mixed(amount: &MixedAmount) -> Mixed {
             .iter()
             .filter(|(_, value)| !value.is_zero())
             .map(|(commodity, value)| Quantity {
-                commodity: commodity.0.clone(),
+                commodity: commodity.to_string(),
                 value: *value,
             }),
     )

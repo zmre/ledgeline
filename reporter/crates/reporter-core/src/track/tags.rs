@@ -94,7 +94,7 @@ impl TagIndex {
         {
             for posting in txn.postings.iter().filter(|p| p.generated.is_none()) {
                 let date = posting_date(txn, posting);
-                let names = raw.entry(posting.account.0.clone()).or_default();
+                let names = raw.entry(posting.account.to_string()).or_default();
                 let mut seen: Vec<(&str, &str)> = Vec::new();
                 for (name, value) in posting.tags.iter().chain(&txn.tags) {
                     let value = value.trim();

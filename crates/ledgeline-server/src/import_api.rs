@@ -4046,7 +4046,7 @@ fn renames_between(before: &str, after: &str) -> Vec<(String, String)> {
     let mut seen: Vec<(String, String)> = Vec::new();
     for (plain, aliased) in before.transactions.iter().zip(after.transactions.iter()) {
         for (plain, aliased) in plain.postings.iter().zip(aliased.postings.iter()) {
-            let pair = (plain.account.0.clone(), aliased.account.0.clone());
+            let pair = (plain.account.to_string(), aliased.account.to_string());
             if pair.0 != pair.1 && !seen.contains(&pair) && seen.len() < MAX_RENAMES {
                 seen.push(pair);
             }

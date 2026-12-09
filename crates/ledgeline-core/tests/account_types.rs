@@ -36,7 +36,7 @@ fn types(journal: &Journal) -> BTreeMap<String, AccountType> {
 
 /// The `$` total of a mixed amount.
 fn usd(ma: &MixedAmount) -> Dec {
-    ma.get(&Commodity("$".into())).unwrap_or_else(Dec::zero)
+    ma.get(&Commodity::from("$")).unwrap_or_else(Dec::zero)
 }
 
 /// The account names of a gaps section, in the order the engine ordered them.

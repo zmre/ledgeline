@@ -175,12 +175,12 @@ pub fn sign_table(journal: &Journal, classes: &Classes) -> SignTable {
     let mut categories = Categories::new(classes);
     let mut flows: HashMap<&str, (Flow, Flow)> = HashMap::new();
     for posting in journal.transactions.iter().flat_map(|txn| &txn.postings) {
-        let category = categories.of(&posting.account.0);
+        let category = categories.of(posting.account.as_str());
         if !matches!(category, RootCategory::Revenue | RootCategory::Expense) {
             continue;
         }
         for amount in &posting.amounts {
-            let (revenue, expense) = flows.entry(amount.commodity.0.as_str()).or_default();
+            let (revenue, expense) = flows.entry(amount.commodity.as_str()).or_default();
             match category {
                 RootCategory::Revenue => revenue.add(amount.quantity),
                 _ => expense.add(amount.quantity),
@@ -343,14 +343,14 @@ pub fn summary(view: JournalView<'_>, positions: &[u32], filter: &JournalFilter)
     let mut max_depth = 1;
     for txn in txns(journal, positions) {
         for posting in &txn.postings {
-            let account = posting.account.0.as_str();
+            let account = posting.account.as_str();
             let included = filter.includes_account(account);
             let category = included.then(|| categories.of(account));
             if included {
                 max_depth = max_depth.max(account.split(':').count());
             }
             for amount in &posting.amounts {
-                let symbol = amount.commodity.0.as_str();
+                let symbol = amount.commodity.as_str();
                 styles
                     .entry(symbol)
                     .or_insert_with(|| declared.display_style(amount));
@@ -465,14 +465,14 @@ pub fn ranked_accounts(
     // clamped groups: exact decimals make the two orders give the same sums.
     let mut per_account: HashMap<&str, Dec> = HashMap::new();
     for posting in txns(journal, positions).flat_map(|txn| &txn.postings) {
-        let account = posting.account.0.as_str();
+        let account = posting.account.as_str();
         if !chart_includes(account, filter, spec, &mut categories) {
             continue;
         }
         for amount in posting
             .amounts
             .iter()
-            .filter(|a| a.commodity.0 == spec.commodity)
+            .filter(|a| a.commodity.as_str() == spec.commodity)
         {
             let magnitude_of = amount.quantity.abs().unwrap_or(amount.quantity);
             let total = per_account.entry(account).or_insert_with(Dec::zero);
@@ -535,7 +535,7 @@ fn style_for(
     txns(journal, positions)
         .flat_map(|txn| &txn.postings)
         .flat_map(|posting| &posting.amounts)
-        .find(|amount| amount.commodity.0 == commodity)
+        .find(|amount| amount.commodity.as_str() == commodity)
         .map_or_else(default_style, |amount| declared.display_style(amount))
 }
 
@@ -566,7 +566,7 @@ pub fn pie_data(
     // Per ACCOUNT first, then folded into groups (see `ranked_accounts`).
     let mut per_account: HashMap<&str, Dec> = HashMap::new();
     for posting in txns(journal, positions).flat_map(|txn| &txn.postings) {
-        let account = posting.account.0.as_str();
+        let account = posting.account.as_str();
         if !chart_includes(account, filter, spec, &mut categories) {
             continue;
         }
@@ -574,7 +574,7 @@ pub fn pie_data(
         for amount in posting
             .amounts
             .iter()
-            .filter(|a| a.commodity.0 == spec.commodity)
+            .filter(|a| a.commodity.as_str() == spec.commodity)
         {
             let total = per_account.entry(account).or_insert_with(Dec::zero);
             *total = add(*total, display_qty(amount.quantity, category, conventions));
@@ -642,7 +642,7 @@ pub fn line_data(
     let mut span: Option<(String, String)> = None;
     for txn in txns(journal, positions) {
         for posting in &txn.postings {
-            let account = posting.account.0.as_str();
+            let account = posting.account.as_str();
             if !chart_includes(account, filter, spec, &mut categories) {
                 continue;
             }
@@ -650,7 +650,7 @@ pub fn line_data(
             for amount in posting
                 .amounts
                 .iter()
-                .filter(|a| a.commodity.0 == spec.commodity)
+                .filter(|a| a.commodity.as_str() == spec.commodity)
             {
                 let bucket = bucket_key(posting.date.as_deref().unwrap_or(&txn.date), interval);
                 span = Some(match span.take() {

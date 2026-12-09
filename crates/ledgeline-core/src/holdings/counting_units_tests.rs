@@ -103,7 +103,7 @@ fn units(journal: &Journal) -> BTreeSet<Commodity> {
 fn commodities(symbols: &[&str]) -> BTreeSet<Commodity> {
     symbols
         .iter()
-        .map(|s| Commodity((*s).to_string()))
+        .map(|s| Commodity::from((*s).to_string()))
         .collect()
 }
 
@@ -141,7 +141,7 @@ fn a_journal_of_only_counters_holds_nothing() {
     // No held symbol can nominate a unit as the valuation base.
     assert_eq!(
         valuation_base(&j.transactions, &j.prices, &j.accounts, &scope).expect("a base"),
-        Commodity("$".to_string())
+        Commodity::from("$")
     );
 
     // The miles tally sits on an `assets:` account: not an Other holding either.
@@ -204,7 +204,7 @@ fn a_cost_or_assertion_on_a_regular_posting_is_a_use() {
     equity:opening
 ",
     );
-    assert!(!units(&priced).contains(&Commodity("km".to_string())));
+    assert!(!units(&priced).contains(&Commodity::from("km")));
 
     let asserted = journal(
         "\
@@ -216,7 +216,7 @@ fn a_cost_or_assertion_on_a_regular_posting_is_a_use() {
     equity:opening
 ",
     );
-    assert!(!units(&asserted).contains(&Commodity("km".to_string())));
+    assert!(!units(&asserted).contains(&Commodity::from("km")));
 }
 
 /// A counter alongside real money and securities changes nothing about them:

@@ -57,7 +57,7 @@ fn blank_leg(account: &str) -> Posting {
     Posting {
         status: ledgeline_core::model::Status::Unmarked,
         ptype: ledgeline_core::model::PostingType::Regular,
-        account: AccountName(account.to_string()),
+        account: AccountName::from(account),
         account_as_written: None,
         amounts: Vec::new(),
         balance_assertion: None,
@@ -103,7 +103,7 @@ fn the_parser_records_the_account_as_written() {
     let entry = txn(&editor, 1);
     assert_eq!(entry.account_prefix, None);
     assert_eq!(entry.postings[0].account_as_written, None);
-    assert_eq!(entry.postings[1].account.0, "assets:bank:checking");
+    assert_eq!(entry.postings[1].account.as_str(), "assets:bank:checking");
     assert_eq!(
         entry.postings[1].account_as_written.as_deref(),
         Some("checking")
@@ -142,7 +142,7 @@ fn a_full_replace_that_renders_every_posting_keeps_the_alias() {
     assert_has(&editor, "    expenses:tips  $2.00\n");
     assert_lacks(&editor, "    assets:bank:checking");
     assert_eq!(
-        txn(&editor, 1).postings[1].account.0,
+        txn(&editor, 1).postings[1].account.as_str(),
         "assets:bank:checking"
     );
 }
@@ -189,7 +189,7 @@ fn a_posting_moved_to_a_new_account_writes_the_name_as_given() {
         .expect("the alias reads back as the account");
     assert_has(&editor, "    checking   $5.00\n");
     assert_eq!(
-        txn(&editor, 1).postings[0].account.0,
+        txn(&editor, 1).postings[0].account.as_str(),
         "assets:bank:checking"
     );
 }
@@ -219,7 +219,7 @@ fn a_new_name_that_an_alias_would_rewrite_is_refused() {
     );
 
     let mut body = from_the_wire(txn(&editor, 1));
-    body.postings[0].account = AccountName("assets:bank:old".to_string());
+    body.postings[0].account = AccountName::from("assets:bank:old");
     let refused = editor.replace_transaction(Tindex(1), &body);
     assert!(
         matches!(refused, Err(EditError::RoundTripMismatch(_))),
@@ -244,12 +244,12 @@ fn an_alias_inside_apply_account_is_written_without_the_parent_or_the_target() {
     let editor = editor(SCOPED_ALIAS);
     let entry = txn(&editor, 1);
     assert_eq!(entry.account_prefix.as_deref(), Some("home"));
-    assert_eq!(entry.postings[0].account.0, "home:groceries");
+    assert_eq!(entry.postings[0].account.as_str(), "home:groceries");
     assert_eq!(
         entry.postings[0].account_as_written.as_deref(),
         Some("food")
     );
-    assert_eq!(entry.postings[1].account.0, "home:cash");
+    assert_eq!(entry.postings[1].account.as_str(), "home:cash");
     assert_eq!(
         entry.postings[1].account_as_written.as_deref(),
         Some("cash")
@@ -283,12 +283,12 @@ fn editing_inside_apply_account_with_an_alias() {
     assert_lacks(&editor, "home:");
     assert_lacks(&editor, "groceries\n    ");
     let entry = txn(&editor, 1);
-    assert_eq!(entry.postings[0].account.0, "home:groceries");
-    assert_eq!(entry.postings[2].account.0, "home:tips");
+    assert_eq!(entry.postings[0].account.as_str(), "home:groceries");
+    assert_eq!(entry.postings[2].account.as_str(), "home:tips");
 
     // Outside the parent no line in the block can name it.
     let mut body = from_the_wire(txn(&editor, 1));
-    body.postings[2].account = AccountName("work:tips".to_string());
+    body.postings[2].account = AccountName::from("work:tips");
     let refused = editor.replace_transaction(Tindex(1), &body);
     assert!(
         matches!(&refused, Err(EditError::Unsupported(why)) if why.contains("apply account home")),
@@ -344,7 +344,7 @@ fn apply_account_with_no_alias_writes_every_path_without_the_parent() {
     .expect("the written leg reads back");
     assert_has(&editor, "    bank  $-900.00\n");
     assert_lacks(&editor, "home:");
-    assert_eq!(txn(&editor, 1).postings[1].account.0, "home:bank");
+    assert_eq!(txn(&editor, 1).postings[1].account.as_str(), "home:bank");
 }
 
 const COMMODITY_ALIAS: &str = "\
@@ -365,9 +365,9 @@ fn the_parser_records_a_plain_alias_symbol_but_not_a_unit_alias() {
     let editor = editor(COMMODITY_ALIAS);
     let lunch = txn(&editor, 1);
     let food = &lunch.postings[0].amounts[0];
-    assert_eq!(food.commodity.0, "USD");
+    assert_eq!(food.commodity.as_str(), "USD");
     let written = food.commodity_as_written.as_deref().expect("written as $");
-    assert_eq!(written.symbol.0, "$");
+    assert_eq!(written.symbol.as_str(), "$");
     assert!(
         food.cost
             .as_ref()
@@ -379,7 +379,7 @@ fn the_parser_records_a_plain_alias_symbol_but_not_a_unit_alias() {
     );
     assert!(lunch.postings[1].amounts[0].commodity_as_written.is_none());
     let time = &txn(&editor, 2).postings[0].amounts[0];
-    assert_eq!(time.commodity.0, "hrs");
+    assert_eq!(time.commodity.as_str(), "hrs");
     assert!(
         time.commodity_as_written.is_none(),
         "a unit alias changed the quantity too, so its symbol is not kept"
@@ -424,12 +424,12 @@ fn an_edited_entry_keeps_its_commodity_alias() {
     assert_has(&editor, "    assets:cash    $-14.00\n");
     assert_has(&editor, "    expenses:fees  USD -1.00\n");
     let lunch = txn(&editor, 1);
-    assert_eq!(lunch.postings[2].amounts[0].commodity.0, "USD");
+    assert_eq!(lunch.postings[2].amounts[0].commodity.as_str(), "USD");
     assert_eq!(
         lunch.postings[2].amounts[0]
             .commodity_as_written
             .as_deref()
-            .map(|w| w.symbol.0.as_str()),
+            .map(|w| w.symbol.as_str()),
         Some("$")
     );
 }

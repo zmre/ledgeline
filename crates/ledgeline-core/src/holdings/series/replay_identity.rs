@@ -532,7 +532,7 @@ fn one_replay_reproduces_every_point_of_the_per_point_path() {
         assert_eq!(report_bits(got), report_bits(want), "as_of {date}");
     }
     assert_eq!(
-        base.0,
+        base.as_str(),
         expected.last().expect("at least one point").base.clone()
     );
 }

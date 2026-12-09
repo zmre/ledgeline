@@ -437,7 +437,7 @@ impl Receivables {
                 continue;
             }
             for (posting_at, posting) in txn.postings.iter().enumerate() {
-                let Some(&role) = settlement.get(posting.account.0.as_str()) else {
+                let Some(&role) = settlement.get(posting.account.as_str()) else {
                     continue;
                 };
                 if posting.generated.is_some() || posting.ptype != PostingType::Regular {
@@ -495,8 +495,8 @@ impl Receivables {
                     out.documents.push(DocumentStatus {
                         at,
                         role,
-                        account: posting.account.0.clone(),
-                        commodity: amount.commodity.0.clone(),
+                        account: posting.account.to_string(),
+                        commodity: amount.commodity.to_string(),
                         number,
                         party: party_of(txn, posting),
                         date,
@@ -518,8 +518,8 @@ impl Receivables {
                         out.unapplied.push(Unapplied {
                             at,
                             role,
-                            account: posting.account.0.clone(),
-                            commodity: amount.commodity.0.clone(),
+                            account: posting.account.to_string(),
+                            commodity: amount.commodity.to_string(),
                             date,
                             amount: magnitude,
                             number,
@@ -529,8 +529,8 @@ impl Receivables {
                         payments.push(Payment {
                             at,
                             role,
-                            account: posting.account.0.clone(),
-                            commodity: amount.commodity.0.clone(),
+                            account: posting.account.to_string(),
+                            commodity: amount.commodity.to_string(),
                             date,
                             left: magnitude,
                             number: match_number(role, txn, posting).map(str::to_string),
@@ -952,7 +952,11 @@ fn settlement_kind(
 ) -> SettlementKind {
     if tag_value(&txn.tags, VOID_TAG).is_some() {
         SettlementKind::Void
-    } else if txn.postings.iter().any(|p| types.is_cash(&p.account.0)) {
+    } else if txn
+        .postings
+        .iter()
+        .any(|p| types.is_cash(p.account.as_str()))
+    {
         SettlementKind::Payment
     } else {
         SettlementKind::Credit

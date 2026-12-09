@@ -274,15 +274,15 @@ fn expense_charge(
         return Ok(None);
     }
     let type_of = |account: &str| resolve_account_type(account, declared);
-    if written(txn).any(|posting| type_of(&posting.account.0) == Some(AccountType::Revenue)) {
+    if written(txn).any(|posting| type_of(posting.account.as_str()) == Some(AccountType::Revenue)) {
         return Ok(None);
     }
     let mut total = Dec::zero();
     let mut accounts: Vec<String> = Vec::new();
     let mut funding: Vec<String> = Vec::new();
     for posting in written(txn) {
-        if type_of(&posting.account.0) != Some(AccountType::Expense) {
-            funding.push(posting.account.0.clone());
+        if type_of(posting.account.as_str()) != Some(AccountType::Expense) {
+            funding.push(posting.account.to_string());
             continue;
         }
         for amount in &posting.amounts {
@@ -291,7 +291,7 @@ fn expense_charge(
             }
             total = total.add(amount.quantity)?;
         }
-        accounts.push(posting.account.0.clone());
+        accounts.push(posting.account.to_string());
     }
     if total.mantissa <= 0 {
         return Ok(None);
@@ -438,7 +438,7 @@ fn account_horizons(txns: &[Transaction], as_of: &str) -> BTreeMap<String, Strin
         }
         for posting in written(txn) {
             latest
-                .entry(posting.account.0.clone())
+                .entry(posting.account.to_string())
                 .and_modify(|current| {
                     if txn.date > *current {
                         current.clone_from(&txn.date);

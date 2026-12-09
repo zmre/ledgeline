@@ -337,7 +337,7 @@ pub fn money_target(editor: &JournalEditor, request: &MoneyRequest) -> Target {
         journal
             .accounts
             .iter()
-            .find(|d| d.name.0 == account)
+            .find(|d| d.name.as_str() == account)
             .map(|d| d.source_file.as_path())
     };
     [
@@ -534,18 +534,18 @@ pub(crate) fn target_fitting(
     let declaration = journal
         .accounts
         .iter()
-        .find(|d| d.name.0 == tracker.account);
+        .find(|d| d.name.as_str() == tracker.account);
     if let Some(file) = &tracker.file {
         // The directive carrying the tag: the account's own, else the
         // nearest ancestor's (an inherited `file:`).
-        let carrier = ledgeline_core::model::AccountName(tracker.account.clone())
+        let carrier = ledgeline_core::model::AccountName::from(tracker.account.clone())
             .self_and_ancestors()
             .into_iter()
             .find_map(|name| {
                 journal
                     .accounts
                     .iter()
-                    .find(|d| d.name.0 == name && d.tags.iter().any(|(t, _)| t == "file"))
+                    .find(|d| d.name.as_str() == name && d.tags.iter().any(|(t, _)| t == "file"))
             });
         let base = carrier
             .and_then(|d| editor.source_path(&d.source_file))
@@ -606,7 +606,7 @@ pub(crate) fn latest_posting_file<'a>(journal: &'a Journal, account: &str) -> Op
         .flat_map(|txn| {
             txn.postings
                 .iter()
-                .filter(|p| p.generated.is_none() && p.account.0 == account)
+                .filter(|p| p.generated.is_none() && p.account.as_str() == account)
                 .map(move |p| (posting_date(txn, p), txn.source_file.as_path()))
         })
         .fold(
@@ -683,7 +683,7 @@ pub(crate) fn tag_comment(tags: &[(String, String)]) -> String {
 /// in it, else a symbol on the left and a word on the right), with the
 /// places as given.
 pub(crate) fn amount_in(journal: &Journal, unit: Option<&str>, quantity: Dec) -> Amount {
-    let commodity = Commodity(unit.unwrap_or_default().to_string());
+    let commodity = Commodity::from(unit.unwrap_or_default().to_string());
     let styles = JournalStyles::of(journal);
     let style = styles
         .declared_style(&commodity)
@@ -825,7 +825,7 @@ fn verify_time_entry(
             .iter()
             .filter(|t| t.date == request.date)
             .flat_map(|t| &t.postings)
-            .filter(|p| p.account.0 == tracker.account)
+            .filter(|p| p.account.as_str() == tracker.account)
             .flat_map(|p| &p.amounts)
             .fold(Dec::zero(), |sum, a| sum.add(a.quantity).unwrap_or(sum))
     };

@@ -34,7 +34,7 @@ fn dollar_style() -> AmountStyle {
 fn dollars(mantissa: i128, places: u32) -> Amount {
     Amount {
         commodity_as_written: None,
-        commodity: Commodity("$".into()),
+        commodity: Commodity::from("$"),
         quantity: Dec::new(mantissa, places),
         style: dollar_style(),
         cost: None,
@@ -414,7 +414,7 @@ commodity 1.000,00 EUR
             Posting {
                 amounts: vec![Amount {
                     commodity_as_written: None,
-                    commodity: Commodity("EUR".into()),
+                    commodity: Commodity::from("EUR"),
                     quantity: Dec::new(123_450, 2), // 1234.50
                     style: wrong_style,
                     cost: None,
@@ -439,7 +439,7 @@ fn add_multi_commodity_posting_is_unsupported() {
     let mut posting = leg("assets:mixed", Some(dollars(100, 2)));
     posting.amounts.push(Amount {
         commodity_as_written: None,
-        commodity: Commodity("EUR".into()),
+        commodity: Commodity::from("EUR"),
         quantity: Dec::new(100, 2),
         style: dollar_style(),
         cost: None,
@@ -472,7 +472,7 @@ fn add_then_reparse_round_trips_a_cost_transaction() {
             Posting {
                 amounts: vec![Amount {
                     commodity_as_written: None,
-                    commodity: Commodity("AAPL".into()),
+                    commodity: Commodity::from("AAPL"),
                     quantity: Dec::new(2, 0),
                     style: aapl_style,
                     cost: Some(Box::new(Cost {
@@ -724,7 +724,9 @@ fn set_posting_account_replaces_only_the_account_token() {
     );
     assert_eq!(editor.transaction_source(Tindex(2)).unwrap(), b_src);
     assert_eq!(
-        editor.journal().transactions[0].postings[0].account.0,
+        editor.journal().transactions[0].postings[0]
+            .account
+            .as_str(),
         "expenses:groceries"
     );
 }
@@ -1790,7 +1792,7 @@ commodity 1.000,00 EUR
             Posting {
                 amounts: vec![Amount {
                     commodity_as_written: None,
-                    commodity: Commodity("EUR".into()),
+                    commodity: Commodity::from("EUR"),
                     quantity: Dec::new(123_450, 2), // 1234.50
                     style: wrong_style,
                     cost: None,

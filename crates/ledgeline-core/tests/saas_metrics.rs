@@ -526,7 +526,7 @@ fn assert_revenue_identity(journal: &Journal, from: &str, to: &str) {
     let report = run(journal, from, to, false);
     let declared = declared_types(&account_decls(journal));
     let statement = income_statement(&journal.transactions, from, to, 1, &declared).unwrap();
-    let base = Commodity("$".to_string());
+    let base = Commodity::from("$");
     let expected = statement.sections[0]
         .total
         .get(&base)
@@ -544,7 +544,7 @@ fn revenue_sum_identity_against_the_income_statement() {
     let journal = fixture("startup.journal");
     assert_revenue_identity(&journal, "2025-01-01", "2026-06-30");
     assert_revenue_identity(&journal, "2025-07-01", "2025-12-31");
-    let base = Commodity("$".to_string());
+    let base = Commodity::from("$");
     let declared = declared_types(&account_decls(&journal));
     let report = whole(&journal);
     for month in &report.months {
@@ -555,7 +555,9 @@ fn revenue_sum_identity_against_the_income_statement() {
             .transactions
             .iter()
             .flat_map(|t| t.postings.iter().map(move |p| (t, p)))
-            .filter(|(t, p)| p.account.0 == "revenue:services" && t.date >= from && t.date <= to)
+            .filter(|(t, p)| {
+                p.account.as_str() == "revenue:services" && t.date >= from && t.date <= to
+            })
             .try_fold(Dec::zero(), |acc, (_, p)| acc.sub(p.amounts[0].quantity))
             .unwrap();
         // Σ MRR + Σ usage + non-recurring revenue = income-statement revenue.
@@ -629,7 +631,7 @@ fn net_burn_is_minus_operating_plus_investing() {
         &CfTags::from_journal(&journal),
     )
     .unwrap();
-    let base = Commodity("$".to_string());
+    let base = Commodity::from("$");
     let section = |kind: CfSectionKind, i: usize| {
         statement
             .sections
@@ -956,7 +958,7 @@ fn foreign_recurring_revenue_is_valued_or_reported_unvalued() {
     let report = run(&unpriced, "2026-01-01", "2026-01-31", false);
     assert_eq!(report.months[0].mrr, dec("500"));
     assert_eq!(
-        report.unvalued.get(&Commodity("EUR".to_string())),
+        report.unvalued.get(&Commodity::from("EUR")),
         Some(dec("100"))
     );
     let priced = parse(&format!("{SMALL}P 2026-01-01 EUR $1.10\n{invoices}"));

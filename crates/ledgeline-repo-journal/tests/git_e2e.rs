@@ -179,7 +179,7 @@ fn balance(text: &str, account: &str) -> i64 {
         .transactions
         .iter()
         .flat_map(|t| &t.postings)
-        .filter(|p| p.account.0 == account)
+        .filter(|p| p.account.as_str() == account)
         .flat_map(|p| &p.amounts)
         .map(|a| i64::try_from(a.quantity.mantissa).unwrap())
         .sum()
@@ -225,10 +225,10 @@ fn git_half_end_to_end_and_idempotent() {
     assert!(first.contains(", merge:"), "{first}");
     // Every posted account is declared (what `check --strict` needs).
     let parsed = parse_journal(&first, "demo.journal").unwrap();
-    let declared: Vec<&str> = parsed.accounts.iter().map(|a| a.name.0.as_str()).collect();
+    let declared: Vec<&str> = parsed.accounts.iter().map(|a| a.name.as_str()).collect();
     for p in parsed.transactions.iter().flat_map(|t| &t.postings) {
         assert!(
-            declared.contains(&p.account.0.as_str()),
+            declared.contains(&p.account.as_str()),
             "undeclared {}",
             p.account.0
         );

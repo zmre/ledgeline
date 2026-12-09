@@ -35,7 +35,7 @@ fn types(journal: &Journal) -> BTreeMap<String, AccountType> {
 
 /// The `$` component of a mixed amount.
 fn usd(ma: &MixedAmount) -> Dec {
-    ma.get(&Commodity("$".into())).unwrap_or_else(Dec::zero)
+    ma.get(&Commodity::from("$")).unwrap_or_else(Dec::zero)
 }
 
 fn dollars(cents: i128) -> Dec {
@@ -107,7 +107,7 @@ fn nested_types_net_worth_matches_hledger() {
             interval: Interval::Yearly,
             count: 1,
             depth: 3,
-            value_in: Some(Commodity("$".into())),
+            value_in: Some(Commodity::from("$")),
             declared: &types(&journal),
         },
     )
@@ -140,7 +140,7 @@ fn section_totals_are_depth_independent() {
                     interval: Interval::Yearly,
                     count: 1,
                     depth,
-                    value_in: Some(Commodity("$".into())),
+                    value_in: Some(Commodity::from("$")),
                     declared: &declared,
                 },
             )
@@ -284,7 +284,7 @@ fn mixed_subtree_net_worth_matches_hledger() {
             interval: Interval::Yearly,
             count: 1,
             depth: 3,
-            value_in: Some(Commodity("$".into())),
+            value_in: Some(Commodity::from("$")),
             declared: &types(&journal),
         },
     )

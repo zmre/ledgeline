@@ -188,7 +188,7 @@ pub(crate) fn cached_quotes(cache: &QuoteCache, journal: &Journal) -> Vec<(LiveQ
     let symbols: BTreeSet<&str> = journal
         .prices
         .iter()
-        .map(|price| price.commodity.0.as_str())
+        .map(|price| price.commodity.as_str())
         .collect();
     let tickers = Tickers::for_journal(journal, &today_utc());
     symbols

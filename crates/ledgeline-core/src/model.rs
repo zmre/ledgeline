@@ -14,12 +14,105 @@ use std::sync::Arc;
 /// `Ord`/`PartialOrd` compare by the inner symbol so a `Commodity` can key a
 /// `BTreeMap` (the report engine's `MixedAmount`), giving deterministic,
 /// lexically-sorted commodity iteration.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Commodity(pub String);
+///
+/// The symbol is a shared [`Arc<str>`]: cloning a `Commodity` is a reference
+/// count bump, and the parser hands every amount of one commodity the same
+/// allocation (see [`Commodity::new`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct Commodity(pub Arc<str>);
 
 /// A full, colon-delimited account name, e.g. `assets:bank:checking`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct AccountName(pub String);
+///
+/// Shared like [`Commodity`]: one allocation per distinct account per parse.
+/// `Eq`, `Hash` and `Ord` are the name's own, as a `String`'s were, so a map
+/// keyed by it iterates in the same order and can be looked up by `&str`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct AccountName(pub Arc<str>);
+
+/// The string-like surface both shared name types offer.
+macro_rules! shared_name {
+    ($name:ident) => {
+        impl $name {
+            /// The name, sharing the spelling already pooled by the parse
+            /// running on this thread (if any), else freshly allocated.
+            #[must_use]
+            pub fn new(name: &str) -> Self {
+                Self(crate::intern::intern(name))
+            }
+
+            /// The name as a string slice.
+            #[must_use]
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl std::ops::Deref for $name {
+            type Target = str;
+            fn deref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl AsRef<str> for $name {
+            fn as_ref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        // Sound: `Eq`/`Hash`/`Ord` above are `str`'s, through `Arc<str>`.
+        impl std::borrow::Borrow<str> for $name {
+            fn borrow(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+
+        impl From<&str> for $name {
+            fn from(name: &str) -> Self {
+                Self::new(name)
+            }
+        }
+
+        impl From<String> for $name {
+            fn from(name: String) -> Self {
+                Self::new(&name)
+            }
+        }
+
+        impl From<&String> for $name {
+            fn from(name: &String) -> Self {
+                Self::new(name)
+            }
+        }
+
+        impl From<Arc<str>> for $name {
+            fn from(name: Arc<str>) -> Self {
+                Self(name)
+            }
+        }
+
+        impl PartialEq<str> for $name {
+            fn eq(&self, other: &str) -> bool {
+                &*self.0 == other
+            }
+        }
+
+        impl PartialEq<&str> for $name {
+            fn eq(&self, other: &&str) -> bool {
+                &*self.0 == *other
+            }
+        }
+    };
+}
+
+shared_name!(Commodity);
+shared_name!(AccountName);
 
 impl AccountName {
     /// This account and all of its ancestors, most-specific first.
@@ -1276,7 +1369,7 @@ impl Journal {
     pub fn account_tags(&self, account: &str) -> Option<&[(String, String)]> {
         self.accounts
             .iter()
-            .find(|decl| decl.name.0 == account)
+            .find(|decl| decl.name.as_str() == account)
             .map(|decl| decl.tags.as_slice())
     }
 

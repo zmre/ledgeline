@@ -216,7 +216,7 @@ pub(super) fn cashflow(ctx: &Ctx<'_>) -> Result<DataTable, String> {
 /// The amounts of a posting as written (costs ignored, as `hledger reg`).
 fn written(posting: &ledgeline_core::model::Posting) -> Mixed {
     Mixed::new(posting.amounts.iter().map(|a| Quantity {
-        commodity: a.commodity.0.clone(),
+        commodity: a.commodity.to_string(),
         value: a.quantity,
     }))
 }
@@ -243,7 +243,7 @@ pub(super) fn ledger(ctx: &Ctx<'_>) -> Result<DataTable, String> {
         }
         let key = ctx
             .pivot_of(txn, posting)
-            .unwrap_or_else(|| posting.account.0.clone());
+            .unwrap_or_else(|| posting.account.to_string());
         let account = accounts.entry(key.clone()).or_insert_with(|| Account {
             opening: Mixed::default(),
             rows: Vec::new(),
@@ -261,7 +261,7 @@ pub(super) fn ledger(ctx: &Ctx<'_>) -> Result<DataTable, String> {
             .postings
             .iter()
             .filter(|p| !std::ptr::eq(*p, posting) && p.account != posting.account)
-            .map(|p| p.account.0.as_str())
+            .map(|p| p.account.as_str())
             .collect();
         others.dedup();
         account.rows.push(Row {
@@ -350,12 +350,12 @@ pub(super) fn trial_balance(ctx: &Ctx<'_>) -> Result<DataTable, String> {
                 .iter()
                 .map(|a| {
                     a.at_cost()
-                        .map(|(commodity, value)| single(&commodity.0, value))
+                        .map(|(commodity, value)| single(commodity.as_str(), value))
                         .map_err(|e| e.to_string())
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let amount = at_cost.iter().fold(Mixed::default(), |s, a| add(&s, a));
-            let section = AccountSection::of(&posting.account.0, &types);
+            let section = AccountSection::of(posting.account.as_str(), &types);
             let pnl = matches!(section, AccountSection::Revenue | AccountSection::Expenses);
             if pnl && begin.is_some_and(|begin| date < begin) {
                 retained = add(&retained, &amount);
@@ -363,7 +363,7 @@ pub(super) fn trial_balance(ctx: &Ctx<'_>) -> Result<DataTable, String> {
             }
             let key = match ctx.pivot_of(txn, posting) {
                 Some(value) => (AccountSection::Other, value),
-                None => (section, posting.account.0.clone()),
+                None => (section, posting.account.to_string()),
             };
             let entry = balances.entry(key).or_default();
             *entry = add(entry, &amount);

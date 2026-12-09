@@ -733,7 +733,7 @@ impl Scenario {
         lines
             .chain(events)
             .chain(self.cash.as_ref())
-            .map(|account| account.0.clone())
+            .map(|account| account.to_string())
             .collect()
     }
 }
@@ -1263,7 +1263,7 @@ fn closing_cash(
             let date = posting.date.as_deref().unwrap_or(&txn.date);
             let index =
                 ends.partition_point(|end| compare_iso(end, date) == std::cmp::Ordering::Less);
-            if index >= ends.len() || !types.is_cash(&posting.account.0) {
+            if index >= ends.len() || !types.is_cash(posting.account.as_str()) {
                 continue;
             }
             for amount in &posting.amounts {
@@ -1286,7 +1286,7 @@ fn closing_cash(
 /// How a warning names a line: its note when it has one, else its account.
 fn line_label(line: &ScenarioLine) -> String {
     if line.note.trim().is_empty() {
-        line.account.0.clone()
+        line.account.to_string()
     } else {
         format!("{} ({})", line.account.0, line.note.trim())
     }
@@ -1419,7 +1419,7 @@ fn account_balances_at(txns: &[Transaction], as_of: &str) -> Result<AccountBalan
             if compare_iso(date, as_of) == std::cmp::Ordering::Greater {
                 continue;
             }
-            let entry = balances.entry(posting.account.0.as_str()).or_default();
+            let entry = balances.entry(posting.account.as_str()).or_default();
             for amount in &posting.amounts {
                 entry.accumulate(&amount.commodity, amount.quantity)?;
             }
@@ -1607,7 +1607,7 @@ fn warn_on_commodity_mismatch(
             value_at(&unit, target, db, as_of, Some(&mut meta)).is_err()
                 || !meta.unpriced.is_empty()
         })
-        .map(|commodity| commodity.0.as_str())
+        .map(|commodity| commodity.as_str())
         .collect();
     if !strangers.is_empty() {
         warnings.push(format!(
@@ -1693,7 +1693,7 @@ pub fn seed_scenario(
                 // a flow by construction — there is no such thing as a seeded
                 // asset row.
                 role: LineRole::Flow,
-                account: AccountName(row.account.clone()),
+                account: AccountName::from(row.account.clone()),
                 amount: Amount {
                     commodity_as_written: None,
                     commodity: commodity.clone(),
@@ -1784,7 +1784,7 @@ pub(crate) fn lines_from_rule(
                 _ => None,
             };
             let role = if has_tag(&posting.tags, "growth")
-                && types.is_type(&posting.account.0, AccountType::Asset)
+                && types.is_type(posting.account.as_str(), AccountType::Asset)
             {
                 LineRole::Asset
             } else {
@@ -1811,7 +1811,7 @@ pub(crate) fn lines_from_rule(
                     LineRole::Asset => tag(&posting.tags, "gains")
                         .map(str::trim)
                         .filter(|gains| !gains.is_empty())
-                        .map(|gains| AccountName(gains.to_string())),
+                        .map(|gains| AccountName::from(gains.to_string())),
                     LineRole::Flow => None,
                 },
                 note: rule.description.clone(),
@@ -2018,7 +2018,7 @@ mod tests {
             id: group.to_string(),
             group: group.to_string(),
             role: LineRole::Flow,
-            account: AccountName(account.to_string()),
+            account: AccountName::from(account.to_string()),
             amount: money,
             period: parse_period_spec(period),
             growth: None,
@@ -2053,7 +2053,7 @@ mod tests {
             postings: postings
                 .iter()
                 .map(|(account, money)| {
-                    virtual_posting(AccountName((*account).to_string()), money.clone())
+                    virtual_posting(AccountName::from((*account).to_string()), money.clone())
                 })
                 .collect(),
         }
@@ -2121,7 +2121,7 @@ mod tests {
     }
 
     fn usd_ma(cents: i128) -> MixedAmount {
-        MixedAmount::single(Commodity("$".into()), Dec::new(cents, 2))
+        MixedAmount::single(Commodity::from("$"), Dec::new(cents, 2))
     }
 
     /// One account's row, per bucket, in whole units of its own commodity — so
@@ -3944,7 +3944,7 @@ mod tests {
             ],
         )];
         let mut burn = line("burn", "expenses:burn", usd(50_000), "monthly");
-        burn.counter = Some(AccountName("assets:bank:savings".to_string()));
+        burn.counter = Some(AccountName::from("assets:bank:savings"));
         let projection = run_over(
             &scenario(vec![burn], Vec::new()),
             &journal,
@@ -4047,7 +4047,7 @@ mod tests {
         let projection = two_currency_run(vec![ski], 2);
         assert_eq!(projection.runway.map(|runway| runway.bucket), Some(0));
         assert_eq!(
-            projection.cash.values[0].get(&Commodity("CHF".into())),
+            projection.cash.values[0].get(&Commodity::from("CHF")),
             Some(Dec::new(-10_000, 2))
         );
     }
@@ -4122,7 +4122,7 @@ mod tests {
             99,
             &declared,
             // An explicit target, so there IS something to disagree with.
-            Some(Commodity("$".into())),
+            Some(Commodity::from("$")),
         );
         assert!(
             projection
@@ -4293,7 +4293,7 @@ mod tests {
     }
 
     fn goal(account: &str, money: Amount, tags: &[(&str, &str)]) -> Posting {
-        let mut posting = virtual_posting(AccountName(account.to_string()), money);
+        let mut posting = virtual_posting(AccountName::from(account.to_string()), money);
         posting.tags = tags
             .iter()
             .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
@@ -4385,7 +4385,7 @@ mod tests {
 
         let authored = by_source(&scenario, LineSource::Journal);
         assert_eq!(authored.len(), 1);
-        assert_eq!(authored[0].account.0, "expenses:food");
+        assert_eq!(authored[0].account.as_str(), "expenses:food");
         assert_eq!(authored[0].amount.quantity, Dec::new(40_000, 2));
         assert_eq!(authored[0].period.raw, "monthly");
         assert_eq!(authored[0].note, "household budget");
@@ -4400,7 +4400,7 @@ mod tests {
 
         let estimated: Vec<(&str, i128)> = by_source(&scenario, LineSource::Unbudgeted)
             .iter()
-            .map(|line| (line.account.0.as_str(), line.amount.quantity.mantissa))
+            .map(|line| (line.account.as_str(), line.amount.quantity.mantissa))
             .collect();
         // `expenses:food` is budgeted, so it is not a gap; the insurance and the
         // income are, at a twelfth of their twelve-month totals.
@@ -4501,10 +4501,10 @@ mod tests {
         let travel: Vec<(&str, i128)> = seeded
             .lines
             .iter()
-            .filter(|line| line.account.0 == "expenses:travel")
+            .filter(|line| line.account.as_str() == "expenses:travel")
             .map(|line| {
                 (
-                    line.amount.commodity.0.as_str(),
+                    line.amount.commodity.as_str(),
                     line.amount.quantity.mantissa,
                 )
             })
@@ -4537,12 +4537,12 @@ mod tests {
         let seeded = seed_styled(
             &txns,
             &[],
-            &[(Commodity("EUR".into()), declared_style.clone())],
+            &[(Commodity::from("EUR"), declared_style.clone())],
         );
         let travel = seeded
             .lines
             .iter()
-            .find(|line| line.account.0 == "expenses:travel")
+            .find(|line| line.account.as_str() == "expenses:travel")
             .expect("travel is a gap");
         assert_eq!(travel.amount.style, declared_style);
     }

@@ -45,12 +45,12 @@ fn known_accounts(books: &Journal) -> std::collections::BTreeSet<&str> {
     books
         .accounts
         .iter()
-        .map(|d| d.name.0.as_str())
+        .map(|d| d.name.as_str())
         .chain(
             books
                 .transactions
                 .iter()
-                .flat_map(|t| t.postings.iter().map(|p| p.account.0.as_str())),
+                .flat_map(|t| t.postings.iter().map(|p| p.account.as_str())),
         )
         .collect()
 }
@@ -63,12 +63,12 @@ fn declarations(books: &Journal, pairs: &[(String, String)]) -> Vec<EditInput> {
     if books.accounts.is_empty() {
         return Vec::new();
     }
-    let declared = |name: &str| books.accounts.iter().any(|d| d.name.0 == name);
+    let declared = |name: &str| books.accounts.iter().any(|d| d.name.as_str() == name);
     let type_of = |name: &str| {
         books
             .accounts
             .iter()
-            .find(|d| d.name.0 == name)
+            .find(|d| d.name.as_str() == name)
             .and_then(|d| d.tags.iter().find(|(key, _)| key == "type"))
             .map(|(_, value)| value.trim().to_string())
             .filter(|value| !value.is_empty())
@@ -248,7 +248,7 @@ fn recategorize(books: &Journal, args: RecategorizeArgs) -> Result<ProposalInput
             continue;
         };
         let ops: Vec<OpInput> = proposal::written(txn)
-            .filter(|(_, p)| p.account.0 == from)
+            .filter(|(_, p)| p.account.as_str() == from)
             .map(|(position, _)| OpInput::SetPostingAccount {
                 posting: position,
                 account: to.clone(),
@@ -259,7 +259,7 @@ fn recategorize(books: &Journal, args: RecategorizeArgs) -> Result<ProposalInput
                 "transaction #{} has no posting to {from}; its accounts are {}",
                 named.index,
                 proposal::written(txn)
-                    .map(|(_, p)| p.account.0.as_str())
+                    .map(|(_, p)| p.account.as_str())
                     .collect::<Vec<_>>()
                     .join(", ")
             ));

@@ -62,7 +62,7 @@ pub fn save_as_tracker(
         .journal()
         .accounts
         .iter()
-        .find(|d| d.name.0 == account)
+        .find(|d| d.name.as_str() == account)
         .map(|d| (d.source_file.clone(), d.position.line as usize));
     let wanted: Vec<(&str, &str)> = std::iter::once(("track", kind.name()))
         .chain(unit.map(|u| ("unit", u)))

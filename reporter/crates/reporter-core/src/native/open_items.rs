@@ -148,13 +148,13 @@ fn items(ctx: &Ctx<'_>, side: Side, by: Party, matching: Matching) -> Result<Vec
         .iter()
         .flat_map(|txn| txn.postings.iter().map(move |p| (txn, p)))
         .filter(|(txn, p)| {
-            roles.role(&p.account.0) == Some(role)
+            roles.role(p.account.as_str()) == Some(role)
                 && p.date.as_deref().unwrap_or(&txn.date) <= as_of.as_str()
                 && ctx.picks(txn, p)
         })
         .flat_map(|(_, p)| &p.amounts)
         .fold(Mixed::default(), |sum, a| {
-            add(&sum, &single(&a.commodity.0, sign(a.quantity)))
+            add(&sum, &single(a.commodity.as_str(), sign(a.quantity)))
         });
     let itemised = items
         .iter()

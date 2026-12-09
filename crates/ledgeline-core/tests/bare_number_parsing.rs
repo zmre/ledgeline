@@ -67,8 +67,8 @@ fn amounts(journal: &Journal) -> Vec<(String, String, Dec)> {
         .map(|posting| {
             let amount = &posting.amounts[0];
             (
-                posting.account.0.clone(),
-                amount.commodity.0.clone(),
+                posting.account.to_string(),
+                amount.commodity.to_string(),
                 amount.quantity,
             )
         })
@@ -93,7 +93,7 @@ fn a_symbol_less_declaration_makes_the_mark_a_thousands_separator() {
     }
     let journal = parsed(&declared());
     let declared: Vec<&Commodity> = journal.commodity_styles.iter().map(|(c, _)| c).collect();
-    assert_eq!(declared, [&Commodity(String::new())]);
+    assert_eq!(declared, [&Commodity::default()]);
 }
 
 #[test]

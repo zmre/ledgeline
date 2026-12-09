@@ -217,7 +217,7 @@ fn check_journal(
     for interval in INTERVALS {
         for lookback in LOOKBACKS {
             for value_in in values_in {
-                let value_in = value_in.map(|symbol| Commodity(symbol.to_string()));
+                let value_in = value_in.map(Commodity::from);
                 let key = facts
                     .key(today, interval, lookback, value_in.clone())
                     .expect("key");
@@ -854,7 +854,7 @@ proptest! {
         let scenario = scenario_from(&scenario_text(&lines), "random-scenario.journal", &facts);
         let today = date(today);
         let interval = INTERVALS[interval];
-        let value_in = value_in.map(|eur| Commodity(if eur { "EUR" } else { "$" }.to_string()));
+        let value_in = value_in.map(|eur| Commodity::from(if eur { "EUR" } else { "$" }));
         let key = facts.key(&today, interval, lookback, value_in.clone()).expect("key");
         let real = RealSide::build(&journal, &facts, &key).expect("real side");
         Run {

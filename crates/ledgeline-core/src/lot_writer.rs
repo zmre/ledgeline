@@ -441,7 +441,7 @@ pub fn settle_lots<'t>(
     let mut settled = txn.clone();
     let mut created = false;
     for posting in &mut settled.postings {
-        let account = posting.account.0.clone();
+        let account = posting.account.to_string();
         for amount in &mut posting.amounts {
             let Some(lot) = amount.lot.as_deref() else {
                 continue;
@@ -599,7 +599,7 @@ mod tests {
     fn x(quantity: i128) -> Amount {
         Amount {
             commodity_as_written: None,
-            commodity: Commodity("X".into()),
+            commodity: Commodity::from("X"),
             quantity: Dec::new(quantity, 0),
             style: style(CommoditySide::Right, 0),
             cost: None,
@@ -610,7 +610,7 @@ mod tests {
     fn usd(mantissa: i128, places: u32) -> Amount {
         Amount {
             commodity_as_written: None,
-            commodity: Commodity("$".into()),
+            commodity: Commodity::from("$"),
             quantity: Dec::new(mantissa, places),
             style: style(CommoditySide::Left, places),
             cost: None,
@@ -879,7 +879,7 @@ mod tests {
         )
         .expect("lot");
         let eur = Amount {
-            commodity: Commodity("EUR".into()),
+            commodity: Commodity::from("EUR"),
             ..usd(10, 0)
         };
         let txn = entry(vec![

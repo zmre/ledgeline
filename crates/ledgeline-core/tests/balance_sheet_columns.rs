@@ -308,7 +308,7 @@ fn the_fixtures_exercise_what_the_table_claims() {
         .iter()
         .find(|report| report.as_of == "2026-06-30")
         .expect("June 2026 column");
-    assert_eq!(mid.base, Some(Commodity("$".into())));
+    assert_eq!(mid.base, Some(Commodity::from("$")));
     assert!(!mid.meta.unpriced.is_empty(), "GLD/TSLA stay unpriced");
     assert!(!mid.sections[0].subsections.is_empty(), "bsterm: split on");
     let equity = &mid.sections[2];

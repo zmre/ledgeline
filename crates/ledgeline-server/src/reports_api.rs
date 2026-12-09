@@ -124,7 +124,7 @@ pub(crate) type WireMixed = BTreeMap<String, WireDec>;
 pub(crate) fn wire_mixed(ma: &MixedAmount) -> WireMixed {
     ma.iter()
         .filter(|(_, dec)| !dec.is_zero())
-        .map(|(commodity, dec)| (commodity.0.clone(), WireDec::from(*dec)))
+        .map(|(commodity, dec)| (commodity.to_string(), WireDec::from(*dec)))
         .collect()
 }
 
@@ -399,7 +399,7 @@ impl WireBalanceSheetReport {
     ) -> Result<Self, ReportError> {
         Ok(Self {
             as_of: report.as_of.clone(),
-            base: report.base.as_ref().map(|base| base.0.clone()),
+            base: report.base.as_ref().map(|base| base.to_string()),
             value,
             sections: report
                 .sections
@@ -521,7 +521,7 @@ impl WireBalanceSheetColumns {
         debug_assert_eq!(report.as_of.len(), spans.len());
         Self {
             columns: spans.iter().map(WireBucketSpan::from).collect(),
-            base: report.base.as_ref().map(|base| base.0.clone()),
+            base: report.base.as_ref().map(|base| base.to_string()),
             value,
             sections: report
                 .sections
@@ -902,7 +902,7 @@ impl WireIncomeStatementReport {
             to: report.to.clone(),
             prior: report.prior.as_ref().map(WireDateRange::from),
             buckets: report.buckets.iter().map(WireBucketSpan::from).collect(),
-            base: report.base.as_ref().map(|base| base.0.clone()),
+            base: report.base.as_ref().map(|base| base.to_string()),
             value,
             multi_step: report.multi_step,
             max_depth: report.max_depth,
@@ -1028,7 +1028,7 @@ impl From<&FlowReport> for WireFlowReport {
         Self {
             from: report.from.clone(),
             to: report.to.clone(),
-            base: report.base.as_ref().map(|base| base.0.clone()),
+            base: report.base.as_ref().map(|base| base.to_string()),
             inflows: WireFlowGraph::from(&report.inflows),
             outflows: WireFlowGraph::from(&report.outflows),
             meta: WireReportMeta::from(&report.meta),
@@ -1077,7 +1077,7 @@ struct WireReportMeta {
 impl From<&ReportMeta> for WireReportMeta {
     fn from(meta: &ReportMeta) -> Self {
         Self {
-            unpriced: meta.unpriced.iter().map(|c| c.0.clone()).collect(),
+            unpriced: meta.unpriced.iter().map(|c| c.to_string()).collect(),
         }
     }
 }
@@ -2277,7 +2277,7 @@ pub(crate) struct WireSubscriptionsReport {
 impl From<&SubscriptionsReport> for WireSubscriptionsReport {
     fn from(report: &SubscriptionsReport) -> Self {
         Self {
-            base: report.base.0.clone(),
+            base: report.base.to_string(),
             as_of: report.as_of.clone(),
             lookback_start: report.lookback_start.clone(),
             monthly: report.monthly.iter().map(WireSubscription::from).collect(),
@@ -3175,7 +3175,7 @@ fn resolve_value_in(
     };
     match raw.map(str::trim).filter(|value| !value.is_empty()) {
         Some(symbol) => {
-            let target = Commodity(symbol.to_string());
+            let target = Commodity::from(symbol.to_string());
             if prices_anything(&target)? {
                 Ok(Some(target))
             } else {
@@ -3220,7 +3220,7 @@ fn resolve_grouped_value_in(
 ) -> Result<Option<Commodity>, AppError> {
     match raw.map(str::trim).filter(|value| !value.is_empty()) {
         Some(symbol) => {
-            let target = Commodity(symbol.to_string());
+            let target = Commodity::from(symbol.to_string());
             if prices_anything(&target)? {
                 Ok(Some(target))
             } else {
@@ -4270,19 +4270,20 @@ pub(crate) async fn accounts(
         ));
         // hledger's `-E --declared`: every declared account and every account
         // a transaction posts to.
-        let known: Option<Vec<String>> =
-            empty.then(|| {
-                journal
-                    .accounts
-                    .iter()
-                    .map(|declared| declared.name.0.clone())
-                    .chain(journal.transactions.iter().flat_map(|txn| {
-                        txn.postings.iter().map(|posting| posting.account.0.clone())
-                    }))
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .collect()
-            });
+        let known: Option<Vec<String>> = empty.then(|| {
+            journal
+                .accounts
+                .iter()
+                .map(|declared| declared.name.to_string())
+                .chain(journal.transactions.iter().flat_map(|txn| {
+                    txn.postings
+                        .iter()
+                        .map(|posting| posting.account.to_string())
+                }))
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect()
+        });
         let report = ledgeline_core::reports::account_report(
             &journal.transactions,
             &ledgeline_core::reports::AccountReportOpts {
@@ -4555,7 +4556,7 @@ pub(crate) async fn networth(
     let value_in = query
         .value_in
         .filter(|symbol| !symbol.is_empty())
-        .map(Commodity);
+        .map(Commodity::from);
 
     compute(move || {
         let declared = declared_types(&account_decls(&snapshot.journal));
@@ -4942,20 +4943,20 @@ pub(crate) async fn holdings_lots(
             .into_iter()
             .filter(|lot| in_scope(&lot.account))
             .map(|lot| {
-                let price = prices.get(lot.commodity.0.as_str()).copied();
+                let price = prices.get(lot.commodity.as_str()).copied();
                 let value = price.and_then(|price| lot.units.mul(price.qty).ok());
                 let unrealised = value
-                    .filter(|_| lot.unit_cost.commodity.0 == report.base)
+                    .filter(|_| lot.unit_cost.commodity.as_str() == report.base)
                     .and_then(|value| value.sub(lot.cost).ok());
                 WireHeldLot {
                     account: lot.account,
                     lot_account: lot.lot_account,
-                    commodity: lot.commodity.0,
+                    commodity: lot.commodity.to_string(),
                     date: lot.date,
                     label: lot.label,
                     units: lot.units.into(),
                     unit_cost: lot.unit_cost.quantity.into(),
-                    cost_commodity: lot.unit_cost.commodity.0,
+                    cost_commodity: lot.unit_cost.commodity.to_string(),
                     cost: lot.cost.into(),
                     realised: lot.realised.map(|gain| gain.quantity.into()),
                     price: price.map(WireHoldingPrice::from),
@@ -4974,9 +4975,9 @@ pub(crate) async fn holdings_lots(
         .filter(|gain| in_scope(&gain.account))
         .map(|gain| WireRealisedGain {
             account: gain.account,
-            commodity: gain.commodity.0,
+            commodity: gain.commodity.to_string(),
             gain: gain.gain.quantity.into(),
-            gain_commodity: gain.gain.commodity.0,
+            gain_commodity: gain.gain.commodity.to_string(),
         })
         .collect();
         Ok(WireHoldingsLots {
@@ -5131,7 +5132,7 @@ pub(crate) async fn other_holdings_report(
             live.newest(report.holdings.iter().flat_map(|row| {
                 row.commodities
                     .iter()
-                    .map(|(commodity, _)| commodity.0.as_str())
+                    .map(|(commodity, _)| commodity.as_str())
             }))
         });
         Ok(WireOtherHoldingsReport {
@@ -5200,7 +5201,7 @@ pub(crate) async fn other_holdings_series_report(
             None => None,
             Some(live) => {
                 let held = inputs.held_commodities(&scope)?;
-                live.newest(held.iter().map(|commodity| commodity.0.as_str()))
+                live.newest(held.iter().map(|commodity| commodity.as_str()))
             }
         };
         Ok(WireHoldingsSeries {
@@ -5298,7 +5299,10 @@ impl Live {
         }
         let times = cached
             .into_iter()
-            .filter(|(quote, _)| live.iter().any(|price| price.commodity.0 == quote.symbol))
+            .filter(|(quote, _)| {
+                live.iter()
+                    .any(|price| price.commodity.as_str() == quote.symbol)
+            })
             .map(|(quote, time)| (quote.symbol, time))
             .collect();
         let mut prices = journal.prices.clone();

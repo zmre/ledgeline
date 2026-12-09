@@ -81,7 +81,7 @@ fn per_month(journal: &Journal, account: &str, months: i64) -> BTreeMap<i64, usi
     let base = month_index(REFERENCE_DATE) + months;
     let mut counts = BTreeMap::new();
     for txn in &journal.transactions {
-        if txn.postings.iter().any(|p| p.account.0 == account) {
+        if txn.postings.iter().any(|p| p.account.as_str() == account) {
             *counts.entry(month_index(&txn.date) - base).or_insert(0) += 1;
         }
     }

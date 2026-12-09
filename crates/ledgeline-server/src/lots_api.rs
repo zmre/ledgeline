@@ -74,7 +74,7 @@ pub(crate) async fn status(State(state): State<AppState>) -> Result<Response, Ap
         let tracked = ledgeline_core::lots::tracked_commodities(&snapshot.raw)
             .into_iter()
             .map(|(commodity, method)| WireTracked {
-                commodity: commodity.0,
+                commodity: commodity.to_string(),
                 method,
             })
             .collect();
@@ -129,7 +129,7 @@ pub(crate) async fn track(
             "a commodity is one line of at most 128 bytes".to_string(),
         ));
     }
-    let commodity = Commodity(commodity.to_string());
+    let commodity = Commodity::from(commodity.to_string());
     let response = redacted(
         &state,
         track_locked(&state, &commodity, request.method.as_deref()),

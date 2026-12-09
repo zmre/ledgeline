@@ -16,7 +16,7 @@ use ledgeline_core::reports::{
 use std::collections::{BTreeMap, BTreeSet};
 
 fn usd() -> Commodity {
-    Commodity("$".to_string())
+    Commodity::from("$")
 }
 
 fn run(text: &str, start: &str, end: &str) -> InsightsReport {

@@ -61,7 +61,11 @@ impl State {
             .map(|s| (format!("{prefix}:{}", s.account()), *s))
             .collect();
         let mut state = State {
-            declared: journal.accounts.iter().map(|a| a.name.0.clone()).collect(),
+            declared: journal
+                .accounts
+                .iter()
+                .map(|a| a.name.to_string())
+                .collect(),
             ..State::default()
         };
         for tx in &journal.transactions {
@@ -90,10 +94,10 @@ impl State {
             for p in &tx.postings {
                 let date = p.date.as_deref().and_then(parse_date).unwrap_or(tx_date);
                 let qty: i64 = p.amounts.iter().map(|a| quantity(&a.quantity)).sum();
-                let account = &p.account.0;
+                let account = p.account.as_str();
                 let slot = state
                     .accounts
-                    .entry(account.clone())
+                    .entry(account.to_string())
                     .or_insert(AccountState {
                         balance: 0,
                         last: date,

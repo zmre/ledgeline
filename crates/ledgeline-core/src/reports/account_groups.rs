@@ -205,7 +205,7 @@ pub fn declared_bs_terms(accounts: &[AccountDeclaration]) -> BTreeMap<String, Bs
                 .map(|(_, value)| value.trim())
                 .filter(|value| !value.is_empty())
                 .and_then(parse_bs_term_tag)
-                .map(|term| (decl.name.0.clone(), term))
+                .map(|term| (decl.name.to_string(), term))
         })
         .collect()
 }
@@ -281,7 +281,7 @@ pub fn declared_groups_from(
                 .find(|(key, _)| key == tag)
                 .map(|(_, value)| value.trim())
                 .filter(|value| !value.is_empty())
-                .map(|value| (decl.name.0.clone(), value.to_string()))
+                .map(|value| (decl.name.to_string(), value.to_string()))
         })
         .collect()
 }

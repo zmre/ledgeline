@@ -3254,6 +3254,7 @@ dependencies = [
  "proptest-derive",
  "regex",
  "ropey",
+ "rustc-hash",
  "rustix",
  "serde",
  "serde_json",

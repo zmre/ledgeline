@@ -61,14 +61,14 @@ fn declared_in<'a>(journal: &Journal, texts: impl Iterator<Item = &'a str>) -> B
     let mut declared: BTreeSet<String> = journal
         .commodity_styles
         .iter()
-        .map(|(c, _)| c.0.clone())
-        .chain(journal.commodity_tags.iter().map(|(c, _)| c.0.clone()))
-        .chain(journal.default_commodity.iter().map(|c| c.0.clone()))
+        .map(|(c, _)| c.to_string())
+        .chain(journal.commodity_tags.iter().map(|(c, _)| c.to_string()))
+        .chain(journal.default_commodity.iter().map(|c| c.to_string()))
         .chain(
             journal
                 .commodity_aliases
                 .iter()
-                .flat_map(|a| [a.commodity.0.clone(), a.symbol.clone()]),
+                .flat_map(|a| [a.commodity.to_string(), a.symbol.clone()]),
         )
         .collect();
     for text in texts {
@@ -76,7 +76,7 @@ fn declared_in<'a>(journal: &Journal, texts: impl Iterator<Item = &'a str>) -> B
         declared.extend(
             commodity_lines(&lines)
                 .filter_map(|at| commodity_directive_symbol(lines[at]))
-                .map(|c| c.0),
+                .map(|c| c.to_string()),
         );
     }
     declared
@@ -189,7 +189,7 @@ pub fn declare_commodity(
         let declaration = journal
             .accounts
             .iter()
-            .find(|d| Some(d.name.0.as_str()) == near_account)?;
+            .find(|d| Some(d.name.as_str()) == near_account)?;
         let path = editor.source_path(&declaration.source_file)?;
         Some((path, (declaration.position.line as usize).saturating_sub(1)))
     };
@@ -264,7 +264,7 @@ fn directive(journal: &Journal, unit: &str) -> String {
         .iter()
         .flat_map(|t| &t.postings)
         .flat_map(|p| &p.amounts)
-        .filter(|a| a.commodity.0 == unit)
+        .filter(|a| a.commodity.as_str() == unit)
         .map(|a| a.style.precision.max(a.quantity.places))
         .max();
     let floor = if symbol { 2 } else { 1 };

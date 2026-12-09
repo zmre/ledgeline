@@ -453,7 +453,7 @@ pub fn check_balance_assertions(journal: &Journal) -> Result<Vec<AssertionFailur
     for entry in entries {
         post(
             &mut balances,
-            &entry.posting.account.0,
+            entry.posting.account.as_str(),
             &entry.posting.amounts,
         )?;
         if let Some(assertion) = &entry.posting.balance_assertion {
@@ -486,9 +486,9 @@ fn check_one(
         .as_ref()
         .and_then(|origin| origin.rule())
         .map_or(&transaction.source_file, |origin| &origin.source_file);
-    let own = balances.get(&account.0);
+    let own = balances.get(account.as_str());
     let subject = if assertion.inclusive {
-        inclusive_balance(balances, &account.0)?
+        inclusive_balance(balances, account.as_str())?
     } else {
         own.cloned().unwrap_or_default()
     };
@@ -587,8 +587,8 @@ mod tests {
             },
             transaction_date: "2024-01-01".to_owned(),
             transaction_index: 0,
-            account: AccountName("a".to_owned()),
-            commodity: Commodity("$".to_owned()),
+            account: AccountName::from("a"),
+            commodity: Commodity::from("$"),
             asserted,
             calculated,
             inclusive: false,
@@ -665,7 +665,7 @@ mod tests {
     #[test]
     fn commodityless_amounts_render_bare() {
         let bare = AssertionFailure {
-            commodity: Commodity(String::new()),
+            commodity: Commodity::default(),
             ..failure(Dec::new(0, 0), Dec::new(100, 2))
         };
         assert!(

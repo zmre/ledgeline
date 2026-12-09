@@ -59,7 +59,7 @@ fn rules(text: &str, name: &str) -> Vec<PeriodicTransaction> {
 fn usd(quantity: Dec) -> Amount {
     Amount {
         commodity_as_written: None,
-        commodity: Commodity("$".into()),
+        commodity: Commodity::from("$"),
         quantity,
         style: AmountStyle {
             side: CommoditySide::Left,
@@ -164,7 +164,8 @@ fn setting_a_goal_moves_one_number_and_nothing_else() {
                 line.account
             );
             assert_eq!(
-                posting.account.0, line.account,
+                posting.account.as_str(),
+                line.account,
                 "{name}: the account moved during an amount edit"
             );
             edited_any = true;
@@ -209,7 +210,7 @@ fn adding_a_goal_adds_one_posting_to_one_rule() {
             let added = now[block.index]
                 .postings
                 .iter()
-                .find(|posting| posting.account.0 == "expenses:newcategory")
+                .find(|posting| posting.account.as_str() == "expenses:newcategory")
                 .unwrap_or_else(|| panic!("{name}: the new goal is missing"));
             assert_eq!(added.amounts[0].quantity, Dec::new(2500, 2));
         }
@@ -253,7 +254,7 @@ fn removing_a_goal_removes_it_and_leaves_the_rest() {
                     now[line.block]
                         .postings
                         .iter()
-                        .all(|posting| posting.account.0 != line.account),
+                        .all(|posting| posting.account.as_str() != line.account),
                     "{name}: {} survived its own removal",
                     line.account
                 );
@@ -307,7 +308,7 @@ fn a_new_rule_is_appended_without_disturbing_the_file() {
         let added = now.last().expect("the appended rule");
         assert_eq!(added.period.interval(), Some(PeriodExpr::Yearly));
         assert_eq!(added.description, "annual budget");
-        assert_eq!(added.postings[0].account.0, "income:interest");
+        assert_eq!(added.postings[0].account.as_str(), "income:interest");
         assert_eq!(added.postings[0].ptype, PostingType::Virtual);
         assert_eq!(added.postings[0].amounts[0].quantity, Dec::new(-120_000, 2));
     }
@@ -381,7 +382,8 @@ fn a_goal_joins_an_existing_rule_without_disturbing_the_file() {
                 .last()
                 .expect("the joined rule has postings");
             assert_eq!(
-                added.account.0, "expenses:newcategory",
+                added.account.as_str(),
+                "expenses:newcategory",
                 "{name}: the new goal is not last in its rule"
             );
             assert_eq!(added.amounts[0].quantity, Dec::new(2500, 2));
@@ -439,7 +441,7 @@ fn every_fixtures_blocks_line_up_with_its_parsed_rules() {
             );
             for (at, posting) in rule.postings.iter().enumerate() {
                 let line = &doc.lines()[block.lines[at]];
-                assert_eq!(line.account, posting.account.0, "{name}: account");
+                assert_eq!(line.account, posting.account.as_str(), "{name}: account");
                 assert_eq!(line.ptype, posting.ptype, "{name}: posting type");
             }
             // Every budget fixture uses the `(account)` idiom, so every block

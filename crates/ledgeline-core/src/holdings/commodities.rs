@@ -61,7 +61,7 @@ impl Currencies {
         let mut moves_money: HashMap<&str, bool> = HashMap::new();
         let mut money = HashSet::new();
         for posting in txns.iter().flat_map(|txn| &txn.postings) {
-            let account = posting.account.0.as_str();
+            let account = posting.account.as_str();
             let money_account = *moves_money.entry(account).or_insert_with(|| {
                 matches!(
                     account_type(account),
@@ -75,13 +75,15 @@ impl Currencies {
                 )
             });
             for amount in &posting.amounts {
-                let costed = amount.effective_cost().map(|cost| &cost.amount.commodity.0);
+                let costed = amount
+                    .effective_cost()
+                    .map(|cost| cost.amount.commodity.as_str());
                 for code in costed
                     .into_iter()
-                    .chain(money_account.then_some(&amount.commodity.0))
+                    .chain(money_account.then_some(amount.commodity.as_str()))
                 {
                     if is_iso_code(code) && !money.contains(code) {
-                        money.insert(code.clone());
+                        money.insert(code.to_string());
                     }
                 }
             }
@@ -90,7 +92,7 @@ impl Currencies {
             money,
             counting: counting_units(txns)
                 .into_iter()
-                .map(|commodity| commodity.0)
+                .map(|commodity| commodity.to_string())
                 .collect(),
         }
     }
@@ -144,7 +146,7 @@ impl Currencies {
                         let had_amounts = !posting.amounts.is_empty();
                         posting
                             .amounts
-                            .retain(|amount| !self.is_counting_unit(&amount.commodity.0));
+                            .retain(|amount| !self.is_counting_unit(amount.commodity.as_str()));
                         !had_amounts || !posting.amounts.is_empty()
                     });
                     txn
@@ -193,7 +195,7 @@ pub fn counting_units(txns: &[Transaction]) -> BTreeSet<Commodity> {
             );
         for commodity in mentioned {
             only_virtual
-                .entry(commodity.0.as_str())
+                .entry(commodity.as_str())
                 .and_modify(|only| *only &= counter)
                 .or_insert(counter);
         }
@@ -201,7 +203,7 @@ pub fn counting_units(txns: &[Transaction]) -> BTreeSet<Commodity> {
     only_virtual
         .into_iter()
         .filter(|&(_, only)| only)
-        .map(|(commodity, _)| Commodity(commodity.to_string()))
+        .map(|(commodity, _)| Commodity::from(commodity.to_string()))
         .collect()
 }
 

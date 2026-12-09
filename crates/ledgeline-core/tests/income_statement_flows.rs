@@ -379,8 +379,8 @@ fn unpriced_names_only_commodities_the_drawn_transactions_hold() {
     let journal = journal_fixture("sample.journal");
     let report = flows(&journal, "2026-01-01", "2026-07-08");
 
-    assert_eq!(report.meta.unpriced, Vec::new());
-    assert_eq!(report.base.as_ref().map(|base| base.0.as_str()), Some("$"));
+    assert!(report.meta.unpriced.is_empty());
+    assert_eq!(report.base.as_ref().map(|base| base.as_str()), Some("$"));
 }
 
 /// One valuation target and one funding account, so the shape is unmistakable:

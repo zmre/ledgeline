@@ -124,11 +124,11 @@ fn alias_table(aliases: &[CommodityAlias]) -> HashMap<String, Target> {
     let mut table: HashMap<String, Target> = HashMap::new();
     for alias in aliases {
         let refused = table.contains_key(&alias.symbol)
-            || table.contains_key(&alias.commodity.0)
+            || table.contains_key(alias.commodity.as_str())
             || table
                 .values()
-                .any(|target| target.canonical.0 == alias.symbol)
-            || alias.symbol == alias.commodity.0
+                .any(|target| target.canonical.as_str() == alias.symbol)
+            || alias.symbol == alias.commodity.as_str()
             || alias.quantity.is_some_and(|quantity| quantity.is_zero());
         if !refused {
             table.insert(
@@ -157,13 +157,16 @@ pub(super) fn alias_problem(earlier: &[CommodityAlias], alias: &CommodityAlias) 
             alias.symbol, other.commodity.0
         ));
     }
-    let aliased = if earlier.iter().any(|seen| seen.symbol == alias.commodity.0) {
-        Some(&alias.commodity.0)
+    let aliased = if earlier
+        .iter()
+        .any(|seen| seen.symbol == alias.commodity.as_str())
+    {
+        Some(alias.commodity.as_str())
     } else {
         earlier
             .iter()
-            .any(|seen| seen.commodity.0 == alias.symbol)
-            .then_some(&alias.symbol)
+            .any(|seen| seen.commodity.as_str() == alias.symbol)
+            .then_some(alias.symbol.as_str())
     };
     if let Some(symbol) = aliased {
         return Some(format!(
@@ -237,7 +240,7 @@ fn canonicalise(journal: &mut Journal) -> Result<(), ParseError> {
     }
     for price in &mut journal.prices {
         convert(&mut price.price)?;
-        if let Some(target) = table.get(&price.commodity.0) {
+        if let Some(target) = table.get(price.commodity.as_str()) {
             // One alias unit costs the price, so one canonical unit costs
             // `per_unit` times it.
             if let Some(per_unit) = target.per_unit {
@@ -321,7 +324,7 @@ fn convert_bare(
     declared: &HashMap<Commodity, AmountStyle>,
     seen: &HashMap<Commodity, AmountStyle>,
 ) -> Result<Option<(Option<Dec>, bool)>, ParseError> {
-    let Some(target) = table.get(&amount.commodity.0) else {
+    let Some(target) = table.get(amount.commodity.as_str()) else {
         return Ok(None);
     };
     let canonical_style = declared
@@ -506,7 +509,7 @@ mod tests {
         assert!(check_transaction_balances(&j).expect("checks").is_empty());
         let inferred = &j.transactions[1].postings[1].amounts;
         assert_eq!(inferred.len(), 1);
-        assert_eq!(inferred[0].commodity, Commodity("USD".into()));
+        assert_eq!(inferred[0].commodity, Commodity::from("USD"));
         assert_eq!(inferred[0].quantity, Dec::new(-550, 2));
     }
 
@@ -521,10 +524,10 @@ mod tests {
             "= expenses:rent\n    (budget:rent)  $-1000\n",
             "2026-01-05 x\n    assets:cash  $0 = $-50\n    equity  0 USD\n",
         ));
-        let usd = Commodity("USD".into());
+        let usd = Commodity::from("USD");
         assert_eq!(j.prices[0].price.commodity, usd);
         // One minute costs $2, so one hour costs $120.
-        assert_eq!(j.prices[1].commodity, Commodity("hrs".into()));
+        assert_eq!(j.prices[1].commodity, Commodity::from("hrs"));
         assert_eq!(j.prices[1].price.quantity, Dec::new(120, 0));
         let periodic = &j.periodic_transactions[0].postings;
         assert_eq!(periodic[0].amounts[0].commodity, usd);
@@ -582,7 +585,7 @@ mod tests {
             .collect();
         assert_eq!(lines, [2, 3]);
         let amounts = &j.transactions[0].postings;
-        assert_eq!(amounts[0].amounts[0].commodity, Commodity("USD".into()));
-        assert_eq!(amounts[1].amounts[0].commodity, Commodity("D".into()));
+        assert_eq!(amounts[0].amounts[0].commodity, Commodity::from("USD"));
+        assert_eq!(amounts[1].amounts[0].commodity, Commodity::from("D"));
     }
 }

@@ -114,7 +114,7 @@ pub fn declared_kpi_roles(accounts: &[AccountDeclaration]) -> BTreeMap<String, K
                 .iter()
                 .find(|(key, _)| key == KPI_TAG)
                 .and_then(|(_, value)| parse_kpi_tag(value))
-                .map(|role| (decl.name.0.clone(), role))
+                .map(|role| (decl.name.to_string(), role))
         })
         .collect()
 }
@@ -216,7 +216,7 @@ pub fn declared_dimension_tags(
                 .map(|(key, value)| (key.clone(), value.trim().to_string()))
                 .filter(|(_, value)| !value.is_empty())
                 .collect();
-            (!dims.is_empty()).then(|| (decl.name.0.clone(), dims))
+            (!dims.is_empty()).then(|| (decl.name.to_string(), dims))
         })
         .collect()
 }
@@ -248,7 +248,7 @@ mod tests {
 
     fn decl(name: &str, tags: &[(&str, &str)]) -> AccountDeclaration {
         AccountDeclaration {
-            name: AccountName(name.to_string()),
+            name: AccountName::from(name.to_string()),
             tags: tags
                 .iter()
                 .map(|(k, v)| ((*k).to_string(), (*v).to_string()))

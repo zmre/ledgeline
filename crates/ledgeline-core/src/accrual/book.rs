@@ -413,7 +413,7 @@ pub fn directives_for(schedule: &Schedule, journal: &Journal) -> Vec<String> {
             let style = styles
                 .declared_style(&line.total.commodity)
                 .unwrap_or(&line.total.style);
-            commodity_directive(&line.total.commodity.0, style)
+            commodity_directive(line.total.commodity.as_str(), style)
         })
         .collect();
     out.sort();
@@ -679,12 +679,12 @@ impl RuleShape {
                 .iter()
                 .map(|posting| {
                     (
-                        posting.account.0.clone(),
+                        posting.account.to_string(),
                         posting
                             .amounts
                             .iter()
                             .map(|amount| {
-                                (amount.commodity.0.clone(), amount.quantity.normalized())
+                                (amount.commodity.to_string(), amount.quantity.normalized())
                             })
                             .collect(),
                         posting.tags.clone(),

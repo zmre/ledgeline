@@ -246,7 +246,7 @@ fn template_of(txn: &Transaction, name: String) -> Result<Template, &'static str
         if posting.amounts.len() > 1 || posting.amounts.iter().any(|a| a.cost.is_some()) {
             return Err("it has a posting with several amounts or a cost");
         }
-        if !clean(&posting.account.0, MAX_TEXT_CHARS) {
+        if !clean(posting.account.as_str(), MAX_TEXT_CHARS) {
             return Err("an account name is too long");
         }
         let level = posting.is_balance_assignment();
@@ -258,7 +258,7 @@ fn template_of(txn: &Transaction, name: String) -> Result<Template, &'static str
             posting.amounts.first()
         };
         let commodity = amount
-            .map(|a| a.commodity.0.clone())
+            .map(|a| a.commodity.to_string())
             .filter(|c| !c.is_empty());
         if commodity
             .as_deref()
@@ -267,7 +267,7 @@ fn template_of(txn: &Transaction, name: String) -> Result<Template, &'static str
             return Err("a commodity is too long");
         }
         rows.push(TemplateRow {
-            account: posting.account.0.clone(),
+            account: posting.account.to_string(),
             amount: amount.map(|a| a.quantity),
             commodity,
             level,
@@ -306,7 +306,7 @@ fn last_used(journal: &Journal, template: &Template) -> Option<String> {
             t.postings
                 .iter()
                 .filter(|p| p.generated.is_none())
-                .map(|p| p.account.0.as_str())
+                .map(|p| p.account.as_str())
                 .collect::<BTreeSet<_>>()
                 == accounts
         })

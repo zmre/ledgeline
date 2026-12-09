@@ -43,7 +43,7 @@ pub fn document_posting(txn: &Transaction, roles: &AccrualRoles) -> Option<(usiz
         if posting.generated.is_some() || posting.ptype != PostingType::Regular {
             return None;
         }
-        let role = roles.role(&posting.account.0)?;
+        let role = roles.role(posting.account.as_str())?;
         let [amount] = posting.amounts.as_slice() else {
             return None;
         };

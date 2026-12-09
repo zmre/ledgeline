@@ -73,7 +73,7 @@ pub fn postings_naming(books: &Journal, wanted: impl Fn(&str) -> bool, skip: &[u
         .iter()
         .filter(|t| !skip.contains(&t.index.0))
         .flat_map(|t| t.postings.iter().filter(|p| p.generated.is_none()))
-        .filter(|p| wanted(&p.account.0))
+        .filter(|p| wanted(p.account.as_str()))
         .count();
     transactions + rule_postings_naming(books, wanted)
 }
@@ -85,7 +85,7 @@ fn rule_postings_naming(books: &Journal, wanted: impl Fn(&str) -> bool) -> usize
         .periodic_transactions
         .iter()
         .flat_map(|t| t.postings.iter())
-        .filter(|p| wanted(&p.account.0))
+        .filter(|p| wanted(p.account.as_str()))
         .count();
     let rules = books
         .auto_rules
@@ -141,7 +141,7 @@ pub fn renamed(account: &str, from: &str, to: &str) -> Option<String> {
 pub fn posting_ops(txn: &Transaction, from: &str, to: &str) -> Vec<EditOp> {
     written(txn)
         .filter_map(|(position, p)| {
-            renamed(&p.account.0, from, to).map(|account| EditOp::SetPostingAccount {
+            renamed(p.account.as_str(), from, to).map(|account| EditOp::SetPostingAccount {
                 posting: position,
                 account,
             })
@@ -258,14 +258,18 @@ pub fn redeclare(
     let mut seen = BTreeSet::new();
     let mut out = Redeclaration::default();
     let mut carries: Vec<(String, Carry)> = Vec::new();
-    for decl in books.accounts.iter().filter(|d| under(&d.name.0, from)) {
-        let name = &decl.name.0;
+    for decl in books
+        .accounts
+        .iter()
+        .filter(|d| under(d.name.as_str(), from))
+    {
+        let name = decl.name.as_str();
         let target = format!("{to}{}", &name[from.len()..]);
         let moved = books
             .transactions
             .iter()
             .filter(|t| renamed_txns.contains(&t.index.0))
-            .any(|t| written(t).any(|(_, p)| p.account.0 == *name));
+            .any(|t| written(t).any(|(_, p)| p.account.as_str() == name));
         if !moved && !vacated {
             continue;
         }
@@ -310,13 +314,13 @@ pub fn redeclare(
                 out.changes.push(DeclarationChange::Undeclare {
                     key,
                     line,
-                    account: name.clone(),
+                    account: name.to_string(),
                 });
             } else {
                 out.changes.push(DeclarationChange::Redeclare {
                     key,
                     line,
-                    from: name.clone(),
+                    from: name.to_string(),
                     to: target,
                 });
             }
@@ -341,7 +345,7 @@ pub fn redeclare(
         let held = books
             .accounts
             .iter()
-            .find(|d| d.name.0 == account)
+            .find(|d| d.name.as_str() == account)
             .map_or(0, |d| d.comment.lines().next().unwrap_or("").len());
         let size = |carry: &Carry| {
             "account   ; ".len()
@@ -398,7 +402,7 @@ fn carry(
     let targets: Vec<&crate::model::AccountDeclaration> = books
         .accounts
         .iter()
-        .filter(|d| d.name.0 == target)
+        .filter(|d| d.name.as_str() == target)
         .collect();
     let Some(first) = targets.first() else {
         return;
@@ -692,7 +696,7 @@ pub fn rename_account(
         }
     }
     let renamed_txns: Vec<u32> = batch.iter().map(|(index, _)| index.0).collect();
-    let declared: BTreeSet<String> = books.accounts.iter().map(|d| d.name.0.clone()).collect();
+    let declared: BTreeSet<String> = books.accounts.iter().map(|d| d.name.to_string()).collect();
     let redeclaration = redeclare(&books, &declared, (from, to), &renamed_txns);
     if !redeclaration.conflicts.is_empty() {
         return invalid(redeclaration.conflicts.join("; "));
@@ -915,7 +919,7 @@ mod tests {
             .journal()
             .accounts
             .iter()
-            .find(|d| d.name.0 == "expenses:b")
+            .find(|d| d.name.as_str() == "expenses:b")
             .expect("declared");
         assert!(decl.tags.contains(&("kpi".to_string(), "food".to_string())));
         assert!(

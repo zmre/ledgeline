@@ -58,7 +58,7 @@ fn canon(mut mantissa: i128, mut places: u32) -> (i128, u32) {
 fn canon_map(ma: &MixedAmount) -> Canon {
     ma.iter()
         .filter(|(_, dec)| !dec.is_zero())
-        .map(|(commodity, dec)| (commodity.0.clone(), canon(dec.mantissa, dec.places)))
+        .map(|(commodity, dec)| (commodity.to_string(), canon(dec.mantissa, dec.places)))
         .collect()
 }
 

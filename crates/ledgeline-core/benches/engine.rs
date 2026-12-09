@@ -128,7 +128,7 @@ impl Fixture {
         let posting_accounts = journal
             .transactions
             .iter()
-            .flat_map(|txn| txn.postings.iter().map(|p| p.account.0.clone()))
+            .flat_map(|txn| txn.postings.iter().map(|p| p.account.to_string()))
             .collect();
         let scope = HoldingsScope {
             accounts: BTreeSet::new(),
@@ -678,7 +678,7 @@ fn bench_prices(c: &mut Criterion, fixtures: &[Fixture]) {
 
         // The pair PERF-5d says must converge: 11.2 µs for an early date (a full
         // reverse scan of the ascending list) vs 0.004 µs for a recent one.
-        let commodity = Commodity("AAPL".to_string());
+        let commodity = Commodity::from("AAPL");
         for (label, as_of) in [("early_date", EARLY_DATE), ("late_date", LATE_DATE)] {
             group.bench_with_input(
                 BenchmarkId::new(format!("lookup_{label}"), &id),

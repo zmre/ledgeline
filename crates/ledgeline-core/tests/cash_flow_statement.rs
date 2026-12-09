@@ -60,7 +60,7 @@ fn statement(journal: &Journal, interval: Option<Interval>, depth: usize) -> Cas
 
 /// Dollars, in cents, with zero commodities dropped so an empty figure is 0.
 fn cents(ma: &MixedAmount) -> i128 {
-    let usd = Commodity("$".to_string());
+    let usd = Commodity::from("$");
     let value = ma.get(&usd).unwrap_or_else(Dec::zero);
     assert!(
         ma.iter()
@@ -730,8 +730,8 @@ fn changing_currency_is_the_effect_of_exchange_rates_and_cash_stays_as_held() {
     )
     .expect("statement");
     assert!(report.reconciles);
-    let eur = Commodity("EUR".to_string());
-    let usd = Commodity("$".to_string());
+    let eur = Commodity::from("EUR");
+    let usd = Commodity::from("$");
     assert_eq!(report.exchange.total.get(&eur), Some(Dec::new(500, 0)));
     assert_eq!(
         report.exchange.total.get(&usd).map(|d| d.normalized()),

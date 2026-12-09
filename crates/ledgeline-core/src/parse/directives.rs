@@ -197,7 +197,7 @@ pub(super) fn commodity_aliases(
             let value = value.trim();
             let (symbol, quantity) = match split_commodity_number(value) {
                 Ok((symbol, number, _, _)) if !symbol.is_empty() => {
-                    (symbol, Dec::parse(&number, '.').ok())
+                    (symbol.into_owned(), Dec::parse(&number, '.').ok())
                 }
                 _ => (unquoted(value).to_string(), None),
             };

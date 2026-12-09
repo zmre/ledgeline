@@ -233,7 +233,7 @@ fn dec(value: &Dec) -> String {
 
 fn units(ma: &MixedAmount, commodity: &str) -> String {
     ma.iter()
-        .find(|(c, _)| c.0 == commodity)
+        .find(|(c, _)| c.as_str() == commodity)
         .map_or_else(|| "0".to_string(), |(_, q)| dec(q))
 }
 
@@ -456,8 +456,8 @@ fn a_counterless_line_takes_todays_default_not_one_inferred_at_the_window_start(
         p.forecast.txns[0]
             .postings
             .iter()
-            .find(|posting| posting.account.0 != "expenses:food")
-            .map(|posting| posting.account.0.clone())
+            .find(|posting| posting.account.as_str() != "expenses:food")
+            .map(|posting| posting.account.to_string())
             .expect("a counter")
     };
     // Paid from savings three times in the window: today's default.
@@ -669,7 +669,7 @@ fn a_priced_row_with_an_override_grows_through_prices_in_the_backtest() {
             .forecast
             .prices
             .iter()
-            .all(|price| price.commodity.0 == "AAPL"),
+            .all(|price| price.commodity.as_str() == "AAPL"),
     );
     assert!(!backtest.forecast.prices.is_empty(), "grown AAPL prices");
     let forward = project_cached(&s, &sides.main, 3, 2).unwrap();

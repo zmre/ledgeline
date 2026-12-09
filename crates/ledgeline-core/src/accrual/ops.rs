@@ -1270,7 +1270,7 @@ impl Loaded {
                 if at == found.settlement.posting {
                     tags.push((MATCH_TAG, link.clone()));
                 }
-                Ok(posting(&p.account.0, reversed, &tags))
+                Ok(posting(p.account.as_str(), reversed, &tags))
             })
             .collect::<Result<Vec<_>, OpsError>>()?;
         let reversal = new_transaction(

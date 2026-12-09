@@ -1183,9 +1183,9 @@ fn received_view(
     let txn = session.journal().transactions.get(settled.position);
     let mut from: Vec<String> = Vec::new();
     for posting in txn.map(|t| t.postings.as_slice()).unwrap_or_default() {
-        let account = &posting.account.0;
-        if account != &receivable.account && !from.contains(account) {
-            from.push(account.clone());
+        let account = posting.account.as_str();
+        if account != receivable.account && !from.iter().any(|f| f == account) {
+            from.push(account.to_string());
         }
     }
     ReceivedView {
@@ -1216,11 +1216,11 @@ fn entry_view(session: &Session, source: &reconcile::Source) -> EntryView {
                 t.postings
                     .iter()
                     .map(|p| PostingView {
-                        account: p.account.0.clone(),
+                        account: p.account.to_string(),
                         amounts: p
                             .amounts
                             .iter()
-                            .map(|a| money.style(Some(&a.commodity.0)).format(a.quantity))
+                            .map(|a| money.style(Some(a.commodity.as_str())).format(a.quantity))
                             .collect(),
                     })
                     .collect()

@@ -1008,7 +1008,7 @@ fn a_description_gets_the_precedent_and_the_recurring_fill() {
     assert_eq!(top.confidence, CERTAIN);
     let fill = top.recurring.as_ref().expect("a recurring fill");
     assert_eq!(fill.quantity, ledgeline_core::Dec::new(1_549, 2));
-    assert_eq!(fill.commodity.0, "$");
+    assert_eq!(fill.commodity.as_str(), "$");
     assert_eq!(fill.account, "liabilities:visa");
 }
 

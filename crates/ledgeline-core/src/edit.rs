@@ -2658,7 +2658,7 @@ impl JournalEditor {
                 posting
                     .account_as_written
                     .clone()
-                    .unwrap_or_else(|| posting.account.0.clone()),
+                    .unwrap_or_else(|| posting.account.to_string()),
                 Spelling::of(txn).account(new_account, None)?,
             )
         };
@@ -2692,7 +2692,7 @@ impl JournalEditor {
             Some(posting_index),
             "account",
             new_account,
-            updated.account.0.as_str(),
+            updated.account.as_str(),
             quoted,
         ) {
             return Err(EditError::RoundTripMismatch(Some(difference)));
@@ -4227,7 +4227,7 @@ fn locate_in_file<'a>(
 ///     precision: 2,
 /// };
 /// let amount = Amount {
-///     commodity: Commodity("$".into()),
+///     commodity: Commodity::from("$"),
 ///     quantity: Dec::new(180_000, 2),
 ///     style: dollars,
 ///     cost: None,
@@ -4463,7 +4463,7 @@ impl<'a> Spelling<'a> {
                     ..assertion.clone()
                 });
         Ok(Posting {
-            account: AccountName(self.account(&posting.account.0, paired)?),
+            account: AccountName::from(self.account(posting.account.as_str(), paired)?),
             account_as_written: None,
             amounts,
             balance_assertion,
@@ -4481,11 +4481,11 @@ impl<'a> Spelling<'a> {
         let spelled = paired
             .into_iter()
             .chain(self.was.iter().copied())
-            .find(|was| was.account.0 == account)
+            .find(|was| was.account.as_str() == account)
             .map(|was| {
                 was.account_as_written
                     .clone()
-                    .unwrap_or_else(|| was.account.0.clone())
+                    .unwrap_or_else(|| was.account.to_string())
             });
         match spelled {
             Some(spelled) => Ok(spelled),
@@ -4663,7 +4663,7 @@ fn format_header(txn: &Transaction) -> String {
 fn account_field(posting: &Posting) -> String {
     let account = match lot_subaccount_suffix(posting) {
         Some(suffix) => format!("{}{suffix}", posting.account.0),
-        None => posting.account.0.clone(),
+        None => posting.account.to_string(),
     };
     let name = match posting.ptype {
         PostingType::Regular => account,
@@ -4892,8 +4892,8 @@ impl Expected {
                 let common = Mismatch::of(
                     at_,
                     "account",
-                    want.account.0.as_str(),
-                    got.account.0.as_str(),
+                    want.account.as_str(),
+                    got.account.as_str(),
                     quoted,
                 )
                 .or_else(|| Mismatch::of(at_, "type", &want.ptype, &got.ptype, debug))
@@ -5184,7 +5184,7 @@ fn rewrite_transaction(
                     ));
                 }
                 for posting in with {
-                    refuse_line_breaks("an account", &posting.account.0)?;
+                    refuse_line_breaks("an account", posting.account.as_str())?;
                     if posting.amounts.len() > 1 || posting.generated.is_some() {
                         return Err(EditError::Unsupported(
                             "a replacement posting carries one amount and is written".to_string(),
@@ -5281,10 +5281,10 @@ fn rewrite_transaction(
                 let current = target
                     .account_as_written
                     .as_deref()
-                    .unwrap_or(&target.account.0);
+                    .unwrap_or(target.account.as_str());
                 text = rewrite_posting_account(&text, *posting, current, &spelled)?;
                 target.account_as_written = (spelled != *account).then_some(spelled);
-                target.account = AccountName(account.clone());
+                target.account = AccountName::from(account.clone());
             }
             EditOp::SetPostingComment { posting, comment } => {
                 let lines = posting_comment_lines(comment.as_deref())?;
@@ -6888,8 +6888,8 @@ fn transaction_difference(input: &Transaction, parsed: &Transaction) -> Option<B
                     Mismatch::of(
                         Some(at),
                         "account",
-                        a.account.0.as_str(),
-                        b.account.0.as_str(),
+                        a.account.as_str(),
+                        b.account.as_str(),
                         quoted,
                     )
                     .or_else(|| Mismatch::of(Some(at), "type", &a.ptype, &b.ptype, debug))
@@ -7210,7 +7210,7 @@ mod tests {
     fn dollars(mantissa: i128, places: u32) -> Amount {
         Amount {
             commodity_as_written: None,
-            commodity: Commodity("$".into()),
+            commodity: Commodity::from("$"),
             quantity: Dec::new(mantissa, places),
             style: dollar_style(),
             cost: None,
@@ -7342,7 +7342,7 @@ mod tests {
                     "expenses:travel:lodging",
                     vec![Amount {
                         commodity_as_written: None,
-                        commodity: Commodity("EUR".into()),
+                        commodity: Commodity::from("EUR"),
                         quantity: Dec::new(64500, 2),
                         style: eur_style(),
                         cost: None,
@@ -7375,7 +7375,7 @@ mod tests {
                     "assets:broker:taxable:aapl",
                     vec![Amount {
                         commodity_as_written: None,
-                        commodity: Commodity("AAPL".into()),
+                        commodity: Commodity::from("AAPL"),
                         quantity: Dec::new(10, 0),
                         style: AmountStyle {
                             side: CommoditySide::Right,
@@ -7438,7 +7438,7 @@ mod tests {
                 "assets:broker:aapl",
                 vec![Amount {
                     commodity_as_written: None,
-                    commodity: Commodity("AAPL".into()),
+                    commodity: Commodity::from("AAPL"),
                     quantity: Dec::new(10, 0),
                     style: dollar_style(),
                     cost: Some(Box::new(Cost {
@@ -7472,7 +7472,7 @@ mod tests {
                     "assets:bank:checking",
                     vec![Amount {
                         commodity_as_written: None,
-                        commodity: Commodity(String::new()),
+                        commodity: Commodity::default(),
                         quantity: Dec::new(-50, 0),
                         style: dollar_style(),
                         cost: None,
@@ -7503,9 +7503,9 @@ mod tests {
         let checking = added
             .postings
             .iter()
-            .find(|p| p.account.0 == "assets:bank:checking")
+            .find(|p| p.account.as_str() == "assets:bank:checking")
             .expect("checking posting present");
-        assert_eq!(checking.amounts[0].commodity, Commodity("$".into()));
+        assert_eq!(checking.amounts[0].commodity, Commodity::from("$"));
         assert_eq!(checking.amounts[0].quantity, Dec::new(-50, 0));
     }
 
@@ -7555,7 +7555,7 @@ mod tests {
                 "a",
                 vec![Amount {
                     commodity_as_written: None,
-                    commodity: Commodity("EUR".into()),
+                    commodity: Commodity::from("EUR"),
                     quantity: Dec::new(50, 0),
                     style: eur_style(),
                     cost: None,
@@ -7927,7 +7927,7 @@ mod tests {
         )
         .expect("parses");
         let amount = &journal.transactions[0].postings[0].amounts[0];
-        assert_eq!(amount.commodity.0, "ACME Index Fund");
+        assert_eq!(amount.commodity.as_str(), "ACME Index Fund");
         let rendered = render_amount(amount);
         assert_eq!(rendered, "40 \"ACME Index Fund\" @ $50.00");
         let again = crate::parse_journal(
@@ -8056,7 +8056,7 @@ mod edit_lines_tests {
                 .journal()
                 .accounts
                 .iter()
-                .any(|a| a.name.0 == "assets:house")
+                .any(|a| a.name.as_str() == "assets:house")
         );
         assert_eq!(editor.dirty_sources(), vec![accounts.clone()]);
         editor.save().expect("saved");

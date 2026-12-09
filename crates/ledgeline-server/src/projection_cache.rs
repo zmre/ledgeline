@@ -142,12 +142,7 @@ account equity:opening   ; type: E
     ) -> Arc<RealSide> {
         let facts = cache.facts(journal).expect("facts");
         let key = facts
-            .key(
-                today,
-                interval,
-                lookback,
-                value_in.map(|symbol| Commodity(symbol.to_string())),
-            )
+            .key(today, interval, lookback, value_in.map(Commodity::from))
             .expect("key");
         cache.side(journal, &facts, &key).expect("side")
     }

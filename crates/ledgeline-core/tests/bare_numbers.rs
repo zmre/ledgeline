@@ -35,7 +35,7 @@ fn book(name: &str) -> Journal {
 }
 
 fn bare() -> Commodity {
-    Commodity(String::new())
+    Commodity::default()
 }
 
 /// The same book in euros: a currency other than `$`, and no `P` prices either.
@@ -157,7 +157,7 @@ fn an_unpriced_euro_book_is_valued_in_euros_not_dollars() {
     )
     .expect("insights succeeds");
     assert_eq!(report.base, "EUR");
-    let eur = Commodity("EUR".to_string());
+    let eur = Commodity::from("EUR");
     assert_eq!(
         report.net_worth.current.get(&eur),
         Some(Dec::new(816_458, 2))

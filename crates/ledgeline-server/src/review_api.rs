@@ -392,7 +392,7 @@ impl From<Suggestion> for WireSuggestion {
             strong: suggestion.is_strong(),
             recurring: suggestion.recurring.map(|fill| WireRecurringFill {
                 amount: WireFillAmount {
-                    commodity: fill.commodity.0,
+                    commodity: fill.commodity.to_string(),
                     quantity: fill.quantity.into(),
                 },
                 account: fill.account,
