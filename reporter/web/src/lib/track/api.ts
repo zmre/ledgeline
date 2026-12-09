@@ -6,11 +6,15 @@ import {ApiShapeError, ApiUnreachableError, authHeaders} from "#ui/api/client.js
 import {failureMessage} from "#lib/api.js";
 import {
     isDetail,
+    isEntryAnswer,
+    isEntryData,
     isLogged,
     isQuickAnswer,
     isSlots,
     isTrackList,
     type Detail,
+    type EntryAnswer,
+    type EntryData,
     type Favourite,
     type GoalPeriodWord,
     type Interval,
@@ -90,6 +94,39 @@ export const fetchSlots = async (): Promise<Slot[]> => (await request<{slots: Sl
 
 export const savePinned = async (pinned: Favourite[]): Promise<Slot[]> =>
     (await request<{slots: Slot[]}>("PUT", "/api/track/favourites", {pinned}, isSlots)).slots;
+
+export const fetchEntryData = (): Promise<EntryData> => request("GET", "/api/track/templates", undefined, isEntryData);
+
+/** One full entry row as typed: the amount as text; none for the real row left to balance. */
+export interface EntryRowInput {
+    account: string;
+    amount?: string;
+    commodity?: string;
+    level: boolean;
+    real: boolean;
+    comment?: string;
+}
+
+export interface EntryInput {
+    journal?: string;
+    /** The date chip's word (`yesterday`, `mon`, `12-03`, ISO); today when none. */
+    date?: string;
+    description: string;
+    tags: {name: string; value: string}[];
+    note: string;
+    rows: EntryRowInput[];
+    /** Save the entry as a template by this name. */
+    saveAs?: string;
+    /** The template it was made from: it goes to that file. */
+    template?: string;
+    today: string;
+    log: boolean;
+}
+
+export const fullEntry = (input: EntryInput): Promise<EntryAnswer> => request("POST", "/api/track/entry", input, isEntryAnswer);
+
+export const markTemplate = (input: {journal: string; file: string; line: number; date: string; name: string}): Promise<{file: string; name: string}> =>
+    request("POST", "/api/track/template", input);
 
 export const setGoal = (
     journal: string,

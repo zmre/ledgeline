@@ -1,5 +1,18 @@
 import {describe, expect, it} from "vitest";
-import {answerAsk, dayLabel, favouriteOf, isPinEvent, pinnedOf, signature, slotLabel, slotOfEvent, slotOfKeys, togglePin} from "./quicklog";
+import {
+    answerAsk,
+    dayLabel,
+    favouriteOf,
+    isPinEvent,
+    pinnedOf,
+    sameFavourite,
+    signature,
+    slotLabel,
+    slotOfEvent,
+    slotOfKeys,
+    templateFavourite,
+    togglePin,
+} from "./quicklog";
 import type {Favourite, Slot} from "./types";
 
 const key = (over: Partial<KeyboardEventInit & {code: string}>) => ({
@@ -20,6 +33,7 @@ const slot = (over: Partial<Slot>): Slot => ({
     commodity: "mi",
     journal: "main.journal",
     trackerKind: "sum",
+    template: null,
     missing: false,
     ...over,
 });
@@ -82,6 +96,16 @@ describe("favourites", () => {
         expect(togglePin([run, coffee], run)).toEqual({pinned: [coffee], said: "Unpinned fitness:run."});
         const five = ["a", "b", "c", "d", "e"].map((account) => ({account, from: null, commodity: null}));
         expect(togglePin(five, run)).toHaveProperty("error");
+    });
+
+    it("may be a template, by name (plan 59 F7)", () => {
+        const lift = templateFavourite("Lift");
+        expect(slotLabel(lift)).toBe("Lift (template)");
+        expect(sameFavourite(lift, templateFavourite("Lift"))).toBe(true);
+        expect(sameFavourite(lift, {account: "", from: null, commodity: null})).toBe(false);
+        expect(pinnedOf([slot({template: "Lift", account: "", commodity: null, trackerKind: null}), slot({key: 2})])).toEqual([lift, run]);
+        expect(togglePin([run], lift)).toEqual({pinned: [run, lift], said: "Pinned Lift (template) as ⌘⌥2."});
+        expect(signature("", "", lift)).not.toBe(signature("", "", null));
     });
 });
 

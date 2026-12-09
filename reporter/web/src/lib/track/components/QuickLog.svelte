@@ -11,9 +11,16 @@
 
      The date chip is the entry's date: a date word in the line (`yesterday`,
      `mon`, `12-03`, ISO) moves it; the chip can be changed itself. A money
-     word naming several accounts lists them: `↑`/`↓` and `Enter` pick. -->
+     word naming several accounts lists them: `↑`/`↓` and `Enter` pick.
+
+     Full entry (plan 59): `Tab` from the line (when there's no name to
+     complete), the toggle, or `Q` from anywhere turns the line into a form
+     of several rows (FullEntry), starting from what the line read. Templates
+     (transactions tagged `template:NAME`) are found by name as you type:
+     `Tab` opens the first, prefilled. A template can be pinned (`⌘⌥P` while
+     it is open) and shows in the recents once used. -->
 <script lang="ts">
-    import {onMount, untrack} from "svelte";
+    import {onMount, tick, untrack} from "svelte";
     import {IS_MAC} from "#ui/keys/chord.js";
     import {app} from "#lib/app.svelte.js";
     import {dismissible} from "#ui/keys/dismissible.js";
@@ -21,11 +28,25 @@
     import {PRIORITY} from "#ui/keys/types.js";
     import {quickLog, savePinned, type QuickInput} from "../api.js";
     import {complete, completions, shiftDate} from "../format.js";
-    import {answerAsk, dayLabel, favouriteOf, isPinEvent, pinnedOf, signature, slotLabel, slotOfEvent, togglePin} from "../quicklog.js";
+    import {blankDraft, draftFromPreview, draftFromTemplate, matchTemplates, type EntryDraft} from "../fullentry.js";
+    import {answerAsk, dayLabel, favouriteOf, isPinEvent, pinnedOf, signature, slotLabel, slotOfEvent, templateFavourite, togglePin} from "../quicklog.js";
     import {track} from "../store.svelte.js";
-    import type {Favourite, QuickAsk, QuickPreview, Slot} from "../types.js";
+    import type {EntryAnswer, Favourite, QuickAsk, QuickPreview, Slot, Template} from "../types.js";
+    import FullEntry from "./FullEntry.svelte";
 
-    registerKeys({id: "quick-log", priority: PRIORITY.overlay, modal: true, bindings: []});
+    /** Full entry's row keys (plan 59 F2), live while the form is shown; they show in `?` help. */
+    const inForm = (): boolean => form !== null;
+    registerKeys({
+        id: "quick-log",
+        priority: PRIORITY.overlay,
+        modal: true,
+        bindings: [
+            {keys: "mod+Enter", label: "Full entry: add a row", group: "Track", fields: true, enabled: inForm, run: () => form?.addRow()},
+            {keys: "mod+Backspace", label: "Full entry: remove the row", group: "Track", fields: true, enabled: inForm, run: () => form?.dropRow()},
+            {keys: "alt+ArrowUp", label: "Full entry: move the row up", group: "Track", fields: true, enabled: inForm, run: () => form?.shiftRow(-1)},
+            {keys: "alt+ArrowDown", label: "Full entry: move the row down", group: "Track", fields: true, enabled: inForm, run: () => form?.shiftRow(1)},
+        ],
+    });
 
     const PREVIEW_MS = 150;
     const SLOT_HINT = IS_MAC ? "⌘⌥" : "Ctrl+Alt+";
@@ -43,6 +64,10 @@
     let input = $state<HTMLInputElement | null>(null);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let asked = 0;
+    /** The full entry form, when shown (plan 59). */
+    let full = $state<EntryDraft | null>(null);
+    let form = $state<ReturnType<typeof FullEntry> | null>(null);
+    let fullDate = $state<string | null>(null);
 
     const slots = $derived(track.slots ?? []);
     const names = $derived(track.trackers.map((t) => ({account: t.account, leaf: t.leaf})));
@@ -53,7 +78,9 @@
     const currentAsk = $derived(ask !== null && ask.sig === sig ? ask : null);
     const today = track.today();
     const yesterday = shiftDate(today, -1);
-    const chipDate = $derived(current?.date ?? (dateWord === "" ? today : null));
+    const chipDate = $derived((full !== null ? fullDate : current?.date) ?? (dateWord === "" ? today : null));
+    const templates = $derived(track.entryData?.templates ?? []);
+    const found = $derived(pick === null && full === null ? matchTemplates(line, templates) : []);
 
     function close(): void {
         clearTimeout(timer);
@@ -62,14 +89,16 @@
     }
 
     onMount(() => {
-        input?.focus();
-        void track.loadSlots().then((loaded) => {
+        if (track.quickFull) openFull(blankDraft());
+        else input?.focus();
+        const data = track.entryData === null ? track.loadEntryData() : Promise.resolve(track.entryData);
+        void Promise.all([track.loadSlots(), data]).then(([loaded]) => {
             const wanted = track.quickSlot;
             if (wanted !== null) choose(loaded.find((s) => s.key === wanted) ?? null, wanted);
         });
     });
 
-    /** Pick `slot` (digit `key` when it is empty or gone). */
+    /** Pick `slot` (digit `key` when it is empty or gone); a template's opens full entry. */
     function choose(slot: Slot | null, key: number): void {
         if (slot === null) {
             problem = `Slot ${SLOT_HINT}${key} is empty. Type an entry, then ${SLOT_HINT}P pins it.`;
@@ -78,8 +107,51 @@
         if (slot.missing) {
             problem = `${slotLabel(slot)} isn't in these books any more. ${SLOT_HINT}P unpins it once picked.`;
         } else problem = null;
+        if (slot.template !== null && !slot.missing) {
+            const template = templates.find((t) => t.name === slot.template);
+            if (template !== undefined) {
+                useTemplate(template);
+                return;
+            }
+        }
+        full = null;
         pick = slot;
         input?.focus();
+    }
+
+    /** Show the full entry form with `draft`, and focus its first field. */
+    function openFull(draft: EntryDraft): void {
+        full = draft;
+        problem = null;
+        void tick().then(() => form?.focusFirst());
+    }
+
+    /** Full entry, prefilled from `template` (F6). */
+    function useTemplate(template: Template): void {
+        pick = null;
+        line = "";
+        openFull(draftFromTemplate(template));
+    }
+
+    /** The quick line becomes a full entry: what it read, else an empty form. */
+    function toFull(): void {
+        if (full !== null) return;
+        openFull(current === null ? blankDraft() : draftFromPreview(current));
+    }
+
+    /** Back to the one-line logger. */
+    function toLine(): void {
+        full = null;
+        void tick().then(() => input?.focus());
+    }
+
+    function written(answer: EntryAnswer, draft: EntryDraft): void {
+        if (answer.logged !== undefined) track.afterLog(answer.preview.journal, answer.logged, draft.description === "" ? "entry" : `“${draft.description}”`);
+        if (draft.saveAs) app.say(`Saved the template ${draft.saveName.trim()}. ${SLOT_HINT}P pins it once open.`);
+        close();
+        track.slots = null;
+        track.entryData = null;
+        void track.load();
     }
 
     function request(log: boolean): QuickInput {
@@ -156,9 +228,17 @@
     }
 
     async function pin(): Promise<void> {
-        const favourite = pickFavourite ?? (current === null ? null : favouriteOf(current));
+        const favourite =
+            full !== null
+                ? full.template === null
+                    ? null
+                    : templateFavourite(full.template)
+                : (pickFavourite ?? (current === null ? null : favouriteOf(current)));
         if (favourite === null) {
-            problem = `Pick or type an entry first; ${SLOT_HINT}P pins it.`;
+            problem =
+                full !== null
+                    ? `Only a template can be pinned from full entry: save this one as a template, then open it (${SLOT_HINT}P).`
+                    : `Pick or type an entry first; ${SLOT_HINT}P pins it.`;
             return;
         }
         const change = togglePin(pinnedOf(slots), favourite);
@@ -170,7 +250,7 @@
             track.slots = await savePinned(change.pinned);
             app.say(change.said);
             // A pick that was unpinned stays picked, as what it is.
-            if (pick !== null) pick = track.slots.find((s) => s.account === pick?.account && s.from === pick?.from) ?? pick;
+            if (pick !== null) pick = track.slots.find((s) => s.account === pick?.account && s.from === pick?.from && s.template === pick?.template) ?? pick;
         } catch (e) {
             problem = e instanceof Error ? e.message : String(e);
         }
@@ -208,6 +288,8 @@
         if (event.key === "Enter") {
             event.preventDefault();
             if (currentAsk !== null) answer(currentAsk.value.candidates[currentAsk.selected]);
+            // A line that reads as no entry but names one template opens it.
+            else if (current === null && found.length === 1) useTemplate(found[0]);
             else void submit();
         } else if (event.key === " " && line === "" && pick?.trackerKind === "check") {
             event.preventDefault();
@@ -219,6 +301,12 @@
         } else if (event.key === "Tab" && !event.shiftKey && suggestions.length > 0) {
             event.preventDefault();
             line = complete(line, suggestions[0]);
+        } else if (event.key === "Tab" && !event.shiftKey && pick === null) {
+            // No name to complete: a template the line names, else full entry (plan 59 F1).
+            event.preventDefault();
+            const template = found[0];
+            if (template !== undefined) useTemplate(template);
+            else toFull();
         }
     }
 
@@ -232,12 +320,14 @@
             event.preventDefault();
             dateWord = dateDraft.trim().toLowerCase() === "today" ? "" : dateDraft.trim();
             editingDate = false;
-            input?.focus();
+            if (full === null) input?.focus();
+            else void form?.focusFirst();
         } else if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
             editingDate = false;
-            input?.focus();
+            if (full === null) input?.focus();
+            else void form?.focusFirst();
         }
     }
 
@@ -257,30 +347,36 @@
     use:dismissible={{onDismiss: close, trap: true}}
 >
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="modal-box flex max-w-xl flex-col gap-3" onkeydown={onDialogKey}>
+    <div class="modal-box flex flex-col gap-3 {full === null ? 'max-w-xl' : 'max-w-4xl'}" onkeydown={onDialogKey}>
         <div class="flex items-center gap-2">
-            <label class="input min-w-0 flex-1">
-                {#if pick !== null}
-                    <span class="badge max-w-[50%] truncate badge-primary" data-testid="quick-log-pick" title={slotLabel(pick)}>{slotLabel(pick)}</span>
-                {:else}
-                    <span class="text-base-content/60">Log</span>
-                {/if}
-                <input
-                    bind:this={input}
-                    class="grow"
-                    placeholder={pick === null
-                        ? "3.1 run yesterday · cash $5 coffee"
-                        : pick.trackerKind === "check"
-                          ? "space checks it off"
-                          : "a number, then Enter"}
-                    autocomplete="off"
-                    spellcheck="false"
-                    bind:value={line}
-                    {onkeydown}
-                    aria-describedby="quick-log-status"
-                    data-testid="quick-log-input"
-                />
-            </label>
+            {#if full !== null}
+                <h3 class="mr-auto truncate font-semibold" data-testid="full-entry-title">
+                    {full.template === null ? "Full entry" : `From the template ${full.template}`}
+                </h3>
+            {:else}
+                <label class="input min-w-0 flex-1">
+                    {#if pick !== null}
+                        <span class="badge max-w-[50%] truncate badge-primary" data-testid="quick-log-pick" title={slotLabel(pick)}>{slotLabel(pick)}</span>
+                    {:else}
+                        <span class="text-base-content/60">Log</span>
+                    {/if}
+                    <input
+                        bind:this={input}
+                        class="grow"
+                        placeholder={pick === null
+                            ? "3.1 run yesterday · cash $5 coffee"
+                            : pick.trackerKind === "check"
+                              ? "space checks it off"
+                              : "a number, then Enter"}
+                        autocomplete="off"
+                        spellcheck="false"
+                        bind:value={line}
+                        {onkeydown}
+                        aria-describedby="quick-log-status"
+                        data-testid="quick-log-input"
+                    />
+                </label>
+            {/if}
             {#if editingDate}
                 <input
                     class="input w-36"
@@ -307,54 +403,92 @@
                         </span>{/if}
                 </button>
             {/if}
+            <button
+                type="button"
+                class="btn btn-ghost btn-xs"
+                data-control
+                onclick={() => (full === null ? toFull() : toLine())}
+                title={full === null ? "Several rows in one entry (Tab from the line)" : "Back to the one-line logger"}
+                data-testid="quick-log-mode"
+            >
+                {full === null ? "Full entry" : "Quick line"}
+            </button>
         </div>
 
-        {#if suggestions.length > 0}
-            <p class="text-xs text-base-content/60">
-                <kbd class="kbd kbd-xs">Tab</kbd>
-                {suggestions.join(" · ")}
-            </p>
-        {/if}
-
-        <div id="quick-log-status" aria-live="polite" class="min-h-6 text-sm">
-            {#if problem !== null}
-                <p class="text-error" data-testid="quick-log-error">{problem}</p>
-            {:else if currentAsk !== null}
-                <div data-testid="quick-log-ask">
-                    <p>
-                        <code>{currentAsk.value.word}</code> could be any of these: <kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd> and
-                        <kbd class="kbd kbd-xs">Enter</kbd> pick one.
-                    </p>
-                    <ul class="menu w-full p-0" role="listbox" aria-label="Accounts for {currentAsk.value.word}">
-                        {#each currentAsk.value.candidates as candidate, i (candidate)}
-                            <li role="option" aria-selected={i === currentAsk.selected}>
-                                <button type="button" data-control class:menu-active={i === currentAsk.selected} onclick={() => answer(candidate)}>
-                                    {candidate}
-                                </button>
-                            </li>
-                        {/each}
-                    </ul>
-                </div>
-            {:else if current !== null && current.type === "money"}
-                <div data-testid="quick-log-preview" data-type="money">
-                    <pre class="rounded-box bg-base-200 p-2 text-xs" data-testid="quick-log-entry">{current.text}</pre>
-                    <p class="text-base-content/60"><kbd class="kbd kbd-xs">Enter</kbd> writes this entry</p>
-                </div>
-            {:else if current !== null && current.type === "tracker"}
-                <p data-testid="quick-log-preview" data-type="tracker">
-                    <strong>{current.tracker}</strong>
-                    {current.value} on {current.date}{#each current.tags as tag (tag.name)}&ensp;<code>
-                            {tag.name}:{tag.value}
-                        </code>{/each}{#if current.note !== ""}&ensp;“{current.note}”{/if}
-                    <span class="text-base-content/60">— <kbd class="kbd kbd-xs">Enter</kbd> logs it</span>
-                </p>
-            {:else}
-                <p class="text-base-content/60">
-                    A tracker and a value (<code>3.1 run</code>), or money (<code>cash $5 coffee</code>); tags (<code>name:value</code>), a date and
-                    <code>; a note</code>, in any order.
+        {#if full !== null}
+            <FullEntry bind:this={form} bind:draft={full} {dateWord} onWritten={written} onDate={(date) => (fullDate = date)} />
+        {:else}
+            {#if suggestions.length > 0}
+                <p class="text-xs text-base-content/60">
+                    <kbd class="kbd kbd-xs">Tab</kbd>
+                    {suggestions.join(" · ")}
                 </p>
             {/if}
-        </div>
+
+            <div id="quick-log-status" aria-live="polite" class="min-h-6 text-sm">
+                {#if problem !== null && found.length === 0}
+                    <p class="text-error" data-testid="quick-log-error">{problem}</p>
+                {:else if currentAsk !== null}
+                    <div data-testid="quick-log-ask">
+                        <p>
+                            <code>{currentAsk.value.word}</code> could be any of these: <kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd> and
+                            <kbd class="kbd kbd-xs">Enter</kbd> pick one.
+                        </p>
+                        <ul class="menu w-full p-0" role="listbox" aria-label="Accounts for {currentAsk.value.word}">
+                            {#each currentAsk.value.candidates as candidate, i (candidate)}
+                                <li role="option" aria-selected={i === currentAsk.selected}>
+                                    <button type="button" data-control class:menu-active={i === currentAsk.selected} onclick={() => answer(candidate)}>
+                                        {candidate}
+                                    </button>
+                                </li>
+                            {/each}
+                        </ul>
+                    </div>
+                {:else if current !== null && current.type === "money"}
+                    <div data-testid="quick-log-preview" data-type="money">
+                        <pre class="rounded-box bg-base-200 p-2 text-xs" data-testid="quick-log-entry">{current.text}</pre>
+                        <p class="text-base-content/60"><kbd class="kbd kbd-xs">Enter</kbd> writes this entry</p>
+                    </div>
+                {:else if current !== null && current.type === "tracker"}
+                    <p data-testid="quick-log-preview" data-type="tracker">
+                        <strong>{current.tracker}</strong>
+                        {current.value} on {current.date}{#each current.tags as tag (tag.name)}&ensp;<code>
+                                {tag.name}:{tag.value}
+                            </code>{/each}{#if current.note !== ""}&ensp;“{current.note}”{/if}
+                        <span class="text-base-content/60">— <kbd class="kbd kbd-xs">Enter</kbd> logs it</span>
+                    </p>
+                {:else}
+                    <p class="text-base-content/60">
+                        A tracker and a value (<code>3.1 run</code>), or money (<code>cash $5 coffee</code>); tags (<code>name:value</code>), a date and
+                        <code>; a note</code>, in any order.
+                    </p>
+                {/if}
+            </div>
+
+            {#if found.length > 0}
+                <ul class="flex flex-col gap-1 text-sm" aria-label="Templates" data-testid="quick-log-templates">
+                    {#each found as template, i (template.journal + template.name)}
+                        <li>
+                            <button
+                                type="button"
+                                data-control
+                                class="btn w-full justify-start btn-ghost btn-sm"
+                                onclick={() => useTemplate(template)}
+                                data-testid="quick-log-template"
+                                data-name={template.name}
+                            >
+                                {#if i === 0}<kbd class="kbd kbd-xs">Tab</kbd>{/if}
+                                <span class="truncate">{template.name}</span>
+                                <span class="truncate text-base-content/60">
+                                    template · {template.rows.length}
+                                    {template.rows.length === 1 ? "row" : "rows"}
+                                </span>
+                            </button>
+                        </li>
+                    {/each}
+                </ul>
+            {/if}
+        {/if}
 
         {#if slots.length > 0}
             <ul class="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2" aria-label="Favourites" data-testid="quick-log-slots">
@@ -372,7 +506,7 @@
                         >
                             <kbd class="kbd kbd-xs">{SLOT_HINT}{slot.key}</kbd>
                             <span class="truncate">{slotLabel(slot)}</span>
-                            {#if slot.commodity !== null}<span class="text-base-content/60">{slot.commodity}</span>{/if}
+                            {#if slot.commodity !== null && slot.commodity !== undefined}<span class="text-base-content/60">{slot.commodity}</span>{/if}
                             {#if slot.kind === "pinned"}<span class="ml-auto text-xs text-base-content/50" aria-label="pinned">★</span>{/if}
                         </button>
                     </li>

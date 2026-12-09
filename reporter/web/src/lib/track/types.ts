@@ -137,11 +137,15 @@ export interface QuickAnswer {
     logged?: Logged;
 }
 
-/** A quick-log favourite (plan 58 U9): a tracker, or a money pair (`from`), and the commodity a bare number is in. */
+/**
+ * A quick-log favourite (plan 58 U9): a tracker, or a money pair (`from`), and the commodity a bare number is in;
+ * or an entry template by name (plan 59 F7; its account is empty).
+ */
 export interface Favourite {
     account: string;
     from: string | null;
     commodity: string | null;
+    template?: string | null;
 }
 
 /** One of the logger's ten slots: 1–5 pinned, 6–0 the trackers logged most recently. */
@@ -151,8 +155,60 @@ export interface Slot extends Favourite {
     kind: "pinned" | "recent";
     journal: string | null;
     trackerKind: TrackerKind | null;
-    /** Its account (or pair) isn't in the books. */
+    /** The template it names (plan 59 F7), or null. */
+    template: string | null;
+    /** Its account (or pair, or template) isn't in the books. */
     missing: boolean;
+}
+
+/** One row of a template (plan 59 F6): its amount is only a hint. */
+export interface TemplateRow {
+    account: string;
+    amount: string | null;
+    commodity: string | null;
+    level: boolean;
+    real: boolean;
+}
+
+/** A transaction tagged `template:NAME` (plan 59 F4). Every text comes from the books: shown as text. */
+export interface Template {
+    journal: string;
+    name: string;
+    date: string;
+    description: string;
+    tags: {name: string; value: string}[];
+    rows: TemplateRow[];
+    file: string;
+    line: number;
+    lastUsed: string | null;
+}
+
+/** An account full entry offers, and the commodity a new row in it starts with (F2). */
+export interface EntryAccount {
+    journal: string;
+    account: string;
+    unit: string | null;
+}
+
+/** Full entry's data: `GET /api/track/templates`. */
+export interface EntryData {
+    templates: Template[];
+    accounts: EntryAccount[];
+    warnings: string[];
+}
+
+/** A full entry read back: the transaction exactly as it will be written, and where. */
+export interface EntryPreview {
+    journal: string;
+    file: string;
+    why: string;
+    date: string;
+    text: string;
+}
+
+export interface EntryAnswer {
+    preview: EntryPreview;
+    logged?: Logged;
 }
 
 export interface Entry {
@@ -205,6 +261,19 @@ export function isLogged(v: unknown): v is Logged {
 
 export function isQuickAnswer(v: unknown): v is QuickAnswer {
     return isObject(v) && (isObject(v.preview) || isObject(v.ask));
+}
+
+export function isEntryData(v: unknown): v is EntryData {
+    return (
+        isObject(v) &&
+        Array.isArray(v.templates) &&
+        Array.isArray(v.accounts) &&
+        v.templates.every((t) => isObject(t) && isString(t.name) && Array.isArray(t.rows))
+    );
+}
+
+export function isEntryAnswer(v: unknown): v is EntryAnswer {
+    return isObject(v) && isObject(v.preview) && isString(v.preview.text);
 }
 
 export function isSlots(v: unknown): v is {slots: Slot[]} {
