@@ -173,10 +173,22 @@ pub(crate) enum AppError {
     Bench(String),
 }
 
-/// Counts nothing in this process; enforces the memory budget in a workbook
-/// worker. See `ledgeline::run_worker_if_requested`.
+/// mimalloc under the workbook worker's memory budget: counts nothing in this
+/// process, enforces the budget in a worker (`ledgeline::run_worker_if_requested`).
+///
+/// One allocator for the whole process, worker or not: the budget only counts
+/// requested sizes, so it holds over mimalloc as it did over `System`, and a
+/// process cannot switch allocators once it has learned it is a worker (its
+/// earlier blocks would be freed by the wrong one).
+#[cfg(feature = "mimalloc")]
 #[global_allocator]
-static ALLOCATOR: ledgeline::WorkerAllocator = ledgeline::WorkerAllocator;
+static ALLOCATOR: ledgeline::WorkerAllocator<mimalloc::MiMalloc> =
+    ledgeline::WorkerAllocator::wrapping(mimalloc::MiMalloc);
+
+/// The budget over the system allocator, in a build without `mimalloc`.
+#[cfg(not(feature = "mimalloc"))]
+#[global_allocator]
+static ALLOCATOR: ledgeline::WorkerAllocator = ledgeline::WorkerAllocator::system();
 
 fn main() -> ExitCode {
     // A re-execution of this binary to parse one workbook in isolation. First,
