@@ -16,6 +16,14 @@
 #                                                  (graphics-sources/invoicer-script-i.py)
 #   assets/LedgelineInvoicer.icon/                 its Icon Composer document: Ledgeline's
 #                                                  layers plus Assets/i.svg, fill swapped
+#   graphics-sources/ledgeline-reporter-logo-no-word.svg
+#                                                  Ledgeline Reporter's flat logo: the same
+#                                                  artwork on red (#BC1423: the indigo's
+#                                                  OKLCH L and C at hue 25°, in sRGB gamut
+#                                                  unclamped) plus a script "r" drawn as a
+#                                                  path (graphics-sources/reporter-script-r.py)
+#   assets/LedgelineReporter.icon/                 its Icon Composer document: Ledgeline's
+#                                                  layers plus Assets/r.svg, fill swapped
 #
 # Outputs (all committed):
 #
@@ -46,6 +54,19 @@
 #   The invoicer's "-small" files are copies of the full ones, not a zoomed
 #   crop: its "i" sits low on the right, and any crop that keeps both it and
 #   the arrowhead puts them under the squircle mask's corners.
+#
+#   reporter/web/static/ledgeline-reporter-icon{,-small}.svg   the same for Reporter's SPA
+#                                              (top-bar mark and browser-tab icon)
+#   assets/reporter/Assets.car                 Reporter's compiled icon (CFBundleIconName
+#                                              LedgelineReporter)
+#   assets/reporter/ledgeline-reporter{,-small}.png   its flattened render, for the icns
+#                                              and hicolor icons; "-small" a copy, as the
+#                                              invoicer's (the "r" sits where the "i" does)
+#   reporter/crates/ledgeline-reporter/src/app/window-icon{,-small}.png   its window icons
+#
+#   assets/windows/{ledgeline,ledgeline-invoicer,ledgeline-reporter}.ico
+#                                   the Windows installers' and portable zips' icons:
+#                                   each app's flattened 1024² render at 256–16px
 #
 # WHY COMMITTED rather than built by flake.nix: `actool` and `ictool` ship only
 # inside Xcode, which the Nix sandbox cannot reach. So this runs by hand on a
@@ -130,10 +151,18 @@ window_icon() { # <flattened.png> <output.png> <side>
     magick "$1" -trim +repage -resize "$3x$3" -background none -gravity center \
         -extent "$3x$3" -depth 8 -strip "PNG32:$2"
 }
+
+# 6b. Windows .ico (installer, Start menu, file associations): every standard
+#     size from the untrimmed flattened render, so the squircle keeps the same
+#     margin as other apps' icons.
+windows_ico() { # <flattened.png> <output.ico>
+    magick "$1" -define icon:auto-resize=256,128,64,48,32,24,16 "$2"
+}
 window_icon assets/ledgeline.png crates/ledgeline-server/src/window-icon.png 256
 window_icon assets/ledgeline-small.png crates/ledgeline-server/src/window-icon-small.png 32
+windows_ico assets/ledgeline.png assets/windows/ledgeline.ico
 
-echo "regenerated: web/static/ledgeline-icon{,-small}.svg docs/images/ledgeline-icon.svg docs/.mbr/favicon.png assets/Assets.car assets/ledgeline{,-small}.png crates/ledgeline-server/src/window-icon{,-small}.png"
+echo "regenerated: web/static/ledgeline-icon{,-small}.svg docs/images/ledgeline-icon.svg docs/.mbr/favicon.png assets/Assets.car assets/ledgeline{,-small}.png crates/ledgeline-server/src/window-icon{,-small}.png assets/windows/ledgeline.ico"
 
 # ---- Ledgeline Invoicer: the same steps for the invoicer's icon ------------
 # No docs copy or favicon: the invoicer has no docs site of its own yet.
@@ -156,5 +185,32 @@ render_flat "$INV_ICON" assets/invoicer/ledgeline-invoicer.png
 cp assets/invoicer/ledgeline-invoicer.png assets/invoicer/ledgeline-invoicer-small.png
 window_icon assets/invoicer/ledgeline-invoicer.png invoicer/crates/ledgeline-invoicer/src/app/window-icon.png 256
 window_icon assets/invoicer/ledgeline-invoicer-small.png invoicer/crates/ledgeline-invoicer/src/app/window-icon-small.png 32
+windows_ico assets/invoicer/ledgeline-invoicer.png assets/windows/ledgeline-invoicer.ico
 
-echo "regenerated: invoicer/web/static/ledgeline-invoicer-icon{,-small}.svg assets/invoicer/Assets.car assets/invoicer/ledgeline-invoicer{,-small}.png invoicer/crates/ledgeline-invoicer/src/app/window-icon{,-small}.png"
+echo "regenerated: invoicer/web/static/ledgeline-invoicer-icon{,-small}.svg assets/invoicer/Assets.car assets/invoicer/ledgeline-invoicer{,-small}.png invoicer/crates/ledgeline-invoicer/src/app/window-icon{,-small}.png assets/windows/ledgeline-invoicer.ico"
+
+# ---- Ledgeline Reporter: the same steps again -------------------------------
+# As the invoicer's: no docs favicon (docs/reporter/ lives in Ledgeline's
+# site), "-small" files are copies of the full ones.
+REP_SRC=graphics-sources/ledgeline-reporter-logo-no-word.svg
+REP_ICON="$PWD/assets/LedgelineReporter.icon"
+mkdir -p reporter/web/static assets/reporter
+
+sed -E 's/viewBox="[^"]*"/viewBox="91.07 93.6 951.65 951.65"/' "$REP_SRC" > reporter/web/static/ledgeline-reporter-icon.svg
+cp reporter/web/static/ledgeline-reporter-icon.svg reporter/web/static/ledgeline-reporter-icon-small.svg
+
+mkdir "$tmp/reporter"
+xcrun actool "$REP_ICON" --compile "$tmp/reporter" --app-icon LedgelineReporter \
+    --enable-on-demand-resources NO --development-region en \
+    --target-device mac --platform macosx --minimum-deployment-target 10.15 \
+    --output-partial-info-plist "$tmp/reporter/partial.plist" \
+    --output-format human-readable-text 2>&1 | grep -v 'unhandled Platform key' || true
+cp "$tmp/reporter/Assets.car" assets/reporter/Assets.car
+
+render_flat "$REP_ICON" assets/reporter/ledgeline-reporter.png
+cp assets/reporter/ledgeline-reporter.png assets/reporter/ledgeline-reporter-small.png
+window_icon assets/reporter/ledgeline-reporter.png reporter/crates/ledgeline-reporter/src/app/window-icon.png 256
+window_icon assets/reporter/ledgeline-reporter-small.png reporter/crates/ledgeline-reporter/src/app/window-icon-small.png 32
+windows_ico assets/reporter/ledgeline-reporter.png assets/windows/ledgeline-reporter.ico
+
+echo "regenerated: reporter/web/static/ledgeline-reporter-icon{,-small}.svg assets/reporter/Assets.car assets/reporter/ledgeline-reporter{,-small}.png reporter/crates/ledgeline-reporter/src/app/window-icon{,-small}.png assets/windows/ledgeline-reporter.ico"

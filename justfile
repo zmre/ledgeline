@@ -223,6 +223,7 @@ golden:
 
 # Regenerate the derived logo/icon assets (Assets.car, ledgeline.png, favicons)
 # from graphics-sources/ and assets/Ledgeline.icon. macOS + Xcode 26 only.
+# MERGE SEAM (logo): also Invoicer's and Reporter's icons and the Windows .icos.
 icons:
     ./scripts/gen-icons.sh
 
