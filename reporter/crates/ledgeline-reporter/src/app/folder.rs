@@ -55,6 +55,9 @@ pub(crate) struct OpenFolder {
     /// The folder the last export was saved in (plan 58 D6: PDF and Excel
     /// both start there, else in the books folder). Memory only.
     export_dir: Mutex<Option<PathBuf>>,
+    /// Report texts handed to the editors, by revision (decisions
+    /// 2026-12-09): a save after a snapshot write is rebased, not refused.
+    served: super::served::ServedTexts,
     /// `snapshots: auto`'s throttle (plan 57 §5). Memory only.
     #[cfg(feature = "server")]
     auto_snapshots: super::auto_snapshots::AutoSnapshots,
@@ -156,6 +159,7 @@ impl OpenFolder {
             changes: events::channel(),
             inputs: Mutex::new(HashMap::new()),
             export_dir: Mutex::new(None),
+            served: super::served::ServedTexts::default(),
             #[cfg(feature = "server")]
             auto_snapshots: super::auto_snapshots::AutoSnapshots::default(),
         })
@@ -182,6 +186,11 @@ impl OpenFolder {
     /// Reporter's view of the folder.
     pub(crate) fn report_root(&self) -> &ReportRoot {
         &self.report_root
+    }
+
+    /// The report texts handed to the editors, by revision.
+    pub(crate) fn served(&self) -> &super::served::ServedTexts {
+        &self.served
     }
 
     /// MBR's router for this folder.

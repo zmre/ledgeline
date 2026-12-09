@@ -14,6 +14,7 @@
     import {PRIORITY} from "#ui/keys/types.js";
     import {areaAt, colourSlot, cssTemplate, MAX_TRACKS, normalizeGap, normalizeTrack, resize, setTrack, type Area, type Cursor} from "#lib/layout/model.js";
     import {layoutEditor, type LayoutDraft} from "#lib/layout/store.svelte.js";
+    import SaveConflict from "../editor/SaveConflict.svelte";
     import LayoutCanvas from "./LayoutCanvas.svelte";
     import LayoutPreview from "./LayoutPreview.svelte";
     import {SECTION_DRAG_TYPE} from "./drag.js";
@@ -148,6 +149,14 @@
                 <button type="button" class="btn btn-warning btn-xs" data-control onclick={() => layoutEditor.requestClose()}>Discard</button>
                 <button type="button" class="btn btn-xs" data-control onclick={() => (draft.confirmDiscard = false)}>Keep editing</button>
             </div>
+        {/if}
+        {#if draft.conflict !== null}
+            <SaveConflict
+                message={draft.conflict}
+                testid="layout-conflict"
+                onReload={() => void layoutEditor.reload()}
+                onCopy={() => void layoutEditor.copyDraft()}
+            />
         {/if}
         {#if draft.saveError !== null}<p class="rounded bg-error/10 px-2 py-1 text-sm text-error" role="alert" data-testid="layout-save-error">
                 {draft.saveError}

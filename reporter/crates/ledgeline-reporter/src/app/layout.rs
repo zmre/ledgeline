@@ -30,7 +30,7 @@ use serde_json::json;
 use super::AppState;
 use super::api::{ApiError, ApiResult, blocking, body, open_folder};
 use super::blocks;
-use super::editor::{announce, edit_error, opened, saved_json, store_error, write};
+use super::editor::{announce, edit_error, opened, saved_json, served, store_error, write};
 
 /// The layout editor's routes (merged into the token routes).
 pub(crate) fn routes() -> Router<AppState> {
@@ -60,7 +60,7 @@ async fn read(State(state): State<AppState>, Query(query): Query<PathQuery>) -> 
         let mut value =
             serde_json::to_value(&read).map_err(|e| ApiError::internal(e.to_string()))?;
         value["path"] = json!(path.to_string());
-        value["revision"] = json!(opened.revision.token());
+        value["revision"] = json!(served(&folder, &path, &opened));
         // The compact text the current layout would write, for the editor's
         // "unchanged" check.
         value["compact"] = json!(read.layout.as_ref().map(to_template));

@@ -7,6 +7,7 @@ import {app} from "../app.svelte.js";
 import type {BlockResult} from "../types.js";
 import * as api from "./api.js";
 import {composeBody} from "./body.js";
+import {blockUnchanged, SaveConflict, saveRebasing, textUnchanged} from "./rebase.js";
 import type {DisplaySpec, Pivots, Saved, Schema, SourceForm, Thumbnails} from "./types.js";
 
 export type EditorTab = "source" | "display";
@@ -25,6 +26,9 @@ export class BlockDraft {
     readonly after: string | null;
     revision: string;
     readonly original: string;
+    /** The block's place in the report when it opened (a conflict's Reload
+     *  finds it there when its body, and so its id, changed). */
+    ordinal: number | null = null;
     source = $state("");
     displays = $state<DisplaySpec[]>([]);
     /** The builder's fields; null while the source doesn't validate. */
@@ -40,6 +44,8 @@ export class BlockDraft {
     thumbs = $state<Thumbnails | null>(null);
     saving = $state(false);
     saveError = $state<string | null>(null);
+    /** The block changed on disk since the draft opened: Reload or Copy my text. */
+    conflict = $state<string | null>(null);
     confirmDiscard = $state(false);
     #previewTimer: ReturnType<typeof setTimeout> | undefined;
     #inspectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -214,8 +220,20 @@ export interface SourceDraft {
     revision: string;
     original: string;
     error: string | null;
+    /** The file changed on disk since the view opened: Reload or Copy my text. */
+    conflict: string | null;
     saving: boolean;
     confirmDiscard: boolean;
+}
+
+/** Put the user's own text on the clipboard (a conflict's Copy my text). */
+export async function copyText(text: string): Promise<void> {
+    try {
+        await navigator.clipboard.writeText(text);
+        app.say("Copied your text.");
+    } catch (error) {
+        app.say(`Couldn't copy: ${message(error)}`, "error");
+    }
 }
 
 export class EditorStore {
@@ -256,18 +274,20 @@ export class EditorStore {
         }
     }
 
-    /** `e`: edit block `id` of the report shown. */
-    async openBlock(id: string): Promise<void> {
+    /** `e`: edit block `id` of the report shown (or, when no block has that
+     *  id any more, the block at `ordinal`). */
+    async openBlock(id: string, ordinal: number | null = null): Promise<void> {
         const path = app.path;
         if (path === null) return;
         this.loading = "Opening the block…";
         try {
             await this.ensureSchema();
             const source = await api.fetchSource(path);
-            const block = source.blocks.find((b) => b.id === id);
+            const block = source.blocks.find((b) => b.id === id) ?? source.blocks.find((b) => ordinal !== null && b.ordinal === ordinal);
             if (block === undefined) throw new Error("that block is gone; the report changed");
             if (block.nested) throw new Error("this block is inside a list or a quote: edit it in the report's markdown (E)");
-            const draft = new BlockDraft(path, id, null, source.revision, block.body);
+            const draft = new BlockDraft(path, block.id, null, source.revision, block.body);
+            draft.ordinal = block.ordinal;
             await draft.load(block.body);
             this.draft = draft;
             void this.loadPivots(path);
@@ -303,25 +323,48 @@ export class EditorStore {
         }
     }
 
-    /** `mod+s` in the drawer. */
+    /** `mod+s` in the drawer. A 409 re-reads the report: when the block is
+     *  still as the draft found it, the save goes again over the new
+     *  revision; else the drawer shows the conflict. */
     async saveDraft(): Promise<void> {
         const draft = this.draft;
         if (draft === null || draft.saving) return;
         draft.saving = true;
         draft.saveError = null;
+        draft.conflict = null;
         try {
-            const saved =
-                draft.id === null
-                    ? await api.addBlock(draft.path, draft.after, draft.body, draft.revision)
-                    : await api.saveBlock(draft.path, draft.id, draft.body, draft.revision);
+            const body = draft.body;
+            const {saved, revision} = await saveRebasing(
+                draft.revision,
+                (revision) => (draft.id === null ? api.addBlock(draft.path, draft.after, body, revision) : api.saveBlock(draft.path, draft.id, body, revision)),
+                () => api.fetchSource(draft.path),
+                (current) => blockUnchanged(draft, current)
+            );
+            draft.revision = revision;
             draft.dispose();
             this.draft = null;
             this.afterWrite(saved, draft.id === null ? "Added the block." : "Saved the block.");
         } catch (error) {
-            draft.saveError = message(error);
+            if (error instanceof SaveConflict) draft.conflict = error.message;
+            else draft.saveError = message(error);
         } finally {
             draft.saving = false;
         }
+    }
+
+    /** The conflict's Reload: the drawer again over the file as it is now (the draft's edits go). */
+    async reloadDraft(): Promise<void> {
+        const draft = this.draft;
+        if (draft === null) return;
+        draft.dispose();
+        this.draft = null;
+        if (draft.id === null) await this.openNewBlock(draft.after);
+        else await this.openBlock(draft.id, draft.ordinal);
+    }
+
+    /** The conflict's Copy my text: the draft's block text. */
+    async copyDraft(): Promise<void> {
+        if (this.draft !== null) await copyText(this.draft.body);
     }
 
     /** Esc in the drawer: close, asking first when there are changes. */
@@ -406,26 +449,56 @@ export class EditorStore {
         if (path === null) return;
         try {
             const source = await api.fetchSource(path);
-            this.sourceView = {path, text: source.text, revision: source.revision, original: source.text, error: null, saving: false, confirmDiscard: false};
+            this.sourceView = {
+                path,
+                text: source.text,
+                revision: source.revision,
+                original: source.text,
+                error: null,
+                conflict: null,
+                saving: false,
+                confirmDiscard: false,
+            };
         } catch (error) {
             app.say(`The source didn't open: ${message(error)}`, "error");
         }
     }
 
+    /** `mod+s` in the source view. The server takes a file changed only in
+     *  snapshot regions; any other change is a conflict unless the file is
+     *  back to what the view opened. */
     async saveSourceView(): Promise<void> {
         const view = this.sourceView;
         if (view === null || view.saving) return;
         view.saving = true;
         view.error = null;
+        view.conflict = null;
         try {
-            const saved = await api.saveSource(view.path, view.text, view.revision);
+            const text = view.text;
+            const {saved} = await saveRebasing(
+                view.revision,
+                (revision) => api.saveSource(view.path, text, revision),
+                () => api.fetchSource(view.path),
+                (current) => textUnchanged(view.original, current)
+            );
             this.sourceView = null;
             this.afterWrite({...saved, id: null}, "Saved the report.");
         } catch (error) {
-            view.error = message(error);
+            if (error instanceof SaveConflict) view.conflict = error.message;
+            else view.error = message(error);
         } finally {
             view.saving = false;
         }
+    }
+
+    /** The conflict's Reload: the source view over the file as it is now. */
+    async reloadSource(): Promise<void> {
+        this.sourceView = null;
+        await this.openSource();
+    }
+
+    async copySource(): Promise<void> {
+        if (this.sourceView !== null) await copyText(this.sourceView.text);
     }
 
     requestCloseSource(): void {

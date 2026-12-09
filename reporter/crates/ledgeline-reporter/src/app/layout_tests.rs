@@ -318,6 +318,39 @@ async fn the_raw_fallback_is_held_to_md1() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+/// Decisions 2026-12-09 (item 2): a snapshot write after the editor read
+/// the layout doesn't make its save fail; a real change still does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_layout_save_after_a_snapshot_write_is_rebased() {
+    let h = harness();
+    let before = read(&h).await;
+    let file = h.root.join(HEALTH);
+    let text = std::fs::read_to_string(&file).unwrap();
+    let id = Report::parse(&text).blocks[0].id.clone();
+    let snapshotted = format!(
+        "{text}{}<!-- ledgeline-report:images -->\n[{id}]: data:image/svg+xml;base64,AAA\n<!-- /ledgeline-report:images -->\n",
+        if text.ends_with('\n') { "" } else { "\n" }
+    );
+    std::fs::write(&file, &snapshotted).unwrap();
+    let raw = |revision: &Value| json!({"path": HEALTH, "revision": revision, "raw": {"template": "\"a b\"", "gap": "1rem"}});
+    let (status, body) = call(
+        &h.router,
+        "PUT",
+        "/api/editor/layout",
+        Some(raw(&before["revision"])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.contains("base64,AAA"), "{written}");
+    assert!(written.contains("grid-template: '\"a b\"'"), "{written}");
+    // An outside edit to the prose: a conflict.
+    std::fs::write(&file, format!("{written}\nMore.\n")).unwrap();
+    let after = body["revision"].clone();
+    let (status, _) = call(&h.router, "PUT", "/api/editor/layout", Some(raw(&after))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
 fn track(kind: usize) -> Track {
     match kind {
         0 => Track::FR,

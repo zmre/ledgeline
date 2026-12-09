@@ -1,7 +1,7 @@
 // The block editor and report creation (plan 57 §7, phase 5), by keyboard,
 // on the `editor` fixture copy (port 5183): each spec edits its own report
 // and checks the file on disk. Specs run in order; the copy is fresh per run.
-import {existsSync, readFileSync} from "node:fs";
+import {appendFileSync, existsSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {expect, test, type Page} from "@playwright/test";
 import {EDITOR_COPY, EDITOR_SERVER_URL} from "../playwright.config";
@@ -240,4 +240,100 @@ test("one ring: j/k selects a block without a second ring on its chart, and the 
     const tab = page.getByTestId("tab-source");
     await expect(tab).toBeVisible();
     expect(await tab.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
+});
+
+// Decisions 2026-12-09 (item 2): saves after the file changed on disk. Each
+// spec writes its own report and journal (so the fixture's listing is
+// unchanged for the specs above, and each report starts its own
+// `snapshots: auto` window).
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1_500));
+
+/** Write `reports/<name>.md` (two blocks, `snapshots: auto`) over its own journal; no snapshot yet. Returns the report's path and the journal's file. */
+async function writeOnDisk(name: string): Promise<{path: string; journal: string}> {
+    const journal = join(EDITOR_COPY, `reports/${name}.journal`);
+    const path = `reports/${name}.md`;
+    // The journal first, alone: nothing reads it yet, so no snapshot is written.
+    writeFileSync(journal, "; Invented.\n2026-10-05 Grocer\n    expenses:food      $10.00\n    assets:checking\n");
+    await settle();
+    // A report's own file changing never starts an auto write.
+    writeFileSync(
+        join(EDITOR_COPY, path),
+        `---\ntype: report\ntitle: ${name}\njournal: ${name}.journal\nsnapshots: auto\n---\n\n` +
+            "```ledgeline-report\nbal expenses -b 2026-10 -e 2027-01\n```\n\nBetween.\n\n" +
+            "```ledgeline-report\nbal assets -b 2026-10 -e 2027-01\n```\n"
+    );
+    await settle();
+    expect(file(path)).not.toContain("ledgeline-report:begin");
+    return {path, journal};
+}
+
+test("a block save still works after an auto snapshot and an outside edit changed the file", async ({page}) => {
+    const {path, journal} = await writeOnDisk("on-disk-block");
+    await openApp(page, EDITOR_SERVER_URL, path);
+    await focusBlock(page, 2);
+    await page.keyboard.press("e");
+    await expect(page.getByTestId("block-editor")).toBeVisible();
+    await typeSource(page, "bal assets -M -b 2026-10 -e 2027-01");
+    await expect(page.getByTestId("source-error")).toHaveText("");
+
+    // The journal changes while the drawer is open: snapshots: auto writes into the report…
+    appendFileSync(journal, "\n2026-11-05 Grocer\n    expenses:food      $5.00\n    assets:checking\n");
+    await expect.poll(() => file(path), {timeout: 30_000}).toContain("ledgeline-report:begin");
+    // …and someone edits the prose elsewhere.
+    writeFileSync(join(EDITOR_COPY, path), file(path).replace("Between.", "Between, edited elsewhere."));
+
+    await page.keyboard.press(`${mod}+s`);
+    await expect(page.getByTestId("block-editor")).toBeHidden();
+    await expect(page.getByTestId("editor-conflict")).toHaveCount(0);
+    const text = file(path);
+    expect(text).toContain("bal assets -M -b 2026-10 -e 2027-01\n```");
+    expect(text).toContain("Between, edited elsewhere.");
+    expect(text).toContain("ledgeline-report:begin");
+});
+
+test("a block changed on disk while it was edited: Copy my text, then Reload, by keyboard", async ({page}) => {
+    const {path} = await writeOnDisk("on-disk-conflict");
+    await openApp(page, EDITOR_SERVER_URL, path);
+    await focusBlock(page, 2);
+    await page.keyboard.press("e");
+    await expect(page.getByTestId("block-editor")).toBeVisible();
+    await typeSource(page, "bal assets -W -b 2026-10 -e 2027-01");
+    await expect(page.getByTestId("source-error")).toHaveText("");
+    // The same block, changed elsewhere.
+    writeFileSync(join(EDITOR_COPY, path), file(path).replace("bal assets -b", "bal assets -Y -b"));
+
+    await page.keyboard.press(`${mod}+s`);
+    await expect(page.getByTestId("editor-conflict")).toBeVisible();
+    // The panel has the focus, on the safe button.
+    await expect(page.getByTestId("editor-conflict-copy")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("bal assets -W -b 2026-10 -e 2027-01");
+    expect(file(path)).toContain("bal assets -Y -b");
+
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("editor-conflict-reload")).toBeFocused();
+    await page.keyboard.press("Enter");
+    // The drawer again, over the block as it is on disk now.
+    await expect(page.getByTestId("editor-conflict")).toHaveCount(0);
+    await expect(page.getByTestId("raw-source")).toHaveValue("bal assets -Y -b 2026-10 -e 2027-01");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("block-editor")).toBeHidden();
+});
+
+test("E: a source save after an auto snapshot keeps the user's text and the new snapshot", async ({page}) => {
+    const {path, journal} = await writeOnDisk("on-disk-source");
+    await openApp(page, EDITOR_SERVER_URL, path);
+    await blocksRendered(page);
+    await page.keyboard.press("E");
+    await expect(page.getByTestId("source-view")).toBeVisible();
+    await expect(page.getByTestId("source-editor-text")).toBeFocused();
+    await page.keyboard.press(`${mod}+End`);
+    await page.keyboard.type("\nAdded in the source view.\n");
+    appendFileSync(journal, "\n2026-12-05 Grocer\n    expenses:food      $7.00\n    assets:checking\n");
+    await expect.poll(() => file(path), {timeout: 30_000}).toContain("ledgeline-report:begin");
+    await page.keyboard.press(`${mod}+s`);
+    await expect(page.getByTestId("source-view")).toBeHidden();
+    const text = file(path);
+    expect(text).toContain("Added in the source view.");
+    expect(text).toContain("ledgeline-report:begin");
 });

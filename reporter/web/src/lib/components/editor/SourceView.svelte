@@ -8,6 +8,7 @@
     import {PRIORITY} from "#ui/keys/types.js";
     import {editor, type SourceDraft} from "#lib/editor/editor.svelte.js";
     import CodeEditor from "./CodeEditor.svelte";
+    import SaveConflict from "./SaveConflict.svelte";
 
     let {view}: {view: SourceDraft} = $props();
 
@@ -48,6 +49,14 @@
                 <span class="mr-auto">Discard your changes? Escape again discards.</span>
                 <button type="button" class="btn btn-xs" data-control onclick={() => (view.confirmDiscard = false)}>Keep editing</button>
             </div>
+        {/if}
+        {#if view.conflict !== null}
+            <SaveConflict
+                message={view.conflict}
+                testid="source-conflict"
+                onReload={() => void editor.reloadSource()}
+                onCopy={() => void editor.copySource()}
+            />
         {/if}
         {#if view.error !== null}<p class="text-sm text-error" role="alert" data-testid="source-save-error">{view.error}</p>{/if}
         <div class="min-h-0 flex-1">

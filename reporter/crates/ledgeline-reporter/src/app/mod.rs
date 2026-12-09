@@ -41,8 +41,10 @@ pub(crate) mod prefs;
 pub(crate) mod private_cache;
 // MERGE SEAM (samples): Open sample… (plan 57 §12, phase 9).
 pub(crate) mod samples;
+// Decisions 2026-12-09: texts served to the editors, for saves after a snapshot write.
 #[cfg(feature = "server")]
 mod serve;
+pub(crate) mod served;
 // MERGE SEAM (track): the Track area's and the accounts editor's routes.
 pub(crate) mod track;
 pub(crate) mod vault;
