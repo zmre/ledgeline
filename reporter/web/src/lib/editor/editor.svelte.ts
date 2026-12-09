@@ -45,6 +45,11 @@ export class BlockDraft {
     #inspectTimer: ReturnType<typeof setTimeout> | undefined;
     #thumbSource = "";
     #previewSeq = 0;
+    /** The builder → source and source → builder replies arrive out of
+     *  order; each carries the number it started with and is dropped when a
+     *  later edit (on either side) has started since. */
+    #buildSeq = 0;
+    #inspectSeq = 0;
 
     constructor(path: string, id: string | null, after: string | null, revision: string, body: string) {
         this.path = path;
@@ -70,7 +75,9 @@ export class BlockDraft {
 
     /** Read `body` into the fields (the server parses it). */
     async load(body: string): Promise<void> {
+        const seq = this.#startInspect();
         const read = await api.inspect(this.path, body);
+        if (seq !== this.#inspectSeq) return;
         this.source = read.source;
         this.displays = read.displays.map((d) => ({type: d.type, options: d.options}));
         this.form = read.form;
@@ -84,13 +91,16 @@ export class BlockDraft {
     /** The builder changed: the server writes the source and judges it. */
     async applyForm(form: SourceForm): Promise<void> {
         this.form = form;
+        const seq = this.#startBuild();
         try {
             const built = await api.buildSource(form);
+            if (seq !== this.#buildSeq) return;
             this.source = built.source;
             this.sourceError = built.error;
             this.argsFiles = [];
             this.schedulePreview();
         } catch (error) {
+            if (seq !== this.#buildSeq) return;
             this.sourceError = message(error);
         }
     }
@@ -98,19 +108,40 @@ export class BlockDraft {
     /** The raw source changed: re-read the builder's fields from it. */
     setSource(text: string): void {
         this.source = text;
+        // A build still in flight was for an older form; its source must not
+        // overwrite what was just typed.
+        this.#buildSeq++;
         clearTimeout(this.#inspectTimer);
         this.#inspectTimer = setTimeout(() => {
+            const seq = this.#startInspect();
             void api
                 .inspect(this.path, this.body)
                 .then((read) => {
+                    if (seq !== this.#inspectSeq) return;
                     if (read.form !== null) this.form = read.form;
                     this.sourceError = read.error;
                     this.warnings = read.warnings;
                     this.argsFiles = read.form?.argsFiles ?? [];
                 })
-                .catch((error: unknown) => (this.sourceError = message(error)));
+                .catch((error: unknown) => {
+                    if (seq === this.#inspectSeq) this.sourceError = message(error);
+                });
         }, INSPECT_DELAY_MS);
         this.schedulePreview();
+    }
+
+    /** A builder edit: later than any source read pending or in flight, so
+     *  those (and older builds) are dropped. Returns the build's number. */
+    #startBuild(): number {
+        clearTimeout(this.#inspectTimer);
+        this.#inspectSeq++;
+        return ++this.#buildSeq;
+    }
+
+    /** A source read: older builds and reads are dropped. */
+    #startInspect(): number {
+        this.#buildSeq++;
+        return ++this.#inspectSeq;
     }
 
     setDisplays(displays: DisplaySpec[]): void {
@@ -170,6 +201,9 @@ export class BlockDraft {
     dispose(): void {
         clearTimeout(this.#previewTimer);
         clearTimeout(this.#inspectTimer);
+        this.#buildSeq++;
+        this.#inspectSeq++;
+        this.#previewSeq++;
     }
 }
 
