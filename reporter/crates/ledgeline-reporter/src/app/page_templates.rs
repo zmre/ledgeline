@@ -3,7 +3,8 @@
 //! chrome. They are compiled into the binary and handed to MBR through
 //! `ServerConfig::template_folder`, which MBR reads from a directory: the
 //! files are written once per content hash into the app's cache folder
-//! (else a private folder under the temp directory) and MBR's compiled-in
+//! (else a private folder under the temp directory, refused when it isn't
+//! private: [`super::private_cache`]) and MBR's compiled-in
 //! defaults fill in every template not listed here.
 //!
 //! A folder's own `.mbr/*.html` templates are not read while this is in
@@ -40,11 +41,7 @@ fn folder_name() -> String {
 /// # Errors
 /// The folder or a file could not be written.
 pub(crate) fn install(app_dirs: &AppDirs) -> Result<PathBuf, String> {
-    let base = match &app_dirs.cache_dir {
-        Some(cache) => cache.clone(),
-        None => app_dirs.temp_dir.join("ledgeline-reporter-cache"),
-    };
-    let dir = base.join(folder_name());
+    let dir = super::private_cache::base(app_dirs)?.join(folder_name());
     install_into(&dir)?;
     Ok(dir)
 }
