@@ -166,7 +166,7 @@ fn preflight_refuses_csv_data_and_rules_includes_in_any_spelling() {
         "include /elsewhere/evil.rules",
         "include ../evil.csv",
     ] {
-        let vault = MemVault::new().with_file("main.journal", &format!("{TXN}\n{include}\n"));
+        let vault = MemVault::new().with_file("main.journal", format!("{TXN}\n{include}\n"));
         let root = ReportRoot::new(Box::new(vault));
         let (refusal, text) = refusal(root.preflight(&[vp("main.journal")]));
         assert_eq!(refusal, None, "{include}");
