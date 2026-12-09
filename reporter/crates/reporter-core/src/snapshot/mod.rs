@@ -459,7 +459,7 @@ pub fn file_link(stem: &str, id: &str) -> String {
 /// Whether the fence at `fence` has a closing fence line (an unterminated
 /// one runs to the end of the document, and anything put after it would be
 /// inside it).
-fn closed_fence(text: &str, fence: &Range<usize>) -> bool {
+pub(crate) fn closed_fence(text: &str, fence: &Range<usize>) -> bool {
     let block = text[fence.clone()].trim_end_matches(['\r', '\n']);
     let mut lines = block.lines();
     let Some(open) = lines.next().map(str::trim_start) else {

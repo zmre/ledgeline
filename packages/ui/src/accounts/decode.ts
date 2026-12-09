@@ -159,6 +159,8 @@ export function decodeRenamePreview(raw: unknown): RenamePreview {
         ),
         leftBehind: num(body.leftBehind ?? 0, "rename leftBehind"),
         merge: flag(body.merge),
+        carriedTags: frozen(arr(body.carriedTags ?? [], "rename carriedTags").map((t, i) => str(t, `rename carriedTags[${i}]`))),
+        droppedComments: frozen(arr(body.droppedComments ?? [], "rename droppedComments").map((t, i) => str(t, `rename droppedComments[${i}]`))),
         outsideFiles: frozen(arr(body.outsideFiles ?? [], "rename outsideFiles").map((f, i) => str(f, `rename outsideFiles[${i}]`))),
         base: str(body.base, "rename base"),
     });

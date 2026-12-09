@@ -13,6 +13,7 @@
     import {editor, type BlockDraft} from "#lib/editor/editor.svelte.js";
     import {builderNav} from "./builder/nav.svelte.js";
     import DisplayPanel from "./DisplayPanel.svelte";
+    import SaveConflict from "./SaveConflict.svelte";
     import SourceBuilder from "./SourceBuilder.svelte";
 
     let {draft}: {draft: BlockDraft} = $props();
@@ -107,6 +108,9 @@
                 <button type="button" class="btn btn-warning btn-xs" data-control onclick={() => editor.requestCloseDraft()}>Discard</button>
                 <button type="button" class="btn btn-xs" data-control onclick={() => (draft.confirmDiscard = false)}>Keep editing</button>
             </div>
+        {/if}
+        {#if draft.conflict !== null}
+            <SaveConflict message={draft.conflict} testid="editor-conflict" onReload={() => void editor.reloadDraft()} onCopy={() => void editor.copyDraft()} />
         {/if}
         {#if draft.saveError !== null}
             <p class="border-b border-base-300 bg-error/10 px-3 py-2 text-sm text-error" role="alert" data-testid="editor-save-error">{draft.saveError}</p>

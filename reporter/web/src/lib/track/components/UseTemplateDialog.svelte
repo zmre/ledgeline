@@ -40,7 +40,7 @@
         saving = true;
         error = null;
         try {
-            const marked = await markTemplate({journal, file: entry.file, line: entry.line, date: entry.date, name});
+            const marked = await markTemplate({journal, file: entry.file, line: entry.line, date: entry.date, note: entry.note, name});
             onClose();
             app.say(`The entry of ${entry.date} is the template ${marked.name} now (${marked.file}).`);
             track.entryData = null;

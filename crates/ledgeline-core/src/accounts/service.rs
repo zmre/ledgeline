@@ -425,6 +425,10 @@ pub struct WireRenamed {
     files: Vec<WireRenamedFile>,
     left_behind: usize,
     merge: bool,
+    /// Tags a merge carries onto the target's declaration, `account: name: value`.
+    carried_tags: Vec<String>,
+    /// Comment text of a merged declaration too long to carry: it goes.
+    dropped_comments: Vec<String>,
     /// Changed files outside the books' folder, by `journalId`: the rename
     /// writes through to them, as any edit of yours does.
     outside_files: Vec<String>,
@@ -1048,6 +1052,8 @@ fn renamed_body(
         files: files.into_iter().map(|(file, _)| file).collect(),
         left_behind: summary.left_behind,
         merge: summary.merge,
+        carried_tags: summary.carried.clone(),
+        dropped_comments: summary.dropped.clone(),
         outside_files,
         base,
     }

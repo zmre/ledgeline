@@ -107,7 +107,7 @@ async fn source_of(h: &Harness, path: &str) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn saving_a_block_is_revision_checked_and_cleans_up_its_args_file() {
+async fn saving_a_block_is_revision_checked_and_reports_its_unused_args_file() {
     let h = harness();
     let report = source_of(&h, "reports/money.md").await;
     let block = &report["blocks"][1];
@@ -129,11 +129,56 @@ async fn saving_a_block_is_revision_checked_and_cleans_up_its_args_file() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{saved}");
-    assert_eq!(saved["argsRemoved"], json!(["shared/spending.args"]));
-    assert!(!h.root.join("shared/spending.args").exists());
+    // Reported, never deleted by the save.
+    assert_eq!(saved["unused"], json!(["shared/spending.args"]));
+    assert!(h.root.join("shared/spending.args").exists());
     let text = std::fs::read_to_string(h.root.join("reports/money.md")).unwrap();
     assert!(text.contains("bal expenses -M -T\n\nBar\n  stacked\n```"));
     assert_ne!(saved["id"], json!(id));
+    // The notice's Delete: refused for anything but an args file, then done.
+    for bad in ["reports/money.md", "../outside.args"] {
+        let (status, _) = call(
+            &h.router,
+            "POST",
+            "/api/editor/args/delete",
+            Some(json!({"path": bad})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let (status, removed) = call(
+        &h.router,
+        "POST",
+        "/api/editor/args/delete",
+        Some(json!({"path": "shared/spending.args"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    assert_eq!(removed["removed"], json!("shared/spending.args"));
+    assert!(!h.root.join("shared/spending.args").exists());
+    // Gone now: a second Delete says so.
+    let (status, _) = call(
+        &h.router,
+        "POST",
+        "/api/editor/args/delete",
+        Some(json!({"path": "shared/spending.args"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_args_a_report_still_names_is_refused() {
+    let h = harness();
+    let (status, body) = call(
+        &h.router,
+        "POST",
+        "/api/editor/args/delete",
+        Some(json!({"path": "shared/spending.args"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(h.root.join("shared/spending.args").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -874,4 +919,125 @@ async fn linked_and_outside_sources_are_watched_and_matched_by_real_path() {
             "a change at {name}"
         );
     }
+}
+
+/// What a snapshot write does to `path` on disk: a region after block
+/// `ordinal`'s closing fence, the images region, `modified:` (decisions
+/// 2026-12-09, item 2).
+fn snapshot_write(root: &Path, path: &str, ordinal: usize, marker: &str) {
+    let file = root.join(path);
+    let text = std::fs::read_to_string(&file).unwrap();
+    let report = reporter_core::Report::parse(&text);
+    let block = &report.blocks[ordinal];
+    let id = &block.id;
+    let after = reporter_core::report::line_span(&text, block.fence.end - 1).end;
+    let mut out = text.clone();
+    out.insert_str(
+        after,
+        &format!(
+            "<!-- ledgeline-report:begin {id} -->\n![{marker}][{id}]\n<!-- ledgeline-report:end {id} -->\n"
+        ),
+    );
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(&format!(
+        "<!-- ledgeline-report:images -->\n[{id}]: data:image/svg+xml;base64,{marker}\n<!-- /ledgeline-report:images -->\n"
+    ));
+    let out = out.replacen("---\n", "---\nmodified: 2026-12-09T10:00\n", 1);
+    assert!(
+        reporter_core::edit::rebase::differs_only_in_snapshots(&text, &out),
+        "the simulated write must be snapshot-only"
+    );
+    std::fs::write(&file, out).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_save_after_a_snapshot_write_is_rebased_not_refused() {
+    let h = harness();
+    let report = source_of(&h, "reports/money.md").await;
+    let revision = report["revision"].as_str().unwrap().to_string();
+    let first = report["blocks"][0]["id"].as_str().unwrap().to_string();
+    let edited = report["blocks"][1]["id"].as_str().unwrap().to_string();
+    // An auto snapshot lands for the first block while the second is open.
+    snapshot_write(&h.root, "reports/money.md", 0, "first-snapshot");
+    let (status, saved) = call(
+        &h.router,
+        "PUT",
+        "/api/editor/block",
+        Some(json!({"path": "reports/money.md", "id": edited, "body": "bal expenses -M -T\n", "revision": revision})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let text = std::fs::read_to_string(h.root.join("reports/money.md")).unwrap();
+    assert!(text.contains("bal expenses -M -T\n```"), "{text}");
+    // The snapshot write's parts stay.
+    assert!(text.contains(&format!("<!-- ledgeline-report:begin {first} -->")));
+    assert!(text.contains("base64,first-snapshot"));
+    assert!(text.contains("modified: 2026-12-09T10:00"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_save_after_a_snapshot_write_keeps_the_new_snapshot() {
+    let h = harness();
+    let report = source_of(&h, "reports/money.md").await;
+    let revision = report["revision"].as_str().unwrap().to_string();
+    let original = report["text"].as_str().unwrap().to_string();
+    snapshot_write(&h.root, "reports/money.md", 0, "fresh");
+    let draft = format!("{original}\nA new closing line.\n");
+    let (status, saved) = call(
+        &h.router,
+        "PUT",
+        "/api/editor/report",
+        Some(json!({"path": "reports/money.md", "text": draft, "revision": revision})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let text = std::fs::read_to_string(h.root.join("reports/money.md")).unwrap();
+    assert!(text.contains("A new closing line."), "{text}");
+    assert!(text.contains("![fresh]"), "{text}");
+    assert!(text.contains("base64,fresh"), "{text}");
+    assert!(text.contains("modified: 2026-12-09T10:00"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn any_other_change_on_disk_is_still_a_conflict() {
+    let h = harness();
+    let report = source_of(&h, "reports/money.md").await;
+    let revision = report["revision"].as_str().unwrap().to_string();
+    let edited = report["blocks"][1]["id"].as_str().unwrap().to_string();
+    let file = h.root.join("reports/money.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}\nWritten elsewhere.\n")).unwrap();
+    let (status, _) = call(
+        &h.router,
+        "PUT",
+        "/api/editor/block",
+        Some(json!({"path": "reports/money.md", "id": edited, "body": "bal x\n", "revision": revision})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call(
+        &h.router,
+        "PUT",
+        "/api/editor/report",
+        Some(json!({"path": "reports/money.md", "text": text, "revision": revision})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    // A token the server never handed out: a conflict too.
+    snapshot_write(&h.root, "reports/money.md", 0, "x");
+    let (status, _) = call(
+        &h.router,
+        "PUT",
+        "/api/editor/block",
+        Some(json!({"path": "reports/money.md", "id": edited, "body": "bal x\n", "revision": "1-0000000000000000"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("Written elsewhere.")
+    );
 }

@@ -710,3 +710,23 @@ fn snapshot_file_names() {
     assert_eq!(snapshots_folder(&vp("a/b.md")), Some(vp("a/b.snapshots")));
     assert_eq!(snapshots_folder(&vp("b.md")), Some(vp("b.snapshots")));
 }
+
+/// Decisions 2026-12-09 (item 2): what a snapshot write changes is never an
+/// editor conflict, and a whole-text draft over the old file keeps the
+/// user's change and takes the new snapshots.
+#[test]
+fn a_snapshot_write_is_not_an_editor_conflict() {
+    use crate::edit::rebase::{differs_only_in_snapshots, rebase_text};
+    for images in [SnapshotImages::Inline, SnapshotImages::Files] {
+        let first = run(DOC, images).text;
+        assert!(differs_only_in_snapshots(DOC, &first));
+        let draft = DOC.replace("Between.", "Between, edited.");
+        let rebased = rebase_text(DOC, &draft, &first).expect("only snapshots changed");
+        assert_eq!(rebased, first.replace("Between.", "Between, edited."));
+        // The block edited instead: a real change, not rebased here.
+        assert!(!differs_only_in_snapshots(
+            DOC,
+            &first.replace("Pie", "Bar")
+        ));
+    }
+}

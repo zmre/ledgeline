@@ -33,6 +33,7 @@ mod blocks;
 pub mod create;
 pub mod frontmatter;
 pub mod journal;
+pub mod rebase;
 pub mod relocate;
 mod sections;
 pub mod source;

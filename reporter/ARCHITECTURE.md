@@ -536,7 +536,7 @@ SPA drawer ──inspect / source / preview / thumbnails──▶ /api/editor/* 
    │                                                         │
    └──PUT block {revision}──▶ store::save ──▶ Vault::replace (Revision) ──▶ watcher ─▶ SSE changed
                                    ├─ snapshot files the text stopped linking
-                                   └─ args files nothing else names
+                                   └─ reports (never deletes) args files nothing else names
 ```
 
 **Text writers** (`reporter_core::edit`). Each is a minimal edit that is
@@ -579,8 +579,10 @@ SEAM (samples)), and `gallery_copy`;
 
 **Files** (`edit::store`). `open` (text and `Revision`), `save` (replace over
 the revision read; then delete snapshot files the old text linked and the
-new doesn't, and args files the report stopped using that nothing in the
-folder names), `save_block`, `create` (inside the folder, never through a
+new doesn't; args files the report stopped using that nothing in the
+folder names are reported in `args_unused`, never deleted (decisions
+2026-12-09)), `remove_unused_args` (the user's Delete: an `.args` regular
+file inside the folder, no link, still named by nothing), `save_block`, `create` (inside the folder, never through a
 link, `-2`… when taken), `duplicate`.
 
 **Routes** (`app/editor.rs`, merged into the token routes): schema, report
@@ -589,8 +591,18 @@ unsaved body (rendered in the report's context through
 `blocks::render_report`), block save (with its snapshot when the block had
 one or the report keeps them), add, delete, move, new report, duplicate,
 tracker blocks, pivots (hledger's fields and the books' tags from
-`TagIndex`), refresh snapshots. Writes check the client's revision token
-and answer 409 when the file changed.
+`TagIndex`), refresh snapshots, `args/delete`. Writes check the client's
+revision token and answer 409 when the file changed — except when it
+changed only where snapshot writes write (decisions 2026-12-09): the server
+remembers the texts it handed the editors (`app/served.rs`, by path and
+token, bounded) and `edit::rebase::differs_only_in_snapshots` (regions, the
+images region, `modified:`) lets the edit go over the current text, the
+block found by id; a whole-text save goes through `rebase_text` (the user's
+text, the current snapshot parts wherever the user left the old ones). On a
+real 409 the SPA (`editor/rebase.ts` `saveRebasing`) re-reads, and saves once
+more when the block (source view: the whole text; layout: template, gap,
+sections) is as the draft found it; else `SaveConflict.svelte` offers Reload
+(lose my edits) and Copy my text.
 
 **SPA** (`reporter/web/src/lib/editor`, `lib/components/editor`). One store
 (`editor.svelte.ts`) and the overlays component the layout mounts, which

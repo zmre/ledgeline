@@ -44,7 +44,7 @@ The raw source sits below the steps, and the two stay in step as you edit either
 
 Saving rewrites only that block. Its id changes with its text, so if the block had a snapshot, or the report keeps them, Reporter re-runs the block and writes its new snapshot in the same save.
 
-The builder never creates an args file. When a save leaves an `@x.args` file unused, Reporter deletes it only when nothing else in the folder names it; otherwise it keeps the file and says why.
+The builder never creates an args file, and a save never deletes one. When a save (or deleting a block) leaves an `@x.args` file unused and nothing else in the folder names it, Reporter says "x.args is no longer used" with a **Delete** button. Delete checks again that the file is an args file inside the folder that nothing names, then deletes it; × keeps it.
 
 ## Adding, moving and deleting
 

@@ -185,6 +185,10 @@ export interface RenamePreview {
     readonly leftBehind: number;
     /** The new name, or something under it, already exists. */
     readonly merge: boolean;
+    /** Tags a merge carries onto the target's declaration (`account: name: value`). */
+    readonly carriedTags: readonly string[];
+    /** Comment text of a merged declaration too long to carry: it goes with it. */
+    readonly droppedComments: readonly string[];
     /** Files outside the journal's folder the rename writes through to. */
     readonly outsideFiles: readonly string[];
     /** Echo it back to apply: the journal as the preview read it. */

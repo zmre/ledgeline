@@ -3,6 +3,8 @@
 // template the server writes for it, and Save (Revision-checked; the
 // watcher's `changed` then reloads the report as for any edit).
 import {app} from "../app.svelte.js";
+import {copyText} from "../editor/editor.svelte.js";
+import {SaveConflict, saveRebasing} from "../editor/rebase.js";
 import * as api from "./api.js";
 import {
     addArea,
@@ -33,9 +35,17 @@ function message(error: unknown): string {
 
 export type LayoutMode = "canvas" | "raw";
 
+/** Whether the layout on disk is still what the editor opened: the
+ *  template, the gap and the sections (decisions 2026-12-09). */
+export function layoutUnchanged(started: api.LayoutSource, current: api.LayoutSource): boolean {
+    return current.template === started.template && current.gap === started.gap && JSON.stringify(current.sections) === JSON.stringify(started.sections);
+}
+
 export class LayoutDraft {
     readonly path: string;
-    readonly revision: string;
+    revision: string;
+    /** What the editor opened, for a save after the file changed on disk. */
+    readonly started: api.LayoutSource;
     readonly sections: SectionInfo[];
     /** Why the file's template can't be drawn (the raw field shows then). */
     readonly undrawable: string | null;
@@ -52,6 +62,8 @@ export class LayoutDraft {
     status = $state("");
     saving = $state(false);
     saveError = $state<string | null>(null);
+    /** The layout changed on disk since the editor opened: Reload or Copy my text. */
+    conflict = $state<string | null>(null);
     confirmDiscard = $state(false);
     /** "Edit as text" is waiting on the server's compaction. */
     switching = $state(false);
@@ -62,6 +74,7 @@ export class LayoutDraft {
     constructor(source: api.LayoutSource) {
         this.path = source.path;
         this.revision = source.revision;
+        this.started = source;
         this.sections = source.sections;
         this.undrawable = source.undrawable;
         this.hadTemplate = source.template !== null;
@@ -73,6 +86,13 @@ export class LayoutDraft {
         this.rawGap = source.gap ?? "";
         this.compact = source.compact;
         this.#original = {layout, assignment: [...this.assignment], raw: this.rawTemplate, gap: this.rawGap};
+    }
+
+    /** The draft as frontmatter text (a conflict's Copy my text). */
+    get text(): string {
+        const template = this.mode === "raw" ? this.rawTemplate : (this.compact ?? "");
+        const gap = this.mode === "raw" ? this.rawGap.trim() : (this.layout.gap ?? "");
+        return `grid-template: '${template}'${gap === "" ? "" : `\ngrid-gap: ${gap}`}\n`;
     }
 
     get dirty(): boolean {
@@ -250,28 +270,53 @@ export class LayoutStore {
         if (Date.now() <= pending.until) void this.openEditor();
     }
 
+    /** Save. A 409 re-reads the layout: unchanged on disk, the save goes
+     *  again over the new revision; else the editor shows the conflict. */
     async save(): Promise<void> {
         const draft = this.draft;
         if (draft === null || draft.saving) return;
         draft.saving = true;
         draft.saveError = null;
+        draft.conflict = null;
         try {
-            if (draft.mode === "raw") {
-                const gap = draft.rawGap.trim();
-                await api.saveRawLayout(draft.path, draft.revision, draft.rawTemplate, gap === "" ? null : gap);
-            } else {
-                await api.saveLayout(draft.path, draft.revision, $state.snapshot(draft.layout), $state.snapshot(draft.assignment));
-            }
+            const raw = draft.mode === "raw";
+            const gap = draft.rawGap.trim();
+            const template = draft.rawTemplate;
+            const layout = $state.snapshot(draft.layout);
+            const assignment = $state.snapshot(draft.assignment);
+            const {revision} = await saveRebasing(
+                draft.revision,
+                (revision) =>
+                    raw ? api.saveRawLayout(draft.path, revision, template, gap === "" ? null : gap) : api.saveLayout(draft.path, revision, layout, assignment),
+                () => api.fetchLayout(draft.path),
+                (current) => layoutUnchanged(draft.started, current)
+            );
+            draft.revision = revision;
             draft.dispose();
             this.draft = null;
             app.say("Saved the layout.");
             await app.loadDetail();
             if (app.path === draft.path && app.view !== "dashboard") await app.showView("dashboard");
         } catch (error) {
-            draft.saveError = message(error);
+            if (error instanceof SaveConflict) draft.conflict = error.message;
+            else draft.saveError = message(error);
         } finally {
             draft.saving = false;
         }
+    }
+
+    /** The conflict's Reload: the editor again over the file as it is now. */
+    async reload(): Promise<void> {
+        const draft = this.draft;
+        if (draft === null) return;
+        draft.dispose();
+        this.draft = null;
+        await this.openEditor();
+    }
+
+    /** The conflict's Copy my text: the draft's `grid-template` (and gap) lines. */
+    async copyDraft(): Promise<void> {
+        if (this.draft !== null) await copyText(this.draft.text);
     }
 
     /** Escape: close, asking first when there are changes. */

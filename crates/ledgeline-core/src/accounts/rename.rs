@@ -13,7 +13,11 @@
 //!   `expenses:dining:coffee:beans`). Postings an `=` rule generates are not
 //!   in any file and are not touched.
 //! - A declaration the rename empties is renamed in place, keeping its
-//!   comment; when its new name is declared already, it is removed instead.
+//!   comment; when its new name is declared already, it is removed instead
+//!   (a merge), and what it said moves onto the new name's declaration: the
+//!   tags that one lacks, and its comment text. A merge whose tag values
+//!   disagree (`type: A` into `type: L`) is refused; comment text that can't
+//!   go onto the directive's line is listed as dropped.
 //!   A declaration still used by something the rename leaves (a `~` budget
 //!   line, an `=` rule) stays, and its new name is declared beside it with
 //!   the same `type:`.
@@ -32,9 +36,9 @@ use super::check_name;
 use crate::edit::{EditError, EditOp, JournalEditor, LineEdit};
 use crate::model::{Journal, Posting, Tindex, Transaction};
 use crate::vault::VaultPath;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 /// Whether `account` is `prefix` or below it.
@@ -114,6 +118,95 @@ pub fn line_of(text: &str, line: usize) -> Option<&str> {
         .map(|l| l.strip_suffix('\r').unwrap_or(l))
 }
 
+/// Whether `line` belongs to the directive above it: an indented `;`/`#`
+/// comment, or an indented `alias` subdirective (hledger 2).
+fn directive_follower(line: &str) -> bool {
+    let rest = line.trim_start();
+    line.starts_with([' ', '\t'])
+        && (rest.starts_with([';', '#'])
+            || rest
+                .strip_prefix("alias")
+                .is_some_and(|r| r.starts_with([' ', '\t'])))
+}
+
+/// The indented lines under each `account` directive, by the file the parse
+/// recorded and the directive's line: comments the parse doesn't keep
+/// (hledger reads tags there too), which a merge carries onto the target,
+/// and whether an `alias` subdirective is among them (a merge can't delete
+/// that line, so it refuses).
+#[derive(Debug, Clone, Default)]
+pub struct Followers(HashMap<(PathBuf, usize), Following>);
+
+#[derive(Debug, Clone, Default)]
+struct Following {
+    comments: Vec<String>,
+    subdirective: bool,
+}
+
+impl Followers {
+    /// Read them for every declaration in `editor`'s books (a file the
+    /// editor holds as it holds it, else from the vault: nothing is loaded
+    /// into the editor).
+    #[must_use]
+    pub fn read(editor: &JournalEditor) -> Self {
+        let mut map = HashMap::new();
+        let decls: Vec<(PathBuf, usize)> = editor
+            .journal()
+            .accounts
+            .iter()
+            .map(|d| (d.source_file.clone(), d.position.line as usize))
+            .collect();
+        let mut texts: HashMap<PathBuf, String> = HashMap::new();
+        for (key, line) in decls {
+            if !texts.contains_key(&key) {
+                let Some(path) = editor.source_path(&key) else {
+                    continue;
+                };
+                let Some(text) = editor
+                    .file_text(&path)
+                    .or_else(|| editor.vault().read_to_string(&path).ok())
+                else {
+                    continue;
+                };
+                texts.insert(key.clone(), text);
+            }
+            let text = &texts[&key];
+            let mut following = Following::default();
+            for l in (line + 1..).map_while(|n| line_of(text, n).filter(|l| directive_follower(l)))
+            {
+                match l.trim_start().strip_prefix([';', '#']) {
+                    Some(comment) if !comment.trim().is_empty() => {
+                        following.comments.push(comment.trim().to_string());
+                    }
+                    Some(_) => {}
+                    None => following.subdirective = true,
+                }
+            }
+            if !following.comments.is_empty() || following.subdirective {
+                map.insert((key, line), following);
+            }
+        }
+        Self(map)
+    }
+
+    /// The comment lines (without their marker) under the directive at
+    /// `line` of `key`.
+    #[must_use]
+    pub fn get(&self, key: &Path, line: usize) -> &[String] {
+        self.0
+            .get(&(key.to_path_buf(), line))
+            .map_or(&[], |f| f.comments.as_slice())
+    }
+
+    /// Whether the directive at `line` of `key` has an `alias` subdirective.
+    #[must_use]
+    pub fn has_subdirective(&self, key: &Path, line: usize) -> bool {
+        self.0
+            .get(&(key.to_path_buf(), line))
+            .is_some_and(|f| f.subdirective)
+    }
+}
+
 /// `account` renamed from `from` to `to`, when it is `from` or below it.
 #[must_use]
 pub fn renamed(account: &str, from: &str, to: &str) -> Option<String> {
@@ -152,6 +245,16 @@ pub enum DeclarationChange {
         from: String,
         to: String,
     },
+    /// A merge's target: add `tags` (each `(name, value)`) and `notes` (free
+    /// comment text) to the comment on the directive for `account` at `line`
+    /// of `key`, carried from the declarations merged into it.
+    Enrich {
+        key: PathBuf,
+        line: usize,
+        account: String,
+        tags: Vec<(String, String)>,
+        notes: Vec<String>,
+    },
 }
 
 impl DeclarationChange {
@@ -159,7 +262,9 @@ impl DeclarationChange {
     #[must_use]
     pub fn key(&self) -> &PathBuf {
         match self {
-            Self::Undeclare { key, .. } | Self::Redeclare { key, .. } => key,
+            Self::Undeclare { key, .. }
+            | Self::Redeclare { key, .. }
+            | Self::Enrich { key, .. } => key,
         }
     }
 }
@@ -171,6 +276,39 @@ pub struct Redeclaration {
     pub changes: Vec<DeclarationChange>,
     /// New directives, one per line, each ending in `\n`.
     pub directives: String,
+    /// Why a merge can't be made: a tag the two declarations give different
+    /// values (`type:`), one sentence each. A caller refuses the rename.
+    pub conflicts: Vec<String>,
+    /// Tags carried onto a merge's target declaration, `account: name: value`.
+    pub carried: Vec<String>,
+    /// Comment text of a merged declaration that doesn't fit on the target's
+    /// directive line: deleted with the declaration. A preview lists it.
+    pub dropped: Vec<String>,
+}
+
+/// The longest directive line a merge writes (the editor takes 500).
+const MAX_ENRICHED_LINE: usize = 480;
+
+/// What a merge carries onto one target declaration.
+#[derive(Debug, Default)]
+struct Carry {
+    key: PathBuf,
+    line: usize,
+    tags: Vec<(String, String)>,
+    notes: Vec<String>,
+}
+
+/// Whether two values of tag `name` say the same: `type:` by the type they
+/// name (`X` and `Expense` agree), any other tag as written.
+fn same_tag_value(name: &str, a: &str, b: &str) -> bool {
+    let (a, b) = (a.trim(), b.trim());
+    if name.eq_ignore_ascii_case("type") {
+        use crate::reports::account_types::parse_account_type_tag;
+        if let (Some(x), Some(y)) = (parse_account_type_tag(a), parse_account_type_tag(b)) {
+            return x == y;
+        }
+    }
+    a == b
 }
 
 /// The declarations a rename from `from` to `to` changes, once the
@@ -187,10 +325,12 @@ pub fn redeclare(
     declared: &BTreeSet<String>,
     (from, to): (&str, &str),
     renamed_txns: &[u32],
+    followers: &Followers,
 ) -> Redeclaration {
     let vacated = postings_naming(books, |a| under(a, from), renamed_txns) == 0;
     let mut seen = BTreeSet::new();
     let mut out = Redeclaration::default();
+    let mut carries: Vec<(String, Carry)> = Vec::new();
     for decl in books.accounts.iter().filter(|d| under(&d.name.0, from)) {
         let name = &decl.name.0;
         let target = format!("{to}{}", &name[from.len()..]);
@@ -207,9 +347,23 @@ pub fn redeclare(
         if postings_naming(books, |a| a == name, renamed_txns) == 0 {
             // Every declaration of the name is renamed in place, a later
             // duplicate too (it may carry `closed:` or other tags); only a
-            // merge into a name declared already removes it.
+            // merge into a name declared already removes it, and carries
+            // what it said onto the target's declaration.
             seen.insert(target.clone());
             out.changes.push(if declared.contains(&target) {
+                if followers.has_subdirective(&decl.source_file, line) {
+                    out.conflicts.push(format!(
+                        "{name} has `alias` lines under its directive; merge it into {target} by hand"
+                    ));
+                }
+                carry(
+                    books,
+                    decl,
+                    followers.get(&decl.source_file, line),
+                    &target,
+                    &mut carries,
+                    &mut out.conflicts,
+                );
                 DeclarationChange::Undeclare {
                     key,
                     line,
@@ -236,7 +390,151 @@ pub fn redeclare(
             });
         }
     }
+    for (account, mut carry) in carries {
+        if carry.tags.is_empty() && carry.notes.is_empty() {
+            continue;
+        }
+        // What the target's line holds already, roughly: its name and comment.
+        let held = books
+            .accounts
+            .iter()
+            .find(|d| d.name.0 == account)
+            .map_or(0, |d| d.comment.lines().next().unwrap_or("").len());
+        let size = |carry: &Carry| {
+            "account   ; ".len()
+                + account.len()
+                + held
+                + carry
+                    .tags
+                    .iter()
+                    .map(|(n, v)| n.len() + v.len() + 4)
+                    .chain(carry.notes.iter().map(|n| n.len() + 2))
+                    .sum::<usize>()
+        };
+        while size(&carry) > MAX_ENRICHED_LINE {
+            let Some(note) = carry.notes.pop() else {
+                break;
+            };
+            out.dropped.insert(0, note);
+        }
+        if size(&carry) > MAX_ENRICHED_LINE {
+            out.conflicts.push(format!(
+                "the tags merged into {account} don't fit on its directive's line; merge them by hand"
+            ));
+            continue;
+        }
+        out.carried.extend(
+            carry
+                .tags
+                .iter()
+                .map(|(name, value)| format!("{account}: {name}: {value}")),
+        );
+        out.changes.push(DeclarationChange::Enrich {
+            key: carry.key,
+            line: carry.line,
+            account,
+            tags: carry.tags,
+            notes: carry.notes,
+        });
+    }
     out
+}
+
+/// Gather what `decl` (merged into `target`, a declared account) says that
+/// the target's declarations don't: its tags (a different value is a
+/// conflict), and its comment's free text.
+fn carry(
+    books: &Journal,
+    decl: &crate::model::AccountDeclaration,
+    following: &[String],
+    target: &str,
+    carries: &mut Vec<(String, Carry)>,
+    conflicts: &mut Vec<String>,
+) {
+    let targets: Vec<&crate::model::AccountDeclaration> = books
+        .accounts
+        .iter()
+        .filter(|d| d.name.0 == target)
+        .collect();
+    let Some(first) = targets.first() else {
+        return;
+    };
+    let at = match carries.iter().position(|(account, _)| account == target) {
+        Some(at) => at,
+        None => {
+            carries.push((
+                target.to_string(),
+                Carry {
+                    key: first.source_file.clone(),
+                    line: first.position.line as usize,
+                    ..Carry::default()
+                },
+            ));
+            carries.len() - 1
+        }
+    };
+    let carry = &mut carries[at].1;
+    // Its tags: the directive's own, those on its indented lines (the parse
+    // doesn't keep them; hledger reads them), and its aliases.
+    let mut tags: Vec<(String, String)> = decl.tags.clone();
+    tags.extend(
+        following
+            .iter()
+            .flat_map(|line| crate::parse::parse_tags(line)),
+    );
+    tags.extend(
+        decl.aliases
+            .iter()
+            .map(|a| ("alias".to_string(), a.clone())),
+    );
+    let targets_tags: Vec<(String, String)> = targets
+        .iter()
+        .flat_map(|d| {
+            d.tags
+                .iter()
+                .cloned()
+                .chain(d.aliases.iter().map(|a| ("alias".to_string(), a.clone())))
+        })
+        .collect();
+    let has = |name: &str, value: &str, carry: &Carry| {
+        targets_tags
+            .iter()
+            .chain(carry.tags.iter())
+            .any(|(n, v)| n == name && same_tag_value(name, v, value))
+    };
+    for (name, value) in &tags {
+        if has(name, value, carry) {
+            continue;
+        }
+        // An alias is one of several; any other tag has one value.
+        if name != "alias" {
+            let other = targets_tags
+                .iter()
+                .chain(carry.tags.iter())
+                .find(|(n, _)| n == name);
+            if let Some((_, theirs)) = other {
+                conflicts.push(format!(
+                    "{} can't merge into {target}: its {name}: is {}, and {target}'s is {}",
+                    decl.name.0,
+                    value.trim(),
+                    theirs.trim()
+                ));
+                continue;
+            }
+        }
+        carry.tags.push((name.clone(), value.trim().to_string()));
+    }
+    for line in decl
+        .comment
+        .lines()
+        .chain(following.iter().map(String::as_str))
+    {
+        for text in crate::edit::free_text(line) {
+            if !carry.notes.iter().any(|n| n == text) {
+                carry.notes.push(text.to_string());
+            }
+        }
+    }
 }
 
 /// The line edits `change` makes to `text` (the file it names, as read).
@@ -274,6 +572,58 @@ pub fn declaration_line_edits(
                 next += 1;
             }
             Ok(found)
+        }
+        DeclarationChange::Enrich {
+            line,
+            account,
+            tags,
+            notes,
+            ..
+        } => {
+            let line = *line;
+            let current = line_of(text, line).unwrap_or_default();
+            if declared_name(current).map(|(_, name)| name) != Some(account.as_str()) {
+                return Err(format!(
+                    "line {line} no longer declares {account}; read the file again"
+                ));
+            }
+            let (head, comment) = match super::tags::comment_start(current) {
+                Some(at) => (&current[..=at], current[at + 1..].trim_end()),
+                None => (current.trim_end(), ""),
+            };
+            let mut parts: Vec<String> = Vec::new();
+            if !comment.trim().is_empty() {
+                parts.push(comment.trim().to_string());
+            }
+            // The notes, then the tags, after what the line says already.
+            let existing = crate::edit::free_text(comment);
+            let notes: Vec<&String> = notes
+                .iter()
+                .filter(|n| !existing.contains(&n.as_str()))
+                .collect();
+            let mut added: Vec<String> = notes.iter().map(|n| (*n).clone()).collect();
+            added.extend(tags.iter().map(|(name, value)| {
+                if value.is_empty() {
+                    format!("{name}:")
+                } else {
+                    format!("{name}: {value}")
+                }
+            }));
+            if added.is_empty() {
+                return Ok(Vec::new());
+            }
+            parts.extend(added);
+            let joined = parts.join(", ");
+            let replacement = if head.ends_with(';') {
+                format!("{head} {joined}")
+            } else {
+                format!("{head}  ; {joined}")
+            };
+            Ok(vec![LineEdit {
+                line,
+                expected: current.to_string(),
+                replacement: Some(replacement),
+            }])
         }
         DeclarationChange::Redeclare { line, from, to, .. } => {
             let line = *line;
@@ -331,6 +681,11 @@ pub struct RenameSummary {
     pub left_behind: usize,
     /// `to`, or an account below it, already exists: the rename merges into it.
     pub merge: bool,
+    /// Tags a merge carries onto the target's declaration, `account: name: value`.
+    pub carried: Vec<String>,
+    /// Comment text of a merged declaration that goes with it (too long to
+    /// carry onto the target's directive line).
+    pub dropped: Vec<String>,
     /// The changed files outside the books' folder. The user's own edit writes
     /// through to them; the caller says so before it does.
     pub outside: Vec<VaultPath>,
@@ -394,7 +749,11 @@ pub fn rename_account(
     }
     let renamed_txns: Vec<u32> = batch.iter().map(|(index, _)| index.0).collect();
     let declared: BTreeSet<String> = books.accounts.iter().map(|d| d.name.0.clone()).collect();
-    let redeclaration = redeclare(&books, &declared, (from, to), &renamed_txns);
+    let followers = Followers::read(&*editor);
+    let redeclaration = redeclare(&books, &declared, (from, to), &renamed_txns, &followers);
+    if !redeclaration.conflicts.is_empty() {
+        return invalid(redeclaration.conflicts.join("; "));
+    }
 
     let mut counts: Vec<(VaultPath, usize)> = Vec::new();
     let mut count = |path: VaultPath| match counts.iter_mut().find(|(p, _)| *p == path) {
@@ -462,11 +821,17 @@ pub fn rename_account(
     Ok(RenameSummary {
         transactions: renamed_txns.len(),
         postings,
-        declarations: redeclaration.changes.len(),
+        declarations: redeclaration
+            .changes
+            .iter()
+            .filter(|c| !matches!(c, DeclarationChange::Enrich { .. }))
+            .count(),
         added,
         files: counts,
         left_behind: rule_postings_naming(&books, |a| under(a, from)),
         merge,
+        carried: redeclaration.carried,
+        dropped: redeclaration.dropped,
         outside,
     })
 }
@@ -569,10 +934,106 @@ mod tests {
         let summary = rename_account(&mut editor, "expenses:a", "expenses:b").expect("ok");
         assert!(summary.merge);
         assert_eq!(summary.declarations, 1);
+        assert!(summary.dropped.is_empty());
         let after = text(&mut editor, &dir, "main.journal");
         assert!(!after.contains("account expenses:a"));
-        assert!(!after.contains("about a"));
+        // Its comment moves onto the target's line.
+        assert!(after.contains("account expenses:b  ; about a\n"), "{after}");
         assert!(after.contains("    expenses:b  $1\n"));
+    }
+
+    #[test]
+    fn a_merge_carries_the_tags_the_target_lacks() {
+        let Books { dir, mut editor } = editor_over(&[(
+            "main.journal",
+            "account expenses:a  ; type: X, kpi: food, daily\n    ; alias: groceries\n\
+             account expenses:b  ; type: Expense, note b\n\n\
+             2026-01-01 x\n    expenses:a  $1\n    assets:cash\n",
+        )]);
+        let summary = rename_account(&mut editor, "expenses:a", "expenses:b").expect("ok");
+        assert!(summary.merge);
+        // `type: X` and `type: Expense` agree; kpi and the alias are new.
+        assert_eq!(
+            summary.carried,
+            ["expenses:b: kpi: food", "expenses:b: alias: groceries"]
+        );
+        let after = text(&mut editor, &dir, "main.journal");
+        assert!(
+            after.contains(
+                "account expenses:b  ; type: Expense, note b, daily, kpi: food, alias: groceries\n"
+            ),
+            "{after}"
+        );
+        assert!(!after.contains("expenses:a"), "{after}");
+        assert!(!after.contains("    ; alias"), "{after}");
+        // The books read the carried tags on the target.
+        let decl = editor
+            .journal()
+            .accounts
+            .iter()
+            .find(|d| d.name.0 == "expenses:b")
+            .expect("declared");
+        assert!(decl.tags.contains(&("kpi".to_string(), "food".to_string())));
+        assert!(
+            decl.aliases.contains(&"groceries".to_string()),
+            "{:?}",
+            decl.aliases
+        );
+    }
+
+    #[test]
+    fn a_merge_whose_tags_disagree_is_refused() {
+        let Books { dir, editor } = editor_over(&[(
+            "main.journal",
+            "account assets:a  ; type: A\naccount liabilities:b  ; type: L\n\n\
+             2026-01-01 x\n    assets:a  $1\n    equity:open\n",
+        )]);
+        let error = rename_account(&mut editor.clone(), "assets:a", "liabilities:b").unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("type: is A"), "{message}");
+        assert!(message.contains("liabilities:b's is L"), "{message}");
+        // Nothing written.
+        let mut editor = editor;
+        assert!(text(&mut editor, &dir, "main.journal").contains("account assets:a  ; type: A"));
+    }
+
+    #[test]
+    fn a_tag_on_an_indented_line_counts_and_alias_lines_are_refused() {
+        // hledger reads tags on the directive's indented lines too.
+        let Books { dir: _dir, editor } = editor_over(&[(
+            "main.journal",
+            "account assets:a\n    ; type: A\naccount liabilities:b  ; type: L\n\n\
+             2026-01-01 x\n    assets:a  $1\n    equity:open\n",
+        )]);
+        let error = rename_account(&mut editor.clone(), "assets:a", "liabilities:b").unwrap_err();
+        assert!(error.to_string().contains("type: is A"), "{error}");
+
+        let Books { dir: _dir, editor } = editor_over(&[(
+            "main.journal",
+            "account expenses:a\n    alias groceries\naccount expenses:b\n\n\
+             2026-01-01 x\n    expenses:a  $1\n    assets:cash\n",
+        )]);
+        let error = rename_account(&mut editor.clone(), "expenses:a", "expenses:b").unwrap_err();
+        assert!(error.to_string().contains("`alias` lines"), "{error}");
+    }
+
+    #[test]
+    fn comment_text_too_long_for_the_line_is_listed_as_dropped() {
+        let long = "x".repeat(300);
+        let longer = "y".repeat(300);
+        let journal = format!(
+            "account expenses:a  ; {long}\n    ; {longer}\naccount expenses:b\n\n\
+             2026-01-01 x\n    expenses:a  $1\n    assets:cash\n"
+        );
+        let Books { dir, mut editor } = editor_over(&[("main.journal", &journal)]);
+        let summary = rename_account(&mut editor, "expenses:a", "expenses:b").expect("ok");
+        assert_eq!(summary.dropped, std::slice::from_ref(&longer));
+        let after = text(&mut editor, &dir, "main.journal");
+        assert!(
+            after.contains(&format!("account expenses:b  ; {long}\n")),
+            "{after}"
+        );
+        assert!(!after.contains(&longer));
     }
 
     #[test]

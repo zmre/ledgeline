@@ -22,6 +22,11 @@
 //! | `GET /api/editor/trackers?path=` | one-click blocks, one per tracker |
 //! | `GET /api/editor/pivots?path=` | `--pivot` choices: hledger's fields and the books' tags |
 //! | `POST /api/editor/snapshots` | `{path}`: run every block and embed its snapshot (`R`) |
+//! | `POST /api/editor/args/delete` | `{path}`: delete an args file a save reported `unused` (checked again) |
+//!
+//! A save never deletes an args file: its answer lists the ones it stopped
+//! using that nothing else in the folder names (`unused`), and the user
+//! deletes them, or not, with `args/delete`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -31,7 +36,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ledgeline_core::vault::VaultPath;
+use ledgeline_core::vault::{Revision, VaultPath};
 use ledgeline_shell::security::no_store_json;
 use reporter_core::blocks::{KINDS, KindId};
 use reporter_core::edit::create::{
@@ -75,6 +80,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/editor/trackers", get(trackers))
         .route("/api/editor/pivots", get(pivots))
         .route("/api/editor/snapshots", post(refresh_snapshots))
+        .route("/api/editor/args/delete", post(delete_args))
         // MERGE SEAM (B): plan 58's authoring routes.
         .merge(super::authoring::routes())
 }
@@ -85,7 +91,7 @@ pub(crate) fn routes() -> Router<AppState> {
 
 pub(super) fn store_error(error: StoreError) -> ApiError {
     match error {
-        StoreError::Changed(_) | StoreError::Exists(_) => {
+        StoreError::Changed(_) | StoreError::Exists(_) | StoreError::InUse(..) => {
             ApiError::status(StatusCode::CONFLICT, error.to_string())
         }
         StoreError::Edit(EditError::NoBlock(_)) => {
@@ -102,17 +108,48 @@ pub(super) fn edit_error(error: EditError) -> ApiError {
 }
 
 /// The report at `path`, read now, if it is still the revision the client
-/// read (`token`); else `409`.
+/// read (`token`), or differs from it only where snapshot writes write (an
+/// auto snapshot, Refresh snapshots: decisions 2026-12-09); else `409`.
+/// Edits made from the answer find their block by id in the current text.
 pub(super) fn opened(
     folder: &OpenFolder,
     path: &VaultPath,
     token: &str,
 ) -> Result<Opened, ApiError> {
+    opened_from(folder, path, token).map(|(opened, _)| opened)
+}
+
+/// [`opened`], and the text the client read when it was not the current one
+/// (the save was rebased over a snapshot write): a whole-text save carries
+/// the draft over with [`edit::rebase::rebase_text`].
+pub(super) fn opened_from(
+    folder: &OpenFolder,
+    path: &VaultPath,
+    token: &str,
+) -> Result<(Opened, Option<Arc<str>>), ApiError> {
     let opened = store::open(folder.report_root(), path).map_err(store_error)?;
-    if opened.revision.token() != token {
-        return Err(store_error(StoreError::Changed(path.to_string())));
+    if opened.revision.token() == token {
+        return Ok((opened, None));
     }
-    Ok(opened)
+    match folder.served().recall(path, token) {
+        Some(base) if edit::rebase::differs_only_in_snapshots(&base, &opened.text) => {
+            Ok((opened, Some(base)))
+        }
+        _ => Err(store_error(StoreError::Changed(path.to_string()))),
+    }
+}
+
+/// Hand `opened` to an editor: remembered, so a later save can tell a
+/// snapshot write from a conflict.
+pub(super) fn served(folder: &OpenFolder, path: &VaultPath, opened: &Opened) -> String {
+    let token = opened.revision.token();
+    folder.served().remember(path, &token, &opened.text);
+    token
+}
+
+fn served_revision(folder: &OpenFolder, path: &VaultPath, opened: Opened) -> Revision {
+    served(folder, path, &opened);
+    opened.revision
 }
 
 /// Write an edit and answer what it did.
@@ -122,14 +159,21 @@ pub(super) fn write(
     opened: &Opened,
     edited: &Edited,
 ) -> Result<Saved, ApiError> {
-    store::save(
+    let saved = store::save(
         folder.report_root(),
         path,
         opened,
         edited,
         Outside::WriteThrough,
     )
-    .map_err(store_error)
+    .map_err(store_error)?;
+    // An editor that stays open continues from the written revision.
+    if let Some(revision) = &saved.revision {
+        folder
+            .served()
+            .remember(path, &revision.token(), &edited.text);
+    }
+    Ok(saved)
 }
 
 pub(super) fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<String>) -> Value {
@@ -138,8 +182,7 @@ pub(super) fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<Strin
         "id": saved.id,
         "revision": saved.revision.as_ref().map(ledgeline_core::vault::Revision::token),
         "snapshotsRemoved": saved.snapshots_removed.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        "argsRemoved": saved.args_removed.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        "argsKept": saved.args_kept.iter().map(|(p, why)| json!({"path": p, "why": why})).collect::<Vec<_>>(),
+        "unused": saved.args_unused.iter().map(ToString::to_string).collect::<Vec<_>>(),
         "snapshot": snapshot,
     })
 }
@@ -168,6 +211,7 @@ async fn report_source(State(state): State<AppState>, Query(query): Query<PathQu
     let path = blocks::report_path(query.path.as_deref().unwrap_or_default())?;
     blocking(move || {
         let opened = store::open(folder.report_root(), &path).map_err(store_error)?;
+        let revision = served(&folder, &path, &opened);
         let report = Report::parse(&opened.text);
         let blocks: Vec<Value> = report
             .blocks
@@ -187,7 +231,7 @@ async fn report_source(State(state): State<AppState>, Query(query): Query<PathQu
         Ok(no_store_json(json!({
             "path": path.to_string(),
             "text": opened.text,
-            "revision": opened.revision.token(),
+            "revision": revision,
             "blocks": blocks,
             "sections": report.sections.len(),
             "gridTemplate": report.frontmatter.grid_template,
@@ -217,7 +261,14 @@ async fn save_report_source(
     let path = blocks::report_path(&path)?;
     let written = (Arc::clone(&folder), path.clone());
     let answer = blocking(move || {
-        let opened = opened(&folder, &path, &revision)?;
+        let (opened, base) = opened_from(&folder, &path, &revision)?;
+        // After a snapshot write: the user's text, with the new snapshots
+        // wherever the user left the old ones as they were.
+        let text = match base {
+            Some(base) => edit::rebase::rebase_text(&base, &text, &opened.text)
+                .ok_or_else(|| store_error(StoreError::Changed(path.to_string())))?,
+            None => text,
+        };
         let edited = Edited { text, id: None };
         let saved = write(&folder, &path, &opened, &edited)?;
         Ok(no_store_json(saved_json(&path, &saved, None)))
@@ -612,7 +663,9 @@ pub(super) fn embed_blocks(
     .map_err(|e| e.to_string())?;
     snapshot::write(root, path, &opened.revision, &embedded, false).map_err(|e| e.to_string())?;
     if embedded.changed {
-        saved.revision = store::open(root, path).ok().map(|o| o.revision);
+        saved.revision = store::open(root, path)
+            .ok()
+            .map(|o| served_revision(folder, path, o));
     }
     Ok(embedded.changed)
 }
@@ -645,6 +698,30 @@ async fn refresh_snapshots(
     .await;
     announce(&written, answer.is_ok()).await;
     answer
+}
+
+#[derive(Deserialize)]
+struct ArgsDeleteBody {
+    path: String,
+}
+
+/// The user's Delete on a save's "no longer used" notice: the args file goes
+/// only if it is still an `.args` regular file inside the folder, reached
+/// through no link, that nothing in the folder names (`409` with the reason
+/// otherwise).
+async fn delete_args(
+    State(state): State<AppState>,
+    payload: Result<Json<ArgsDeleteBody>, JsonRejection>,
+) -> ApiResult {
+    let ArgsDeleteBody { path } = body(payload)?;
+    let folder = open_folder(&state)?;
+    let removed = blocking({
+        let folder = Arc::clone(&folder);
+        move || store::remove_unused_args(folder.report_root(), &path).map_err(store_error)
+    })
+    .await?;
+    folder.wrote(&[&removed]).await;
+    Ok(no_store_json(json!({ "removed": removed.to_string() })))
 }
 
 #[derive(Deserialize)]

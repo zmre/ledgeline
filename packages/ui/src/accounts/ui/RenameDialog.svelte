@@ -136,6 +136,19 @@
                         <p class="text-xs text-warning-content" data-testid="accounts-rename-merge">
                             {preview.to} already exists, so the two accounts merge. This can't be split apart again.
                         </p>
+                        {#if preview.carriedTags.length > 0}
+                            <p class="text-xs" data-testid="accounts-rename-carried">
+                                Moves onto {preview.to}'s declaration: {preview.carriedTags.join("; ")}.
+                            </p>
+                        {/if}
+                        {#if preview.droppedComments.length > 0}
+                            <div class="text-xs" data-testid="accounts-rename-dropped">
+                                <p>Too long to move, so these comments go with {from}'s declaration:</p>
+                                <ul class="list-inside list-disc">
+                                    {#each preview.droppedComments as comment, i (i)}<li><code class="break-all">{comment}</code></li>{/each}
+                                </ul>
+                            </div>
+                        {/if}
                     {/if}
                     {#if preview.leftBehind > 0}
                         <p class="text-xs">

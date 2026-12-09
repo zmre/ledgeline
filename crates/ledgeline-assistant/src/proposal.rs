@@ -401,6 +401,9 @@ pub(crate) struct Ctx {
     known: Vec<String>,
     /// Every account declared, by the books or by this proposal.
     declared: std::collections::BTreeSet<String>,
+    /// The comments under the books' `account` directives, which a rename
+    /// that merges carries onto the target (empty when not read).
+    followers: ledgeline_core::accounts::rename::Followers,
 }
 
 impl Ctx {
@@ -425,6 +428,7 @@ impl Ctx {
             header: format!("{}\n{declared}\n", commodity_header(books)),
             known,
             declared: accounts,
+            followers: ledgeline_core::accounts::rename::Followers::default(),
         }
     }
 }
@@ -889,7 +893,7 @@ fn expand_bulk(
                     plan.batch.insert(txn.index.0, ops);
                 }
             }
-            redeclare(books, ctx, (&from, &to), edit, plan);
+            redeclare(books, ctx, (&from, &to), edit, plan)?;
         }
         BulkOp::SetTag { name, value } => {
             let op = EditOp::SetTxnTag {
@@ -958,15 +962,31 @@ fn expand_bulk(
 /// The declarations a bulk rename from `from` to `to` changes, after its
 /// postings are planned: the core's [`ledgeline_core::accounts::rename::redeclare`]
 /// over the transactions this edit renamed.
-fn redeclare(books: &Journal, ctx: &Ctx, (from, to): (&str, &str), edit: usize, plan: &mut Plan) {
+fn redeclare(
+    books: &Journal,
+    ctx: &Ctx,
+    (from, to): (&str, &str),
+    edit: usize,
+    plan: &mut Plan,
+) -> Result<(), String> {
     let renamed: Vec<u32> = plan
         .origin
         .iter()
         .filter(|(_, n)| **n == edit)
         .map(|(index, _)| *index)
         .collect();
-    let redeclared =
-        ledgeline_core::accounts::rename::redeclare(books, &ctx.declared, (from, to), &renamed);
+    let redeclared = ledgeline_core::accounts::rename::redeclare(
+        books,
+        &ctx.declared,
+        (from, to),
+        &renamed,
+        &ctx.followers,
+    );
+    // A merge whose tags disagree (`type:`) is refused, as the editor's
+    // Rename refuses it.
+    if !redeclared.conflicts.is_empty() {
+        return Err(redeclared.conflicts.join("; "));
+    }
     plan.lines.extend(
         redeclared
             .changes
@@ -974,11 +994,27 @@ fn redeclare(books: &Journal, ctx: &Ctx, (from, to): (&str, &str), edit: usize, 
             .map(|change| (edit, LineChange::Declaration(change))),
     );
     plan.directives.push_str(&redeclared.directives);
+    Ok(())
 }
 
 /// Expand `edits` against `books` into editor operations, checking each.
 /// Every edit is checked; the error lists each one that is wrong.
+#[cfg(test)]
 pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, String> {
+    expand_with(
+        books,
+        edits,
+        &ledgeline_core::accounts::rename::Followers::default(),
+    )
+}
+
+/// [`expand`], with the comments under the books' `account` directives (a
+/// merging rename carries them).
+pub(crate) fn expand_with(
+    books: &Journal,
+    edits: &[&EditInput],
+    followers: &ledgeline_core::accounts::rename::Followers,
+) -> Result<Plan, String> {
     let mut plan = Plan::default();
     let mut problems: Vec<String> = Vec::new();
     let total = edits.len();
@@ -998,7 +1034,8 @@ pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, Stri
             Err(error) => problems.push(entry(n, error)),
         }
     }
-    let ctx = Ctx::of(books, &plan.directives);
+    let mut ctx = Ctx::of(books, &plan.directives);
+    ctx.followers = followers.clone();
     for (n, edit) in edits.iter().enumerate() {
         let result = match edit {
             EditInput::EditTransaction {
@@ -1227,7 +1264,8 @@ pub(crate) fn apply_edits(
     edits: &[&EditInput],
 ) -> Result<Plan, String> {
     let books = editor.journal().clone();
-    let plan = expand(&books, edits)?;
+    let followers = ledgeline_core::accounts::rename::Followers::read(&*editor);
+    let plan = expand_with(&books, edits, &followers)?;
     apply_lines(editor, &plan, edits, &books)?;
     editor
         .append_directives(&plan.directives)
@@ -1349,7 +1387,8 @@ fn line_edits(editor: &mut JournalEditor, plan: &Plan) -> Result<Vec<FileLines>,
             LineChange::Declaration(change) => {
                 let line = match change {
                     DeclarationChange::Undeclare { line, .. }
-                    | DeclarationChange::Redeclare { line, .. } => line,
+                    | DeclarationChange::Redeclare { line, .. }
+                    | DeclarationChange::Enrich { line, .. } => line,
                 };
                 let path = editor.source_path(change.key()).ok_or_else(|| {
                     fail("that declaration's file isn't one of the books'".to_string())
@@ -2764,6 +2803,36 @@ mod tests {
             "nothing appended: {}",
             editor.text()
         );
+    }
+
+    #[test]
+    fn a_merging_rename_carries_the_comment_and_refuses_a_type_clash() {
+        let (mut editor, accounts) = split_books();
+        let merge = EditInput::Bulk {
+            query: "acct:assets:home:unrealized".into(),
+            op: BulkOp::RenameAccount {
+                from: "assets:home:unrealized".into(),
+                to: "assets:home:cost".into(),
+            },
+        };
+        apply_edits(&mut editor, &[&merge]).expect("applies");
+        let text = accounts_text(&editor, &accounts);
+        assert!(
+            text.contains("\naccount assets:home:cost  ; type: A, revaluations\n"),
+            "{text}"
+        );
+        assert!(!text.contains("assets:home:unrealized"), "{text}");
+
+        let (mut editor, _) = split_books();
+        let clash = EditInput::Bulk {
+            query: "acct:expenses:coffee".into(),
+            op: BulkOp::RenameAccount {
+                from: "expenses:coffee".into(),
+                to: "assets:bank".into(),
+            },
+        };
+        let error = apply_edits(&mut editor, &[&clash]).expect_err("refused");
+        assert!(error.contains("type: is X"), "{error}");
     }
 
     #[test]

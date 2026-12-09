@@ -509,7 +509,7 @@ mod files {
     }
 
     #[test]
-    fn a_block_that_stops_using_an_args_file_removes_it_when_nothing_else_names_it() {
+    fn a_block_that_stops_using_an_args_file_reports_it_unused_and_keeps_it() {
         let (dir, root, path) = scratch();
         let opened = store::open(&root, &path).unwrap();
         let ids: Vec<String> = Report::parse(&opened.text)
@@ -527,11 +527,12 @@ mod files {
         )
         .unwrap();
         assert_eq!(
-            saved.args_removed,
+            saved.args_unused,
             [VaultPath::new("reports/spending.args").unwrap()]
         );
-        assert!(!dir.path().join("reports/spending.args").exists());
-        // The second block's file is named in the justfile.
+        // Never deleted by the save.
+        assert!(dir.path().join("reports/spending.args").exists());
+        // The second block's file is named in the justfile: still used.
         let opened = store::open(&root, &path).unwrap();
         let saved = store::save_block(
             &root,
@@ -542,14 +543,74 @@ mod files {
             Outside::WriteThrough,
         )
         .unwrap();
-        assert!(saved.args_removed.is_empty());
-        assert_eq!(saved.args_kept.len(), 1);
-        assert!(
-            saved.args_kept[0].1.contains("justfile"),
-            "{:?}",
-            saved.args_kept
-        );
+        assert!(saved.args_unused.is_empty());
         assert!(dir.path().join("shared/kept.args").exists());
+    }
+
+    #[test]
+    fn deleting_a_block_never_deletes_its_args_file() {
+        let (dir, root, path) = scratch();
+        let opened = store::open(&root, &path).unwrap();
+        let id = Report::parse(&opened.text).blocks[0].id.clone();
+        let edited = super::super::delete_block(&opened.text, &id).unwrap();
+        let saved = store::save(&root, &path, &opened, &edited, Outside::WriteThrough).unwrap();
+        assert_eq!(
+            saved.args_unused,
+            [VaultPath::new("reports/spending.args").unwrap()]
+        );
+        assert!(dir.path().join("reports/spending.args").exists());
+    }
+
+    #[test]
+    fn remove_unused_args_deletes_only_an_unnamed_args_file_in_the_folder() {
+        let (dir, root, path) = scratch();
+        // Still named by the report: kept, with the reason.
+        let error = store::remove_unused_args(&root, "reports/spending.args").unwrap_err();
+        assert!(
+            matches!(&error, StoreError::InUse(_, why) if why.contains("reports/r.md")),
+            "{error}"
+        );
+        assert!(dir.path().join("reports/spending.args").exists());
+        // Named by the justfile: kept.
+        let error = store::remove_unused_args(&root, "shared/kept.args").unwrap_err();
+        assert!(
+            matches!(&error, StoreError::InUse(_, why) if why.contains("justfile")),
+            "{error}"
+        );
+        // Not an args file, or out of the folder: refused.
+        for bad in ["reports/r.md", "../x.args", "/etc/passwd", "~/x.args"] {
+            let error = store::remove_unused_args(&root, bad).unwrap_err();
+            assert!(matches!(error, StoreError::BadPath(..)), "{bad}: {error}");
+        }
+        assert!(dir.path().join("reports/r.md").exists());
+        // Once the report stops naming it, it goes.
+        let opened = store::open(&root, &path).unwrap();
+        let id = Report::parse(&opened.text).blocks[0].id.clone();
+        store::save_block(&root, &path, &opened, &id, "bal x", Outside::WriteThrough).unwrap();
+        let removed = store::remove_unused_args(&root, "reports/spending.args").unwrap();
+        assert_eq!(removed.as_str(), "reports/spending.args");
+        assert!(!dir.path().join("reports/spending.args").exists());
+        // A second delete: gone.
+        let error = store::remove_unused_args(&root, "reports/spending.args").unwrap_err();
+        assert!(matches!(error, StoreError::InUse(..)), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_unused_args_never_follows_a_link() {
+        let (dir, root, _) = scratch();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("o.args"), "x\n").unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("linked")).unwrap();
+        std::os::unix::fs::symlink(
+            outside.path().join("o.args"),
+            dir.path().join("reports/link.args"),
+        )
+        .unwrap();
+        for path in ["linked/o.args", "reports/link.args"] {
+            assert!(store::remove_unused_args(&root, path).is_err(), "{path}");
+        }
+        assert!(outside.path().join("o.args").exists());
     }
 
     #[test]
@@ -564,7 +625,7 @@ mod files {
         let id = Report::parse(&opened.text).blocks[0].id.clone();
         let saved =
             store::save_block(&root, &path, &opened, &id, "bal x", Outside::WriteThrough).unwrap();
-        assert!(saved.args_removed.is_empty());
+        assert!(saved.args_unused.is_empty());
         assert!(dir.path().join("reports/spending.args").exists());
     }
 

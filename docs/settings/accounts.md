@@ -93,6 +93,7 @@ Tick the box on each row, or press <kbd>space</kbd> on the row under the cursor.
 A few things to know:
 
 - Renaming into an account that already exists merges the two. The preview says so, and the merge can't be undone from here.
+- In a merge, the old `account` line goes, but what it said moves onto the existing account's line: any tag that account doesn't have yet, and the comment's text. The preview lists the tags that move. If both accounts have the same tag with different values (`type: A` and `type: L`, say), Ledgeline refuses the merge and says which tag; change one first. A comment too long to fit on the line is listed in the preview, and goes with the old line.
 - Budget goals (`~`) and automatic posting rules (`=`) that name the old account are left as written. The preview counts them, so you can change them by hand.
 - A rename is your own edit, so it writes through to included files outside your journal's folder. The preview lists them. Any new `account` line it adds goes into your journal's folder.
 
