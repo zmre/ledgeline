@@ -165,7 +165,7 @@ describe("export mode", () => {
         };
         expect(renderAllSync(request, "reports/health.md", 700).blocks).toHaveLength(1);
         expect(calls[0]).toBe("POST /api/blocks/render-all false");
-        expect(JSON.parse(calls[1])).toEqual({path: "reports/health.md", width: 700});
+        expect(JSON.parse(calls[1])).toEqual({path: "reports/health.md", width: 700, widths: []});
         expect(() => renderAllSync({...request, status: 500}, "x", 1)).toThrow(/HTTP 500/);
     });
 

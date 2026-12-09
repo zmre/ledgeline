@@ -68,9 +68,15 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
 
     const views: BlockView[] = mountBlocks(doc, findFences(doc), (kind, ordinal) => {
         const id = views[ordinal]?.id;
-        if (id !== null && id !== undefined) post(kind === "expand" ? {lr: 1, type: "expand", id} : {lr: 1, type: "edit", id});
+        if (id === null || id === undefined) return;
+        if (kind === "up" || kind === "down") post({lr: 1, type: "move", id, direction: kind});
+        else post(kind === "expand" ? {lr: 1, type: "expand", id} : {lr: 1, type: "edit", id});
     });
     const width = (): number => Math.round(views[0]?.root.clientWidth || doc.documentElement.clientWidth || 640);
+    // Each block is drawn at its own width (a dashboard's differ): drawn at
+    // another's and scaled to fit, its text and height would grow or shrink.
+    // 0: not laid out (a hidden slide); the server uses `width` then.
+    const widths = (): number[] => views.map((v) => Math.round(v.root.clientWidth));
 
     const show = (body: RenderAll): number => {
         let errors = 0;
@@ -86,7 +92,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
 
     if (exporting) {
         try {
-            show(renderAllSync(new XMLHttpRequest(), info.path, width()));
+            show(renderAllSync(new XMLHttpRequest(), info.path, width(), widths()));
         } catch (error) {
             showFailure(doc, views, String(error instanceof Error ? error.message : error));
         }
@@ -109,7 +115,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
             const response = await win.fetch("/api/blocks/render-all", {
                 method: "POST",
                 headers: {"Content-Type": "application/json", Accept: "application/json"},
-                body: JSON.stringify({path: info.path, width: width()}),
+                body: JSON.stringify({path: info.path, width: width(), widths: widths()}),
                 credentials: "same-origin",
                 signal: abort.signal,
             });
@@ -135,16 +141,18 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
         }
     };
 
+    // Any block's width changing by 8px or more draws them again.
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
-    let lastWidth = width();
-    if (typeof ResizeObserver !== "undefined" && views[0] !== undefined) {
-        new ResizeObserver(() => {
-            const now = width();
-            if (Math.abs(now - lastWidth) < 8) return;
-            lastWidth = now;
+    let lastWidths = widths();
+    if (typeof ResizeObserver !== "undefined" && views.length > 0) {
+        const observer = new ResizeObserver(() => {
+            const now = widths();
+            if (now.every((w, i) => Math.abs(w - (lastWidths[i] ?? 0)) < 8)) return;
+            lastWidths = now;
             clearTimeout(resizeTimer);
             resizeTimer = setTimeout(() => void render(), RESIZE_DEBOUNCE_MS);
-        }).observe(views[0].root);
+        });
+        for (const view of views) observer.observe(view.root);
     }
 
     // ---- charts: tooltip, crosshair, roving focus ----

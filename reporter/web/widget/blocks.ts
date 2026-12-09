@@ -12,7 +12,11 @@ export interface BlockView {
 }
 
 /** Replace each fence with an empty block container (a busy placeholder). */
-export function mountBlocks(doc: Document, fences: readonly FenceSlot[], onAction: (kind: "expand" | "edit", ordinal: number) => void): BlockView[] {
+export function mountBlocks(
+    doc: Document,
+    fences: readonly FenceSlot[],
+    onAction: (kind: "expand" | "edit" | "up" | "down", ordinal: number) => void
+): BlockView[] {
     return fences.map((fence) => {
         const root = doc.createElement("div");
         root.className = "lr-block";
@@ -25,7 +29,13 @@ export function mountBlocks(doc: Document, fences: readonly FenceSlot[], onActio
         const body = doc.createElement("div");
         body.className = "lr-body";
         body.textContent = "Loading…";
-        root.append(bar, body);
+        // Top left: move the block (and its section) up or down, the mouse's
+        // alt+↑/↓ — and a hint that the keys exist.
+        const order = doc.createElement("div");
+        order.className = "lr-order";
+        order.append(button(doc, "↑", "alt+↑", () => onAction("up", fence.ordinal), "Move up"));
+        order.append(button(doc, "↓", "alt+↓", () => onAction("down", fence.ordinal), "Move down"));
+        root.append(order, bar, body);
         fence.replace.replaceWith(root);
         return {ordinal: fence.ordinal, id: null, root, body, generation: null};
     });
@@ -51,12 +61,13 @@ function reattach(doc: Document, view: BlockView): void {
     view.generation = null;
 }
 
-function button(doc: Document, label: string, key: string, run: () => void): HTMLButtonElement {
+function button(doc: Document, label: string, key: string, run: () => void, name = label): HTMLButtonElement {
     const b = doc.createElement("button");
     b.type = "button";
     b.className = "lr-tool";
     b.textContent = label;
-    b.title = `${label} (${key})`;
+    b.title = `${name} (${key})`;
+    if (name !== label) b.setAttribute("aria-label", name);
     b.addEventListener("click", run);
     return b;
 }

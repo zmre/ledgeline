@@ -134,7 +134,8 @@ test("a click selects a block for e and f; each block has Edit and Expand button
     await openApp(page, EDITOR_SERVER_URL, WALK);
     await blocksRendered(page);
     const block = reportFrame(page).locator(".lr-block").first();
-    await block.locator(".lr-body").click({position: {x: 5, y: 5}});
+    // Clear of the top-left move arrows.
+    await block.locator(".lr-body").click({position: {x: 80, y: 30}});
     await expect(block).toHaveClass(/lr-focused/);
     await page.keyboard.press("e");
     await expect(page.getByTestId("block-editor")).toBeVisible();

@@ -322,7 +322,7 @@ async fn preview(
             .id
             .ok_or_else(|| ApiError::internal("the block has no id"))?;
         let mut rendered =
-            render_report(&folder, &engines, &path, &report, width, &Selector::Id(id))?;
+            render_report(&folder, &engines, &path, &report, width, &[], &Selector::Id(id))?;
         let block = rendered
             .blocks
             .pop()

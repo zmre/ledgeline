@@ -28,6 +28,8 @@ export type FrameMessage =
     | KeyMessage
     | {lr: 1; type: "expand"; id: string; mark?: MarkRef}
     | {lr: 1; type: "edit"; id: string}
+    // The block's hover arrows (alt+↑/↓ with the mouse).
+    | {lr: 1; type: "move"; id: string; direction: "up" | "down"}
     | {lr: 1; type: "focus"; id: string | null}
     | {lr: 1; type: "settled"; errors: number};
 
@@ -69,6 +71,8 @@ export function frameMessage(data: unknown): FrameMessage | null {
             return data as FrameMessage;
         case "edit":
             return short(data.id) ? (data as FrameMessage) : null;
+        case "move":
+            return short(data.id) && (data.direction === "up" || data.direction === "down") ? (data as FrameMessage) : null;
         case "focus":
             return data.id === null || short(data.id) ? (data as FrameMessage) : null;
         case "settled":

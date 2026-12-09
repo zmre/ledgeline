@@ -252,3 +252,39 @@ test("a click on a heading in a dashboard doesn't fold its section", async ({pag
     await expect(frame.locator(".sectionhidden")).toHaveCount(0);
     await expect(frame.locator(".lr-block").first()).toBeVisible();
 });
+
+test("in a dashboard each chart is drawn at its own width, and blocks side by side fill the row", async ({page}) => {
+    await page.setViewportSize({width: 1500, height: 900});
+    await openApp(page, EDITOR_SERVER_URL, "reports/spans.md");
+    await blocksRendered(page);
+    const frame = reportFrame(page);
+    const svgs = frame.locator(".lr-content svg");
+    await expect(svgs).toHaveCount(2);
+    // Drawn at their own widths: the wide one about twice the narrow one,
+    // both the same height (no scaling up of a narrow drawing).
+    const size = async (i: number) => ({
+        w: Number(await svgs.nth(i).getAttribute("width")),
+        h: Number(await svgs.nth(i).getAttribute("height")),
+    });
+    await expect.poll(async () => (await size(0)).w / (await size(1)).w).toBeGreaterThan(1.6);
+    expect((await size(0)).h).toBe((await size(1)).h);
+    const [wide, narrow] = await Promise.all([svgs.nth(0).boundingBox(), svgs.nth(1).boundingBox()]);
+    expect(Math.abs(wide!.height - narrow!.height)).toBeLessThan(4);
+    // The blocks fill their cells' height.
+    const blocks = frame.locator(".lr-block");
+    const [a, b] = await Promise.all([blocks.nth(0).boundingBox(), blocks.nth(1).boundingBox()]);
+    expect(Math.abs(a!.y + a!.height - (b!.y + b!.height))).toBeLessThan(2);
+});
+
+test("a block's hover arrows move it, like alt+↑/↓", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL, "reports/spans.md");
+    await blocksRendered(page);
+    const frame = reportFrame(page);
+    const second = frame.locator(".lr-block").nth(1);
+    await second.hover();
+    const up = second.getByRole("button", {name: "Move up"});
+    await expect(up).toBeVisible();
+    await expect(up).toHaveAttribute("title", "Move up (alt+↑)");
+    await up.click();
+    await expect(page.getByTestId("notice")).toContainText("Moved the block up");
+});

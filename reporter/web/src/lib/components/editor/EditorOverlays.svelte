@@ -21,8 +21,10 @@
 
     $effect(() => {
         app.editHook = (id) => void (id === null ? editor.openSource() : editor.openBlock(id));
+        app.moveHook = (direction) => editor.move(direction);
         return () => {
             app.editHook = null;
+            app.moveHook = null;
         };
     });
 

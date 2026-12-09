@@ -444,17 +444,20 @@ pub(crate) struct ReportRender {
     pub problems: Vec<String>,
 }
 
-/// Render `selector`'s blocks of the report at `path`, `width` px wide.
+/// Render `selector`'s blocks of the report at `path`, `width` px wide, or
+/// each at its own width in `widths` (by ordinal: a dashboard's blocks
+/// differ, and a picture drawn narrow and scaled up has giant text).
 /// Blocks run side by side (hledger at most four at once).
 pub(crate) fn render(
     folder: &OpenFolder,
     engines: &Engines,
     path: &VaultPath,
     width: Option<u32>,
+    widths: &[u32],
     selector: &Selector,
 ) -> Result<ReportRender, Missing> {
     let report = load(folder, path)?;
-    render_report(folder, engines, path, &report, width, selector)
+    render_report(folder, engines, path, &report, width, widths, selector)
 }
 
 /// [`render`] over a report already in memory: the editor's live preview
@@ -465,6 +468,7 @@ pub(crate) fn render_report(
     path: &VaultPath,
     report: &Report,
     width: Option<u32>,
+    widths: &[u32],
     selector: &Selector,
 ) -> Result<ReportRender, Missing> {
     let blocks: Vec<&Block> = match selector {
@@ -538,6 +542,7 @@ pub(crate) fn render_report(
         journals: &journals,
         inputs: &inputs,
         base: &base,
+        widths,
     };
     let results: Vec<BlockResult> = std::thread::scope(|scope| {
         let handles: Vec<_> = blocks
@@ -602,6 +607,8 @@ struct Job<'a> {
     journals: &'a [VaultPath],
     inputs: &'a Arc<Inputs>,
     base: &'a RenderContext,
+    /// Each block's own width, by ordinal (0 or missing: the base width).
+    widths: &'a [u32],
 }
 
 impl Job<'_> {
@@ -620,6 +627,11 @@ impl Job<'_> {
         let mut ctx = RenderContext {
             id: block.id.clone(),
             templates: BTreeMap::new(),
+            width: self
+                .widths
+                .get(block.ordinal)
+                .filter(|w| **w > 0)
+                .map_or(self.base.width, |w| (*w).clamp(WIDTH_RANGE.0, WIDTH_RANGE.1)),
             ..self.base.clone()
         };
         for display in &block.body.displays {

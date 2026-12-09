@@ -82,6 +82,18 @@ html[data-lr-nav="keys"] .lr-block:focus-visible {
     min-width: 0;
 }
 
+/* A dashboard cell's last block fills the rest of the cell's height, so
+   blocks side by side line up (their hover outline and ring too). Content
+   stays at the top; each chart is drawn at its own width (main.ts), so
+   neighbours' charts come out the same height. */
+.mbr-grid > section {
+    display: flex;
+    flex-direction: column;
+}
+.mbr-grid > section > .lr-block:last-child {
+    flex: 1 1 auto;
+}
+
 .mbr-grid > * > table,
 .mbr-grid > * > pre {
     display: block;
@@ -122,9 +134,23 @@ html[data-lr-nav="keys"] .lr-content g.mark:focus-visible {
     z-index: 1;
 }
 
+.lr-order {
+    position: absolute;
+    top: 0.25rem;
+    left: 0.25rem;
+    display: flex;
+    gap: 0.125rem;
+    opacity: 0;
+    transition: opacity 0.1s;
+    z-index: 1;
+}
+
 .lr-block:hover .lr-toolbar,
 .lr-block:focus-within .lr-toolbar,
-.lr-block.lr-focused .lr-toolbar {
+.lr-block.lr-focused .lr-toolbar,
+.lr-block:hover .lr-order,
+.lr-block:focus-within .lr-order,
+.lr-block.lr-focused .lr-order {
     opacity: 1;
 }
 
@@ -189,7 +215,8 @@ html[data-lr-nav="keys"] .lr-content g.mark:focus-visible {
 
 /* Slides are for showing: no Edit/Expand, no selection ring or hover
    outline. A block too big for its slide is shrunk to fit (slides.ts). */
-.reveal .lr-toolbar {
+.reveal .lr-toolbar,
+.reveal .lr-order {
     display: none;
 }
 .reveal .lr-block,
@@ -203,6 +230,7 @@ html[data-lr-nav="keys"] .reveal .lr-block:focus-visible {
 }
 
 @media print {
+    .lr-order,
     .lr-toolbar,
     .lr-tooltip {
         display: none;

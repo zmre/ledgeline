@@ -27,10 +27,10 @@ export interface SyncRequest {
 }
 
 /** `render-all` for `path`, synchronously. Throws with a message on failure. */
-export function renderAllSync(request: SyncRequest, path: string, width: number): RenderAll {
+export function renderAllSync(request: SyncRequest, path: string, width: number, widths: readonly number[] = []): RenderAll {
     request.open("POST", "/api/blocks/render-all", false);
     request.setRequestHeader("Content-Type", "application/json");
-    request.send(JSON.stringify({path, width}));
+    request.send(JSON.stringify({path, width, widths}));
     if (request.status !== 200) throw new Error(`the report's blocks didn't render (HTTP ${request.status})`);
     const body: unknown = JSON.parse(request.responseText);
     if (!isRenderAll(body)) throw new Error("the report's blocks came back in an unexpected shape");

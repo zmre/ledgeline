@@ -15,7 +15,7 @@
 //! | `POST /api/export/xlsx?name=` | token | the workbook's bytes, saved where the user picks (desktop) |
 //! | `POST /api/companion/ledgeline` | token | `{path?}`: the books in Ledgeline (desktop) |
 //! | `POST /api/blocks/render` | token or cookie | `{path, id? \| ordinal?, width?}`: one block |
-//! | `POST /api/blocks/render-all` | token or cookie | `{path, width?}`: every block |
+//! | `POST /api/blocks/render-all` | token or cookie | `{path, width?, widths?}`: every block (`widths`: each its own, by ordinal) |
 //! | `/api/editor/*` | token | the block editor and new reports ([`super::editor`]) |
 //! | `/api/track/*`, `/api/accounts*` | token | Track and the accounts editor ([`super::track`]) |
 //!
@@ -318,12 +318,18 @@ async fn open(
     Ok(no_store_json(listing))
 }
 
+/// The most per-block widths read (a report's blocks are capped well below).
+const MAX_BLOCK_WIDTHS: usize = 1000;
+
 #[derive(Deserialize)]
 struct RenderBody {
     path: String,
     id: Option<String>,
     ordinal: Option<usize>,
     width: Option<u32>,
+    /// `render-all`: each block's width, by ordinal (a dashboard's differ).
+    #[serde(default)]
+    widths: Vec<u32>,
 }
 
 /// The gate's check for the page routes.
@@ -350,6 +356,7 @@ async fn render_one(
         id,
         ordinal,
         width,
+        ..
     } = body(payload)?;
     let selector = match (id, ordinal) {
         (Some(id), _) => Selector::Id(id),
@@ -360,7 +367,7 @@ async fn render_one(
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
     let mut rendered =
-        blocking(move || Ok(blocks::render(&folder, &engines, &path, width, &selector)?)).await?;
+        blocking(move || Ok(blocks::render(&folder, &engines, &path, width, &[], &selector)?)).await?;
     let block = rendered
         .blocks
         .pop()
@@ -375,7 +382,13 @@ async fn render_all(
     payload: Result<Json<RenderBody>, JsonRejection>,
 ) -> ApiResult {
     let_in(&gate, &headers)?;
-    let RenderBody { path, width, .. } = body(payload)?;
+    let RenderBody {
+        path,
+        width,
+        mut widths,
+        ..
+    } = body(payload)?;
+    widths.truncate(MAX_BLOCK_WIDTHS);
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
@@ -385,6 +398,7 @@ async fn render_all(
             &engines,
             &path,
             width,
+            &widths,
             &Selector::All,
         )?)
     })

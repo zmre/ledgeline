@@ -69,6 +69,8 @@ export class ReporterApp {
     // page reloads after a write; open the first block's editor once a new
     // report (a gallery copy) has loaded.
     editHook: ((id: string | null) => void) | null = null;
+    /** The editor's block move (alt+↑/↓), for the block's hover arrows. */
+    moveHook: ((direction: "up" | "down") => void) | null = null;
     #focusAfterReload: string | null = null;
     // MERGE SEAM (B): whether the last input was the keyboard (plan 58 D2):
     // a block the SPA focuses shows its ring only then.
@@ -243,6 +245,10 @@ export class ReporterApp {
             case "edit":
                 this.focusedBlock = msg.id;
                 this.editHook?.(msg.id);
+                break;
+            case "move":
+                this.focusedBlock = msg.id;
+                this.moveHook?.(msg.direction);
                 break;
             case "settled":
                 // A write the page re-rendered in place (no reload, so no
