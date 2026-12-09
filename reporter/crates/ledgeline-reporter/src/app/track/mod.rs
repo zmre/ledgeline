@@ -442,15 +442,7 @@ fn write_entry(
     auto_sort: bool,
 ) -> Result<serde_json::Value, ApiError> {
     let options = log_options(auto_sort);
-    let target = {
-        let editor =
-            JournalEditor::open_in(Arc::clone(vault), main.clone()).map_err(TrackError::from)?;
-        let tracker = Trackers::read(editor.journal())
-            .find(&request.tracker)?
-            .clone();
-        reporter_core::track::entry::target(&editor, &tracker, &request.value)?.file
-    };
-    with_undo(folder, track, vault, &target, &request.date, || {
+    with_undo(folder, track, &request.date, || {
         reporter_core::track::log(Arc::clone(vault), main, request, &options)
     })
 }
@@ -466,12 +458,7 @@ fn write_money(
     auto_sort: bool,
 ) -> Result<serde_json::Value, ApiError> {
     let options = log_options(auto_sort);
-    let target = {
-        let editor =
-            JournalEditor::open_in(Arc::clone(vault), main.clone()).map_err(TrackError::from)?;
-        reporter_core::track::entry::money_target(&editor, request).file
-    };
-    with_undo(folder, track, vault, &target, &request.date, || {
+    with_undo(folder, track, &request.date, || {
         reporter_core::track::log_money(Arc::clone(vault), main, request, &options)
     })
 }
@@ -484,37 +471,33 @@ fn log_options(auto_sort: bool) -> LogOptions {
     }
 }
 
-/// Run `write` (an entry into `target`), keep what undo needs, announce the
-/// file, and answer with what was written. The target's bytes are read
-/// before, for undo: the entry is revision-checked against its own read, and
-/// undo keeps them only when the write turns out to be exactly an insertion
-/// into them (or a date sort of them).
+/// Run `write` (an entry), keep what undo needs, announce the file, and
+/// answer with what was written. Undo keeps the bytes the write itself read
+/// and wrote ([`Logged::write`], revision-checked), never a read of its own,
+/// so an outside edit can't be taken for "before"; and only when the write
+/// is exactly an insertion into them (or a date sort of them).
 fn with_undo(
     folder: &OpenFolder,
     track: &TrackState,
-    vault: &Arc<dyn Vault>,
-    target: &VaultPath,
     date: &str,
     write: impl FnOnce() -> Result<Logged, TrackError>,
 ) -> Result<serde_json::Value, ApiError> {
-    let before = vault.read(target).ok();
     let logged = write()?;
     announce(folder, &logged.target.file);
-    let undo = match (before, vault.read_pinned(&logged.target.file, None)) {
-        (Some(before), Ok((after, after_revision)))
-            if logged.target.file == *target
-                && (logged.moved > 0 || is_insertion(&before, &after)) =>
-        {
-            Some(track.push_undo(
-                folder.root().to_path_buf(),
-                logged.target.file.clone(),
-                before,
-                after,
-                after_revision,
-            ))
-        }
-        _ => None,
-    };
+    let reporter_core::track::FileWrite {
+        before,
+        after,
+        revision,
+    } = logged.write;
+    let undo = (logged.moved > 0 || is_insertion(&before, &after)).then(|| {
+        track.push_undo(
+            folder.root().to_path_buf(),
+            logged.target.file.clone(),
+            before,
+            after,
+            revision,
+        )
+    });
     Ok(serde_json::json!({
         "account": logged.account,
         "file": logged.target.file.as_str(),
@@ -1247,7 +1230,7 @@ async fn full_entry(
             return Ok(serde_json::json!({ "preview": preview }));
         }
         let options = log_options(auto_sort);
-        let logged = with_undo(&folder, &track, &vault, &target.file, &entry.date, || {
+        let logged = with_undo(&folder, &track, &entry.date, || {
             reporter_core::track::log_full(Arc::clone(&vault), &main, &entry, template, &options)
         })?;
         Ok(serde_json::json!({ "preview": preview, "logged": logged }))

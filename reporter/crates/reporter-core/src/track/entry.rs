@@ -41,7 +41,7 @@ use ledgeline_core::time::book::{WeekdayStyle, Words};
 use ledgeline_core::time::timeclock::Moment;
 use ledgeline_core::time::write::{self as time_write, DayStyle};
 use ledgeline_core::time::{TagNames, TimeFormat};
-use ledgeline_core::vault::{Vault, VaultPath};
+use ledgeline_core::vault::{Revision, Vault, VaultPath};
 
 use super::model::{Kind, Tracker, Trackers, posting_date};
 use super::{TrackError, check_tags};
@@ -165,6 +165,22 @@ pub struct Logged {
     /// written all the same (hledger takes it), for the caller to offer
     /// [`declare_commodity`](super::declare_commodity).
     pub undeclared_commodity: Option<String>,
+    /// The target file as this write read it and as it left it, with the
+    /// revision of what it wrote: what an undo restores and checks against.
+    /// Taken from the write itself, so an edit made outside between a
+    /// caller's own read and the write is never mistaken for "before".
+    pub write: FileWrite,
+}
+
+/// The bytes one write replaced and wrote, for undo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileWrite {
+    /// The file's bytes as the write read them (the revision it checked).
+    pub before: Vec<u8>,
+    /// The bytes it wrote.
+    pub after: Vec<u8>,
+    /// The revision of `after` as written.
+    pub revision: Revision,
 }
 
 /// Log `request` into the journal whose main file is `main` in `vault`:
@@ -197,13 +213,14 @@ pub fn log(
             let txn = entry_transaction(editor.journal(), &tracker, request)?;
             let undeclared_commodity =
                 super::commodity::missing_in_editor(&mut editor, tracker.unit.as_deref());
-            let (text, moved) = write_transaction(&mut editor, &txn, &target.file, options)?;
+            let (text, moved, write) = write_transaction(&mut editor, &txn, &target.file, options)?;
             Ok(Logged {
                 account: tracker.account,
                 target,
                 text,
                 moved,
                 undeclared_commodity,
+                write,
             })
         }
         Format::Timedot | Format::Timeclock => {
@@ -214,7 +231,7 @@ pub fn log(
                 .ok_or(TrackError::Changed)?;
             let new = time_entry(&old, target.format, &tracker, request)?;
             verify_time_entry(&*vault, main, &target.file, &new, &tracker, request)?;
-            vault
+            let written = vault
                 .replace(&target.file, new.as_bytes(), &revision)
                 .map_err(|error| match error {
                     ledgeline_core::vault::VaultError::Changed { .. } => TrackError::Changed,
@@ -229,6 +246,11 @@ pub fn log(
                 target,
                 moved: 0,
                 undeclared_commodity: None,
+                write: FileWrite {
+                    before: old.into_bytes(),
+                    after: new.into_bytes(),
+                    revision: written,
+                },
             })
         }
     }
@@ -236,13 +258,16 @@ pub fn log(
 
 /// Add `txn` to `file` (date-ordered within it), sort the file when asked,
 /// and save over the revisions read: the one write path for every
-/// journal-file entry, a tracker's or a money line's.
+/// journal-file entry, a tracker's or a money line's. Answers the entry's
+/// text, the transactions the sort moved, and the file's bytes before and
+/// after (the editor's own read and write).
 pub(crate) fn write_transaction(
     editor: &mut JournalEditor,
     txn: &Transaction,
     file: &VaultPath,
     options: &LogOptions,
-) -> Result<(String, usize), TrackError> {
+) -> Result<(String, usize, FileWrite), TrackError> {
+    let before = editor.source_text(file)?;
     editor.add_transaction_to(txn, file)?;
     let moved = if options.auto_sort {
         editor.sort_sources(std::slice::from_ref(file))?
@@ -250,7 +275,20 @@ pub(crate) fn write_transaction(
         0
     };
     editor.save()?;
-    Ok((format_transaction(txn), moved))
+    let after = editor.file_text(file).ok_or(TrackError::Changed)?;
+    let revision = editor
+        .file_revision(file)
+        .cloned()
+        .ok_or(TrackError::Changed)?;
+    Ok((
+        format_transaction(txn),
+        moved,
+        FileWrite {
+            before: before.into_bytes(),
+            after: after.into_bytes(),
+            revision,
+        },
+    ))
 }
 
 /// A money entry to write ([`super::money::MoneyLog`], read).
@@ -277,13 +315,14 @@ pub fn log_money(
         return Err(TrackError::Outside(target.file.to_string()));
     }
     let txn = money_transaction(editor.journal(), request)?;
-    let (text, moved) = write_transaction(&mut editor, &txn, &target.file, options)?;
+    let (text, moved, write) = write_transaction(&mut editor, &txn, &target.file, options)?;
     Ok(Logged {
         account: request.to.clone(),
         target,
         text,
         moved,
         undeclared_commodity: None,
+        write,
     })
 }
 
