@@ -1214,11 +1214,13 @@ Plan 57 §13, built the way Invoicer's icon was (`scripts/gen-icons.sh`,
   H 278°. At hue 25° with L and C kept it is `#BC1423`, inside sRGB, so
   nothing was clamped (Invoicer's green at 150° had to lose chroma).
 - **The "r".** `graphics-sources/reporter-script-r.py`, the Invoicer
-  script's pen model with new strokes: the "i"'s hairline entry, a heavy
-  stem whose foot curls like the "i"'s tail, and a shoulder from mid-stem
-  that arches right and ends in a ball. `brush 790 884 230` keeps it in
-  the "i"'s corner, clear of the squircle mask. A `mono` variant is kept
-  for experiments, as Invoicer's script keeps its own.
+  script's pen model with new strokes. Patrick turned down the first,
+  calligraphic "r" (it read as a lambda or an "x" at 16–32px), so the logo
+  uses `sans`: an upright round-pen "r", heavy stem, an open arm sprung
+  from it, no foot, in the "i"'s corner. The review's other candidates stay
+  in the script: `italic` (spur, drop terminal), `bold` (heavy brush nib)
+  and `brush` (the first draft); switching is `reporter-script-r.py <name>`,
+  paste, `just icons`.
 - **Sources.** `graphics-sources/ledgeline-reporter-logo-no-word{,-no-bg}.svg`
   and `assets/LedgelineReporter.icon/` (Ledgeline's layers plus
   `Assets/r.svg`; fill and the dark mountain fill swapped to the red).

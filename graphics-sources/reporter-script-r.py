@@ -1,15 +1,21 @@
-"""Draws Ledgeline Reporter's script "r" as SVG path data, so the logo needs no font.
+"""Draws Ledgeline Reporter's "r" as SVG path data, so the logo needs no font.
 
 Adapted from invoicer-script-i.py (the same pen model, kept in step by hand):
-each stroke is a cubic-Bezier centreline swept by a pen, an elliptical
-broad nib at 35 degrees for "brush", a round pen for "mono".
+each stroke is a cubic-Bezier centreline swept by a pen, an elliptical broad
+nib at 35 degrees ("brush", "bold") or a round pen ("sans", "italic").
 
-    python3 graphics-sources/reporter-script-r.py brush CX BASE XH
+    python3 graphics-sources/reporter-script-r.py sans [CX BASE XH]
 
-prints the `d` of the "r" (variant, stem x, baseline y, x-height, in the
-logo's 1140.47 viewBox units). The logo uses `brush 790 884 230`; paste
-the output into graphics-sources/ledgeline-reporter-logo-no-word{,-no-bg}.svg
-and assets/LedgelineReporter.icon/Assets/r.svg, then run `just icons`.
+prints the `d` of the "r" (variant, then optionally stem x, baseline y and
+x-height in the logo's 1140.47 viewBox units; each variant's LOGO_ARGS is
+its default place in the logo). Paste the output into
+graphics-sources/ledgeline-reporter-logo-no-word{,-no-bg}.svg and
+assets/LedgelineReporter.icon/Assets/r.svg, then run `just icons`.
+
+The logo uses "sans" (Patrick, 2026-12-08: the script "r" read as a lambda
+or an "x" at 16-32px). The other variants are the review's candidates:
+"italic" (spur and drop terminal), "bold" (heavy brush nib, cut terminal)
+and "brush" (the first draft, script with a curled foot and ball).
 """
 
 import math, sys
@@ -50,7 +56,7 @@ def outline(pts, width, taper0, taper1):
             left.append((p[0]+nx*w/2, p[1]+ny*w/2)); right.append((p[0]-nx*w/2, p[1]-ny*w/2)); ws.append((w, phi))
     left, right = unloop(left), unloop(right)
     def cap(c, w, phi, sgn):
-        return [(c[0]+w/2*math.cos(phi+sgn*(math.pi/2 - math.pi*k/12)), c[1]+w/2*math.sin(phi+sgn*(math.pi/2 - math.pi*k/12))) for k in range(1, 12)]
+        return [(c[0]+w/2*math.cos(phi+sgn*(math.pi/2 - math.pi*k/32)), c[1]+w/2*math.sin(phi+sgn*(math.pi/2 - math.pi*k/32))) for k in range(1, 32)]
     def ecap(c, k, phi, fwd):
         """Half of the (scaled) nib ellipse from the left support point to the
         right one, round the side facing `fwd` (the stroke's direction there)."""
@@ -98,7 +104,7 @@ def unloop(pl):
 def area(poly):
     return sum(poly[i][0]*poly[i-1][1] - poly[i-1][0]*poly[i][1] for i in range(len(poly)))/2
 
-def ellipse(c, rx, ry, rot, n=48):
+def ellipse(c, rx, ry, rot, n=96):
     r = math.radians(rot)
     return [(c[0]+rx*math.cos(t)*math.cos(r)-ry*math.sin(t)*math.sin(r), c[1]+rx*math.cos(t)*math.sin(r)+ry*math.sin(t)*math.cos(r)) for t in (2*math.pi*k/n for k in range(n))]
 
@@ -112,10 +118,11 @@ def to_path(polys, xform):
 
 V = sys.argv[1]
 # Local units: baseline y=0, x-height 1, y up. Slant applied afterwards.
-# The "r": a hairline entry up to the x-height (the "i"'s), a heavy stem down
-# to the baseline, and a shoulder sprung from the stem that arches right and
-# ends in a ball, as a brush-script "r" does.
-if V == "brush":
+# Every variant has a stem and an arm (the shoulder) sprung from it; they
+# differ in pen, slant, entry and terminal. LOGO_ARGS is where each sits in
+# the logo (stem x, baseline y, x-height), used when no position is given.
+ball = []
+if V == "brush":      # the first draft: broad-nib script, curled foot, ball
     nib_angle, W, r = math.radians(35), 0.32, 0.36
     NIB = (nib_angle, W/2, W*r/2); pen = lambda phi: 1.0
     entry = [[(-0.62,0.04),(-0.40,0.18),(-0.12,0.55),(0.0,1.0)]]
@@ -126,20 +133,35 @@ if V == "brush":
     strokes = [outline(sample(entry,90), pen, 0.35, 0), outline(sample(stem,90), pen, 0, 0.30),
                outline(sample(arm,90), pen, 0.30, 0)]
     ball = [ellipse((0.49,0.86), 0.13, 0.11, 35)]
-    slant = 14
-elif V == "mono":     # monoline, round ends: the boldest at small sizes
-    pen = lambda phi: 0.25
-    entry = [[(-0.58,0.10),(-0.38,0.22),(-0.12,0.56),(0.0,1.0)]]
-    stem  = [[(0.0,1.0),(-0.01,0.66),(-0.03,0.34),(-0.04,0.0)]]
-    arm   = [[(-0.03,0.52),(0.04,0.82),(0.16,1.02),(0.34,1.02)],
-             [(0.34,1.02),(0.43,1.02),(0.49,0.98),(0.50,0.90)]]
-    strokes = [outline(sample(entry,60), pen, 0, 0), outline(sample(stem,60), pen, 0, 0),
+    slant = 14; LOGO_ARGS = (790, 884, 230)
+elif V == "sans":     # upright monoline: round pen, plain stem, open arm
+    pen = lambda phi: 0.36
+    stem  = [[(0.0,1.0),(0.0,0.70),(0.0,0.45),(0.0,0.18)]]
+    arm   = [[(0.0,0.58),(0.05,0.88),(0.22,1.0),(0.42,1.0)],
+             [(0.42,1.0),(0.52,1.0),(0.60,0.97),(0.66,0.91)]]
+    strokes = [outline(sample(stem,90), pen, 0, 0), outline(sample(arm,90), pen, 0, 0)]
+    slant = 6; LOGO_ARGS = (745, 895, 260)
+elif V == "italic":   # monoline italic: a spur in, a heavy stem, arm into a drop
+    pen = lambda phi: 0.32
+    entry = [[(-0.30,0.74),(-0.20,0.84),(-0.08,0.96),(0.0,1.0)]]
+    stem  = [[(0.0,1.0),(-0.01,0.70),(-0.02,0.45),(-0.02,0.16)]]
+    arm   = [[(-0.01,0.56),(0.05,0.86),(0.22,1.0),(0.40,1.0)],
+             [(0.40,1.0),(0.52,1.0),(0.60,0.96),(0.63,0.88)]]
+    strokes = [outline(sample(entry,40), pen, 0, 0), outline(sample(stem,60), pen, 0, 0),
                outline(sample(arm,60), pen, 0, 0)]
-    ball = [ellipse((0.51,0.86), 0.13, 0.13, 0)]
-    slant = 12
+    ball = [ellipse((0.62,0.86), 0.17, 0.17, 0)]
+    slant = 12; LOGO_ARGS = (742, 895, 250)
+elif V == "bold":     # the brush pen made heavy: no entry, a brush-cut terminal
+    nib_angle, W, r = math.radians(35), 0.46, 0.55
+    NIB = (nib_angle, W/2, W*r/2); pen = lambda phi: 1.0
+    stem  = [[(0.0,1.04),(-0.01,0.70),(-0.02,0.40),(-0.02,0.06)]]
+    arm   = [[(0.03,0.62),(0.08,0.88),(0.22,1.0),(0.40,1.0)],
+             [(0.40,1.0),(0.50,1.0),(0.58,0.96),(0.62,0.86)]]
+    strokes = [outline(sample(stem,90), pen, 0, 0), outline(sample(arm,90), pen, 0, 0)]
+    slant = 10; LOGO_ARGS = (735, 880, 255)
 else:
-    sys.exit(f"unknown variant {V!r}: brush or mono")
-cx, base, xh = [float(a) for a in sys.argv[2:5]]
+    sys.exit(f"unknown variant {V!r}: brush, sans, italic or bold")
+cx, base, xh = [float(a) for a in sys.argv[2:5]] if len(sys.argv) >= 5 else LOGO_ARGS
 t = math.tan(math.radians(slant))
 xform = lambda p: (cx + (p[0] + p[1]*t)*xh, base - p[1]*xh)
 print(to_path(strokes + ball, xform))

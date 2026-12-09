@@ -20,8 +20,8 @@
 #                                                  Ledgeline Reporter's flat logo: the same
 #                                                  artwork on red (#BC1423: the indigo's
 #                                                  OKLCH L and C at hue 25°, in sRGB gamut
-#                                                  unclamped) plus a script "r" drawn as a
-#                                                  path (graphics-sources/reporter-script-r.py)
+#                                                  unclamped) plus an upright "r" drawn as
+#                                                  a path (graphics-sources/reporter-script-r.py)
 #   assets/LedgelineReporter.icon/                 its Icon Composer document: Ledgeline's
 #                                                  layers plus Assets/r.svg, fill swapped
 #
