@@ -82,6 +82,7 @@ Templates travel with reports, so Reporter treats them as untrusted.
 - A template is compiled on its own, so `{% include %}`, `{% import %}` and `{% extends %}` can't name another file.
 - `for` loops nest at most two deep, `range()` gives at most 1,000 items, the output is at most 256 KB, and a render stops after 2 seconds. Only one template renders at a time.
 - The output passes through an HTML allowlist. Text, headings, lists, tables, `div` and `span`, and basic inline SVG survive, with `class`, `title`, `role`, some `aria-*` attributes and a `style` limited to layout, colour, font and border properties.
+- Only class names that start with `lr-` are kept, such as `class="lr-kpi"`; any other class name is removed. So a template can't borrow the app's or the page's own classes. In the app, a block's output is also kept inside its own box.
 - Scripts, event attributes, links, images, `id` attributes and comments are removed. Any attribute whose value holds `url(`, `expression`, `@import`, `javascript:`, `data:` or a backslash is dropped whole.
 
 When a template is missing or fails, the block shows its table with a warning saying why.

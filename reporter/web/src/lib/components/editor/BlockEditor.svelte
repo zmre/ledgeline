@@ -129,7 +129,7 @@
                     {/if}
                     {#if result.html !== null}
                         <!-- eslint-disable-next-line svelte/no-at-html-tags -- reporter-core's sanitised table HTML -->
-                        <div class="overflow-x-auto text-sm">{@html result.html}</div>
+                        <div class="lr-contained overflow-x-auto text-sm">{@html result.html}</div>
                     {/if}
                 </div>
                 {#each result.warnings as warning (warning)}

@@ -145,7 +145,7 @@
                         <div class="lr-expand-chart">{@html block.svg}</div>
                     {:else if block.html !== null}
                         <!-- eslint-disable-next-line svelte/no-at-html-tags -- reporter-core's sanitised table HTML -->
-                        <div class="overflow-x-auto">{@html block.html}</div>
+                        <div class="lr-contained overflow-x-auto">{@html block.html}</div>
                     {/if}
                 </figure>
             {/each}

@@ -273,7 +273,7 @@ fn template_blocks_embed_their_html_from_the_blocks_folder() {
     fs::create_dir_all(root.join("blocks")).unwrap();
     fs::write(
         root.join("blocks/kpi.html"),
-        "{% for r in rows | top(n=1, attribute=\"total.value\") %}<p class=\"kpi\" onclick=\"x()\">{{ r.label }}: {{ r.total.value | format_amount }}</p><script>x()</script>{% endfor %}",
+        "{% for r in rows | top(n=1, attribute=\"total.value\") %}<p class=\"lr-kpi\" onclick=\"x()\">{{ r.label }}: {{ r.total.value | format_amount }}</p><script>x()</script>{% endfor %}",
     )
     .unwrap();
     let report = "---\ntype: report\n---\n\n```ledgeline-report\nbal expenses -b 2026-09 -e 2026-12\n\nTemplate file=/blocks/kpi.html\n```\n\n```ledgeline-report\nbal expenses -b 2026-09 -e 2026-12\n\nTemplate file=../../../../etc/passwd.html\n```\n";
@@ -286,7 +286,7 @@ fn template_blocks_embed_their_html_from_the_blocks_folder() {
     );
     let text = fs::read_to_string(root.join("reports/kpi.md")).unwrap();
     assert!(
-        text.contains("<div class=\"lr-template\">\n<p class=\"kpi\">expenses:rent: $3,600.00</p>\n</div>\n\n<!-- ledgeline-report:data -->"),
+        text.contains("<div class=\"lr-template\">\n<p class=\"lr-kpi\">expenses:rent: $3,600.00</p>\n</div>\n\n<!-- ledgeline-report:data -->"),
         "{text}"
     );
     assert!(!text.contains("onclick") && !text.contains("<script"));

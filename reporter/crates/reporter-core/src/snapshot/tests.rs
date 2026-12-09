@@ -81,7 +81,7 @@ fn outcomes(report: &Report) -> BTreeMap<String, Outcome> {
             };
             ctx.templates.insert(
                 "blocks/kpi.html".to_string(),
-                Ok("{% for r in rows %}<p class=\"kpi\">{{ r.label }}: {{ r.total.value | format_amount }}</p>\n\n{% endfor %}".to_string()),
+                Ok("{% for r in rows %}<p class=\"lr-kpi\">{{ r.label }}: {{ r.total.value | format_amount }}</p>\n\n{% endfor %}".to_string()),
             );
             let outcome = if block.body_text.contains("fail") {
                 Outcome::Failed("hledger: bad\n\n  | <script> *here*".to_string())
@@ -172,7 +172,7 @@ fn the_format_as_written() {
     assert!(region.contains("\n> [!CAUTION]\n> hledger: bad\n>\n>   \\| \\<script\\> \\*here\\*\n<!-- ledgeline-report:end"), "{region}");
     // The template: its HTML inline, one HTML block, then the table as data.
     let region = &text[report.snapshot(&template.id).unwrap().span.clone()];
-    assert!(region.contains("-->\n<div class=\"lr-template\">\n<p class=\"kpi\">blue: $120.00</p>\n<p class=\"kpi\">red: $30.50</p>\n</div>\n\n<!-- ledgeline-report:data -->\n"), "{region}");
+    assert!(region.contains("-->\n<div class=\"lr-template\">\n<p class=\"lr-kpi\">blue: $120.00</p>\n<p class=\"lr-kpi\">red: $30.50</p>\n</div>\n\n<!-- ledgeline-report:data -->\n"), "{region}");
     // One images region at the end, a data URI for the one chart.
     let images = report.snapshots.images().unwrap();
     assert_eq!(images.span.end, text.len());

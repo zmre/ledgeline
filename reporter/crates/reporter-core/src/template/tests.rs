@@ -327,3 +327,22 @@ fn loop_depth_reads_tags() {
         1
     );
 }
+
+// Security finding 6: a template keeps only `lr-` class names, so it can't
+// use the page's or the app's own classes to cover the screen.
+#[test]
+fn only_lr_classes_survive_the_allowlist() {
+    let html = sanitize_html(
+        "<div class=\"fixed inset-0 z-50 lr-kpi\">a</div>\
+         <p class=\"container mbr-grid\">b</p>\
+         <span class=\"lr-  LR-x lr-big\">c</span>\
+         <svg class=\"lr-spark\"></svg>",
+    );
+    assert!(html.contains("<div class=\"lr-kpi\">a</div>"), "{html}");
+    assert!(html.contains("<p>b</p>"), "an empty class goes: {html}");
+    assert!(html.contains("<span class=\"lr-big\">c</span>"), "{html}");
+    assert!(html.contains("<svg class=\"lr-spark\">"), "{html}");
+    for gone in ["fixed", "inset-0", "z-50", "container", "mbr-grid", "LR-x"] {
+        assert!(!html.contains(gone), "{gone}: {html}");
+    }
+}

@@ -58,7 +58,7 @@ The app shows each report as a web page in a frame, with a content security poli
 
 ## Template blocks
 
-[Template blocks](templates.md) run in a sandbox with no access to files or the environment, under time, size and nesting limits. Their output passes through an HTML allowlist with no scripts, links or images.
+[Template blocks](templates.md) run in a sandbox with no access to files or the environment, under time, size and nesting limits. Their output passes through an HTML allowlist with no scripts, links or images, and keeps only class names that start with `lr-`, so it can't use the app's own classes to cover the screen. The app also draws each block's output inside its own box.
 
 ## Names from journals
 
