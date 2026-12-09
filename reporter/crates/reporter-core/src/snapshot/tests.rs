@@ -410,7 +410,7 @@ fn update(root: &ReportRoot, path: &str, dry: bool) -> Result<Changes, StoreErro
     let path = vp(path);
     let (bytes, revision) = root.vault().read_pinned(&path, None).unwrap();
     let report = Report::parse(&String::from_utf8(bytes).unwrap());
-    let images = resolve_images(&report, root);
+    let images = resolve_images(&report, root, None);
     let stem = store::report_stem(&path).unwrap();
     let embedded = embed(
         &report,
@@ -551,6 +551,41 @@ fn the_ledgeline_toml_setting_picks_files_mode() {
     assert_eq!(
         fs::read_to_string(dir.path().join("ledgeline.toml")).unwrap(),
         "[reporter]\nsnapshot-images = \"files\"\n"
+    );
+}
+
+// The precedence: frontmatter, then a hand-made `ledgeline.toml`, then the
+// app's global preference (the `fallback`), then `inline`.
+#[test]
+fn image_mode_precedence_ends_with_the_preference() {
+    let bare = FILES_DOC.replace("snapshot-images: files\n", "");
+    let (_dir, plain) = root_with(&[("r.md", &bare)]);
+    let report = Report::parse(&bare);
+    assert_eq!(
+        resolve_images(&report, &plain, None),
+        SnapshotImages::Inline
+    );
+    assert_eq!(
+        resolve_images(&report, &plain, Some(SnapshotImages::Files)),
+        SnapshotImages::Files
+    );
+    let (_dir, inline_toml) = root_with(&[
+        ("r.md", &bare),
+        (
+            "ledgeline.toml",
+            "[reporter]\nsnapshot-images = \"inline\"\n",
+        ),
+    ]);
+    assert_eq!(
+        resolve_images(&report, &inline_toml, Some(SnapshotImages::Files)),
+        SnapshotImages::Inline,
+        "the folder's setting beats the preference"
+    );
+    let files = Report::parse(FILES_DOC);
+    assert_eq!(
+        resolve_images(&files, &inline_toml, Some(SnapshotImages::Inline)),
+        SnapshotImages::Files,
+        "the frontmatter beats both"
     );
 }
 

@@ -130,7 +130,7 @@ pub fn rebase(text: &str, from: &VaultPath, to: &VaultPath) -> Result<String, Ed
 
 /// `entry` (relative, `/` or `\` separated) resolved lexically against
 /// folder `dir`: `..` past the root stays as leading `..` segments.
-fn join(dir: &str, entry: &str) -> String {
+pub(super) fn join(dir: &str, entry: &str) -> String {
     let mut parts: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
     for part in entry.split(['/', '\\']) {
         match part {
@@ -150,7 +150,7 @@ fn join(dir: &str, entry: &str) -> String {
 
 /// The path from folder `dir` (inside the root) to `target` (root-relative,
 /// possibly starting with `..` when it is outside the root).
-fn lexical_relative(dir: &str, target: &str) -> String {
+pub(super) fn lexical_relative(dir: &str, target: &str) -> String {
     if target.starts_with("..") {
         let ups = dir.split('/').filter(|s| !s.is_empty()).count();
         let mut out: Vec<&str> = std::iter::repeat_n("..", ups).collect();

@@ -196,6 +196,8 @@ export interface Moved {
     path: string;
     revision: string;
     snapshotsRemoved: string[];
+    /** Paths rewritten so they still name the same files (`old → new`). */
+    rewritten?: string[];
     note: string | null;
 }
 

@@ -702,24 +702,27 @@ mod rename {
         }
     }
 
+    // Report-relative args and template paths are rewritten, not refused.
     #[test]
-    fn report_relative_args_and_templates_keep_it_in_its_folder() {
-        let text = "---\ntype: report\n---\n\n```ledgeline-report\nbal @x.args\n```\n";
+    fn report_relative_args_and_templates_move_with_it() {
+        let text = "---\ntype: report\n---\n\nSee [x](x.md).\n\n```ledgeline-report\nbal @x.args\n\nTemplate\n  file=t.html\n```\n";
         let (dir, root, path) = scratch(text);
         let opened = store::open(&root, &path).unwrap();
-        let err = store::rename(&root, &path, &opened, &vp("other/h.md")).unwrap_err();
-        assert!(matches!(err, StoreError::Unmovable(_)), "{err}");
-        assert!(err.to_string().contains("@x.args"));
-        // A rename in the same folder is fine.
-        store::rename(&root, &path, &opened, &vp("reports/h2.md")).unwrap();
-        assert!(dir.path().join("reports/h2.md").exists());
-        let text = "---\ntype: report\n---\n\n```ledgeline-report\nbal x\n\nTemplate\n  file=t.html\n```\n";
-        let (_dir, root, path) = scratch(text);
-        let opened = store::open(&root, &path).unwrap();
-        assert!(matches!(
-            store::rename(&root, &path, &opened, &vp("h.md")),
-            Err(StoreError::Unmovable(_))
-        ));
+        let moved = store::rename(&root, &path, &opened, &vp("other/h.md")).unwrap();
+        let written = fs::read_to_string(dir.path().join("other/h.md")).unwrap();
+        assert!(written.contains("bal @../reports/x.args\n"), "{written}");
+        assert!(written.contains("  file=../reports/t.html\n"), "{written}");
+        assert!(written.contains("[x](../reports/x.md)"), "{written}");
+        assert!(moved.blocks_changed);
+        assert_eq!(moved.rewritten.len(), 3, "{:?}", moved.rewritten);
+        // A rename in the same folder changes only the name.
+        let opened = store::open(&root, &moved.path).unwrap();
+        let again = store::rename(&root, &moved.path, &opened, &vp("other/h2.md")).unwrap();
+        assert!(again.rewritten.is_empty() && !again.blocks_changed);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("other/h2.md")).unwrap(),
+            written
+        );
     }
 }
 

@@ -412,6 +412,8 @@ export class EditorStore {
             await app.loadFolder();
             app.open(moved.path);
             const notes = [`Moved to ${moved.path}.`];
+            const rewritten = moved.rewritten?.length ?? 0;
+            if (rewritten > 0) notes.push(`${rewritten === 1 ? "One path" : `${rewritten} paths`} rewritten to still point at the same files.`);
             if (moved.note !== null) notes.push(moved.note);
             app.say(notes.join(" "), moved.note === null ? "info" : "error");
             return true;

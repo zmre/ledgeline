@@ -16,6 +16,7 @@
 //! | [`move_section`] | one `---` section to another position (attributed rules move with their sections) |
 //! | [`frontmatter::set_key`] | one frontmatter key (`journal:`, `title:`) |
 //! | [`journal`] | `journal:` written relative to the report; `/x` made relative; rebased for a move |
+//! | [`relocate`] | every report-relative path (`journal:`, `@args`, template `file=`, prose links) kept pointing at the same files when a report moves |
 //!
 //! The file wrappers ([`store`]) read the report with its [`Revision`]
 //! and write back only if it is still that file. They also clean up after an
@@ -32,6 +33,7 @@ mod blocks;
 pub mod create;
 pub mod frontmatter;
 pub mod journal;
+pub mod relocate;
 mod sections;
 pub mod source;
 pub mod store;

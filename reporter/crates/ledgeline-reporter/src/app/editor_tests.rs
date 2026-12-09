@@ -552,12 +552,32 @@ async fn rename_moves_the_report_and_keeps_its_journal() {
         Some(json!({"path": "reports/money.md", "to": "archive/2026/autumn.md", "revision": report["revision"]})),
     )
     .await;
-    // money.md reads @../shared/spending.args: it can't leave its folder.
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{moved}");
+    // money.md reads @../shared/spending.args: the move rewrites it (and
+    // the journal) so both still name the same files.
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    let text = std::fs::read_to_string(h.root.join("archive/2026/autumn.md")).unwrap();
     assert!(
-        moved["error"].as_str().unwrap().contains("spending.args"),
+        text.contains("bal @../../shared/spending.args -T\n"),
+        "{text}"
+    );
+    assert!(text.contains("journal: ../../all.journal\n"), "{text}");
+    let rewritten = moved["rewritten"].as_array().expect("rewritten");
+    assert!(
+        rewritten
+            .iter()
+            .any(|r| r.as_str().is_some_and(|r| r.contains("spending.args"))),
         "{moved}"
     );
+    let (status, source) = call(
+        &h.router,
+        "GET",
+        "/api/editor/report?path=archive/2026/autumn.md",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{source}");
+    // The moved report's revision is the one the answer gave.
+    assert_eq!(source["revision"], moved["revision"], "{source}");
     let report = source_of(&h, "reports/health.md").await;
     let (status, moved) = call(
         &h.router,
