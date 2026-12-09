@@ -463,8 +463,17 @@ pub struct Moved {
 
 /// Whether `a` and `b` name one file (both stat with the same identity).
 fn same_file(vault: &dyn Vault, a: &VaultPath, b: &VaultPath) -> bool {
-    let identity = |p: &VaultPath| vault.stat(p).ok().flatten().and_then(|e| e.identity);
-    matches!((identity(a), identity(b)), (Some(x), Some(y)) if x == y)
+    let stat = |p: &VaultPath| vault.stat(p).ok().flatten();
+    match (stat(a), stat(b)) {
+        (Some(x), Some(y)) => match (x.identity, y.identity) {
+            (Some(x), Some(y)) => x == y,
+            // No file identity (Windows): two names that differ only in case
+            // and both exist are one file on a disk that ignores case, which
+            // NTFS and APFS do by default.
+            _ => a.as_str() != b.as_str() && a.as_str().to_lowercase() == b.as_str().to_lowercase(),
+        },
+        _ => false,
+    }
 }
 
 /// A rename that changes only the case of the name on a disk that ignores

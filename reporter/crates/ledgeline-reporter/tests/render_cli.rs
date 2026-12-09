@@ -81,7 +81,12 @@ fn render_one_block_to_a_file_or_stdout() {
     assert_eq!(code, 2);
     assert!(stderr.contains("YYYY-MM-DD"), "{stderr}");
 
-    let (code, _, stderr) = run(&["--today", "2026-12-07", "--dir", "/dev/null/x"], &hledger);
+    // A folder under a plain file can't be made, on any system (`/dev/null/x`
+    // is an ordinary path on Windows).
+    let blocker = tempfile::NamedTempFile::new().expect("a scratch file");
+    let unwritable = blocker.path().join("x");
+    let unwritable = unwritable.to_str().expect("utf-8 path");
+    let (code, _, stderr) = run(&["--today", "2026-12-07", "--dir", unwritable], &hledger);
     assert_eq!(code, 2, "an unwritable folder is an I/O error: {stderr}");
 
     // The streak block, found by its chart, to stdout and to a file.

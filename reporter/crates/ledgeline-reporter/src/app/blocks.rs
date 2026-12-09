@@ -230,6 +230,10 @@ impl std::fmt::Display for Missing {
 
 /// A report path from a request: relative, inside the folder, markdown.
 pub(crate) fn report_path(raw: &str) -> Result<VaultPath, Missing> {
+    // MBR writes a page's `filePath` with the OS separator, so on Windows the
+    // widget sends `reports\health.md`.
+    let raw = raw.replace('\\', "/");
+    let raw = raw.as_str();
     let path = VaultPath::new(raw.trim_start_matches('/'))
         .map_err(|_| Missing::Report(format!("not a report path: {raw}")))?;
     if !is_markdown(path.as_str()) {

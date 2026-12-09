@@ -47,8 +47,13 @@ fn bad_frontmatter_entries_say_why() {
         other => panic!("{entry}: {other:?}"),
     };
     // An in-memory vault, like a phone's, follows nothing out of the folder.
-    assert!(why("../../etc/passwd.journal").contains("outside the report folder"));
-    assert!(why("~/books.journal").contains("outside the report folder"));
+    for entry in ["../../elsewhere/x.journal", "~/books.journal"] {
+        let reason = why(entry);
+        assert!(
+            reason.contains("outside the report folder"),
+            "{entry}: {reason}"
+        );
+    }
     assert!(why("//server/share/x.journal").contains("network or device path"));
     assert!(why("/.git/x.journal").contains("hidden location"));
     assert!(why("../shared/x.args").contains("must end in"));
@@ -250,8 +255,11 @@ impl Outside {
         ))
     }
 
+    /// Canonical, without Windows' `\\?\` verbatim prefix (`dunce`): a
+    /// real home folder never has it, and the include guards read it as a
+    /// device path.
     fn canonical(&self, rel: &str) -> PathBuf {
-        std::fs::canonicalize(self.path(rel)).expect("canonical")
+        dunce::canonicalize(self.path(rel)).expect("canonical")
     }
 }
 
@@ -326,7 +334,12 @@ fn includes_into_hidden_system_or_network_places_are_refused_and_say_why() {
             IncludeRefusal::Network,
             "network or device path",
         ),
-    ] {
+    ]
+    .into_iter()
+    // `/etc` is a system folder only where there is one: on Windows it is an
+    // ordinary (missing) path, and C:\Windows has its own core tests.
+    .filter(|(name, ..)| cfg!(unix) || !matches!(*name, "etc.journal" | "absolute.journal"))
+    {
         books.write(&format!("books/{name}"), &format!("{include}\n{TXN}"));
         let (refusal, text) = refusal(books.root().preflight(&[vp(name)]));
         assert_eq!(refusal, Some(expected), "{name}: {text}");

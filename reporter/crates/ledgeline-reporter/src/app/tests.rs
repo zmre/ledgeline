@@ -586,6 +586,9 @@ async fn mbr_search_and_pages_match_the_folder_listing() {
     }
     let (_, _, body) = send(&h.router, request("GET", "/reports/health/", None, true)).await;
     let html = String::from_utf8(body).expect("utf-8");
+    // MBR writes the OS separator (`reports\\health.md` on Windows); the
+    // widget and `report_path` read either.
+    let html = html.replace("\\\\", "/");
     assert!(
         html.contains("\"filePath\": \"reports/health.md\"")
             || html.contains("\"filePath\":\"reports/health.md\""),

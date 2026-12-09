@@ -37,7 +37,8 @@ export function pageInfo(doc: Document): PageInfo | null {
     // markdown pages put `frontmatter` and `extendedMeta` at the top.
     const frontmatter = (g.frontmatter ?? null) as Record<string, unknown> | null;
     const meta = (g.extendedMeta ?? null) as Record<string, unknown> | null;
-    const path = typeof meta?.filePath === "string" ? meta.filePath : "";
+    // MBR writes the OS separator: `reports\\health.md` on Windows.
+    const path = typeof meta?.filePath === "string" ? meta.filePath.replaceAll("\\", "/") : "";
     const type = frontmatter !== null && typeof frontmatter === "object" ? frontmatter.type : undefined;
     return {
         path,
