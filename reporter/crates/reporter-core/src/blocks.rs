@@ -142,7 +142,9 @@ pub fn option_help(name: &str) -> Option<&'static str> {
     Some(match name {
         "title" => "The heading over the chart",
         "height" => "The chart's height in pixels",
-        "colors" => "Series colours: palette numbers (1,3,5) or CSS colours",
+        "colors" => {
+            "Series colours in order: palette slots 1–14, or other, in, out (colors=3,1,other)"
+        }
         "legend" => "Show the series names: yes, no, bottom or right",
         "labels" => "Print each value on its mark",
         "format" => "number, duration (hours as 1h 30m) or percent",
