@@ -1650,3 +1650,72 @@ are parallel branches.
   10 s.
 - **Expand marks (29).** A mark the protocol can't use is dropped and the
   expand kept; series, x and value may each be 1000 characters.
+
+
+<!-- MERGE SEAM (decisions) -->
+### 2026-12-09 — owner decisions from the review (MERGE SEAM (decisions))
+
+Built on `2026-12-09-decisions`.
+
+- **1. Args files are never auto-deleted.** `store::save` (and so block
+  delete) reports args files it stopped using that nothing in the folder
+  names (`Saved::args_unused`, the answer's `unused`); it deletes nothing.
+  The SPA keeps a notice per file, "x.args is no longer used", with
+  **Delete** (`POST /api/editor/args/delete`, `store::remove_unused_args`:
+  an `.args` path inside the folder, then `unused_args_file`'s checks again
+  — regular file, no link, complete scan, named by nothing — else `409` with
+  the reason) and × (keep). Not modal, not timed out; its buttons are in the
+  Tab order (`UnusedArgs.svelte`). The `argsRemoved`/`argsKept` fields are
+  gone.
+- **2. Saves after changes on disk.** Server: `edit::rebase` —
+  `differs_only_in_snapshots` (snapshot regions, the images region and
+  frontmatter `modified:`, which the snapshot writer sets too) and
+  `rebase_text` (a whole-text draft keeps the user's text and takes the
+  current regions/images/`modified:` wherever the draft left the old ones
+  exactly; a region the current file added goes after its block's fence).
+  The client sends only the revision token, so the server remembers the
+  texts it handed the editors (`app/served.rs`: report GET, layout GET,
+  each write; 32 texts / 32 MB, memory only). `editor::opened` lets a stale
+  token through when the remembered text and the current one differ only
+  in snapshots; block saves, adds, deletes, moves, journal/rename routes and
+  the layout save then edit the current text (block by id); the source view
+  uses `rebase_text`. SPA: a real `409` is a `ConflictError` (`lib/api.ts`);
+  `editor/rebase.ts` `saveRebasing` re-reads and saves once more when the
+  block (by id, same body; a new block: its anchor), the whole text (source
+  view) or the template/gap/sections (layout) is as the draft found it, else
+  `SaveConflict.svelte`: "Reload (lose my edits)" and "Copy my text"
+  (focused on mount). Reload of a block whose body (so id) changed finds it
+  by its ordinal.
+- **3.** `markTemplate` sends `note: entry.note` (UseTemplateDialog).
+- **4.** CLI `log` (and `--declare-commodity`) prints
+  `note: wrote to <real file>, outside <folder>` on stderr when the file
+  written is outside the folder (`../` include or a link out); the write is
+  unchanged.
+- **5. Rename merges (shared with Ledgeline).** `redeclare` takes
+  `Followers` (the indented comment lines under each directive, read from
+  the files: the parse keeps neither them nor their tags, though hledger 2
+  reads tags there) and, for a merge into a declared name, adds
+  `DeclarationChange::Enrich` on the target's (first) directive line: the
+  tags it lacks (incl. aliases; `type:` compared by type, so `X` and
+  `Expense` agree), then the old comment's free text. A tag with a
+  different value is a conflict (`RenameError::Invalid`, the assistant's
+  bulk rename errs the same); a declaration with `alias` subdirective lines
+  is refused (the editor can't delete those lines); text that would push
+  the line past 480 characters is `dropped`. The wire adds `carriedTags`
+  and `droppedComments`; the shared RenameDialog lists them.
+- **6.** The widget's reload marker falls back to `window.name`
+  (`windowNameMemory`: JSON behind `lr-stale:` on its own line after any
+  existing name; removed when empty) when sessionStorage is missing or
+  throws (probed), so a permanent mismatch reloads once. MBR 0.9's
+  templates and Reporter's frame don't use `window.name`.
+
+**e2e specs written, not run:** `editor.e2e.ts` "a block that stops using
+an args file keeps it and offers Delete…" (updated), "a block save still
+works after an auto snapshot and an outside edit…", "a block changed on
+disk while it was edited: Copy my text, then Reload…", "E: a source save
+after an auto snapshot keeps the user's text…" (each writes its own report
+and journal under the editor copy).
+
+**Found, not changed:** ledgeline-core's parse keeps an `account`
+directive's comment and tags from its own line only; hledger 2 also reads
+tags on the indented comment lines under it (verified: `hledger tags`).
