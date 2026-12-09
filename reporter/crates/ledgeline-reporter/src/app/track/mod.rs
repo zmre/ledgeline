@@ -507,6 +507,7 @@ fn why_word(why: reporter_core::track::entry::Why) -> &'static str {
         Why::LatestPosting => "its latest entry",
         Why::Declaration => "its account directive",
         Why::Main => "the main journal",
+        Why::Template => "its template",
     }
 }
 

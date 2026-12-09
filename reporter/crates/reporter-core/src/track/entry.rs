@@ -113,7 +113,7 @@ pub enum Format {
 }
 
 impl Format {
-    fn of(path: &VaultPath) -> Self {
+    pub(crate) fn of(path: &VaultPath) -> Self {
         match TimeFormat::of_path(path.as_str()) {
             Some(TimeFormat::Timedot) => Self::Timedot,
             Some(TimeFormat::Timeclock) => Self::Timeclock,
@@ -133,6 +133,8 @@ pub enum Why {
     Declaration,
     /// The main journal.
     Main,
+    /// The file of the template the entry was made from (plan 59 F3).
+    Template,
 }
 
 /// Where an entry goes.
@@ -233,7 +235,7 @@ pub fn log(
 /// Add `txn` to `file` (date-ordered within it), sort the file when asked,
 /// and save over the revisions read: the one write path for every
 /// journal-file entry, a tracker's or a money line's.
-fn write_transaction(
+pub(crate) fn write_transaction(
     editor: &mut JournalEditor,
     txn: &Transaction,
     file: &VaultPath,
@@ -378,7 +380,7 @@ pub fn money_transaction(
 
 /// `text` parsed with `journal`'s styles as exactly one transaction, its
 /// elided legs written elided again.
-fn read_back_one(journal: &Journal, text: &str) -> Result<Transaction, TrackError> {
+pub(crate) fn read_back_one(journal: &Journal, text: &str) -> Result<Transaction, TrackError> {
     let parsed = parse_journal_under(text, "entry.journal", &JournalStyles::of(journal))
         .map_err(|error| TrackError::Invalid(format!("the entry would not read: {error}")))?;
     match <[Transaction; 1]>::try_from(parsed.transactions) {
@@ -448,7 +450,6 @@ pub fn target(
     tracker: &Tracker,
     value: &Value,
 ) -> Result<Target, TrackError> {
-    let journal = editor.journal();
     let fits = |format: Format| match format {
         Format::Journal => true,
         Format::Timedot => {
@@ -457,6 +458,23 @@ pub fn target(
         }
         Format::Timeclock => tracker.kind == Kind::Duration && matches!(value, Value::Span { .. }),
     };
+    target_fitting(
+        editor,
+        tracker,
+        &fits,
+        &format!("this {} entry", tracker.kind),
+    )
+}
+
+/// [`target`], for an entry `what` that only files of a format `fits` can
+/// hold (a full entry: journal files only).
+pub(crate) fn target_fitting(
+    editor: &JournalEditor,
+    tracker: &Tracker,
+    fits: &dyn Fn(Format) -> bool,
+    what: &str,
+) -> Result<Target, TrackError> {
+    let journal = editor.journal();
     let declaration = journal
         .accounts
         .iter()
@@ -492,8 +510,8 @@ pub fn target(
         let format = Format::of(&path);
         if !fits(format) {
             return Err(TrackError::Invalid(format!(
-                "{}'s `file: {file}` can't hold this {} entry",
-                tracker.account, tracker.kind
+                "{}'s `file: {file}` can't hold {what}",
+                tracker.account
             )));
         }
         return Ok(Target {
@@ -519,17 +537,12 @@ pub fn target(
         why,
     })
     .find(|target| fits(target.format))
-    .ok_or_else(|| {
-        TrackError::Invalid(format!(
-            "no file of the journal can hold this {} entry",
-            tracker.kind
-        ))
-    })
+    .ok_or_else(|| TrackError::Invalid(format!("no file of the journal can hold {what}")))
 }
 
 /// The source file of `account`'s latest posting (ties: the later in
 /// file order), journal or time file.
-fn latest_posting_file<'a>(journal: &'a Journal, account: &str) -> Option<&'a Path> {
+pub(crate) fn latest_posting_file<'a>(journal: &'a Journal, account: &str) -> Option<&'a Path> {
     journal
         .transactions
         .iter()
@@ -597,7 +610,7 @@ pub fn entry_transaction(
 }
 
 /// `  ; a:1, b:2` or nothing.
-fn tag_comment(tags: &[(String, String)]) -> String {
+pub(crate) fn tag_comment(tags: &[(String, String)]) -> String {
     if tags.is_empty() {
         return String::new();
     }

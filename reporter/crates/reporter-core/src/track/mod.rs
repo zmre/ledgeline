@@ -27,10 +27,13 @@
 //! | [`money`] | [`money::parse`]: `cash $5 coffee`, a balanced two-posting entry ([`log_money`]) |
 //! | [`summary`] | [`summary::card`]: a Today card (period value, goal, streak, seven days); [`summary::recent`] entries |
 //! | [`report`] | [`report::report_text`]: the tracker detail's blocks as a `type: report` file |
+//! | [`full`] | [`log_full`]: a full entry, several rows in one transaction (plan 59) |
+//! | [`template`] | [`Templates::read`]: transactions tagged `template:NAME`; [`mark_template`] |
 
 pub mod commodity;
 pub mod declare;
 pub mod entry;
+pub mod full;
 pub mod goals;
 pub mod model;
 pub mod money;
@@ -38,6 +41,7 @@ pub mod quick;
 pub mod report;
 pub mod summary;
 pub mod tags;
+pub mod template;
 
 use ledgeline_core::edit::EditError;
 use ledgeline_core::time::TimeError;
@@ -47,10 +51,12 @@ pub use commodity::{
 };
 pub use declare::save_as_tracker;
 pub use entry::{Format, LogOptions, LogRequest, Logged, Outside, Value, log, log_money};
+pub use full::{EntryAccount, FullEntry, Row, entry_accounts, log_full};
 pub use goals::{Goal, GoalPeriod, GoalWritten, Goals, set_goal};
 pub use model::{Evidence, Kind, Scale, Source, Tracker, Trackers, Usage};
 pub use quick::QuickLog;
 pub use tags::{AccountTags, TagIndex, TagName, TagValue};
+pub use template::{EntryAt, Template, TemplateRow, Templates, mark_template};
 
 /// Why a tracker read, entry or goal edit didn't happen. Nothing was written
 /// when one of these is returned.
@@ -134,3 +140,6 @@ fn tag_value_message(name: &str, value: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod full_tests;
