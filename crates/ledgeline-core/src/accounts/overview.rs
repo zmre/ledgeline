@@ -14,6 +14,7 @@ use crate::journal_meta::report_styles;
 use crate::model::{AmountStyle, Journal, Posting, PostingType, Transaction};
 use crate::projections::is_generated;
 use crate::reports::account_types::infer_account_type;
+use crate::reports::aggregate::slot_mut;
 use crate::reports::periods::add_months;
 use crate::reports::{AccountType, account_decls, declared_types, resolve_account_type};
 use std::collections::{BTreeMap, BTreeSet};
@@ -226,9 +227,7 @@ pub fn overview(journal: &Journal, today: &str) -> Vec<AccountOverview> {
                 });
             record(entry, txn, posting, from_time);
             for amount in &posting.amounts {
-                styles
-                    .entry(amount.commodity.0.clone())
-                    .or_insert_with(|| amount.style.clone());
+                slot_mut(&mut styles, &amount.commodity.0, || amount.style.clone());
             }
         }
     }

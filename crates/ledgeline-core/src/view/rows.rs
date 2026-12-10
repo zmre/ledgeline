@@ -396,14 +396,24 @@ fn status_code(status: Status) -> &'static str {
 /// read from.
 #[must_use]
 pub fn haystack(txn: &Transaction, declared: &DeclaredStyles) -> String {
-    let mut parts: Vec<String> = vec![
-        txn.description.clone(),
-        txn.code.clone(),
-        js_trim_end(&txn.comment).to_string(),
-    ];
+    // Non-empty parts joined by newlines, written straight into one buffer:
+    // only the rendered amounts are fresh strings.
+    let mut text = String::new();
+    let mut push = |part: &str| {
+        if part.is_empty() {
+            return;
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(part);
+    };
+    push(&txn.description);
+    push(&txn.code);
+    push(js_trim_end(&txn.comment));
     for posting in &txn.postings {
-        parts.push(posting.account.0.clone());
-        parts.push(js_trim_end(&posting.comment).to_string());
+        push(&posting.account.0);
+        push(js_trim_end(&posting.comment));
         for amount in &posting.amounts {
             let style = declared.display_style(amount);
             let shown = format_amount(
@@ -426,19 +436,14 @@ pub fn haystack(txn: &Transaction, declared: &DeclaredStyles) -> String {
                     MAX_DISPLAY_DECIMALS,
                 )
             });
-            parts.push(shown);
-            if let Some(plain) = plain.filter(|plain| parts.last() != Some(plain)) {
-                parts.push(plain);
+            push(&shown);
+            if let Some(plain) = plain.filter(|plain| *plain != shown) {
+                push(&plain);
             }
-            parts.push(amount.commodity.0.clone());
+            push(&amount.commodity.0);
         }
     }
-    parts
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
-        .to_lowercase()
+    text.to_lowercase()
 }
 
 // ---------------------------------------------------------------------------
@@ -913,6 +918,20 @@ mod haystack_tests {
         // Under 1,000 there is nothing to add.
         let small = haystack(&journal.transactions[0], &declared);
         assert_eq!(small.matches("300.48").count(), 2, "{small}");
+    }
+
+    #[test]
+    fn empty_parts_are_skipped_and_the_rest_joined_by_newlines() {
+        let journal = parse_journal(
+            "2026-01-01 Shop  ; Note \n    Expenses:Food  $2,500.00\n    Cash\n",
+            "t.journal",
+        )
+        .expect("parses");
+        let declared = DeclaredStyles::of(&journal);
+        assert_eq!(
+            haystack(&journal.transactions[0], &declared),
+            "shop\nnote\nexpenses:food\n$2,500.00\n$2500.00\n$\ncash\n$-2,500.00\n$-2500.00\n$"
+        );
     }
 }
 

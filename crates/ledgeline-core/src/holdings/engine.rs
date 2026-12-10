@@ -1366,11 +1366,13 @@ fn replay_pools(
                     pool.name = name;
                 }
                 let accounts = per_account.entry(symbol).or_default();
-                let updated = match accounts.get(&posting.account.0) {
-                    Some(prev) => prev.add(amount.quantity)?,
-                    None => amount.quantity,
-                };
-                accounts.insert(posting.account.0.clone(), updated);
+                // Updated in place: `insert` wanted an owned name per amount.
+                match accounts.get_mut(&posting.account.0) {
+                    Some(held) => *held = held.add(amount.quantity)?,
+                    None => {
+                        accounts.insert(posting.account.0.clone(), amount.quantity);
+                    }
+                }
             }
         }
 
