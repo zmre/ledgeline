@@ -129,7 +129,7 @@ pub(crate) async fn track(
             "a commodity is one line of at most 128 bytes".to_string(),
         ));
     }
-    let commodity = Commodity::from(commodity.to_string());
+    let commodity = Commodity::from(commodity);
     let response = redacted(
         &state,
         track_locked(&state, &commodity, request.method.as_deref()),

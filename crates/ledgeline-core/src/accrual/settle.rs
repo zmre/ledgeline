@@ -599,7 +599,7 @@ pub fn fee_ops(
         account_as_written: None,
         status: crate::model::Status::Unmarked,
         ptype: PostingType::Regular,
-        account: crate::model::AccountName::from(fee_account.to_string()),
+        account: crate::model::AccountName::from(fee_account),
         amounts: vec![explicit(old, fee)],
         balance_assertion: None,
         date: None,

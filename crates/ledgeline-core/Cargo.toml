@@ -30,7 +30,8 @@ autobenches = false
 process = []
 
 [dependencies]
-serde = { workspace = true }
+# `rc`: wire/view payloads serialize shared `Arc<str>` names as plain strings.
+serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 itertools = { workspace = true }

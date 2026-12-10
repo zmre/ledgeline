@@ -1203,7 +1203,7 @@ fn amount_for(
     let commodity = requested
         .map(str::trim)
         .filter(|symbol| !symbol.is_empty())
-        .map(|symbol| Commodity::from(symbol.to_string()))
+        .map(Commodity::from)
         .or_else(|| {
             // The rule being joined: a new grocery goal in a EUR rule is a EUR
             // goal, whatever the rest of the journal is denominated in.
@@ -1260,10 +1260,7 @@ fn journal_commodity(journal: &Journal) -> Commodity {
     tally
         .into_iter()
         .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(a.0)))
-        .map_or_else(
-            || Commodity::from("$"),
-            |(sym, _)| Commodity::from(sym.to_string()),
-        )
+        .map_or_else(|| Commodity::from("$"), |(sym, _)| Commodity::from(sym))
 }
 
 // ===========================================================================

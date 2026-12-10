@@ -393,7 +393,7 @@ fn fixed_text(
              symbol or word"
         ));
     }
-    let commodity = Commodity::from(commodity.to_string());
+    let commodity = Commodity::from(commodity);
     let mark = styles.decimal_mark_for(&commodity);
     let style = match styles.declared_style(&commodity) {
         Some(declared) => AmountStyle {

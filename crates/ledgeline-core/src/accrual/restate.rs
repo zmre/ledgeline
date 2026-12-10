@@ -223,7 +223,7 @@ fn adjustment_postings(
             account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
-            account: crate::model::AccountName::from(account.to_string()),
+            account: crate::model::AccountName::from(account),
             amounts: vec![amount_in(&line.total.commodity, &style, quantity)],
             balance_assertion: None,
             date: None,

@@ -248,7 +248,7 @@ mod tests {
 
     fn decl(name: &str, tags: &[(&str, &str)]) -> AccountDeclaration {
         AccountDeclaration {
-            name: AccountName::from(name.to_string()),
+            name: AccountName::from(name),
             tags: tags
                 .iter()
                 .map(|(k, v)| ((*k).to_string(), (*v).to_string()))

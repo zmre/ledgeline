@@ -31,6 +31,7 @@
 
 use super::ReportError;
 use super::account_types::{AccountType, account_decls, declared_types, resolve_account_type};
+use super::aggregate::slot_mut;
 use super::periods::{add_months, days_between, parts};
 use super::prices::base_target;
 use crate::decimal::Dec;
@@ -437,14 +438,10 @@ fn account_horizons(txns: &[Transaction], as_of: &str) -> BTreeMap<String, Strin
             continue;
         }
         for posting in written(txn) {
-            latest
-                .entry(posting.account.to_string())
-                .and_modify(|current| {
-                    if txn.date > *current {
-                        current.clone_from(&txn.date);
-                    }
-                })
-                .or_insert_with(|| txn.date.clone());
+            let current = slot_mut(&mut latest, posting.account.as_str(), || txn.date.clone());
+            if txn.date > *current {
+                current.clone_from(&txn.date);
+            }
         }
     }
     latest

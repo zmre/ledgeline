@@ -403,7 +403,7 @@ fn value_or_nothing(
 
 /// The nearest declared `name:` for `account`, else its last path segment.
 fn display_name(account: &str, tags: &HashMap<&str, &[(String, String)]>) -> String {
-    let name = AccountName::from(account.to_string());
+    let name = AccountName::from(account);
     inherited_account_tags(&name, tags)
         .into_iter()
         .find(|(key, value)| key == "name" && !value.trim().is_empty())

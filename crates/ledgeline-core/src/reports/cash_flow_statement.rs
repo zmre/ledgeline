@@ -44,6 +44,7 @@
 use super::ReportError;
 use super::account_groups::{BsTerm, declared_bs_terms, declared_groups_from, nearest_declared};
 use super::account_types::{AccountType, AccountTypes};
+use super::aggregate::slot_mut;
 use super::income_statement::Columns;
 use super::mixed_amount::MixedAmount;
 use super::outline::{OutlineKind, OutlineNode, label_for, outline};
@@ -623,15 +624,14 @@ impl CfAccumulator {
             for amount in posting.amounts_at_cost() {
                 let (commodity, quantity) = amount.at_cost_basis()?;
                 match (class, column) {
-                    (CfClass::Cash, None) => self
-                        .opening
-                        .entry(account.to_string())
-                        .or_default()
-                        .accumulate(&amount.commodity, amount.quantity)?,
+                    (CfClass::Cash, None) => {
+                        slot_mut(&mut self.opening, account, MixedAmount::default)
+                            .accumulate(&amount.commodity, amount.quantity)?
+                    }
                     (CfClass::Cash, Some(column)) => {
-                        self.cash_delta
-                            .entry(account.to_string())
-                            .or_insert_with(|| vec![MixedAmount::new(); columns])[column]
+                        slot_mut(&mut self.cash_delta, account, || {
+                            vec![MixedAmount::new(); columns]
+                        })[column]
                             .accumulate(&amount.commodity, amount.quantity)?;
                         if amount.effective_cost().is_some() {
                             self.exchange[column].accumulate(&amount.commodity, amount.quantity)?;
@@ -641,11 +641,12 @@ impl CfAccumulator {
                     (CfClass::NetIncome, Some(column)) => {
                         self.net_income[column].accumulate(commodity, quantity.neg()?)?;
                     }
-                    (CfClass::Line, Some(column)) => self
-                        .lines
-                        .entry(account.to_string())
-                        .or_insert_with(|| vec![MixedAmount::new(); columns])[column]
-                        .accumulate(commodity, quantity.neg()?)?,
+                    (CfClass::Line, Some(column)) => {
+                        slot_mut(&mut self.lines, account, || {
+                            vec![MixedAmount::new(); columns]
+                        })[column]
+                            .accumulate(commodity, quantity.neg()?)?;
+                    }
                     (CfClass::NetIncome | CfClass::Line, None) => {}
                 }
             }
